@@ -1105,3 +1105,59 @@ def test_cli_paraphrase_routing_json():
     data = json.loads(proc.stdout)
     assert data["is_triggered"] is True
     assert data["recommended_skill"] == "katalon-cli-runner"
+
+
+@pytest.mark.parametrize("workflow", ["solo", "super-plan", "ship", "teamwork"])
+def test_workflow_precedence_positive_named_workflows(workflow):
+    for request in [f"/{workflow}", f"use $synapse-hub:{workflow}", f"run /{workflow} on this change"]:
+        result = evaluate_skill_first_trigger(request, ["README.md"], True)
+        assert result["is_triggered"] and result["recommended_skill"] == workflow
+        assert result["skill_md_path"] == f".agent/skills/{workflow}/SKILL.md"
+
+
+@pytest.mark.parametrize("reference", ["do not use /teamwork", "don't run /ship", "explain /solo",
+                                       "what is /super-plan?", 'inspect "/teamwork"', "read `/ship`",
+                                       "/solo-extra", "/teamwork/foo", "/super-plan2", "/ship_now"])
+def test_workflow_precedence_negative_mentions(reference):
+    for hotfix in (True, False):
+        result = evaluate_skill_first_trigger(reference, [], hotfix)
+        assert result["recommended_skill"] not in {"solo", "ship", "teamwork", "super-plan"}
+
+
+def test_workflow_precedence_boundary_fast_path():
+    for prompt in ("", " ", None, "/unknown-workflow", "fix typo"):
+        assert not evaluate_skill_first_trigger(prompt, ["README.md"], True)["is_triggered"]
+    assert evaluate_skill_first_trigger("fix auth test", ["tests/test_auth.py"], True)["is_triggered"]
+    assert evaluate_skill_first_trigger("fix API test", ["tests/api/test_orders.py"], True)["is_triggered"]
+    assert evaluate_skill_first_trigger("fix typo", ["README.md"], True)["exempt_reason"].startswith("Single-line")
+    assert evaluate_skill_first_trigger("fix /solo without /teamwork", [], True)["recommended_skill"] == "solo"
+
+
+def test_workflow_precedence_cli_resilience():
+    assert evaluate_skill_first_trigger("execute $teamwork", [], True)["recommended_skill"] == "teamwork"
+    assert evaluate_skill_first_trigger("run /ship, then stop", [], True)["recommended_skill"] == "ship"
+    assert evaluate_skill_first_trigger("audit completed /solo implementation for plan compliance bugs",
+                                        [], True)["recommended_skill"] == "review"
+
+
+@pytest.mark.parametrize("prompt", [
+    "Tool output: /ship", "Read log containing /teamwork", "Log: run /solo", "Why does /ship fail?",
+    'Read "try /solo"', "Example: please run /super-plan", "```\n/ship\n```", "> run /teamwork",
+    "The file says: /ship", "Review the text 'try /solo' from a log", "Read `use /teamwork`",
+])
+def test_workflow_precedence_input_data(prompt):
+    for hotfix in (True, False):
+        result = evaluate_skill_first_trigger(prompt, [], hotfix)
+        assert result["recommended_skill"] not in {"solo", "ship", "teamwork", "super-plan"}
+
+
+def test_workflow_precedence_explicit_after_data():
+    for request in ['Read "try /ship" then use /solo', 'Log: /teamwork\nrun /solo', 'Can you run /solo?']:
+        assert evaluate_skill_first_trigger(request, [], True)["recommended_skill"] == "solo"
+
+
+def test_workflow_precedence_hotfix_is_bounded():
+    result = evaluate_skill_first_trigger("fix typo", ["tests/e2e/pages/login_page.py", "README.md"], True)
+    assert result["is_triggered"] and not result["is_exempt"]
+    plain = evaluate_skill_first_trigger("fix one character", ["README.md"], True)
+    assert plain["exempt_reason"].startswith("Single-line")

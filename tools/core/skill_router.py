@@ -1236,6 +1236,56 @@ def _is_explicit_inquiry_prompt(raw_prompt: str) -> bool:
     return bool(stripped.endswith("?") and not is_polite)
 
 
+_WORKFLOW_REFERENCE = re.compile(
+    r"(?<![\w/])(?:/|\$(?:synapse-hub:)?)(solo|ship|teamwork|super-plan)([\w/-]*)", re.I
+)
+_REFERENCE_ONLY = re.compile(
+    r"\b(?:do not|don't|never|without|avoid|explain|what is|khong|dung chay|dung dung|giai thich)"
+    r"(?:\s+(?:run|use|invoke|chay|dung|su dung))?\s*$", re.I
+)
+
+
+_DATA_LINE = re.compile(
+    r"^\s*>|\b(?:(?:tool )?output|log|example|file says|vi du|ket qua cong cu)\s*:"
+    r"|\b(?:log containing|why does|what does|tai sao)\s*$", re.I
+)
+_QUOTED_WORKFLOW = re.compile(
+    r"```[\s\S]*?(?:```|\Z)|`[^`\n]*`|\"[^\"\n]*\"|(?<!\w)'[^'\n]*'(?!\w)"
+)
+
+
+def _workflow_requests(prompt: str) -> str:
+    """Normalize named commands without treating quoted or denied mentions as requests."""
+    if not _WORKFLOW_REFERENCE.search(prompt):
+        return prompt
+    prompt = _QUOTED_WORKFLOW.sub(lambda span: _WORKFLOW_REFERENCE.sub("", span.group()), prompt)
+
+    def replace(match: re.Match[str]) -> str:
+        prefix = prompt[:match.start()]
+        if _DATA_LINE.search(strip_vietnamese_diacritics(prefix.rpartition("\n")[2])):
+            return ""
+        token = match.group(1)
+        if match.group(2):
+            return ""
+        if (prefix.endswith(('"', "'", "`")) or re.search(r"\b\u0111\u1eebng\s*$", prefix, re.I)
+                or _REFERENCE_ONLY.search(strip_vietnamese_diacritics(prefix))):
+            return ""
+        return "/" + token
+
+    return _WORKFLOW_REFERENCE.sub(replace, prompt)
+
+
+def _bounded_hotfix(files: List[str], prompt: str) -> bool:
+    if len(files) > 1:
+        return False
+    if re.search(r"auth|security|schema|payment|runner|migration|base_?page|middleware|database|\bcore\b",
+                 " ".join(files + [prompt]), re.I):
+        return False
+    if re.search(r"\b(?:api|locator|assertion|security|tests?)\b", prompt, re.I):
+        return False
+    return not map_files_to_domains(files) or bool(re.match(r"fix (?:a )?(?:typo|spelling)\b", prompt, re.I))
+
+
 def evaluate_skill_first_trigger(
     prompt: str,
     target_files: Optional[List[str]] = None,
@@ -1243,11 +1293,18 @@ def evaluate_skill_first_trigger(
     repo_root: str = _REPO_ROOT,
 ) -> Dict[str, Any]:
     """Evaluates whether Rule 7 (Skill-First Hard Blocker) is mechanically triggered (nesting <= 3)."""
-    raw_prompt = prompt or ""
+    raw_prompt = _workflow_requests(prompt or "")
     norm_dto = normalize_bilingual_intent(raw_prompt)
     intent = classify_intent(raw_prompt)
     files = target_files or []
     all_skills = _collect_all_skills(repo_root)
+    if raw_prompt != prompt:
+        mentioned = {m.group(1).lower() for m in _WORKFLOW_REFERENCE.finditer(prompt or "")}
+        active = {m.group(1).lower() for m in _WORKFLOW_REFERENCE.finditer(raw_prompt)}
+        excluded = mentioned - active
+        if excluded and not active and not files and not re.search(r"[,;\n]", raw_prompt):
+            return _build_exemption_result(intent, "Workflow mentioned without a request")
+        all_skills = [s for s in all_skills if s.get("id") not in excluded]
 
     slash_matched = (
         next((s for s in all_skills if str(s.get("id", "")).lower() == norm_dto.slash_skill), None)
@@ -1280,7 +1337,7 @@ def evaluate_skill_first_trigger(
             exempt_reason="Pure inquiry intent (read-only conceptual question or explanation)",
         )
 
-    if is_single_line_hotfix:
+    if is_single_line_hotfix and not meta_explicit and _bounded_hotfix(files, raw_prompt):
         return _build_exemption_result(
             intent=intent,
             exempt_reason="Single-line micro-fix exemption (no architectural boundary crossed)",

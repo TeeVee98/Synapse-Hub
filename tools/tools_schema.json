@@ -419,6 +419,20 @@
           "default": false,
           "required": false,
           "help": "Emit machine-readable JSON report"
+        },
+        "--codex-rules": {
+          "type": "string",
+          "choices": [
+            "full",
+            "compact"
+          ],
+          "required": false,
+          "help": "Only change global Codex instructions"
+        },
+        "--expected-digest": {
+          "type": "string",
+          "required": false,
+          "help": "Current instructions digest from --dry-run"
         }
       },
       "examples": [

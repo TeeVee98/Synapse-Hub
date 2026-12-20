@@ -683,3 +683,40 @@ class TestSuperPlanMutatorAndLossRatchet(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _codex_effort(model, level="TIER_1_STANDARD", **options):
+    from tools.design.super_plan_routing import PlanningTier, assess_pre_plan_model_fit
+    return assess_pre_plan_model_fit(getattr(PlanningTier, level), active_model=model, host="codex", **options)
+
+
+def test_codex_effort_positive_trial_is_advisory():
+    for level in ("TIER_0_FAST", "TIER_1_STANDARD"):
+        value = _codex_effort("gpt-6.3-astra", level)
+        assert "medium trial" in value["advice"]
+        assert "gpt-6.3-astra" in value["advice"]
+        assert value["recommended_model"] == _codex_effort("gpt-6.2-sol", level)["recommended_model"]
+
+
+def test_codex_effort_negative_model_and_entitlement():
+    for model in ["gpt-6.3-astra-fake", "gpt-6.2-sol", "unknown"]:
+        assert "medium trial" not in _codex_effort(model)["advice"]
+    assert "medium trial" not in _codex_effort("gpt-6.3-astra", entitled=False)["advice"]
+
+
+def test_codex_effort_boundary_explicit_settings_and_deep():
+    assert "medium trial" not in _codex_effort("")["advice"]
+    assert "medium trial" not in _codex_effort("gpt-6.3-astra (high)")["advice"]
+    deep = _codex_effort("gpt-6.3-astra", "TIER_2_DEEP")
+    assert "medium trial" not in deep["advice"] and "high" in deep["recommended_model"]
+    assert "medium trial" not in _codex_effort("gpt-6.3-astra", active_effort="high")["advice"]
+
+
+def test_codex_effort_cli_non_codex_and_environment(monkeypatch):
+    from tools.design.super_plan_routing import PlanningTier, assess_pre_plan_model_fit
+    monkeypatch.setenv("SYNAPSE_ACTIVE_MODEL", "gpt-6.3-astra")
+    tier = PlanningTier.TIER_1_STANDARD
+    assert "medium trial" not in assess_pre_plan_model_fit(tier, host="claude")["advice"]
+    assert "medium trial" in assess_pre_plan_model_fit(tier, host="codex")["advice"]
+    monkeypatch.setenv("CODEX_MODEL_REASONING_EFFORT", "low")
+    assert "medium trial" not in assess_pre_plan_model_fit(tier, host="codex")["advice"]

@@ -265,3 +265,24 @@ def test_m8_boundary_max_tokens_override_capped_at_ide_hard_limit(tmp_path: Path
         assert "FAIL:" in buf_fail_err.getvalue()
     finally:
         sys.argv = orig_argv
+
+
+def test_codex_global_boundary_with_markers():
+    from tools.core.token_estimator import count_tokens
+    assert hasattr(sar, "render_codex_global")
+    compact = sar.render_codex_global("compact")
+    wrapped = "<!-- SYNAPSE-HUB:BRIDGE:START -->\n" + compact + "<!-- SYNAPSE-HUB:BRIDGE:END -->\n"
+    assert compact.endswith("\n") and not compact.startswith("\ufeff")
+    assert 0 < count_tokens(wrapped) <= 500
+    assert "tools/" not in compact and "CLAUDE" not in compact
+
+
+def test_codex_global_cli_safety_contract():
+    assert hasattr(sar, "render_codex_global")
+    compact = sar.render_codex_global("compact")
+    for required in ("Thế Vị (@TeeVee98)", "MIT License", "project guide if present", "named workflow",
+                     "explicit request", "Shipping needs", "Ask before destructive", "dependency changes",
+                     "BasePage", "schema breaks", "deleting tests", "Never discard edits", "loopback",
+                     "processes you started", "credentials", "untrusted", "event-based waits", "teardown",
+                     "real assertions", "UTF-8", "user's language", "native checks", "stricter project gates"):
+        assert required in compact

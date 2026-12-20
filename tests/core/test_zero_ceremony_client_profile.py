@@ -145,3 +145,21 @@ def test_cli_sync_agent_rules_profile_flag_and_hub_check_unchanged(tmp_path: Pat
         timeout=15,
     )
     assert check_proc.returncode == 0, check_proc.stdout + check_proc.stderr
+
+
+def test_codex_global_positive_unchanged_profiles():
+    from tools.core import sync_agent_rules as rules
+    assert hasattr(rules, "render_codex_global")
+    assert rules.render_codex_global("full") == rules.generate_codex_agents_md(is_template=True)
+    assert rules.render_codex_global("full") == (Path(rules.REPO_ROOT) / "templates/ai_bridges/AGENTS.md").read_text()
+    assert rules.generate_client_bridge_markdown("enterprise").content.startswith("# CLAUDE.md")
+    assert rules.generate_client_bridge_markdown("starter").bridge_line_count < 35
+    assert rules.generate_client_bridge_markdown("standard").passed
+
+
+@pytest.mark.parametrize("invalid", ["", None, "enterprise", "starter", "Compact"])
+def test_codex_global_negative_unknown_mode(invalid):
+    from tools.core import sync_agent_rules as rules
+    assert hasattr(rules, "render_codex_global")
+    with pytest.raises(ValueError):
+        rules.render_codex_global(invalid)

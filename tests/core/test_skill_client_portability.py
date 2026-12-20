@@ -233,3 +233,48 @@ class TestSkillDepthParity(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_explicit_codex_positive_exports(tmp_path):
+    from tools.core import setup_project as sp
+    for profile, count in (("core", 19), ("full", 58)):
+        result = sp.install_codex_skills(str(tmp_path), profile)
+        assert len(set(result.installed_skills)) == len(result.installed_skills) == count
+        root = Path(result.target_dir)
+        policies = {p.parents[1].name: p for p in root.glob("*/agents/openai.yaml")}
+        assert set(policies) == {"teamwork", "ship"}
+        for name, path in policies.items():
+            assert (root / name / "SKILL.md").is_file()
+            assert [line for line in path.read_text().splitlines() if not line.startswith("#")] == [
+                "policy:", "  allow_implicit_invocation: false"]
+
+
+def test_explicit_codex_negative_no_overwrite(tmp_path):
+    from tools.core import setup_project as sp
+    path = tmp_path / ".agents/skills/ship/agents/openai.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text("custom")
+    result = sp.install_codex_skills(str(tmp_path), "core")
+    assert "ship" in result.skipped_existing and path.read_text() == "custom"
+    assert (path.parents[2] / "teamwork/agents/openai.yaml").is_file()
+
+
+def test_explicit_codex_boundary_metadata_only(tmp_path):
+    from tools.core import setup_project as sp
+    result = sp.install_codex_skills(str(tmp_path), "core")
+    package = Path(result.target_dir) / "ship"
+    path = package / "agents/openai.yaml"
+    assert path.is_file()
+    old = sp.compute_codex_skills_digest([("ship", str(package))])
+    path.write_text("changed")
+    assert sp.compute_codex_skills_digest([("ship", str(package))]) != old
+
+
+def test_explicit_codex_cli_global_sync(tmp_path):
+    from tools.core import host_sync
+    (tmp_path / ".codex").mkdir()
+    report = host_sync.sync_global_hosts(home_dir=tmp_path, hosts=["codex"])
+    assert report.hosts[0].status == "synced"
+    for name in ("teamwork", "ship"):
+        assert (tmp_path / ".agents/skills" / name / "agents/openai.yaml").exists()
+    assert host_sync.sync_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].status == "up_to_date"

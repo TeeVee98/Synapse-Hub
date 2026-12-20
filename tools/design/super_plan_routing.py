@@ -1417,6 +1417,9 @@ def assess_pre_plan_model_fit(
     active_model: Optional[str] = None,
     host: Optional[str] = None,
     repo_root: Optional[str] = None,
+    *,
+    active_effort: Optional[str] = None,
+    entitled: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Evaluates whether the active session model matches the required planning tier."""
     resolved_active = active_model
@@ -1456,6 +1459,11 @@ def assess_pre_plan_model_fit(
     else:
         fit_status = "RIGHT_SIZED"
         advice = f"[{resolved_host}] Active model '{resolved_active}' is right-sized for {tier.value}."
+
+    effort = active_effort or os.environ.get("CODEX_MODEL_REASONING_EFFORT")
+    if (resolved_host == "codex" and resolved_active.strip().lower() == "gpt-6.3-astra"
+            and tier != PlanningTier.TIER_2_DEEP and not effort and entitled is not False):
+        advice += " If available, compare a gpt-6.3-astra medium trial on matched tasks before changing defaults."
 
     return {
         "tier": tier.value,

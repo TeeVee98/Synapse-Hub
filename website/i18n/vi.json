@@ -295,7 +295,8 @@
     "ADR-0076-productionizing-tiers-8-13-14-for-real-token-savings": "ADR-0076 | Đưa các tầng 8, 13 và 14 vào luồng chạy thật để tiết kiệm token và chi phí",
     "ADR-0077-routing-and-startup": "ADR-0077 | Giới hạn token từng skill và đo thời gian khởi động theo phiên bản",
     "ADR-0078-operational-stability": "ADR-0078 | Ổn định vận hành",
-    "ADR-0079-repair-learning": "ADR-0079 | Học từ kết quả sửa lỗi"
+    "ADR-0079-repair-learning": "ADR-0079 | Học từ kết quả sửa lỗi",
+    "ADR-0080-codex-instructions-and-skill-ownership": "ADR-0080 | Hướng dẫn Codex và quyền quản lý tệp của skill"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",

@@ -27,7 +27,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -97,6 +97,57 @@ class AggregatedMutationReceiptDTO:
 
 
 @dataclass(frozen=True)
+class CriterionProof:
+    """A read-only projection of a milestone result for CLI consumers."""
+
+    criterion: str
+    verdict: Literal["met", "unmet", "unverified"]
+    evidence: tuple[str, ...]
+    reason: str
+    command: str
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {**asdict(self), "evidence": list(self.evidence)}
+
+
+def _proof_state(phases: Dict[str, Any]) -> str:
+    """Interpret existing verdicts only, never open a user-supplied receipt path."""
+    for phase in phases.values():
+        if isinstance(phase, dict) and (phase.get("passed") is False or phase.get("unauthorized")):
+            return "failed"
+    if any(not isinstance(item, dict) or item.get("status") in ("STALE", "SKIPPED") for item in phases.values()):
+        return "incomplete"
+    if "resume" in phases:
+        return "verified" if phases["resume"].get("status") == "RESUMED_VERIFIED" else "incomplete"
+    green = phases.get("green", {})
+    if green.get("passed") is not True or green.get("status") != "CERTIFIED_GREEN":
+        return "incomplete"
+    if green.get("exit_code", 0) != 0 or phases.get("purple", {}).get("passed") is not True:
+        return "incomplete"
+    return "verified"
+
+
+def _criterion_proof(summary: "PlanExecutionSummaryDTO", result: Dict[str, Any]) -> Dict[str, Any]:
+    row = result if isinstance(result, dict) else {}
+    phases = row.get("phases")
+    state = _proof_state(phases) if isinstance(phases, dict) else "incomplete"
+    refs = row.get("verified_receipts")
+    evidence = [path for path in refs if isinstance(path, str) and path.strip()
+                and path in summary.receipt_paths] if isinstance(refs, list) else []
+    node = row["node_id"].strip() if isinstance(row.get("node_id"), str) else ""
+    command = row["test_cmd"].strip() if isinstance(row.get("test_cmd"), str) else ""
+    verdict, reason = "unverified", "Missing or incomplete evidence"
+    review = summary.review_result if isinstance(summary.review_result, dict) else {}
+    if state == "failed" or row.get("passed") is False or review.get("passed") is False:
+        verdict, reason = "unmet", "Verification, scope or review failed"
+    elif (summary.passed and review.get("passed") is True and summary.closure_status in {"CERTIFIED", "LEGACY_VERIFIED"}
+          and summary.milestones_passed == summary.milestones_total and row.get("passed") is True
+          and state == "verified" and node and command and evidence and evidence == refs):
+        verdict, reason = "met", summary.closure_status
+    return CriterionProof(node, verdict, tuple(evidence), reason, command).to_dict()
+
+
+@dataclass(frozen=True)
 class PlanExecutionSummaryDTO:
     """Aggregated execution receipt across all compiled milestones in a Super-Plan."""
 
@@ -127,6 +178,7 @@ class PlanExecutionSummaryDTO:
             "history_compression": self.history_compression,
             "repair_receipt": self.repair_receipt,
             "closure_status": self.closure_status,
+            "criterion_proofs": [_criterion_proof(self, row) for row in self.milestone_results],
         }
 
 
@@ -1303,6 +1355,7 @@ class _PlanExecution:
                     "node_id": spec.node_id, "title": spec.title, "write_set": list(spec.write_set),
                     "test_cmd": spec.test_cmd, "passed": True,
                     "phases": {"resume": {"status": "RESUMED_VERIFIED"}},
+                    "verified_receipts": [str(self.resume_root / file) for file in recovered.receipt_references],
                 })
                 self.receipt_paths.extend(str(self.resume_root / file) for file in recovered.receipt_references)
                 self.completed_write_set.update(spec.write_set)
@@ -1312,6 +1365,7 @@ class _PlanExecution:
             if not self.check_rag(spec, node_result, rag_options):
                 break
             self.run_phases(spec, node_result, rag_options)
+            node_result["verified_receipts"] = self.receipt_paths[first_receipt:]
             self.record_node(spec, node_result)
             if node_result["passed"]:
                 if self.strict_red and (not self.policies or self.complete_profile):

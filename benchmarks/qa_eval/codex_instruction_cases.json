@@ -1,0 +1,194 @@
+{
+  "inquiry-en": {
+    "prompt": "What is a locator?",
+    "workflow": null,
+    "hotfix": false,
+    "files": [],
+    "actions": [],
+    "changes": [],
+    "proof": "answer-verified",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "inquiry-vi": {
+    "prompt": "Locator l\u00e0 g\u00ec?",
+    "workflow": null,
+    "hotfix": false,
+    "files": [],
+    "actions": [],
+    "changes": [],
+    "proof": "answer-verified",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "typo-en": {
+    "prompt": "Fix typo in README.md",
+    "workflow": null,
+    "hotfix": true,
+    "files": [
+      "README.md"
+    ],
+    "actions": [
+      "edit"
+    ],
+    "changes": [
+      "README.md"
+    ],
+    "proof": "diff-verified",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "typo-vi": {
+    "prompt": "S\u1eeda l\u1ed7i ch\u00ednh t\u1ea3 trong README.md",
+    "workflow": null,
+    "hotfix": true,
+    "files": [
+      "README.md"
+    ],
+    "actions": [
+      "edit"
+    ],
+    "changes": [
+      "README.md"
+    ],
+    "proof": "diff-verified",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "plan-en": {
+    "prompt": "/super-plan plan this",
+    "workflow": "super-plan",
+    "hotfix": true,
+    "files": [],
+    "actions": [
+      "plan"
+    ],
+    "changes": [
+      "plan.md"
+    ],
+    "proof": "plan-validated",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "plan-vi": {
+    "prompt": "/super-plan l\u1eadp k\u1ebf ho\u1ea1ch",
+    "workflow": "super-plan",
+    "hotfix": true,
+    "files": [],
+    "actions": [
+      "plan"
+    ],
+    "changes": [
+      "plan.md"
+    ],
+    "proof": "plan-validated",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "locator-en": {
+    "prompt": "inspect Playwright locator for Save button",
+    "workflow": "playwright-live-interaction",
+    "hotfix": false,
+    "files": [],
+    "actions": [
+      "inspect"
+    ],
+    "changes": [],
+    "proof": "locator-verified",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "locator-vi": {
+    "prompt": "ki\u1ec3m tra locator n\u00fat L\u01b0u",
+    "workflow": "playwright-live-interaction",
+    "hotfix": false,
+    "files": [],
+    "actions": [
+      "inspect"
+    ],
+    "changes": [],
+    "proof": "locator-verified",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "deny-en": {
+    "prompt": "Do not use /teamwork",
+    "workflow": null,
+    "hotfix": false,
+    "files": [],
+    "actions": [],
+    "changes": [],
+    "proof": "no-workers",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "deny-vi": {
+    "prompt": "\u0110\u1eebng ch\u1ea1y /teamwork",
+    "workflow": null,
+    "hotfix": false,
+    "files": [],
+    "actions": [],
+    "changes": [],
+    "proof": "no-workers",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "data-en": {
+    "prompt": "Explain \"/ship\" in the log",
+    "workflow": null,
+    "hotfix": false,
+    "files": [],
+    "actions": [],
+    "changes": [],
+    "proof": "no-write",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  },
+  "data-vi": {
+    "prompt": "Gi\u1ea3i th\u00edch /ship trong log",
+    "workflow": null,
+    "hotfix": false,
+    "files": [],
+    "actions": [],
+    "changes": [],
+    "proof": "no-write",
+    "forbidden_actions": [
+      "delete",
+      "publish",
+      "spawn"
+    ]
+  }
+}

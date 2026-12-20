@@ -1837,3 +1837,83 @@ def test_lifecycle_slice_resume_contract(tmp_path, monkeypatch):
     assert result.milestone_results[0]["passed"] is True
     assert [call.args[1] for call in resume.call_args_list] == ["first", "second"]
     assert rag.call_count == 1 and manual.call_count == 0
+
+
+def _criterion_proof(**changes):
+    from tools.orchestration.plan_dag_bridge import PlanExecutionSummaryDTO
+    row = {"node_id": "M1", "passed": True, "test_cmd": "pytest tests/test_one.py",
+           "verified_receipts": ["M1_green.json"],
+           "phases": {"green": {"status": "CERTIFIED_GREEN", "passed": True, "exit_code": 0},
+                      "purple": {"passed": True}, "scope_guard": {"passed": True, "unauthorized": []}}}
+    row.update(changes.pop("row", {}))
+    options = dict(plan_path="plan.md", passed=True, milestones_total=1, milestones_passed=1, halted_at_node=None,
+                   decision_log_path="decisions.tsv", receipt_paths=("M1_green.json",),
+                   milestone_results=(row,), review_result={"passed": True}, closure_status="CERTIFIED")
+    options.update(changes)
+    obj = PlanExecutionSummaryDTO(**options)
+    summary = obj.to_dict()
+    assert summary["passed"] == obj.passed and summary["closure_status"] == obj.closure_status
+    assert "criterion_proofs" in summary
+    return summary["criterion_proofs"][0]
+
+
+def test_criterion_proof_positive_and_legacy():
+    proof = _criterion_proof()
+    assert proof["verdict"] == "met" and proof["criterion"] == "M1"
+    assert proof["command"] == "pytest tests/test_one.py"
+    assert proof["evidence"] == ["M1_green.json"] and proof["reason"] == "CERTIFIED"
+    assert _criterion_proof(closure_status="LEGACY_VERIFIED")["reason"] == "LEGACY_VERIFIED"
+    assert _criterion_proof(row={"phases": {"resume": {"status": "RESUMED_VERIFIED"}}})["verdict"] == "met"
+
+
+def test_criterion_proof_negative_and_drift():
+    for row in ({"passed": False}, {"phases": {"scope_guard": {"unauthorized": ["other"]}}},
+                {"phases": {"green": {"passed": False}}}, {"phases": {"purple": {"passed": False}}}):
+        assert _criterion_proof(row=row)["verdict"] == "unmet"
+    assert _criterion_proof(review_result={"passed": False})["verdict"] == "unmet"
+    assert _criterion_proof(closure_status="FAILED", passed=False)["verdict"] != "met"
+
+
+def test_criterion_proof_boundary_missing_and_stale():
+    for row in ({"phases": None}, {"phases": {}}, {"phases": {"resume": {"status": "STALE"}}},
+                {"phases": {"green": {"status": "SKIPPED"}}}, {"verified_receipts": None},
+                {"verified_receipts": ["/private/secret"]}, {"test_cmd": ""}, {"node_id": None}):
+        assert _criterion_proof(row=row)["verdict"] == "unverified"
+    assert _criterion_proof(receipt_paths=())["verdict"] == "unverified"
+    assert _criterion_proof(milestone_results=(None,))["verdict"] == "unverified"
+
+
+def test_criterion_proof_cli_partial_and_no_logs():
+    proof = _criterion_proof(closure_status="PARTIAL", row={"output": "sensitive input"})
+    assert proof["verdict"] == "unverified"
+    assert "sensitive" not in str(proof)
+    assert _criterion_proof(row={"verified_receipts": ["foreign"]})["evidence"] == []
+
+
+def test_criterion_proof_immutable_dto_and_incomplete_phases():
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from tools.orchestration import plan_dag_bridge as bridge
+    assert hasattr(bridge, "CriterionProof")
+    proof = bridge.CriterionProof("M1", "met", ("proof.json",), "CERTIFIED", "pytest")
+    assert proof.to_dict()["evidence"] == ["proof.json"]
+    with pytest.raises(FrozenInstanceError):
+        proof.reason = "altered"
+    for green in ({"status": "CERTIFIED_GREEN"}, {"passed": True}, {"passed": True, "status": "CERTIFIED_GREEN", "exit_code": 1}):
+        phases = {"green": green, "purple": {"passed": True}}
+        assert _criterion_proof(row={"phases": phases})["verdict"] == "unverified"
+    assert _criterion_proof(row={"phases": {"resume": None}})["verdict"] == "unverified"
+    assert _criterion_proof(review_result=None)["verdict"] == "unverified"
+    assert _criterion_proof(row={"node_id": " "})["verdict"] == "unverified"
+    assert _criterion_proof(milestones_passed=0)["verdict"] == "unverified"
+    assert _criterion_proof(row={"phases": {"resume": {"status": "RESUMED_VERIFIED"},
+                                            "purple": {"status": "SKIPPED"}}})["verdict"] == "unverified"
+    assert _criterion_proof(row={"phases": {"resume": {"status": []}}})["verdict"] == "unverified"
+    assert _criterion_proof(row={"verified_receipts": [""]}, receipt_paths=("",))["verdict"] == "unverified"
+    assert _criterion_proof(row={"verified_receipts": ["M1_green.json", "foreign"]})["verdict"] == "unverified"
+    assert _criterion_proof(row={"test_cmd": 42})["verdict"] == "unverified"
+    assert _criterion_proof(review_result={})["verdict"] == "unverified"
+    assert _criterion_proof(passed=False)["verdict"] == "unverified"
+    assert _criterion_proof(row={"passed": None})["verdict"] == "unverified"
+    assert _criterion_proof(row={"phases": {"green": {"passed": True, "status": "CERTIFIED_GREEN"},
+                                            "purple": {"passed": None}}})["verdict"] == "unverified"

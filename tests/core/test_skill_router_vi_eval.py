@@ -897,3 +897,10 @@ def test_m8_natural_routing_resilience_idempotent_calls():
     assert r1["recommended_skill"] == r2["recommended_skill"] == "skillspector-security-guard"
     assert r1["calibrated_confidence"] == r2["calibrated_confidence"]
 
+
+
+def test_workflow_precedence_vietnamese():
+    for request in ("Đừng chạy /teamwork", "Không dùng /ship", "Giải thích /super-plan", "khong dung /solo"):
+        assert evaluate_skill_first_trigger(request)["recommended_skill"] not in {"teamwork", "ship", "super-plan", "solo"}
+    assert evaluate_skill_first_trigger("Sử dụng $synapse-hub:solo", [], True)["recommended_skill"] == "solo"
+    assert evaluate_skill_first_trigger("kiểm tra locator nút Lưu", ["pages/OrderPage.ts"], True)["is_triggered"]

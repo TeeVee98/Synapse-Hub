@@ -61,7 +61,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 import tools
-from tools.core import setup_project
+from tools.core import codex_rules, setup_project
 from tools.core.file_lock import FileLock
 
 tools._configure_utf8()
@@ -171,6 +171,9 @@ def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
     wf_dir = root / ".agent" / "skills"
     if wf_dir.is_dir():
         watched.extend(sorted(wf_dir.glob("*/SKILL.md")))
+        watched.extend(sorted(wf_dir.glob("*/agents/openai.yaml")))
+    watched.extend(sorted((root / "skills").glob("*/*/agents/openai.yaml")))
+    watched.append(root / "tools/core/sync_agent_rules.py")
     claude_cmds = root / ".claude" / "commands"
     if claude_cmds.is_dir():
         watched.extend(sorted(claude_cmds.glob("*.md")))
@@ -184,29 +187,7 @@ def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
     return hasher.hexdigest()
 
 
-# Unmarked Codex templates shipped before sync-hosts (line count, SHA-256 of LF text
-# without the final newline). Never adopt a user's edits based on a heading alone.
-_LEGACY_CODEX_TEMPLATES = {
-    94: "6e6d688525e37cac9b8e20978fb4561ec55f9ab3eba21b7407c66a2bbd7a7118",  # 7eb72082
-    95: "b43102769f3d80f4ab3ecc2cbb2cc47a47b4ba14ad7dc433ef1bc041d0905243",  # 6379090c
-}
-
-
-def _migrate_codex_prefix(prefix: str, replacement: str) -> str:
-    """Wrap a stock legacy template in place, or drop it if a managed copy follows."""
-    lines = prefix.splitlines(keepends=True)
-    for index, line in enumerate(lines):
-        if not line.startswith("# AGENTS.md "):
-            continue
-        for count, digest in _LEGACY_CODEX_TEMPLATES.items():
-            candidate = "".join(lines[index : index + count]).replace("\r\n", "\n").removesuffix("\n")
-            if hashlib.sha256(candidate.encode("utf-8")).hexdigest() == digest:
-                suffix = "".join(lines[index + count :])
-                if not replacement and suffix in ("\r\n", "\n"):
-                    # The old appender inserted a blank line before the managed copy.
-                    suffix = ""
-                return "".join(lines[:index]) + replacement + suffix
-    return prefix
+_migrate_codex_prefix = codex_rules.migrate_codex_prefix
 
 
 def upsert_managed_markdown(
@@ -262,7 +243,7 @@ def remove_managed_markdown(path: Path, *, dry_run: bool = False) -> Tuple[bool,
     if not path.is_file():
         return False, "absent"
 
-    existing = path.read_text(encoding="utf-8")
+    existing = path.read_bytes().decode()
     start_marker = setup_project._MD_BRIDGE_START
     end_marker = setup_project._MD_BRIDGE_END
     if start_marker not in existing or end_marker not in existing:
@@ -270,14 +251,19 @@ def remove_managed_markdown(path: Path, *, dry_run: bool = False) -> Tuple[bool,
 
     before, rest = existing.split(start_marker, 1)
     _, after = rest.split(end_marker, 1)
-    remaining = (before.rstrip("\r\n") + "\n" + after.lstrip("\r\n")).strip()
+    if path.name == "AGENTS.md":
+        remaining = before + after.removeprefix("\r\n" if after.startswith("\r\n") else "\n")
+    else:
+        remaining = (before.rstrip("\r\n") + "\n" + after.lstrip("\r\n")).strip()
+        if remaining:
+            remaining += "\n"
     if not remaining:
         if not dry_run:
             path.unlink()
         return True, "deleted"
 
     if not dry_run:
-        setup_project._replace_bytes(path, (remaining + "\n").encode("utf-8"))
+        setup_project._replace_bytes(path, remaining.encode("utf-8"))
     return True, "stripped"
 
 
@@ -649,7 +635,8 @@ def _preview_codex_skills_drift(home: Path) -> bool:
         return True
     sources = setup_project._iter_codex_skill_sources(profile="full")
     expected_digest = setup_project.compute_codex_skills_digest(sources)
-    return data.get("skills_digest") != expected_digest
+    plan = setup_project.plan_skill_removal(home)
+    return data.get("skills_digest") != expected_digest or set(plan.unchanged) != set(data.get("baselines", {}))
 
 
 def _sync_codex(
@@ -661,6 +648,11 @@ def _sync_codex(
     changed: List[str] = []
     conflicts: List[str] = []
 
+    active_rules = _codex_block(home)
+    upsert_toml_mcp_server(home / ".codex/config.toml", MCP_SERVER_NAME, mcp_cfg, dry_run=True)
+    plan = setup_project.plan_skill_removal(home)
+    if plan.conflicts:
+        return HostSyncOutcome("codex", True, "error", conflicts=plan.conflicts, details="Edited skills")
     if dry_run:
         if _preview_codex_skills_drift(home):
             changed.append(".agents/skills/")
@@ -671,7 +663,7 @@ def _sync_codex(
 
     agents_changed, _ = upsert_managed_markdown(
         home / ".codex" / "AGENTS.md",
-        _read_bridge_template("AGENTS.md"),
+        active_rules or _read_bridge_template("AGENTS.md"),
         dry_run=dry_run,
     )
     if agents_changed:
@@ -690,31 +682,31 @@ def _sync_codex(
     return HostSyncOutcome("codex", True, status, tuple(changed), tuple(conflicts))
 
 
+def _codex_block(home: Path) -> str:
+    """Return a verified stock block, rejecting ambiguous ownership before writes."""
+    folder = home / ".codex"
+    path = folder / "AGENTS.md"
+    _ensure_not_symlink(folder)
+    _ensure_not_symlink(path)
+    return codex_rules.verified_body(path, path.read_bytes()) if path.exists() else ""
+
+
 def _uninstall_codex(home: Path, *, dry_run: bool) -> HostSyncOutcome:
-    changed: List[str] = []
-    md_rm, _ = remove_managed_markdown(home / ".codex" / "AGENTS.md", dry_run=dry_run)
-    if md_rm:
-        changed.append(".codex/AGENTS.md")
-    toml_rm, _ = remove_toml_mcp_server(home / ".codex" / "config.toml", MCP_SERVER_NAME, dry_run=dry_run)
-    if toml_rm:
-        changed.append(".codex/config.toml")
-
-    skills_dir = home / ".agents" / "skills"
-    manifest_file = skills_dir / ".synapse-managed.json"
-    if manifest_file.is_file():
-        data = json.loads(manifest_file.read_text(encoding="utf-8"))
-        for sid in data.get("skills", []):
-            sdir = skills_dir / sid
-            if sdir.is_dir() and sdir.parent == skills_dir and not sdir.is_symlink():
-                if not dry_run:
-                    shutil.rmtree(sdir)
-                changed.append(f".agents/skills/{sid}")
-        if not dry_run:
-            manifest_file.unlink(missing_ok=True)
+    plan = setup_project.plan_skill_removal(home)
+    _codex_block(home)
+    path = home / ".codex" / "AGENTS.md"
+    config = path.with_name("config.toml")
+    remove_toml_mcp_server(config, MCP_SERVER_NAME, dry_run=True)
+    setup_project.apply_skill_removal(home, plan, dry_run=dry_run)
+    changed = [f".agents/skills/{key}" for key in plan.unchanged]
+    if plan.manifest_digest:
         changed.append(".agents/skills/.synapse-managed.json")
-
+    if remove_managed_markdown(path, dry_run=dry_run)[0]:
+        changed.append(".codex/AGENTS.md")
+    if remove_toml_mcp_server(config, MCP_SERVER_NAME, dry_run=dry_run)[0]:
+        changed.append(".codex/config.toml")
     status = ("would_uninstall" if dry_run else "uninstalled") if changed else "skipped"
-    return HostSyncOutcome("codex", True, status, tuple(changed))
+    return HostSyncOutcome("codex", True, status, tuple(changed), plan.conflicts)
 
 
 def _sync_antigravity(
@@ -989,7 +981,7 @@ def uninstall_global_hosts(
     targets = _resolve_target_hosts(home, hosts)
 
     outcomes = [_dispatch_host_uninstall(h, home, dry_run=dry_run) for h in targets]
-    if not dry_run:
+    if not dry_run and all(o.status != "error" for o in outcomes):
         state_path = home / STATE_FILENAME
         state_path.unlink(missing_ok=True)
     return GlobalSyncReport(version, digest, "none", dry_run, tuple(outcomes))
@@ -1095,10 +1087,24 @@ def main() -> int:
     parser.add_argument("--home", type=str, default=None, help="Override user home directory (for testing)")
     parser.add_argument("--quiet", action="store_true", help="Suppress stdout output on success")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON report")
+    parser.add_argument("--codex-rules", choices=["full", "compact"], help="Only change global Codex instructions")
+    parser.add_argument("--expected-digest", help="Current instructions digest from --dry-run")
     args = parser.parse_args()
 
     home = Path(args.home).resolve() if args.home else None
     host_list = [h.strip() for h in args.hosts.split(",") if h.strip()] if args.hosts else None
+
+    if args.codex_rules or args.expected_digest:
+        try:
+            if not args.codex_rules or host_list != ["codex"] or args.if_stale or args.uninstall or args.session_hooks:
+                raise ValueError("Rules-only mode requires --hosts codex and a rule selection")
+            result = codex_rules.select_rules(home or Path.home().resolve(), args.codex_rules,
+                                              args.expected_digest, args.dry_run or args.check)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(json.dumps({"error": str(exc)}))
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return int(args.check and result["changed"])
 
     if args.if_stale:
         res = auto_sync_global_hosts_if_stale(home_dir=home)

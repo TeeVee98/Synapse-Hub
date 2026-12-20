@@ -1119,3 +1119,114 @@ def test_setup_slice_plugin_inventory_boundary(tmp_path):
     skill = tmp_path / ".agents/skills/sample/SKILL.md"
     skill.write_bytes(b"example")
     assert sp._plugin_package_files(tmp_path) == {"skills/sample/SKILL.md": skill}
+
+
+def _skill_removal_fixture(tmp_path):
+    root = tmp_path / ".agents/skills"
+    folder = root / "owned"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_bytes(b"original")
+    (folder / "guide.md").write_bytes(b"guide")
+    baselines = {"owned/" + f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in folder.iterdir()}
+    manifest = {"skills": ["owned"], "baselines": baselines, "managed_by": "synapse-hub"}
+    (root / ".synapse-managed.json").write_text(json.dumps(manifest))
+    return folder
+
+
+def test_skill_removal_positive_preserves_edits_and_extra(tmp_path):
+    folder = _skill_removal_fixture(tmp_path)
+    (folder / "SKILL.md").write_bytes(b"edited")
+    (folder / "local").write_bytes(b"personal")
+    assert sp.uninstall_setup(str(tmp_path)) == 0
+    assert (folder / "SKILL.md").is_file()
+    assert (folder / "SKILL.md").read_bytes() == b"edited"
+    assert (folder / "local").read_bytes() == b"personal"
+    assert not (folder / "guide.md").exists()
+    assert sp.uninstall_setup(str(tmp_path)) == 0
+    assert "owned" in sp.install_codex_skills(str(tmp_path), "core").skipped_existing
+    assert (folder / "SKILL.md").read_bytes() == b"edited"
+
+
+def test_skill_removal_negative_bad_manifest_is_atomic(tmp_path):
+    folder = _skill_removal_fixture(tmp_path)
+    manifest = folder.parent / ".synapse-managed.json"
+    data = json.loads(manifest.read_text())
+    guide = tmp_path / "PROJECT_AI_GUIDE.md"
+    guide.write_bytes(b"important")
+    for key in ("../user", "other/file", "owned/../notes", "owned/a\\b", "owned//file", "owned/x:y"):
+        bad = dict(data["baselines"])
+        bad[key] = "0" * 64
+        manifest.write_text(json.dumps(dict(data, baselines=bad)))
+        assert sp.uninstall_setup(str(tmp_path)) != 0
+        assert guide.read_bytes() == b"important" and (folder / "guide.md").is_file()
+    manifest.write_text(json.dumps(data))
+    (folder / "link").symlink_to(guide)
+    assert sp.uninstall_setup(str(tmp_path)) != 0
+    assert guide.read_bytes() == b"important" and manifest.is_file()
+
+
+def test_skill_removal_boundary_legacy_and_empty(tmp_path):
+    folder = _skill_removal_fixture(tmp_path)
+    manifest = folder.parent / ".synapse-managed.json"
+    manifest.write_text(json.dumps({"skills": ["owned"]}))
+    assert sp.uninstall_setup(str(tmp_path)) == 0
+    assert (folder / "SKILL.md").is_file()
+    assert not manifest.exists()
+    assert hasattr(sp, "plan_skill_removal")
+    assert sp.plan_skill_removal(tmp_path).unchanged == ()
+
+
+def test_skill_removal_cli_dry_run_and_stale_plan(tmp_path):
+    import pytest
+    from dataclasses import FrozenInstanceError
+    folder = _skill_removal_fixture(tmp_path)
+    assert hasattr(sp, "plan_skill_removal")
+    plan = sp.plan_skill_removal(tmp_path)
+    assert plan.unchanged == ("owned/SKILL.md", "owned/guide.md")
+    assert plan.preserved == () and plan.conflicts == ()
+    assert sp.apply_skill_removal(tmp_path, plan, dry_run=True) == plan
+    assert (folder / "SKILL.md").is_file()
+    with pytest.raises(FrozenInstanceError):
+        plan.conflicts = ("changed",)
+    (folder / "guide.md").write_bytes(b"edit")
+    with pytest.raises(ValueError, match="changed"):
+        sp.apply_skill_removal(tmp_path, plan, dry_run=False)
+    assert (folder / "SKILL.md").is_file()
+    assert sp.plan_skill_removal(tmp_path).conflicts == ("owned/guide.md",)
+    assert sp.uninstall_setup(str(tmp_path), dry_run=True) == 0
+    assert (folder / "SKILL.md").is_file()
+
+
+def test_skill_removal_nested_packages_and_foreign_manifest(tmp_path):
+    import pytest
+    folder = _skill_removal_fixture(tmp_path)
+    manifest = folder.parent / ".synapse-managed.json"
+    data = json.loads(manifest.read_text())
+    manifest.write_text(json.dumps(dict(data, managed_by="external")))
+    with pytest.raises(ValueError, match="manifest"):
+        sp.plan_skill_removal(tmp_path)
+    nested = folder / "agents/openai.yaml"
+    nested.parent.mkdir()
+    nested.write_bytes(b"policy")
+    data["baselines"]["owned/agents/openai.yaml"] = hashlib.sha256(b"policy").hexdigest()
+    manifest.write_text(json.dumps(data))
+    assert sp.uninstall_setup(str(tmp_path)) == 0
+    assert not folder.exists() and not folder.parent.exists()
+    assert tmp_path.is_dir()
+
+
+def test_skill_removal_rejects_linked_ancestors(tmp_path):
+    import pytest
+    root = tmp_path / "original"
+    folder = _skill_removal_fixture(root)
+    alias = tmp_path / "alias"
+    alias.mkdir()
+    (alias / ".agents").symlink_to(root / ".agents", target_is_directory=True)
+    with pytest.raises(ValueError, match="Linked"):
+        sp.plan_skill_removal(alias)
+    manifest = folder.parent / ".synapse-managed.json"
+    moved = tmp_path / "copy"
+    manifest.rename(moved)
+    manifest.symlink_to(moved)
+    with pytest.raises(ValueError, match="Linked"):
+        sp.plan_skill_removal(root)

@@ -1636,37 +1636,99 @@ def _managed_skill_ids(manifest: Any) -> list[str]:
     return ids
 
 
-def _uninstall_assets(target_repo: str, dry_run: bool) -> int:
-    """Remove managed skills, state and generated configuration."""
-    reverted_items = 0
+@dataclass(frozen=True)
+class RemovalPlan:
+    """Paths relative to the managed skills directory, verified before removal."""
 
-    codex_skills_dir = os.path.join(target_repo, ".agents", "skills")
-    managed_manifest = os.path.join(codex_skills_dir, ".synapse-managed.json")
-    if os.path.isfile(managed_manifest):
-        try:
-            with open(managed_manifest, "r", encoding="utf-8") as mf:
-                managed_ids = _managed_skill_ids(json.load(mf))
-            skill_count = 0
-            for sid in managed_ids:
-                skill_dir = os.path.join(codex_skills_dir, sid)
-                if not os.path.isdir(skill_dir):
-                    continue
-                if not dry_run:
-                    shutil.rmtree(skill_dir)
-                skill_count += 1
-                reverted_items += 1
-            if dry_run:
-                print(f"  {CYAN}[DRY-RUN]{RESET} Would clean {skill_count} Synapse-managed Codex skills in {codex_skills_dir}")
-            else:
-                os.remove(managed_manifest)
-                if os.path.isdir(codex_skills_dir) and not os.listdir(codex_skills_dir):
-                    os.rmdir(codex_skills_dir)
-                agents_dir = os.path.join(target_repo, ".agents")
-                if os.path.isdir(agents_dir) and not os.listdir(agents_dir):
-                    os.rmdir(agents_dir)
-                print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-managed Codex skills in {codex_skills_dir}")
-        except (OSError, ValueError, TypeError) as err:
-            sys.stderr.write(f"Notice: Could not clean Synapse-managed Codex skills: {err}\n")
+    unchanged: tuple[str, ...] = ()
+    preserved: tuple[str, ...] = ()
+    conflicts: tuple[str, ...] = ()
+    manifest_digest: str = ""
+    folders: tuple[str, ...] = ()
+
+
+def _skill_inventory(dest: Path, names: list[str]) -> dict[str, str]:
+    files = {}
+    for name in names:
+        folder = dest / name
+        if folder.resolve() != folder or folder.is_symlink():
+            raise ValueError(f"Linked skill: {name}")
+        if folder.exists() and not folder.is_dir():
+            raise ValueError(f"Invalid skill directory: {name}")
+        for path in folder.rglob("*"):
+            if path.is_symlink() or path.resolve() != path:
+                raise ValueError(f"Linked asset: {path}")
+            if path.is_file():
+                files[path.relative_to(dest).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return files
+
+
+def plan_skill_removal(root: Path) -> RemovalPlan:
+    dest = root.resolve() / ".agents/skills"
+    manifest = dest / ".synapse-managed.json"
+    if dest.resolve() != dest or manifest.is_symlink():
+        raise ValueError("Linked skill root or manifest")
+    if not manifest.exists():
+        return RemovalPlan()
+    raw = manifest.read_bytes()
+    data = json.loads(raw)
+    names = _managed_skill_ids(data)
+    hashes = data.get("baselines", {})
+    if not isinstance(hashes, dict) or data.get("managed_by", "synapse-hub") != "synapse-hub":
+        raise ValueError("Invalid skill manifest")
+    for key, digest in hashes.items():
+        owner, _, tail = key.partition("/")
+        if owner not in names or not tail or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError(f"Invalid baseline: {key}")
+        _managed_skill_ids({"skills": tail.split("/")})
+    inventory = _skill_inventory(dest, names)
+    matching = {k for k, v in inventory.items() if hashes.get(k) == v}
+    edits = inventory.keys() - matching
+    return RemovalPlan(tuple(sorted(matching)), tuple(sorted(edits)), tuple(sorted(edits & hashes.keys())),
+                       hashlib.sha256(raw).hexdigest(), tuple(sorted(n for n in names if (dest / n).is_dir())))
+
+
+def apply_skill_removal(root: Path, plan: RemovalPlan, *, dry_run: bool) -> RemovalPlan:
+    if plan != plan_skill_removal(root):
+        raise ValueError("Skill ownership changed since preview")
+    if dry_run or not plan.manifest_digest:
+        return plan
+    dest = root.resolve() / ".agents/skills"
+    owned = _OwnedAssets(dest, ".synapse-managed.json")
+    folders = {dest / name for name in plan.folders}
+    for key in plan.unchanged:
+        owned.apply(key, None)
+        if owned.conflicts:
+            raise ValueError(f"Skill changed during removal: {key}")
+        folders.update(p for p in (dest / key).parents if dest in p.parents)
+    for path in sorted(folders, reverse=True):
+        if path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+    if hashlib.sha256(owned.manifest.read_bytes()).hexdigest() != plan.manifest_digest:
+        raise ValueError("Manifest changed during removal")
+    owned.manifest.unlink()
+    for path in (dest, dest.parent):
+        if not any(path.iterdir()):
+            path.rmdir()
+    return plan
+
+
+def _uninstall_assets(target_repo: str, dry_run: bool, plan: Optional[RemovalPlan] = None) -> int:
+    """Remove verified skill assets, state and generated configuration."""
+    root = Path(target_repo)
+    try:
+        plan = apply_skill_removal(root, plan or plan_skill_removal(root), dry_run=dry_run)
+    except (OSError, ValueError, RuntimeError) as err:
+        if plan is not None:
+            raise
+        sys.stderr.write(f"Notice: Could not clean Synapse-managed Codex skills: {err}\n")
+        return 0
+    reverted_items = len(plan.folders)
+    if plan.manifest_digest:
+        action = "Would clean" if dry_run else "Cleaned"
+        print(f"{action} {reverted_items} skill registrations, {len(plan.unchanged)} owned files")
+        for key in plan.preserved:
+            print(f"Preserving local skill file: {key}")
 
     for state_rel in ("PROJECT_STATE.md", "project_state.json"):
         state_path = os.path.join(target_repo, state_rel)
@@ -1706,6 +1768,13 @@ def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
 
     reverted_items = 0
 
+    try:
+        plan = plan_skill_removal(Path(target_repo))
+        reverted_items += _uninstall_assets(target_repo, dry_run, plan)
+    except (OSError, ValueError, RuntimeError) as err:
+        sys.stderr.write(f"Could not clean managed skills: {err}\n")
+        return 1
+
     # 1. Remove PROJECT_AI_GUIDE.md
     guide_file = os.path.join(target_repo, "PROJECT_AI_GUIDE.md")
     if os.path.exists(guide_file):
@@ -1729,7 +1798,6 @@ def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
         reverted_items += 1
 
     reverted_items += _uninstall_bridges(target_repo, dry_run)
-    reverted_items += _uninstall_assets(target_repo, dry_run)
 
     if dry_run:
         print(f"\n{CYAN}[DRY-RUN] Preview complete! {reverted_items} configuration item(s) would be reverted/cleaned.{RESET}\n")

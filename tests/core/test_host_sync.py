@@ -596,3 +596,125 @@ class TestHostSyncCliAndIntegration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _codex_removal_home(tmp_path):
+    hs = _load_host_sync()
+    codex = tmp_path / ".codex"
+    codex.mkdir()
+    (codex / "config.toml").write_bytes(b'[mcp_servers.local]\ncommand = "local"\n')
+    result = hs.sync_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0]
+    assert result.status == "synced"
+    return hs, codex, tmp_path / ".agents/skills/ship"
+
+
+def test_codex_removal_positive_preserve_local_changes(tmp_path):
+    hs, codex, folder = _codex_removal_home(tmp_path)
+    assert not hs._preview_codex_skills_drift(tmp_path)
+    (folder / "SKILL.md").write_text("personal")
+    (folder / "notes").write_text("important")
+    assert hs._preview_codex_skills_drift(tmp_path)
+    pending = hs.sync_global_hosts(home_dir=tmp_path, hosts=["codex"], dry_run=True).hosts[0]
+    assert pending.status == "error" and "ship/SKILL.md" in pending.conflicts
+    preview = hs._uninstall_codex(tmp_path, dry_run=True)
+    assert preview.status == "would_uninstall"
+    assert "ship/SKILL.md" in preview.conflicts
+    assert ".agents/skills/ship" not in preview.changed
+    assert (codex / "AGENTS.md").is_file()
+    applied = hs._uninstall_codex(tmp_path, dry_run=False)
+    assert applied.status == "uninstalled" and applied.changed == preview.changed
+    assert (folder / "SKILL.md").read_text() == "personal"
+    assert (folder / "notes").read_text() == "important"
+    assert not (codex / "AGENTS.md").exists()
+    assert set(hs.loads_toml((codex / "config.toml").read_text())["mcp_servers"]) == {"local"}
+    assert hs._uninstall_codex(tmp_path, dry_run=False).status == "skipped"
+
+
+def test_codex_removal_negative_preflight(tmp_path):
+    hs, codex, folder = _codex_removal_home(tmp_path)
+    md = codex / "AGENTS.md"
+    config = codex / "config.toml"
+    state = tmp_path / hs.STATE_FILENAME
+    original = md.read_bytes()
+    initial = config.read_bytes()
+    for invalid in (original * 2, original.replace(b"BRIDGE:END", b"broken"), original.replace(b"QA", b"personal")):
+        md.write_bytes(invalid)
+        assert hs.uninstall_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].status == "error"
+        assert state.exists() and md.read_bytes() == invalid and config.read_bytes() == initial
+        assert (folder / "SKILL.md").exists()
+    md.write_bytes(original)
+    config.write_text("[invalid")
+    assert hs.uninstall_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].status == "error"
+    assert md.read_bytes() == original and state.exists() and folder.exists()
+
+
+def test_codex_removal_boundary_no_files(tmp_path):
+    hs = _load_host_sync()
+    (tmp_path / ".codex").mkdir()
+    assert hs._uninstall_codex(tmp_path, dry_run=True).changed == ()
+    assert hs._uninstall_codex(tmp_path, dry_run=False).status == "skipped"
+
+
+def test_codex_removal_cli_missing_owned_file(tmp_path):
+    hs, codex, folder = _codex_removal_home(tmp_path)
+    (folder / "SKILL.md").unlink()
+    assert hs._preview_codex_skills_drift(tmp_path)
+    with patch.object(sys, "argv", ["host_sync.py", "--home", str(tmp_path), "--hosts", "codex", "--check", "--json"]):
+        assert hs.main() == 1
+    assert not (folder / "SKILL.md").exists()
+    assert hs.sync_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].status == "synced"
+    assert (folder / "SKILL.md").is_file()
+
+
+def test_codex_removal_requires_clean_preflight_and_complete_report(tmp_path):
+    hs = _load_host_sync()
+    folder = tmp_path / ".codex"
+    folder.mkdir()
+    config = folder / "config.toml"
+    config.write_text("[broken")
+    assert hs.sync_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].status == "error"
+    assert not (tmp_path / ".agents").exists()
+    config.write_text("model='user'")
+    assert hs.sync_global_hosts(home_dir=tmp_path, hosts=["codex"], dry_run=True).hosts[0].status == "would_sync"
+    assert config.read_text() == "model='user'" and not (tmp_path / ".agents").exists()
+    assert hs.sync_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].detected
+    preview = hs._uninstall_codex(tmp_path, dry_run=True)
+    assert preview.detected and ".agents/skills/.synapse-managed.json" in preview.changed
+    assert ".codex/config.toml" in preview.changed and "synapse-hub" in config.read_text()
+    assert (tmp_path / ".agents/skills/ship/SKILL.md").exists()
+
+
+def test_codex_removal_linked_host_rejected(tmp_path):
+    hs = _load_host_sync()
+    outside = tmp_path / "external"
+    outside.mkdir()
+    codex = tmp_path / ".codex"
+    codex.symlink_to(outside, target_is_directory=True)
+    assert hs.uninstall_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].status == "error"
+    codex.unlink()
+    codex.mkdir()
+    (codex / "AGENTS.md").symlink_to(outside / "absent")
+    assert hs.sync_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].status == "error"
+    assert not (tmp_path / ".agents").exists()
+
+
+def test_codex_removal_digest_ownership_inputs(tmp_path):
+    hs = _load_host_sync()
+    for key in (".agent/skills/ship/agents/openai.yaml", "skills/domain/tool/agents/openai.yaml",
+                "tools/core/sync_agent_rules.py"):
+        path = tmp_path / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        before = hs.compute_global_sync_digest(tmp_path)
+        path.write_bytes(b"policy")
+        assert hs.compute_global_sync_digest(tmp_path) != before
+
+
+def test_codex_removal_preserves_surrounding_bytes(tmp_path):
+    hs, codex, _folder = _codex_removal_home(tmp_path)
+    path = codex / "AGENTS.md"
+    prefix = b"\xef\xbb\xbf  My notes  \r\n\r\n"
+    suffix = b"\r\n  More notes  "
+    path.write_bytes(prefix + path.read_bytes().replace(b"\n", b"\r\n") + suffix)
+    assert hs._uninstall_codex(tmp_path, dry_run=True).detected
+    assert hs._uninstall_codex(tmp_path, dry_run=False).status == "uninstalled"
+    assert path.read_bytes() == prefix + suffix
