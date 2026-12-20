@@ -300,23 +300,14 @@ def _discover_report_failure(target_dir: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def diagnose_and_plan_heal(
-    target_dir: str = HUB_ROOT,
-    junit_xml_path: Optional[str] = None,
-    failure_info: Optional[Dict[str, Any]] = None,
-    live_url: Optional[str] = None,
-    aom_snapshot: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    """
-    Parses test failure, checks memory cache, updates project state watchpoints,
-    and returns a structured healing plan.
-    """
-    print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
-    print(f"{BOLD}{CYAN}           AUTONOMOUS CLOSED-LOOP TEST HEALING SENTINEL               {RESET}")
-    print(f"{BOLD}{CYAN}======================================================================{RESET}")
-    print(f"📁 Target Project  : {target_dir}")
-
-    # 1. Live AOM snapshot extraction
+def _resolve_failure_input(
+    target_dir: str,
+    junit_xml_path: Optional[str],
+    failure_info: Optional[Dict[str, Any]],
+    live_url: Optional[str],
+    aom_snapshot: Optional[Dict[str, Any]],
+) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], str, str, str, Any]:
+    """Resolves AOM snapshot, JUnit/report failure dict, and normalized failure metadata."""
     aom_data = aom_snapshot
     if not aom_data and live_url:
         print(f"  {CYAN}🌐 [PLAYWRIGHT CDP] Extracting live AOM snapshot from {live_url}...{RESET}")
@@ -324,7 +315,6 @@ def diagnose_and_plan_heal(
         if aom_data:
             print(f"  {GREEN}[AOM EXTRACTED] Live accessibility tree captured successfully.{RESET}")
 
-    # 1b. Pinpoint failure from JUnit XML or logs if not directly provided
     if not failure_info and junit_xml_path and os.path.exists(junit_xml_path):
         failures = getattr(pinpoint_failure, "parse_failures", None) or getattr(pinpoint_failure, "parse_junit_xml", None)
         if failures:
@@ -336,8 +326,7 @@ def diagnose_and_plan_heal(
         failure_info = _discover_report_failure(target_dir)
 
     if not failure_info:
-        print("  [INFO] Zero active JUnit XML failures detected on disk.")
-        return {"status": "NO_FAILURE_DETECTED"}
+        return None, aom_data, "", "", "UnknownFile", "?"
 
     err_sig = "UnknownError"
     for field in ("error_signature", "reason", "message", "error", "type"):
@@ -358,13 +347,99 @@ def diagnose_and_plan_heal(
             if line_num == "?":
                 line_num = parts[1]
 
+    return failure_info, aom_data, err_sig, test_name, failing_file, line_num
+
+
+def _populate_heal_recommendation(
+    plan: Dict[str, Any],
+    target_dir: str,
+    err_sig: str,
+    aom_data: Optional[Dict[str, Any]],
+    macro_cache_match: bool,
+    macro_repair: Optional[Dict[str, Any]],
+    cache_solution: Optional[Dict[str, Any]],
+    lessons: List[Dict[str, Any]],
+) -> None:
+    """Populates healing patch recommendation via MacroCache, cache hit, Tier 14, or heuristic locator."""
+    if macro_cache_match and macro_repair is not None:
+        print(
+            f"  {GREEN}[TIER 10 MACRO HIT] Zero-token repair ready "
+            f"({macro_repair.get('macro_id')}): {macro_repair.get('signature')}{RESET}"
+        )
+        plan["recommended_patch"] = (
+            f"Apply Tier 10 zero-token macro repair ({macro_repair.get('macro_id')}): "
+            f"{macro_repair.get('signature')}"
+        )
+        return
+
+    healer = auto_heal_reflexion.ClosedLoopHealer(max_trials=3)
+    verbal_reflection = healer.generate_reflection(err_sig, "", "")
+    plan["verbal_reflection"] = verbal_reflection
+
+    if lessons:
+        print(f"  {CYAN}🧠 [EPISODIC REFLEXION] Top Historical Lessons for Context:{RESET}")
+        for idx, les in enumerate(lessons, 1):
+            print(f"     {idx}. [{les['page_context']}]: {les['lesson_summary']}")
+    print(f"  {CYAN}💡 [REFLEXION DIAGNOSIS] {verbal_reflection}{RESET}")
+
+    if cache_solution:
+        score_val = cache_solution.get('score') or cache_solution.get('confidence', 1.0)
+        fix_val = cache_solution.get('solution') or cache_solution.get('code_patch') or cache_solution.get('recommended_fix', '')
+        print(f"  {GREEN}[MATCH] Found cached resolution (Score: {score_val:.2f}):{RESET}")
+        print(f"  💡 Prescribed Fix : {fix_val}")
+        plan["recommended_patch"] = fix_val
+        return
+
+    plan.update(_attach_counterfactual_guidance(target_dir, err_sig))
+    loc_candidate_m = re.search(r"locator\(['\"]([^'\"]+)['\"]\)|By\.[a-zA-Z]+\(['\"]([^'\"]+)['\"]\)", err_sig)
+    if loc_candidate_m:
+        broken_loc = loc_candidate_m.group(1) or loc_candidate_m.group(2)
+        heuristic_res = heuristic_locator_matcher.HeuristicLocatorMatcher.match(broken_loc, dom_snapshot=aom_data if isinstance(aom_data, list) else [])
+        plan["heuristic_match"] = heuristic_res
+        if heuristic_res.get("matched"):
+            print(f"  {GREEN}[HEURISTIC L{heuristic_res['layer']}] 0-Token match ({heuristic_res['confidence']*100:.1f}%): {heuristic_res['healed_locator']}{RESET}")
+            plan["recommended_patch"] = f"Update locator to: {heuristic_res['healed_locator']}"
+        else:
+            print("  [MISS] Heuristic confidence < 85%. Fallback to Live DOM exploration.")
+            plan["recommended_patch"] = "Inspect element using Playwright Live Explorer and apply resilient locator / smart wait."
+    else:
+        print("  [MISS] No direct cache match. AI Agent will inspect live DOM/AOM via Playwright.")
+        plan["recommended_patch"] = "Inspect element using Playwright Live Explorer and apply resilient locator / smart wait."
+
+
+def diagnose_and_plan_heal(
+    target_dir: str = HUB_ROOT,
+    junit_xml_path: Optional[str] = None,
+    failure_info: Optional[Dict[str, Any]] = None,
+    live_url: Optional[str] = None,
+    aom_snapshot: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Parses test failure, checks memory cache, updates project state watchpoints,
+    and returns a structured healing plan.
+    """
+    print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
+    print(f"{BOLD}{CYAN}           AUTONOMOUS CLOSED-LOOP TEST HEALING SENTINEL               {RESET}")
+    print(f"{BOLD}{CYAN}======================================================================{RESET}")
+    print(f"📁 Target Project  : {target_dir}")
+
+    failure_info, aom_data, err_sig, test_name, failing_file, line_num = _resolve_failure_input(
+        target_dir=target_dir,
+        junit_xml_path=junit_xml_path,
+        failure_info=failure_info,
+        live_url=live_url,
+        aom_snapshot=aom_snapshot,
+    )
+    if not failure_info:
+        print("  [INFO] Zero active JUnit XML failures detected on disk.")
+        return {"status": "NO_FAILURE_DETECTED"}
+
     print(f"  ❌ Failing Test   : {test_name}")
     print(f"  📍 Source Location: {failing_file}:{line_num}")
     print(f"  ⚠️ Error Signature: {err_sig[:120]}...\n")
 
     pruned_err_sig, pruned_chars_saved = _prune_error_signature(err_sig)
 
-    # 2. Check Tier 10 MacroCacheEngine before escalating to reflexion / LLM healing
     macro_repair = _attempt_zero_token_macro_repair(
         target_dir=target_dir,
         failure_info=failure_info,
@@ -375,14 +450,9 @@ def diagnose_and_plan_heal(
     )
     macro_cache_match = bool(macro_repair and macro_repair.get("repaired"))
 
-    # 2b. Query 0-token memory cache & 3-layer heuristic matcher
     print(f"{BOLD}[1/2] Checking 3-Layer Heuristic Matcher & Memory Cache...{RESET}")
     cache_solution = cache_resolver.query_solution(err_sig, threshold=0.35)
-
-    # 2c. Query Episodic Reflexion Memory (Top 2 historical lessons)
     lessons = cache_resolver.query_lessons(f"{test_name} {err_sig}", limit=2)
-
-    # 2d. Query Associative Graph Memory for prior resolved fixes
     associative_matches = _query_associative_matches(target_dir, err_sig, pruned_err_sig)
 
     plan = {
@@ -404,56 +474,20 @@ def diagnose_and_plan_heal(
         "aom_snapshot_captured": bool(aom_data),
         **_empty_counterfactual_guidance(),
     }
-
     if aom_data:
         plan["pruned_aom"] = auto_heal_reflexion.prune_aom_tree(aom_data, target_selector=err_sig)
 
-    if macro_cache_match and macro_repair is not None:
-        print(
-            f"  {GREEN}[TIER 10 MACRO HIT] Zero-token repair ready "
-            f"({macro_repair.get('macro_id')}): {macro_repair.get('signature')}{RESET}"
-        )
-        plan["recommended_patch"] = (
-            f"Apply Tier 10 zero-token macro repair ({macro_repair.get('macro_id')}): "
-            f"{macro_repair.get('signature')}"
-        )
-    else:
-        # Reflexion Verbal Diagnosis
-        healer = auto_heal_reflexion.ClosedLoopHealer(max_trials=3)
-        verbal_reflection = healer.generate_reflection(err_sig, "", "")
-        plan["verbal_reflection"] = verbal_reflection
+    _populate_heal_recommendation(
+        plan=plan,
+        target_dir=target_dir,
+        err_sig=err_sig,
+        aom_data=aom_data,
+        macro_cache_match=macro_cache_match,
+        macro_repair=macro_repair,
+        cache_solution=cache_solution,
+        lessons=lessons,
+    )
 
-        if lessons:
-            print(f"  {CYAN}🧠 [EPISODIC REFLEXION] Top Historical Lessons for Context:{RESET}")
-            for idx, les in enumerate(lessons, 1):
-                print(f"     {idx}. [{les['page_context']}]: {les['lesson_summary']}")
-        print(f"  {CYAN}💡 [REFLEXION DIAGNOSIS] {verbal_reflection}{RESET}")
-
-        if cache_solution:
-            score_val = cache_solution.get('score') or cache_solution.get('confidence', 1.0)
-            fix_val = cache_solution.get('solution') or cache_solution.get('code_patch') or cache_solution.get('recommended_fix', '')
-            print(f"  {GREEN}[MATCH] Found cached resolution (Score: {score_val:.2f}):{RESET}")
-            print(f"  💡 Prescribed Fix : {fix_val}")
-            plan["recommended_patch"] = fix_val
-        else:
-            plan.update(_attach_counterfactual_guidance(target_dir, err_sig))
-            # Check if error message contains broken locator pattern
-            loc_candidate_m = re.search(r"locator\(['\"]([^'\"]+)['\"]\)|By\.[a-zA-Z]+\(['\"]([^'\"]+)['\"]\)", err_sig)
-            if loc_candidate_m:
-                broken_loc = loc_candidate_m.group(1) or loc_candidate_m.group(2)
-                heuristic_res = heuristic_locator_matcher.HeuristicLocatorMatcher.match(broken_loc, dom_snapshot=aom_data if isinstance(aom_data, list) else [])
-                plan["heuristic_match"] = heuristic_res
-                if heuristic_res.get("matched"):
-                    print(f"  {GREEN}[HEURISTIC L{heuristic_res['layer']}] 0-Token match ({heuristic_res['confidence']*100:.1f}%): {heuristic_res['healed_locator']}{RESET}")
-                    plan["recommended_patch"] = f"Update locator to: {heuristic_res['healed_locator']}"
-                else:
-                    print("  [MISS] Heuristic confidence < 85%. Fallback to Live DOM exploration.")
-                    plan["recommended_patch"] = "Inspect element using Playwright Live Explorer and apply resilient locator / smart wait."
-            else:
-                print("  [MISS] No direct cache match. AI Agent will inspect live DOM/AOM via Playwright.")
-                plan["recommended_patch"] = "Inspect element using Playwright Live Explorer and apply resilient locator / smart wait."
-
-    # 3. Anchor watchpoint in PROJECT_STATE.md
     print(f"\n{BOLD}[2/2] Anchoring Watchpoint in PROJECT_STATE.md...{RESET}")
     try:
         project_state.update_state(

@@ -606,6 +606,44 @@ _NON_RETRYABLE_GATEWAY_ERRORS = frozenset(
 )
 
 
+def _build_escalation_chain(
+    request: StdlibGatewayRequestDTO,
+    escalation_model_id: Optional[str],
+    reg: ModelRegistry,
+) -> List[Any]:
+    """Builds a deduplicated 1- or 2-tier escalation chain from ModelRegistry."""
+    from tools.reasoning.logprob_branching_engine import (
+        EscalationTierDTO,
+        TestDrivenEscalationPolicy,
+    )
+
+    initial_spec = _resolve_model_spec(request.model_id, reg)
+    chain: List[Any] = [
+        EscalationTierDTO(
+            tier_name=initial_spec.capability_tier.value,
+            model_id=initial_spec.model_id,
+            input_per_m=float(initial_spec.input_per_m),
+            output_per_m=float(initial_spec.output_per_m),
+        )
+    ]
+    if escalation_model_id:
+        esc_spec = _resolve_model_spec(escalation_model_id, reg)
+        esc_tier = EscalationTierDTO(
+            tier_name=esc_spec.capability_tier.value,
+            model_id=esc_spec.model_id,
+            input_per_m=float(esc_spec.input_per_m),
+            output_per_m=float(esc_spec.output_per_m),
+        )
+    else:
+        resolved = TestDrivenEscalationPolicy.resolve_escalation_chain(
+            preferred_provider=initial_spec.provider.value
+        )
+        esc_tier = resolved[-1] if resolved else chain[0]
+    if esc_tier.model_id != chain[0].model_id:
+        chain.append(esc_tier)
+    return chain
+
+
 def execute_escalated_gateway_call(
     request: StdlibGatewayRequestDTO,
     verifier: Callable[[str], bool],
@@ -620,38 +658,10 @@ def execute_escalated_gateway_call(
     from tools.core.token_estimator import count_tokens
     from tools.reasoning.logprob_branching_engine import (
         EscalationDecisionDTO,
-        EscalationTierDTO,
         TestDrivenEscalationPolicy,
     )
 
-    reg = ModelRegistry()
-    initial_spec = _resolve_model_spec(request.model_id, reg)
-    chain: List[EscalationTierDTO] = [
-        EscalationTierDTO(
-            tier_name=initial_spec.capability_tier.value,
-            model_id=initial_spec.model_id,
-            input_per_m=float(initial_spec.input_per_m),
-            output_per_m=float(initial_spec.output_per_m),
-        )
-    ]
-
-    if escalation_model_id:
-        esc_spec = _resolve_model_spec(escalation_model_id, reg)
-        esc_tier = EscalationTierDTO(
-            tier_name=esc_spec.capability_tier.value,
-            model_id=esc_spec.model_id,
-            input_per_m=float(esc_spec.input_per_m),
-            output_per_m=float(esc_spec.output_per_m),
-        )
-    else:
-        resolved = TestDrivenEscalationPolicy.resolve_escalation_chain(
-            preferred_provider=initial_spec.provider.value
-        )
-        esc_tier = resolved[-1] if resolved else chain[0]
-
-    if esc_tier.model_id != chain[0].model_id:
-        chain.append(esc_tier)
-
+    chain = _build_escalation_chain(request, escalation_model_id, ModelRegistry())
     responses: List[StdlibGatewayResponseDTO] = []
     short_circuit_error: Optional[str] = None
 
@@ -663,19 +673,19 @@ def execute_escalated_gateway_call(
         if not resp.success and resp.error_code in _NON_RETRYABLE_GATEWAY_ERRORS:
             short_circuit_error = resp.error_code
         if resp.usage_record is not None:
-            in_tok = int(resp.usage_record.provider_reported_input_tokens)
-            out_tok = int(resp.usage_record.provider_reported_output_tokens)
-        else:
-            in_tok = count_tokens(f"{request.system_prefix}\n{request.user_prompt}") if resp.content else 0
-            out_tok = count_tokens(resp.content) if resp.content else 0
+            return (
+                resp.content,
+                int(resp.usage_record.provider_reported_input_tokens),
+                int(resp.usage_record.provider_reported_output_tokens),
+            )
+        in_tok = count_tokens(f"{request.system_prefix}\n{request.user_prompt}") if resp.content else 0
+        out_tok = count_tokens(resp.content) if resp.content else 0
         return resp.content, in_tok, out_tok
 
     def _guarded_verifier(output_text: str) -> bool:
         if short_circuit_error is not None:
             return True
-        if not responses[-1].success:
-            return False
-        return bool(verifier(output_text))
+        return bool(verifier(output_text)) if responses[-1].success else False
 
     decision = TestDrivenEscalationPolicy.execute_with_escalation(
         invoker=_invoker,
@@ -684,7 +694,6 @@ def execute_escalated_gateway_call(
         max_escalations=len(chain) - 1,
     )
     final_resp = responses[-1]
-
     if short_circuit_error is not None:
         return (
             final_resp,
@@ -700,7 +709,6 @@ def execute_escalated_gateway_call(
                 reason=short_circuit_error,
             ),
         )
-
     if final_resp.success and "test_driven_escalation" not in final_resp.applied_optimizations:
         final_resp = replace(
             final_resp,

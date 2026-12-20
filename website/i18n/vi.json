@@ -290,7 +290,9 @@
     "ADR-0071-three-phase-workspace-and-layout-consolidation": "ADR-0071: Chuẩn hóa vệ sinh workspace 3 giai đoạn, cô lập .synapse/runtime và hợp nhất bố cục",
     "ADR-0072-continuous-qa-knowledge-freshness-pipeline": "ADR-0072: Đường ống cập nhật độ tươi tri thức QA toàn cầu liên tục",
     "ADR-0073-macos-ci-reliability": "ADR-0073 | Phân biệt lỗi cấp máy macOS và độ trễ kiểm thử",
-    "ADR-0074-maintainability-evidence": "ADR-0074 | Đo độ dễ bảo trì theo cách có thể lặp lại"
+    "ADR-0074-maintainability-evidence": "ADR-0074 | Đo độ dễ bảo trì theo cách có thể lặp lại",
+    "ADR-0075-gate-11-empirical-bpe-verification-and-tier-honesty": "ADR-0075 | Kiểm chứng BPE thực nghiệm cho Gate 11, thăng hạng Tier 9 và minh bạch số token tiết kiệm",
+    "ADR-0076-productionizing-tiers-8-13-14-for-real-token-savings": "ADR-0076 | Đưa các tầng 8, 13 và 14 vào luồng chạy thật để tiết kiệm token và chi phí"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",
