@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.12.0] - 2026-12-21
+
+### Added
+- Compare two Hub versions on the same labeled QA cases with `python -m tools.report.ai_upgrade`. Reports identify missed defects, recovered findings and false alarms.
+- Replay paired provider receipts to compare observed token counts, cost estimates and latency. The optional release gate rejects incomplete evidence and regressions.
+- Save missed defects as reusable scenarios in local QA memory and flag lost coverage in subsequent comparisons.
+
+### Changed
+- Skill recommendations can use checked outcomes from at least three distinct sessions per skill and task domain. Explicit requests retain priority.
+- Bilingual routing uses term postings and character masks to avoid scoring unrelated documents.
+
 ## [5.11.1] - 2026-12-21
 
 ### Changed
