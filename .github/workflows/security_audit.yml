@@ -1,17 +1,24 @@
-name: Enterprise Security & Supply Chain Audit
+name: Security / Audit
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+  workflow_call:
+    inputs:
+      verified_lock_sha:
+        description: Commit checked by the caller's lockfile audit
+        type: string
+        required: true
+    secrets:
+      TELEGRAM_BOT_TOKEN:
+        required: false
+      TELEGRAM_CHAT_ID:
+        required: false
   schedule:
     # Run every Monday at 02:00 UTC
     - cron: '0 2 * * 1'
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: security-audit-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -36,10 +43,12 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.lock"
 
+      - name: Audit the lockfile for standalone or unverified runs
+        if: inputs.verified_lock_sha != github.sha
+        run: python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
+
       - name: Install dependencies & security auditors (Hermetic Lockfile)
-        run: |
-          python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
-          pip install --require-hashes -r requirements.lock
+        run: python -m pip install --require-hashes -r requirements.lock
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -94,4 +103,4 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Security & Supply Chain Audit" --failed-jobs "security-audit" --summary "Phát hiện lỗi bảo mật hoặc vi phạm kiểm định chuỗi cung ứng / SBOM."
+          python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Security / Audit" --failed-jobs "security-audit" --summary "Phát hiện lỗi bảo mật hoặc vi phạm kiểm định chuỗi cung ứng / SBOM."

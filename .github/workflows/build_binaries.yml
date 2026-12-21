@@ -1,4 +1,4 @@
-name: Build Standalone Binaries (Cross-Platform)
+name: Release / Binaries
 
 on:
   # Tag releases (v*) invoke this workflow via workflow_call from release.yml after verification passes.

@@ -67,10 +67,13 @@ def test_boundaries_match_workflow_definitions(jobs):
         return yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf8"))
 
     release = load("release.yml")
-    workflow = load("release_recovery.yml")
-    assert workflow[True]["workflow_run"]["workflows"] == [release["name"]]
-    assert workflow["jobs"]["recover"]["permissions"] == {"contents": "read", "actions": "write"}
-    assert workflow["jobs"]["recover"]["steps"][0]["with"]["ref"] == "${{ github.sha }}"
+    workflow = load("ci_auto_heal.yml")
+    assert release["name"] in workflow[True]["workflow_run"]["workflows"]
+    assert workflow["jobs"]["recover-release"]["concurrency"] == {
+        "group": "release-recovery-${{ github.event.workflow_run.id }}", "cancel-in-progress": False
+    }
+    assert workflow["jobs"]["recover-release"]["permissions"] == {"contents": "read", "actions": "write"}
+    assert workflow["jobs"]["recover-release"]["steps"][0]["with"]["ref"] == "${{ github.sha }}"
     definitions = {job["name"]: job for job in release["jobs"].values()}
     docker = load("docker.yml")["jobs"]["build-and-push"]
     definitions[definitions.pop("Build & Push Docker Image (GHCR)")["name"] + " / " + docker["name"]] = docker

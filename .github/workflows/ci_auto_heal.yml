@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-name: CI/CD Failure Auto-Heal & PR Sentinel
+name: CI / Failure Recovery
 
 on:
   workflow_run:
-    workflows: ["Enterprise Automated Quality Gates & Multi-Tier Test CI/CD"]
+    workflows: ["CI / Quality Gates", "Release / Publish"]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -38,6 +38,8 @@ jobs:
     if: >
       github.event_name == 'workflow_dispatch' ||
       (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.path == '.github/workflows/ci_quality_gates.yml' &&
         github.event.workflow_run.conclusion == 'failure' &&
         github.event.workflow_run.display_title != 'NPM benchmark only' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -374,6 +376,7 @@ jobs:
       checks: read
     if: >-
       github.event_name == 'workflow_run' &&
+      github.event.workflow_run.path == '.github/workflows/ci_quality_gates.yml' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.event == 'push' &&
@@ -450,3 +453,33 @@ jobs:
             .event == "push" and .head_branch == "main" and .run_attempt == 1 and
             .status == "completed" and .conclusion == "failure"'
           gh api --method POST "$api/actions/jobs/$JOB_ID/rerun"
+
+  recover-release:
+    name: Retry one failed release setup
+    concurrency:
+      group: release-recovery-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v') &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion == 'failure'
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/release_recovery.py
+          sparse-checkout-cone-mode: false
+      - name: Check tag and retry one eligible setup failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/release_recovery.py

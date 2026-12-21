@@ -2,13 +2,18 @@
 # SPDX-License-Identifier: MIT
 from pathlib import Path
 import re
+import yaml
 from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import json
 
 
 def workflow():
-    return Path(".github/workflows/lint_corpus.yml").read_text()
+    body = Path(".github/workflows/weekly_qa_radar.yml").read_text(encoding="utf-8")
+    data = yaml.load(body, Loader=yaml.BaseLoader)
+    assert data["permissions"] == {"contents": "read"}
+    assert data["jobs"]["replay"].get("permissions", data["permissions"]) == {"contents": "read"}
+    return body
 
 
 def test_positive_readonly_scheduled():
@@ -44,4 +49,8 @@ def test_cli_paired_and_pinned():
 
 
 def test_scheduled_jobs_wait_for_reviewed_inputs():
-    assert "if: github.event_name == 'workflow_dispatch' || vars.LINT_CORPUS_READY == 'true'" in workflow()
+    guard = yaml.load(workflow(), Loader=yaml.BaseLoader)["jobs"]["replay"]["if"]
+    assert guard == (
+        "(github.event_name == 'schedule' && github.event.schedule == '17 4 * * 1' && vars.LINT_CORPUS_READY == 'true') || "
+        "(github.event_name == 'workflow_dispatch' && inputs.task == 'lint-corpus')"
+    )

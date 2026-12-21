@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 # SPDX-License-Identifier: MIT
 
-name: Enterprise Automated Quality Gates & Multi-Tier Test CI/CD
+name: CI / Quality Gates
 
 run-name: >-
   ${{ ((github.event_name == 'pull_request' && github.base_ref != 'main') ||
@@ -758,7 +758,7 @@ jobs:
           NEEDS_RESULTS_JSON: ${{ toJSON(needs) }}
         run: |
           FAILED_JOBS=$(python -c 'import json, os; d = json.loads(os.environ.get("NEEDS_RESULTS_JSON", "{}")); print(",".join(sorted(k for k, v in d.items() if isinstance(v, dict) and v.get("result") == "failure")))')
-          python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Quality Gates CI" --failed-jobs "$FAILED_JOBS"
+          python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "CI / Quality Gates" --failed-jobs "$FAILED_JOBS"
 
   npm-footprint-and-latency:
     needs: scope

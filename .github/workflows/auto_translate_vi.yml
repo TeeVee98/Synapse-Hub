@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-name: Auto-Translate Vietnamese Docs (Multi-Provider Failover)
+name: Docs / Vietnamese Translation
 
 on:
   push:
@@ -167,7 +167,7 @@ jobs:
               "### Updated Files",
               *[f"- `{p}`" for p in updated],
               "",
-              "Merging this PR automatically triggers `Build & Deploy Docs Website (GitHub Pages)`.",
+              "Merging this PR automatically triggers `Docs / Deploy`.",
           ]
           (tmp / "bundle" / "pr_body.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY

@@ -2,19 +2,20 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-name: Weekly Global QA Knowledge Radar, AI Editorial Council & Upgrade Digest
+name: QA / Scheduled Reviews
 
 on:
   schedule:
     # Runs every Monday at 02:00 UTC (09:00 AM VN)
     - cron: '0 2 * * 1'
     - cron: '0 4 1 * *'
+    - cron: '17 4 * * 1'
   workflow_dispatch:
     inputs:
       task:
         description: 'Select the task to run'
         type: choice
-        options: [radar, canary]
+        options: [radar, canary, lint-corpus]
         default: radar
         required: true
       dry_run:
@@ -32,7 +33,7 @@ on:
         default: level_a
 
 concurrency:
-  group: qa-knowledge-${{ inputs.task || (github.event.schedule == '0 4 1 * *' && 'canary' || 'radar') }}-${{ github.ref }}
+  group: qa-knowledge-${{ inputs.task || (github.event.schedule == '17 4 * * 1' && 'lint-corpus') || (github.event.schedule == '0 4 1 * *' && 'canary' || 'radar') }}-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -259,7 +260,7 @@ jobs:
           SKIPPED: ${{ needs.scan-and-verify.outputs.skipped_noise_count }}
         run: |
           if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
-            python tools/hub/telegram_bot.py --ci-notify --ci-status "$JOB_STATUS" --notify-policy failures-only --workflow "Weekly QA Editorial Council" --has-changes --silent --summary "AI QA Council [$BATCH_VERDICT]: $ACCEPTED upgrades verified ($SKIPPED noisy updates auto-skipped)."
+            python tools/hub/telegram_bot.py --ci-notify --ci-status "$JOB_STATUS" --notify-policy failures-only --workflow "QA / Scheduled Reviews" --has-changes --silent --summary "AI QA Council [$BATCH_VERDICT]: $ACCEPTED upgrades verified ($SKIPPED noisy updates auto-skipped)."
           else
             echo "Telegram secrets not configured; skipping notification."
           fi
@@ -347,3 +348,79 @@ jobs:
           name: monthly-skill-canary-report
           path: ${{ runner.temp }}/canary
           retention-days: 14
+
+  replay:
+    name: Replay reviewed lint samples
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '17 4 * * 1' && vars.LINT_CORPUS_READY == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'lint-corpus')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify frozen sources and materialize regular files only
+        id: inputs
+        run: |
+          mkdir -p reports
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess, tarfile
+          from benchmarks.lint_corpus import reviewed_projects
+          base = pathlib.Path("benchmarks/lint_corpus")
+          manifest = json.loads((base / "manifest.json").read_bytes())
+          projects = manifest["projects"]
+          if len(projects) != 15:
+              pathlib.Path("reports/status.json").write_text('{"verdict":"invalid","error":"Missing reviewed corpus"}')
+              raise SystemExit("Missing reviewed corpus")
+          prior = manifest["baseline_revision"]
+          if not re.fullmatch("[0-9a-f]{40}", prior):
+              raise ValueError("Bad baseline revision")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("prior=" + prior, file=out)
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "corpus"
+          for project in projects:
+              name, rev = project["id"], project["revision"]
+              if not re.fullmatch(r"[\w-]+/[\w-][\w.-]*", name) or not re.fullmatch("[0-9a-f]{40}", rev):
+                  raise ValueError("Invalid project")
+              blob = root / (name.replace("/", "_") + ".tar.gz")
+              blob.parent.mkdir(parents=True, exist_ok=True)
+              subprocess.run(["curl", "--fail", "--max-time", "120", "--retry", "3",
+                              "--max-filesize", "536870912", "--output", str(blob),
+                              f"https://codeload.github.com/{name}/tar.gz/{rev}"], check=True)
+              if hashlib.sha256(blob.read_bytes()).hexdigest() != project["archive_sha256"]:
+                  raise ValueError("Archive sha256 mismatch")
+              total = 0
+              with tarfile.open(blob, "r|gz") as archive:
+                  for member in archive:
+                      key = member.name.partition("/")[2]
+                      if key not in project["inventory"]:
+                          continue
+                      target = root / name / key
+                      total += member.size
+                      if not member.isfile() or not target.resolve().is_relative_to((root/name).resolve()) or total > 1024**3:
+                          raise ValueError("Invalid archive entry")
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      with target.open("xb") as output:
+                          output.write(archive.extractfile(member).read())
+          labels = [json.loads(line) for line in (base / "labels.jsonl").read_bytes().splitlines()]
+          for project, files in reviewed_projects(manifest, labels, root):
+              print(project["id"], len(files))
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.inputs.outputs.prior }}
+          path: prior
+          persist-credentials: false
+      - name: Compare independently reviewed samples
+        run: |
+          args=(--manifest benchmarks/lint_corpus/manifest.json --labels benchmarks/lint_corpus/labels.jsonl --corpus-root "$RUNNER_TEMP/corpus" --json)
+          python3 benchmarks/real_world_fpr_runner.py "${args[@]}" --cli-root prior --out reports/prior.json > /dev/null || test "$?" = 1
+          python3 benchmarks/real_world_fpr_runner.py "${args[@]}" --baseline-report reports/prior.json --out reports/candidate.json > /dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: lint-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/*.json
+          retention-days: 14
+          if-no-files-found: error
