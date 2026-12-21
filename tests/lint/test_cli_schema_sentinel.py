@@ -514,6 +514,22 @@ def extra_main():
     assert code == 1 and "missing_main" in report["drifts"][0]["error"]
 
 
+def test_ai_upgrade_cli_schema_parity():
+    """Keep the upgrade report discoverable with both positional inputs and the release gate."""
+    from pathlib import Path
+
+    full, compact = [
+        json.loads((Path(ROOT_DIR) / "tools" / name).read_text(encoding="utf-8"))["tools"]["ai_upgrade"]
+        for name in ("tools_schema.json", "tools_schema.min.json")
+    ]
+    assert full["path"] == "tools/report/ai_upgrade.py"
+    assert compact["cmd"] == full["command"] == "python3 -m tools.report.ai_upgrade"
+    assert [key for key, arg in full["args"].items() if arg["required"]] == ["baseline", "candidate"]
+    assert [key for key, arg in compact["args"].items() if arg.get("req")] == ["baseline", "candidate"]
+    assert set(compact["args"]) == set(full["args"])
+    assert compact["args"]["--gate"] == {"type": "boolean"}
+
+
 def test_solo_rag_cli_schema_parity():
     """Only the host supplies these optional inputs. Preserve repetition in the compact schema."""
     from pathlib import Path

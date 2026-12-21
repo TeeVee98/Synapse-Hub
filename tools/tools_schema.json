@@ -105,6 +105,48 @@
         "python3 tools/core/verify_all.py --mode hub"
       ]
     },
+    "ai_upgrade": {
+      "path": "tools/report/ai_upgrade.py",
+      "command": "python3 -m tools.report.ai_upgrade",
+      "summary": "Compare labeled QA runs across Hub versions and replay provider receipts",
+      "args": {
+        "baseline": {
+          "type": "string",
+          "required": true,
+          "help": "Baseline QA snapshot JSON"
+        },
+        "candidate": {
+          "type": "string",
+          "required": true,
+          "help": "Candidate QA snapshot JSON"
+        },
+        "--baseline-receipts": {
+          "type": "string",
+          "required": false,
+          "help": "Directory of provider receipts for the baseline"
+        },
+        "--candidate-receipts": {
+          "type": "string",
+          "required": false,
+          "help": "Directory of provider receipts for the candidate"
+        },
+        "--memory-db": {
+          "type": "string",
+          "required": false,
+          "help": "Persist and replay missed scenarios in local QA memory"
+        },
+        "--gate": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Exit 1 for missing evidence or a regression"
+        }
+      },
+      "examples": [
+        "python3 -m tools.report.ai_upgrade baseline.json candidate.json",
+        "python3 -m tools.report.ai_upgrade baseline.json candidate.json --baseline-receipts runs/old --candidate-receipts runs/new --gate"
+      ]
+    },
     "eval_runner": {
       "path": "tools/hub/eval_runner.py",
       "command": "python3 tools/hub/eval_runner.py",
