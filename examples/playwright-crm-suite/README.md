@@ -34,7 +34,17 @@ npx @teevee98/synapse-hub verify
 ```
 
 ### 3. Run Headless Playwright Tests
+
+The default offline mode runs local contracts and intercepted browser fixtures. It ignores
+ambient staging URLs and saved authentication. Mock mode uses the same isolated fixtures.
+Tests tagged `@live` require an explicitly authorized, disposable staging CRM. Tests
+tagged `@dual` exercise both environments. The focus-trap fixture runs offline only.
 ```bash
-npm install
+npm ci
 npx playwright test
 ```
+
+For the staging matrix set `SYNAPSE_WEB_MODE=staging`, `BASE_URL` (CRM origin),
+`CRM_USER` and `CRM_PASS` through the runner environment. If set, `CRM_BASE_URL`
+must match `BASE_URL`. The release job checks JUnit evidence from each browser.
+An offline run cannot certify a release. Screen-reader review remains a separate human check.

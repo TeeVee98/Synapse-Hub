@@ -3,14 +3,26 @@
 
 import { defineConfig, devices } from '@playwright/test';
 
-const webMode = (process.env.SYNAPSE_WEB_MODE || 'offline').toLowerCase();
-const stagingBaseUrl = (process.env.BASE_URL || '').trim();
-if (webMode === 'staging' && !stagingBaseUrl) {
+const webMode = (process.env.SYNAPSE_WEB_MODE || 'offline').trim().toLowerCase();
+if (!['offline', 'mock', 'staging'].includes(webMode)) {
+  throw new Error('Unsupported SYNAPSE_WEB_MODE');
+}
+const live = webMode === 'staging';
+const stagingBaseUrl = (process.env.BASE_URL || '').trim().replace(/\/+$/, '');
+if (live && !/^https?:\/\/[^\s/?#@]+$/i.test(stagingBaseUrl)) {
   throw new Error('SYNAPSE_WEB_MODE=staging requires an explicit BASE_URL staging target');
+}
+if (live && process.env.CRM_BASE_URL && process.env.CRM_BASE_URL.trim().replace(/\/+$/, '') !== stagingBaseUrl) {
+  throw new Error('CRM_BASE_URL and BASE_URL must match');
+}
+if (process.env.SYNAPSE_RC === '1' && (!live || !process.env.CRM_USER?.trim() || !process.env.CRM_PASS)) {
+  throw new Error('Release validation requires staging and explicit CRM credentials');
 }
 
 export default defineConfig({
   testDir: './tests',
+  grep: live ? /@live|@dual/ : undefined,
+  grepInvert: live ? undefined : /@live/,
   fullyParallel: false, // Run sequentially to prevent race conditions on shared demo CRM
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
@@ -25,8 +37,10 @@ export default defineConfig({
     ['junit', { outputFile: 'reports/junit.xml' }]
   ],
   use: {
-    baseURL: process.env.BASE_URL || 'https://crm.anhtester.com',
-    storageState: process.env.SYNAPSE_AUTH_STATE || undefined,
+    baseURL: live ? stagingBaseUrl : 'http://127.0.0.1',
+    storageState: live ? process.env.SYNAPSE_AUTH_STATE || undefined : undefined,
+    // Local fixture servers and page.route fulfillments must never fall back to public hosts.
+    proxy: live ? undefined : { server: 'http://127.0.0.1:1', bypass: '127.0.0.1,localhost' },
     actionTimeout: 20000,
     navigationTimeout: 30000,
     trace: 'on-first-retry',

@@ -173,8 +173,16 @@ def build_mobile_session_record(
 def create_mobile_driver():
     """Creates a live Appium driver in strict/staging modes or StatefulMockAppiumDriver offline."""
     mobile_mode = (os.environ.get("SYNAPSE_MOBILE_MODE") or "").strip().lower()
+    if mobile_mode not in ("", "offline", "mock", "staging", "emulator", "device"):
+        raise ValueError("Unsupported SYNAPSE_MOBILE_MODE")
     strict = os.environ.get("SYNAPSE_MOBILE_STRICT", "0") == "1" or mobile_mode in ("staging", "emulator", "device")
     appium_url = (os.environ.get("APPIUM_SERVER_URL") or "").strip()
+    if os.environ.get("SYNAPSE_RC") == "1" and mobile_mode != "device":
+        raise ValueError("Release validation requires device mode")
+    if mobile_mode in ("offline", "mock"):
+        if strict:
+            raise ValueError("Strict mobile mode conflicts with offline fixtures")
+        return StatefulMockAppiumDriver()
 
     if strict and not appium_url:
         raise ValueError(f"APPIUM_SERVER_URL is required when strict/staging mobile mode is active ({mobile_mode or 'strict'})")
@@ -189,17 +197,26 @@ def create_mobile_driver():
             options.set_capability("appActivity", ".MainActivity")
             return webdriver.Remote(appium_url, options=options)
         except Exception as exc:
-            if strict:
-                raise RuntimeError(f"Appium strict connection failed ({appium_url}): {exc}") from exc
+            raise RuntimeError("Appium connection failed for the requested live session") from exc
 
     return StatefulMockAppiumDriver()
 
 
 @pytest.fixture(scope="function")
-def mobile_driver():
+def mobile_driver(record_testsuite_property):
     """Initializes mobile driver session with automated teardown."""
     driver = create_mobile_driver()
-    yield driver
+    try:
+        if os.environ.get("SYNAPSE_MOBILE_MODE") == "device":
+            session = getattr(driver, "session_id", None)
+            if isinstance(driver, StatefulMockAppiumDriver) or not session or session.startswith("mock_"):
+                raise RuntimeError("Missing live Appium session")
+            if os.environ.get("SYNAPSE_RC") == "1":
+                from tools.report.rc_evidence import binding
 
-    if hasattr(driver, "quit"):
+                record_testsuite_property("rc_device", binding(
+                    "mobile-som-suite", "device", os.environ["APPIUM_SERVER_URL"]
+                ))
+        yield driver
+    finally:
         driver.quit()

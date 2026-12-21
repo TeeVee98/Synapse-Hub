@@ -17,6 +17,7 @@ import hashlib
 import json
 import math
 import argparse
+from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
@@ -206,7 +207,7 @@ def validate_candidate_manifest(
             )
             if binding.status != "success":
                 issues.append(f"Producer '{req_job}' did not succeed (status='{binding.status}')")
-            if is_rc_lane and binding.mode in ("", "offline"):
+            if is_rc_lane and binding.mode != ("device" if req_job == "mobile-som-suite" else "staging"):
                 issues.append(f"Offline or undeclared result substituted for live release candidate in '{req_job}'")
             if expected_build_id and binding.build_id and binding.build_id != expected_build_id:
                 issues.append(f"Producer '{req_job}' build mismatch: expected '{expected_build_id}', got '{binding.build_id}'")
@@ -404,6 +405,28 @@ def _static_result(data: Dict[str, Any], verify: bool) -> Tuple[bool, str]:
     return counts[0] == 0, f"Critical Defects: {counts[0]}"
 
 
+def _check_downloaded_candidate(
+    path: Path, build: Optional[str], run: Optional[str], environment: Optional[str]
+) -> Tuple[bool, str]:
+    """Keep legacy local summaries readable while enforcing bound evidence in CI."""
+    from tools.report.rc_evidence import verify_bundle
+
+    try:
+        data = json.loads(path.read_bytes())
+        valid, issues = validate_candidate_manifest(
+            data, expected_build_id=build, expected_run_id=run, expected_environment=environment
+        )
+        if not valid:
+            return False, "; ".join(issues)
+        attempt = os.environ.get("SYNAPSE_RC_ATTEMPT") or data.get("run_attempt")
+        if attempt or (build and run) or "run_attempt" in data:
+            if not verify_bundle(path.parent.parent, data, attempt):
+                return False, "RC artifacts missing, changed or from another attempt"
+        return True, f"Build `{data.get('build_id')}` verified"
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False, "Build manifest unreadable"
+
+
 def generate_markdown_summary(
     artifacts_dir: str = "artifacts",
     candidate_build: Optional[str] = None,
@@ -531,24 +554,10 @@ def generate_markdown_summary(
     build_note = "Not bound"
     manifest_paths = glob.glob(os.path.join(artifacts_dir, "**/candidate_manifest.json"), recursive=True)
     if target_build or target_run or target_env:
-        if manifest_paths and os.path.exists(manifest_paths[0]):
-            try:
-                with open(manifest_paths[0], "r", encoding="utf-8") as mf:
-                    mdata = json.load(mf)
-                build_ok, manifest_issues = validate_candidate_manifest(
-                    mdata,
-                    expected_build_id=target_build,
-                    expected_run_id=target_run,
-                    expected_environment=target_env,
-                )
-                build_note = (
-                    f"Build `{mdata.get('build_id')}` verified"
-                    if build_ok
-                    else "; ".join(manifest_issues)
-                )
-            except Exception:
-                build_ok = False
-                build_note = "Build manifest unreadable"
+        if len(manifest_paths) == 1:
+            build_ok, build_note = _check_downloaded_candidate(
+                Path(manifest_paths[0]), target_build, target_run, target_env
+            )
         else:
             build_ok = False
             build_note = f"Missing candidate_manifest.json for build `{target_build}`"

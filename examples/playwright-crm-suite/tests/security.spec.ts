@@ -8,9 +8,9 @@ import { BasePage } from '../pages/BasePage';
 
 const CRM_ADMIN_USER = process.env.CRM_USER || 'admin@example.com';
 const CRM_ADMIN_PASS = process.env.CRM_PASS || '';
-const BASE_URL = process.env.CRM_BASE_URL || 'https://crm.anhtester.com';
+const BASE_URL = (process.env.BASE_URL || '').trim().replace(/\/+$/, '');
 
-test.describe('CRM Security, Concurrency & DAST Probes Suite — Phase 3 Specifications', () => {
+test.describe('CRM Security, Concurrency & DAST Probes Suite — Phase 3 Specifications', { tag: '@live' }, () => {
   let loginPage: LoginPage;
   let customerPage: CustomerPage;
 

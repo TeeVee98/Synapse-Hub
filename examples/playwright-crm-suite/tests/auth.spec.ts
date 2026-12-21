@@ -7,7 +7,7 @@ import { LoginPage } from '../pages/LoginPage';
 const CRM_ADMIN_USER = process.env.CRM_USER || 'admin@example.com';
 const CRM_ADMIN_PASS = process.env.CRM_PASS || '';
 
-test.describe('CRM Authentication Suite — Phase 2 Clean POM Specifications', () => {
+test.describe('CRM Authentication Suite — Phase 2 Clean POM Specifications', { tag: '@live' }, () => {
   let loginPage: LoginPage;
 
   test.beforeEach(async ({ page }) => {
@@ -161,7 +161,7 @@ test.describe('CRM Authentication Suite — Phase 2 Clean POM Specifications', (
   });
 
   test('TC-LOGIN-20 (CRM_LOGIN_TC_020): Validation - Blank email on Forgot Password form triggers HTML5 validation', async () => {
-    test.fail(true, 'AUT Defect: Forgot Password email input lacks HTML5 required attribute in live DOM');
+    test.fail(process.env.SYNAPSE_RC !== '1', 'AUT Defect: Forgot Password email input lacks HTML5 required attribute in live DOM');
     await loginPage.clickForgotPassword();
     await loginPage.btnForgotConfirm.click();
     const validationMsg = await loginPage.txtForgotEmail.evaluate((el: HTMLInputElement) => el.validationMessage);

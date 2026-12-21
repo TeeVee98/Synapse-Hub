@@ -24,6 +24,20 @@ from tests.aut_api.api_client_helper import (
 logger = logging.getLogger(__name__)
 
 
+@pytest.fixture(autouse=True)
+def record_live_requests(request, record_testsuite_property):
+    """Bind only clients that actually executed requests through staging transport."""
+    yield
+    if os.environ.get("SYNAPSE_RC") == "1":
+        from tools.report.rc_evidence import binding
+
+        for client in request.node.funcargs.values():
+            if isinstance(client, (BookApiClient, UserApiClient)) and client.executed_requests:
+                if client.offline_mode or client.transport_mode != "staging":
+                    raise RuntimeError("Offline API result in live run")
+                record_testsuite_property("rc_api", binding("api-suite", client.transport_mode, client.base_url))
+
+
 def scoped_token_cache_path(base_url: str, target_alias: Optional[str] = None) -> str:
     """Returns a target-scoped session token cache path so staging tokens never leak across targets."""
     cache_dir = os.environ.get("SYNAPSE_TOKEN_CACHE_DIR") or os.path.dirname(__file__)

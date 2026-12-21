@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import * as fs from 'fs';
+import { createHash } from 'node:crypto';
 import * as http from 'http';
 import * as path from 'path';
 import { test, expect, Page } from '@playwright/test';
@@ -116,10 +117,10 @@ test.describe('CRM Accessibility Pilot — Keyboard, Announcements & Dialog Focu
   let server: http.Server | null = null;
   let localBaseUrl = '';
 
-  test.beforeAll(async () => {
-    const useLive = (process.env.SYNAPSE_WEB_MODE || 'offline').toLowerCase() === 'staging' && !!process.env.BASE_URL;
+  const useLive = process.env.SYNAPSE_WEB_MODE?.trim().toLowerCase() === 'staging';
+  test.beforeAll(async ({}, testInfo) => {
     if (useLive) {
-      localBaseUrl = (process.env.BASE_URL || '').replace(/\/$/, '');
+      localBaseUrl = testInfo.project.use.baseURL!;
       return;
     }
     server = http.createServer((req, res) => {
@@ -142,12 +143,23 @@ test.describe('CRM Accessibility Pilot — Keyboard, Announcements & Dialog Focu
     }
   });
 
+  test.afterEach(async ({ page }, testInfo) => {
+    if (useLive && process.env.SYNAPSE_RC === '1') {
+      expect(new URL(page.url()).origin).toBe(new URL(localBaseUrl).origin);
+      const source = [process.env.GITHUB_SHA, process.env.GITHUB_RUN_ID, process.env.GITHUB_RUN_ATTEMPT,
+        'e2e-crm-suite', 'staging', localBaseUrl].join('|');
+      testInfo.annotations.push({
+        type: 'rc_' + testInfo.project.name, description: createHash('sha256').update(source).digest('hex'),
+      });
+    }
+  });
+
   test.afterAll(async ({}, testInfo) => {
     if (server) {
       await new Promise<void>((resolve) => server!.close(() => resolve()));
       server = null;
     }
-    const receiptPath = path.resolve(__dirname, '../reports/a11y_receipt.json');
+    const receiptPath = path.resolve(__dirname, '../reports', testInfo.project.name, 'a11y_receipt.json');
     fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
     const reviewer = process.env.SYNAPSE_A11Y_REVIEWER || null;
     const readerVersion = process.env.SYNAPSE_READER_VERSION || null;
@@ -164,7 +176,7 @@ test.describe('CRM Accessibility Pilot — Keyboard, Announcements & Dialog Focu
     fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2), 'utf-8');
   });
 
-  test('A11Y-01: Keyboard-only sign-in and validation error live-region announcement via LoginPage POM', async ({ page }) => {
+  test('A11Y-01: Keyboard-only sign-in and validation error live-region announcement via LoginPage POM', { tag: '@dual' }, async ({ page }) => {
     const loginPage = new LoginPage(page);
     await loginPage.navigate(`${localBaseUrl}/admin/authentication`);
     await loginPage.disableFormValidation();
@@ -187,10 +199,10 @@ test.describe('CRM Accessibility Pilot — Keyboard, Announcements & Dialog Focu
 
     // Positive keyboard-only sign-in completion
     await loginPage.txtEmail.focus();
-    await page.keyboard.type('qa_pilot@synapse.test');
+    await page.keyboard.type(useLive ? process.env.CRM_USER! : 'qa_pilot@synapse.test');
     await page.keyboard.press('Tab');
     await expect(loginPage.txtPassword).toBeFocused();
-    await page.keyboard.type('StrongPass!2026');
+    await page.keyboard.type(useLive ? process.env.CRM_PASS! : 'fixture-only');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await expect(loginPage.btnSubmit).toBeFocused();
@@ -200,7 +212,13 @@ test.describe('CRM Accessibility Pilot — Keyboard, Announcements & Dialog Focu
     await expect(loginPage.profileDropdown).toBeVisible();
   });
 
-  test('A11Y-02: Customer contact dialog keyboard open, focus entry, Escape close & focus restore via CustomerPage POM', async ({ page }) => {
+  test('A11Y-02: Customer contact dialog keyboard open, focus entry, Escape close & focus restore via CustomerPage POM', { tag: '@dual' }, async ({ page }) => {
+    if (useLive) {
+      const login = new LoginPage(page);
+      await login.navigate();
+      await login.login(process.env.CRM_USER!, process.env.CRM_PASS!);
+      await expect(page).toHaveURL(/\/admin\/$/);
+    }
     const customerPage = new CustomerPage(page);
     await customerPage.navigate(`${localBaseUrl}/admin/clients`);
 

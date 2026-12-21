@@ -304,7 +304,7 @@ jobs:
   # STAGE 3: Web UI CRM E2E & DAST Security Suite (Sprint 2 & 3)
   # ==========================================================================
   e2e-crm-suite:
-    name: "Web E2E: 74 Playwright TCs (CRM Auth, Customers & DAST) (Shard ${{ matrix.shard }})"
+    name: "Offline Playwright contracts (Shard ${{ matrix.shard }})"
     needs: [scope]
     if: github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
@@ -322,7 +322,7 @@ jobs:
           - shard: "2/4 (Firefox)"
             browser: firefox
             test_args: "--project=firefox"
-          - shard: "3/4 (WebKit Auth, Security & A11y)"
+          - shard: "3/4 (WebKit Auth fixtures & A11y)"
             browser: webkit
             test_args: "--project=webkit tests/accessibility.spec.ts tests/auth.spec.ts tests/customer-app.spec.ts tests/dashboard.accessibility.spec.ts tests/security.spec.ts"
           - shard: "4/4 (WebKit Customers)"
@@ -350,8 +350,6 @@ jobs:
         env:
           HOME: /root
           SYNAPSE_WEB_MODE: offline
-          CRM_USER: ${{ secrets.CRM_USER || 'admin@example.com' }}
-          CRM_PASS: ${{ secrets.CRM_PASS || '123456' }}
         run: npx playwright test ${{ matrix.test_args }}
 
       - name: Upload Playwright Test Reports
@@ -441,6 +439,8 @@ jobs:
           fi
 
       - name: Run 18 Mobile Screen Object Model Tests
+        env:
+          SYNAPSE_MOBILE_MODE: offline
         run: |
           mkdir -p reports
           pytest examples/mobile-crm-suite/tests -v --junitxml=reports/mobile_junit.xml
@@ -543,11 +543,8 @@ jobs:
 
       - name: Install Python Test Dependencies (RC Lane)
         run: |
-          if command -v uv >/dev/null 2>&1; then
-            uv pip install --system requests pydantic pytest
-          else
-            pip install requests pydantic pytest
-          fi
+          python -m pip install requests pydantic pytest Appium-Python-Client==6.7.12
+          docker pull grafana/k6@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
 
       - name: Install Playwright Browsers (Chromium, Firefox, WebKit)
         working-directory: examples/playwright-crm-suite
@@ -557,6 +554,10 @@ jobs:
 
       - name: Execute Live Staging RC Suites & Capture Artifacts
         env:
+          SYNAPSE_RC: "1"
+          SYNAPSE_API_MODE: staging
+          SYNAPSE_MOBILE_MODE: device
+          BASE_URL: ${{ vars.STAGING_CRM_URL || secrets.STAGING_CRM_URL }}
           BOOK_API_BASE_URL: ${{ vars.STAGING_API_URL || secrets.STAGING_API_URL }}
           CRM_BASE_URL: ${{ vars.STAGING_CRM_URL || secrets.STAGING_CRM_URL }}
           APPIUM_SERVER_URL: ${{ vars.STAGING_APPIUM_URL || secrets.STAGING_APPIUM_URL }}
@@ -569,13 +570,18 @@ jobs:
         run: |
           mkdir -p reports reports/perf
           API_RC=0
-          pytest tests/aut_api -v --junitxml=reports/rc_api_junit.xml || API_RC=$?
+          python -m pytest tests/aut_api -v --runxfail --junitxml=reports/rc_api_junit.xml || API_RC=$?
           E2E_RC=0
-          (cd examples/playwright-crm-suite && npx playwright test accessibility.spec.ts --project=chromium) || E2E_RC=$?
+          (cd examples/playwright-crm-suite && npx playwright test) || E2E_RC=$?
           MOB_RC=0
-          pytest examples/mobile-crm-suite/tests -v --junitxml=reports/rc_mobile_junit.xml || MOB_RC=$?
+          python -m pytest examples/mobile-crm-suite/tests -v --junitxml=reports/rc_mobile_junit.xml || MOB_RC=$?
           PERF_RC=0
-          python3 tools/perf/benchmark_perf_runner.py || PERF_RC=$?
+          # Grafana k6 2.4.0. Only pass the target and run identity into the container.
+          BASE_URL="${K6_TARGET_URL%/}" docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD/examples/perf-backend-suite/k6:/work/k6:ro" -v "$PWD/reports:/work/reports" -w /work \
+            -e BASE_URL -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
+            grafana/k6@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 \
+            run --no-usage-report k6/rc_k6_smoke_test.js || PERF_RC=$?
           {
             echo "RC_API_EXIT=$API_RC"
             echo "RC_E2E_EXIT=$E2E_RC"
@@ -595,31 +601,25 @@ jobs:
           source reports/rc_exit_codes.env
           set +a
           PYTHONPATH=. python3 - <<'PY'
-          import hashlib, json, os, sys
+          import json, os, sys
+          from pathlib import Path
           from tools.report.ci_summary_generator import validate_candidate_manifest
-
-          def sha256_file(path: str) -> str:
-              if not os.path.isfile(path) or os.path.getsize(path) == 0:
-                  return ""
-              hasher = hashlib.sha256()
-              with open(path, "rb") as fh:
-                  for chunk in iter(lambda: fh.read(65536), b""):
-                      hasher.update(chunk)
-              return hasher.hexdigest()
+          from tools.report.rc_evidence import binding, verified_digest
 
           build_id = os.environ["GITHUB_SHA"]
           run_id = os.environ["GITHUB_RUN_ID"]
           rc_env = os.environ.get("RC_ENV", "staging")
           producer_specs = (
               ("api-suite", "staging", os.environ["BOOK_API_BASE_URL"], int(os.environ.get("RC_API_EXIT", "1")), "reports/rc_api_junit.xml"),
-              ("e2e-crm-suite", "staging", os.environ["CRM_BASE_URL"], int(os.environ.get("RC_E2E_EXIT", "1")), "examples/playwright-crm-suite/reports/a11y_receipt.json"),
+              ("e2e-crm-suite", "staging", os.environ["CRM_BASE_URL"], int(os.environ.get("RC_E2E_EXIT", "1")), "examples/playwright-crm-suite/reports/junit.xml"),
               ("mobile-som-suite", "device", os.environ["APPIUM_SERVER_URL"], int(os.environ.get("RC_MOBILE_EXIT", "1")), "reports/rc_mobile_junit.xml"),
-              ("perf-sla-sentinel", "staging", os.environ["K6_TARGET_URL"], int(os.environ.get("RC_PERF_EXIT", "1")), "reports/perf/perf_results.jtl"),
+              ("perf-sla-sentinel", "staging", os.environ["K6_TARGET_URL"], int(os.environ.get("RC_PERF_EXIT", "1")), "reports/rc_k6.json"),
           )
           producers = {}
           missing_digests = []
           for name, mode, url, rc, art_path in producer_specs:
-              digest = sha256_file(art_path)
+              source = binding(name, mode, url)
+              digest = verified_digest(name, Path(art_path), source)
               if not digest:
                   missing_digests.append(f"{name}:{art_path}")
               producers[name] = {
@@ -627,13 +627,14 @@ jobs:
                   "mode": mode,
                   "build_id": build_id,
                   "run_id": run_id,
-                  "target_url": url,
+                  "source_binding": source,
                   "artifact_path": art_path,
                   "artifact_sha256": digest,
               }
           manifest = {
               "build_id": build_id,
               "run_id": run_id,
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
               "job": "rc-evidence-lane",
               "environment": rc_env,
               "lane": "release-candidate",
@@ -662,8 +663,9 @@ jobs:
             reports/candidate_manifest.json
             reports/rc_api_junit.xml
             reports/rc_mobile_junit.xml
-            reports/perf/perf_results.jtl
-            examples/playwright-crm-suite/reports/a11y_receipt.json
+            reports/rc_k6.json
+            examples/playwright-crm-suite/reports/junit.xml
+            examples/playwright-crm-suite/reports/*/a11y_receipt.json
           retention-days: 14
 
   # ==========================================================================
@@ -721,6 +723,7 @@ jobs:
         env:
           SYNAPSE_CANDIDATE_BUILD: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_candidate == true) && github.sha || '' }}
           SYNAPSE_RUN_ID: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_candidate == true) && github.run_id || '' }}
+          SYNAPSE_RC_ATTEMPT: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_candidate == true) && github.run_attempt || '' }}
           SYNAPSE_RELEASE_ENV: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_candidate == true) && inputs.release_env || '' }}
         run: python tools/report/ci_summary_generator.py --platform-result "${{ needs.workflow-release-acceptance.result }}" --artifacts-dir artifacts/ --expected-shards playwright-e2e-report-0,playwright-e2e-report-1,playwright-e2e-report-2,playwright-e2e-report-3 --output "$GITHUB_STEP_SUMMARY"
 

@@ -9,7 +9,7 @@ import { BasePage } from '../pages/BasePage';
 const CRM_ADMIN_USER = process.env.CRM_USER || 'admin@example.com';
 const CRM_ADMIN_PASS = process.env.CRM_PASS || '';
 
-test.describe('CRM Customers Suite — Phase 2 Clean POM Specifications', () => {
+test.describe('CRM Customers Suite — Phase 2 Clean POM Specifications', { tag: '@live' }, () => {
   let loginPage: LoginPage;
   let customerPage: CustomerPage;
   let cachedAuthCookies: Awaited<ReturnType<BrowserContext['storageState']>>['cookies'] = [];
