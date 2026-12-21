@@ -8,7 +8,7 @@ policies:
   shell: read-only
   filesystem: read-only
 baseline_version: "Ruff / AST Impact & Clean Code Ratchet (2026)"
-last_verified: "2026-12-16"
+last_verified: "2026-12-21"
 freshness_ttl_days: 120
 upstream_refs:
   - "https://docs.astral.sh/ruff/"
@@ -172,3 +172,9 @@ Adapted from **ponytail-review** (https://github.com/DietrichGebert/ponytail) â€
 - **Deliverables:** Senior code review assessment report with line-specific recommendations.
 - **Next Subagent:** quality-gatekeeper
 - **Output Format:** Severity-ranked code review findings (`Critical`/`High`/`Medium`) with line-anchored remediation diffs.
+
+### Upstream Knowledge Upgrade (ruff-linter-releases @ 0.17.8)
+- **Verified Date:** `2026-12-21`
+- **Source Citation:** [ruff-linter-releases 0.17.8](https://github.com/astral-sh/ruff/releases/tag/0.17.8)
+- **Editorial Rationale:** Additive advisory update with verified upstream citation.
+- **Guidance:** ## Release Notes Released on 2026-12-17. ### Preview features - Update categories of 224 rules ([#31689](https://github.com/astral-sh/ruff/pull/31689), [#31690](https://github.com/astral-sh/ruff/pull/31690), [#31694](https://github.com/astral-sh/ruff/pull/31694), [#31695](https://github.com/astral-sh/ruff/pull/31695), [#31697](https://github.com/astral-sh/ruff/pull/31697), [#31698](https://github.com/astral-sh/ruff/pull/31698), [#31700](https://github.com/astral-sh/ruff/pull/31700), [#31701](...

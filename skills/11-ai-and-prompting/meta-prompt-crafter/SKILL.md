@@ -8,7 +8,7 @@ policies:
   shell: none
   filesystem: read-only
 baseline_version: "ISTQB CT-GenAI / OWASP LLM Top 10:2025 / DSPy MIPROv2"
-last_verified: "2026-12-16"
+last_verified: "2026-12-21"
 freshness_ttl_days: 60
 upstream_refs:
   - "https://dspy.ai/"
@@ -180,3 +180,9 @@ python3 tools/ai/cove_verifier.py --draft-file prompts/draft_prompt.md --json
 - **Deliverables:** Production-ready prompt templates, few-shot demonstration sets, and prompt evaluation scorecard.
 - **Next Subagent:** orchestrator
 - **Output Format:** Prompt, target response schema, paired fixtures, and separate format and verdict results when measured.
+
+### Upstream Knowledge Upgrade (dspy-mipro-releases @ 3.5.1)
+- **Verified Date:** `2026-12-21`
+- **Source Citation:** [dspy-mipro-releases 3.5.1](https://github.com/stanfordnlp/dspy/releases/tag/3.5.1)
+- **Editorial Rationale:** Concise additive QA guidance aligned with existing skill scope and progressive disclosure ceiling.
+- **Guidance:** # DSPy 3.5.1 DSPy 3.5.1 removes `orjson` as a direct dependency and raises the managed Deno runtime minimum to 2.9.9 for an upstream V8 security fix. It also repairs an upgrade-time disk-cache miss introduced by the JSON switch and includes interpreter, adapter, and optimizer fixes. ```bash pip install --upgrade "dspy==3.5.1" ``` ## Highlights ### Fewer required dependencies, compatible cache keys — @isaacbmiller DSPy now uses Python's standard-library JSON rather than requiring `orjson` ([#1...

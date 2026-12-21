@@ -28,7 +28,7 @@
       "skillPath": "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
       "installedAt": "2026-11-29T12:48:51Z",
       "updatedAt": "2026-11-29T12:48:51Z",
-      "skillFolderHash": "30452fe4a35f1d6a5942b348e5cd9a661628771a3b4a305c7cd0e9ce205d614e"
+      "skillFolderHash": "8a328ca60c74ab161243b6fa8ac45119aa420d97befad61c4d4088af8f1d254c"
     },
     "api-network-mocking-interception": {
       "source": "TeeVee98/Synapse-Hub",
@@ -236,7 +236,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/11-ai-and-prompting/meta-prompt-crafter/SKILL.md",
       "skillPath": "skills/11-ai-and-prompting/meta-prompt-crafter/SKILL.md",
-      "skillFolderHash": "cb67b4fab6f7a415b232c6e5e5dbddf620c30b175121d7e26fea48272cc591ef",
+      "skillFolderHash": "81cbebd238a633efd90e1a92e6109135e8de96947df968ec008d7c2c43f37b64",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -245,7 +245,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md",
       "skillPath": "skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md",
-      "skillFolderHash": "43631282d3b77d5fae7f63991c184eaa5e2e0a0848dbc1facda9a88d1b2c5b0f",
+      "skillFolderHash": "e0ae3047f5e32e6a465f59194cea94a39fc1bc36b62278255d09393dfb3634a1",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -299,7 +299,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/11-ai-and-prompting/qa-aci-interface/SKILL.md",
       "skillPath": "skills/11-ai-and-prompting/qa-aci-interface/SKILL.md",
-      "skillFolderHash": "a70883740decd1ae19c543443074383dfbe9acb8336792c3b3c998adb1f89569",
+      "skillFolderHash": "9c379e43f22d0ad97f320e476ad185cccf530078097b19e41dea01db41a0ffce",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -353,7 +353,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/08-code-quality/senior-code-review/SKILL.md",
       "skillPath": "skills/08-code-quality/senior-code-review/SKILL.md",
-      "skillFolderHash": "9af545d6cf2a5c1bd495390a6dcc25e95d933c60f4a5178d53961ba557518d6d",
+      "skillFolderHash": "a9bf99052aba74ead1eb3ef5c27d9f929d752ac7b8811a441168050f0da36fca",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -398,7 +398,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/11-ai-and-prompting/token-and-context-optimizer/SKILL.md",
       "skillPath": "skills/11-ai-and-prompting/token-and-context-optimizer/SKILL.md",
-      "skillFolderHash": "665e6239c267dbd8edaf93394a6dcee1abe26da564f107ae64e4ebad7475d24c",
+      "skillFolderHash": "95d661b59400ccf8de02206931135632e69c071a1d332569ed0a2c087844df3f",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },

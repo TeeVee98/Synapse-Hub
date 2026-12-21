@@ -1,226 +1,226 @@
 {
   "schema_version": "1.0.0",
-  "last_scanned_at": "2026-12-16T15:38:34.941954+00:00",
+  "last_scanned_at": "2026-12-21T08:29:58.102142+00:00",
   "sources_checked": 31,
-  "deltas_count": 0,
+  "deltas_count": 9,
   "stale_skills_count": 0,
   "sources": {
     "appium-releases": {
       "latest_ref": "@appium/base-driver@11.0.3",
       "release_url": "https://github.com/appium/appium/releases/tag/%40appium/base-driver%4011.0.3",
       "published_at": "2026-12-09T10:53:41Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"c5d41da40fd0d5a95c047fec36d1a2a94f1ad4f6779da34db4b3681c0011e415\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "axe-core-releases": {
       "latest_ref": "v4.14.1",
       "release_url": "https://github.com/dequelabs/axe-core/releases/tag/v4.14.1",
       "published_at": "2026-11-16T11:52:32Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"fc8b38449f697abd32e1d3bddf20718333d9d7e714f3398988cc9cd901b42d1a\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "cucumber-gherkin-releases": {
-      "latest_ref": "v43.1.1",
-      "release_url": "https://github.com/cucumber/gherkin/releases/tag/v43.1.1",
-      "published_at": "2026-12-14T00:57:44Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "latest_ref": "v43.1.2",
+      "release_url": "https://github.com/cucumber/gherkin/releases/tag/v43.1.2",
+      "published_at": "2026-12-19T18:09:58Z",
+      "etag": "\"106e483b3d3bf3b8b6fc9811a19194eaa7fb5a0c7df6e4edc16c34c11cf862cb\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "cypress-releases": {
       "latest_ref": "v16.6.0",
       "release_url": "https://github.com/cypress-io/cypress/releases/tag/v16.6.0",
       "published_at": "2026-12-15T17:25:22Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"5143e75413460428a36e0cf181f5d5a1003266b4f3af1f5a0a9e4ea44d2d4024\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "dspy-mipro-releases": {
-      "latest_ref": "3.5.0",
-      "release_url": "https://github.com/stanfordnlp/dspy/releases/tag/3.5.0",
-      "published_at": "2026-11-10T16:25:47Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "latest_ref": "3.5.1",
+      "release_url": "https://github.com/stanfordnlp/dspy/releases/tag/3.5.1",
+      "published_at": "2026-12-18T22:02:53Z",
+      "etag": "\"62e9c7a98bdd8b86c1ba458bbbb9ad8f9cd223657c373c442378043ad2c9b7a7\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "github-actions-runner-releases": {
       "latest_ref": "v2.339.1",
       "release_url": "https://github.com/actions/runner/releases/tag/v2.339.1",
       "published_at": "2026-12-16T14:41:58Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"2ce3beb05ca4dd32edba05a6987eeeac0090e716e648b003aab4006c2fed5549\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "google-testing-blog": {
       "latest_ref": "sha256:8f6ebf80f74058cb",
       "release_url": "https://testing.googleblog.com/",
       "published_at": "",
       "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "grafana-k6-releases": {
       "latest_ref": "v2.4.0",
       "release_url": "https://github.com/grafana/k6/releases/tag/v2.4.0",
       "published_at": "2026-11-12T13:27:33Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"a8fe76cd99e5d36c0f91e543fe2bca3561c609f1ba47c45a59b457023a2a72ed\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "graphql-spec-releases": {
       "latest_ref": "September2026",
       "release_url": "https://github.com/graphql/graphql-spec/releases/tag/September2026",
       "published_at": "2026-11-12T19:39:39Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"f66aff8f0fd3b0818aaee48cadd7c73a3c9003cd30697339d2133c822faaafa7\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "iso-25010-quality-model": {
-      "latest_ref": "sha256:842ec2d0b5c7ec33",
+      "latest_ref": "sha256:2dd86a62ff824120",
       "release_url": "https://iso25000.com/index.php/en/iso-25000-standards/iso-25010",
       "published_at": "",
       "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "iso-29119-testing-standard": {
       "latest_ref": "sha256:23409bb2aac7ac69",
       "release_url": "https://softwaretestingstandard.org/",
       "published_at": "",
       "etag": null,
-      "last_checked_at": "2026-12-16T15:30:50.141428+00:00"
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "istqb-syllabi-and-glossary": {
       "latest_ref": "sha256:7cf2c779a25c8ef2",
       "release_url": "https://www.istqb.org/certifications/",
       "published_at": "",
       "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "maestro-releases": {
       "latest_ref": "cli-2.14.0",
       "release_url": "https://github.com/mobile-dev-inc/Maestro/releases/tag/cli-2.14.0",
       "published_at": "2026-12-14T09:05:56Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"93c2024f9645b03b830d889654baef8560698cfe13988cdb48d8d14af85bb619\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "ministry-of-testing-hub": {
-      "latest_ref": "sha256:243d9806891e11b8",
+      "latest_ref": "sha256:08859c5f9e1fca26",
       "release_url": "https://www.ministryoftesting.com/articles",
       "published_at": "",
       "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "modelcontextprotocol-spec-releases": {
       "latest_ref": "2026-07-28",
       "release_url": "https://github.com/modelcontextprotocol/modelcontextprotocol/releases/tag/2026-07-28",
       "published_at": "2026-07-28T16:47:49Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"8ff8d7b43f0c30702a1bb59448f5d6e34adc8b9c8a9c26ef752c04f4eb94f6bf\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "nngroup-usability-heuristics": {
-      "latest_ref": "/articles/top-guides-2026/?1797012000",
-      "release_url": "https://www.nngroup.com/articles/top-guides-2026/?utm_source=rss&utm_medium=feed&utm_campaign=rss-syndication",
-      "published_at": "Fri, 11 Dec 2026 18:00:00 +0000",
+      "latest_ref": "/articles/top-articles-2026/?1797616800",
+      "release_url": "https://www.nngroup.com/articles/top-articles-2026/?utm_source=rss&utm_medium=feed&utm_campaign=rss-syndication",
+      "published_at": "Fri, 18 Dec 2026 18:00:00 +0000",
       "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "openapi-spec-releases": {
       "latest_ref": "3.2.1",
       "release_url": "https://github.com/OAI/OpenAPI-Specification/releases/tag/3.2.1",
       "published_at": "2026-09-10T17:18:00Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"d63181d45fb37e2f692349b9da443038be9742e161e78a0d280ef093cc8bde2f\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "owasp-asvs-verification-checklist": {
       "latest_ref": "latest",
       "release_url": "https://github.com/OWASP/ASVS/releases/tag/latest",
       "published_at": "2026-12-08T10:49:39Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"5d9318382e91ccbaaf837e52e65148d8ea51739548ca403b8288f4a3cf9941a0\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "owasp-genai-llm-top10": {
       "latest_ref": "2024",
       "release_url": "https://github.com/OWASP/www-project-top-10-for-large-language-model-applications/releases/tag/2024",
       "published_at": "2024-11-18T00:35:51Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"d2f9121987252df4c70d4c1a085dd2fad054dfbb69fc17b1c765085db6c04aa9\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "owasp-mastg-manual-mobile-guide": {
       "latest_ref": "v2.0.0",
       "release_url": "https://github.com/OWASP/mastg/releases/tag/v2.0.0",
       "published_at": "2026-06-30T07:08:28Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"209d07d82a868bcb2a8e1ca2cede9bc8f30927ad172fc6281927a3cae09d0c0c\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "owasp-top10-updates": {
       "latest_ref": "tag:github.com,2008:Grit::Commit/3a31f35346c3f4e90f350395124382fa53af2afe",
       "release_url": "https://github.com/OWASP/Top10/commit/3a31f35346c3f4e90f350395124382fa53af2afe",
       "published_at": "2026-09-24T14:09:13Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"d67b82bbcaeb767398ad5eae5c718193\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "owasp-wstg-manual-web-guide": {
       "latest_ref": "v4.2",
       "release_url": "https://github.com/OWASP/wstg/releases/tag/v4.2",
       "published_at": "2020-12-03T15:23:44Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"7c709dc486b919fd3cffce061d76c69bc40aea16a6b1924abcfdc6517154dfc1\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "pact-specification-releases": {
       "latest_ref": "tag:github.com,2008:Grit::Commit/bdad43b24be1de1da9d2155500fb9ba4b08d44b9",
       "release_url": "https://github.com/pact-foundation/pact-specification/commit/bdad43b24be1de1da9d2155500fb9ba4b08d44b9",
       "published_at": "2024-04-11T23:19:51Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"0b61729ca03814690129bdd55c85b8c4\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "playwright-releases": {
-      "latest_ref": "v1.66.0",
-      "release_url": "https://github.com/microsoft/playwright/releases/tag/v1.66.0",
-      "published_at": "2026-12-10T20:33:27Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "latest_ref": "v1.66.1",
+      "release_url": "https://github.com/microsoft/playwright/releases/tag/v1.66.1",
+      "published_at": "2026-12-18T00:10:29Z",
+      "etag": "\"7b98ca7d6737bec084ee07a4c17d26456d00396011659a5dc24f13c6cc0b1fe9\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "pytest-releases": {
       "latest_ref": "9.2.0",
       "release_url": "https://github.com/pytest-dev/pytest/releases/tag/9.2.0",
       "published_at": "2026-10-27T21:30:44Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"dfd39c43f49259bc949221eca849b7eef40038af646f0a0fc929c981606d7260\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "rapid-software-testing-blog": {
       "latest_ref": "https://www.satisfice.com/?p=488216",
       "release_url": "https://www.satisfice.com/blog/archives/488216",
       "published_at": "Thu, 01 Oct 2026 09:10:19 +0000",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"66d002752e3d161305d03466396a39dd\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "ruff-linter-releases": {
-      "latest_ref": "0.17.7",
-      "release_url": "https://github.com/astral-sh/ruff/releases/tag/0.17.7",
-      "published_at": "2026-12-10T16:25:04Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "latest_ref": "0.17.8",
+      "release_url": "https://github.com/astral-sh/ruff/releases/tag/0.17.8",
+      "published_at": "2026-12-17T17:08:56Z",
+      "etag": "\"8c5454f209ed6014ec1f3fb6383382c38e480b843351bd97d067c7475ca8b63b\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "unicode-cldr-releases": {
       "latest_ref": "release-49",
       "release_url": "https://github.com/unicode-org/cldr/releases/tag/release-49",
       "published_at": "2026-10-21T22:13:30Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "\"8727d007477da22becd6321b823378737348ce8be04f953258afb8fd8a493956\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "w3c-wcag-updates": {
-      "latest_ref": "tag:github.com,2008:Grit::Commit/7df299429a84352f991d6bc7a2beba33d389a9bf",
-      "release_url": "https://github.com/w3c/wcag/commit/7df299429a84352f991d6bc7a2beba33d389a9bf",
-      "published_at": "2026-12-15T20:42:26Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "latest_ref": "tag:github.com,2008:Grit::Commit/d319a6c62f7fd585e4bbbf549f07a15bdeadcd71",
+      "release_url": "https://github.com/w3c/wcag/commit/d319a6c62f7fd585e4bbbf549f07a15bdeadcd71",
+      "published_at": "2026-12-20T20:21:01Z",
+      "etag": "\"70cf18e5e796617cb4627da506a5533b\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "w3c-webdriver-bidi": {
-      "latest_ref": "tag:github.com,2008:Grit::Commit/657d00d559fbf6d307632b50c4fe8a0879a1c3f8",
-      "release_url": "https://github.com/w3c/webdriver-bidi/commit/657d00d559fbf6d307632b50c4fe8a0879a1c3f8",
-      "published_at": "2026-12-15T15:32:52Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "latest_ref": "tag:github.com,2008:Grit::Commit/c05410b768e23c54fd893a3d37b45817069201f6",
+      "release_url": "https://github.com/w3c/webdriver-bidi/commit/c05410b768e23c54fd893a3d37b45817069201f6",
+      "published_at": "2026-12-17T06:57:34Z",
+      "etag": "\"48bd9c2fda3e0d665398ab409a9aefc5\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     },
     "web-vitals-releases": {
       "latest_ref": "tag:github.com,2008:Repository/249512698/v6.2.3",
       "release_url": "https://github.com/GoogleChrome/web-vitals/releases/tag/v6.2.3",
       "published_at": "2026-10-05T10:00:31Z",
-      "etag": null,
-      "last_checked_at": "2026-12-16T15:38:34.941954+00:00"
+      "etag": "W/\"030770d0604ad0dc7ad28c2577fb482e\"",
+      "last_checked_at": "2026-12-21T08:29:58.102142+00:00"
     }
   }
 }
