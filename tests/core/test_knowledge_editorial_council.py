@@ -688,3 +688,205 @@ def test_council_hard_llm_budget_cap_deep_doc_security_and_ide_brief(tmp_path: P
     assert "Weekly Zero-Cost IDE Upgrade Brief" in brief
     assert "skill-alpha" in brief
     assert "Official deep documentation detail" in brief
+
+
+def test_council_fail_closed_on_llm_error_and_clean_deterministic_excerpt(tmp_path: Path) -> None:
+    from tools.hub.knowledge_editorial_council import (
+        _clean_deterministic_excerpt,
+        render_editorial_digest_markdown,
+        render_ide_upgrade_brief_markdown,
+        review_and_upgrade_delta,
+        run_editorial_council_batch,
+    )
+    from tools.hub.qa_radar import RadarDeltaEventDTO
+
+    skill_alpha = _create_skill(tmp_path, skill_id="skill-alpha")
+    skill_beta = _create_skill(tmp_path, skill_id="skill-beta")
+    skill_noise = _create_skill(tmp_path, skill_id="skill-noise")
+    alpha_orig = skill_alpha.read_text(encoding="utf-8")
+    beta_orig = skill_beta.read_text(encoding="utf-8")
+
+    substantive_delta = RadarDeltaEventDTO(
+        source_id="dspy-mipro-releases",
+        domain="11-ai-and-prompting",
+        previous_ref="3.5.0",
+        latest_ref="3.5.1",
+        release_url="https://github.com/stanfordnlp/dspy/releases/tag/3.5.1",
+        published_at="2026-12-18T22:02:53Z",
+        impacted_skills=("skill-alpha",),
+        summary_excerpt="Introduced new evaluation cache keys and updated security minimum runtime version.",
+    )
+
+    # 1. Single-item fail_closed_on_llm_error=True (Negative)
+    def broken_llm(_model: str, _sys: str, _prompt: str) -> Optional[str]:
+        return None
+
+    res_single = review_and_upgrade_delta(
+        delta=substantive_delta,
+        skill_path=skill_alpha,
+        allowlisted_hosts=["github.com"],
+        autonomy_mode="level_a",
+        use_llm=True,
+        verified_date="2026-12-21",
+        llm_caller=broken_llm,
+        fail_closed_on_llm_error=True,
+    )
+    assert res_single.accepted is False
+    assert res_single.autonomy_action == "REJECTED_FAIL_CLOSED"
+    assert res_single.critique.used_llm is False
+    assert res_single.rewritten_markdown_section == ""
+    assert any("LLM critique unavailable" in r for r in res_single.blocked_reasons)
+
+    # 2. Batch mode fail_closed_on_llm_error=True with 1 obvious noise item + 2 failing eligible items
+    registry_json = tmp_path / "sources.json"
+    registry_json.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0.0",
+                "sources": [
+                    {
+                        "source_id": "dspy-mipro-releases",
+                        "domain": "11-ai-and-prompting",
+                        "source_kind": "github_release",
+                        "feed_url": "https://api.github.com/repos/stanfordnlp/dspy/releases/latest",
+                        "live_docs_url": "https://dspy.ai/",
+                        "target_skills": ["skill-alpha", "skill-beta", "skill-noise"],
+                        "check_cadence_days": 7,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    radar_report = {
+        "scanned_at": "2026-12-21T08:29:58Z",
+        "sources_checked": 1,
+        "deltas": [
+            {
+                "source_id": "dspy-mipro-releases",
+                "domain": "11-ai-and-prompting",
+                "previous_ref": "3.5.0",
+                "latest_ref": "3.5.1",
+                "release_url": "https://github.com/stanfordnlp/dspy/releases/tag/3.5.1",
+                "published_at": "2026-12-18T22:02:53Z",
+                "impacted_skills": ["skill-alpha", "skill-beta"],
+                "summary_excerpt": "New security runtime minimum and compatible cache key updates for QA suites.",
+                "deep_doc_excerpt": "Deep doc detail for manual IDE review.",
+            },
+            {
+                "source_id": "dspy-mipro-releases",
+                "domain": "11-ai-and-prompting",
+                "previous_ref": "3.5.1",
+                "latest_ref": "3.5.2",
+                "release_url": "https://github.com/stanfordnlp/dspy/releases/tag/3.5.2",
+                "published_at": "2026-12-19T00:00:00Z",
+                "impacted_skills": ["skill-noise"],
+                "summary_excerpt": "chore(deps): fix typo in readme formatting.",
+            },
+        ],
+        "stale_skills": [],
+        "errors": [],
+    }
+    batch = run_editorial_council_batch(
+        radar_report=radar_report,
+        registry_path=registry_json,
+        skills_dir=skill_alpha.parent.parent.parent,
+        autonomy_mode="level_a",
+        use_llm=True,
+        batch_size=2,
+        max_llm_calls=4,
+        apply_changes=True,
+        verified_date="2026-12-21",
+        llm_caller=broken_llm,
+        fail_closed_on_llm_error=True,
+    )
+    assert batch["accepted_count"] == 0
+    assert batch["skipped_noise_count"] == 1
+    assert batch["rejected_count"] == 2
+    assert batch["llm_unavailable_deferred_count"] == 2
+    assert batch["batch_autonomy_verdict"] == "NO_ACTION"
+    assert skill_alpha.read_text(encoding="utf-8") == alpha_orig
+    assert skill_beta.read_text(encoding="utf-8") == beta_orig
+
+    digest = render_editorial_digest_markdown(batch)
+    assert "Deferred / Blocked Proposals" in digest
+    brief = render_ide_upgrade_brief_markdown(radar_report, batch)
+    assert "Deferred / Unverified Items" in brief
+    assert "skill-alpha" in brief
+    assert "skill-beta" in brief
+
+    # 3. Deterministic excerpt sanitization (Boundary)
+    raw_noisy_md = (
+        "# DSPy 3.5.1\n\n"
+        "Removes `orjson` and raises Deno runtime minimum for an upstream V8 security fix.\n\n"
+        "```bash\npip install --upgrade \"dspy==3.5.1\"\n```\n\n"
+        "## Highlights\n"
+        + " ".join(
+            f"Updated rule category ([#3170{i}](https://github.com/astral-sh/ruff/pull/3170{i}))"
+            for i in range(12)
+        )
+    )
+    cleaned = _clean_deterministic_excerpt(raw_noisy_md)
+    assert "# DSPy" not in cleaned
+    assert "```" not in cleaned
+    assert "pip install" not in cleaned
+    assert "https://github.com/astral-sh/ruff/pull/" not in cleaned
+    assert "#31700" in cleaned
+    assert cleaned.endswith("...")
+    prefix = cleaned[:-3]
+    assert prefix.count("[") == prefix.count("]")
+    assert prefix.count("(") == prefix.count(")")
+
+    raw_delta = RadarDeltaEventDTO(
+        source_id="ruff-linter-releases",
+        domain="08-code-quality",
+        previous_ref="0.17.7",
+        latest_ref="0.17.8",
+        release_url="https://github.com/astral-sh/ruff/releases/tag/0.17.8",
+        published_at="2026-12-17T17:08:56Z",
+        impacted_skills=("skill-alpha",),
+        summary_excerpt=raw_noisy_md,
+    )
+    res_clean = review_and_upgrade_delta(
+        delta=raw_delta,
+        skill_path=skill_alpha,
+        allowlisted_hosts=["github.com"],
+        autonomy_mode="level_a",
+        use_llm=False,
+        verified_date="2026-12-21",
+    )
+    assert "```" not in res_clean.rewritten_markdown_section
+    assert "https://github.com/astral-sh/ruff/pull/" not in res_clean.rewritten_markdown_section
+    assert "[#31701](..." not in res_clean.rewritten_markdown_section
+
+    # 4. CLI flag --fail-closed-on-llm-error with --max-llm-calls 0 (CLI Verification)
+    radar_json = tmp_path / "radar_fc.json"
+    radar_json.write_text(json.dumps(radar_report), encoding="utf-8")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(COUNCIL_SCRIPT),
+            "--radar-report",
+            str(radar_json),
+            "--registry",
+            str(registry_json),
+            "--skills-dir",
+            str(skill_alpha.parent.parent.parent),
+            "--use-llm",
+            "--fail-closed-on-llm-error",
+            "--max-llm-calls",
+            "0",
+            "--apply",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    cli_data = json.loads(proc.stdout)
+    assert cli_data["accepted_count"] == 0
+    assert cli_data["rejected_count"] >= 1
+    assert cli_data["llm_unavailable_deferred_count"] >= 1
+    assert cli_data["batch_autonomy_verdict"] == "NO_ACTION"
+    assert skill_alpha.read_text(encoding="utf-8") == alpha_orig

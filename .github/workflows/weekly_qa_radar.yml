@@ -47,6 +47,7 @@ jobs:
       has_updates: ${{ steps.bundle.outputs.has_updates }}
       accepted_count: ${{ steps.council.outputs.accepted_count }}
       skipped_noise_count: ${{ steps.council.outputs.skipped_noise_count }}
+      rejected_count: ${{ steps.council.outputs.rejected_count }}
       batch_autonomy_verdict: ${{ steps.council.outputs.batch_autonomy_verdict }}
       deltas_count: ${{ steps.radar.outputs.deltas_count }}
       stale_count: ${{ steps.radar.outputs.stale_count }}
@@ -108,7 +109,7 @@ jobs:
           LLM_FLAG=""
           if [ -n "${GEMINI_API_KEY:-}" ] || [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${DEEPSEEK_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ]; then
             export SYNAPSE_GATEWAY_ENABLED=1
-            LLM_FLAG="--use-llm"
+            LLM_FLAG="--use-llm --fail-closed-on-llm-error"
           fi
           python tools/hub/knowledge_editorial_council.py \
             --radar-report "$RUNNER_TEMP/qa_radar/radar_report.json" \
@@ -117,7 +118,7 @@ jobs:
             --autonomy-mode "$AUTONOMY_MODE" \
             --model-id gemini-3.8-flash \
             --max-llm-calls 8 \
-            --batch-size 8 \
+            --batch-size 6 \
             $LLM_FLAG \
             --apply \
             --out "$RUNNER_TEMP/qa_radar/council_report.json" \
@@ -129,11 +130,13 @@ jobs:
           data = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "qa_radar", "council_report.json"), encoding="utf-8"))
           print(f"accepted_count={int(data.get('accepted_count', 0))}")
           print(f"skipped_noise_count={int(data.get('skipped_noise_count', 0))}")
+          print(f"rejected_count={int(data.get('rejected_count', 0))}")
           print(f"batch_autonomy_verdict={data.get('batch_autonomy_verdict', 'OPEN_DRAFT_PR')}")
           print(
               f"[Editorial Council] evaluated={data.get('evaluated_total', 0)} "
               f"accepted={data.get('accepted_count', 0)} skipped_noise={data.get('skipped_noise_count', 0)} "
-              f"rejected={data.get('rejected_count', 0)} llm_calls={data.get('llm_calls_used', 0)} "
+              f"rejected={data.get('rejected_count', 0)} deferred={data.get('llm_unavailable_deferred_count', 0)} "
+              f"llm_calls={data.get('llm_calls_used', 0)} "
               f"used_llm={data.get('used_llm_count', 0)} llm_last_error={data.get('llm_last_error')}",
               file=sys.stderr,
           )
@@ -151,6 +154,9 @@ jobs:
 
       - name: Package Verified Patch Bundle
         id: bundle
+        env:
+          ACCEPTED_COUNT: ${{ steps.council.outputs.accepted_count }}
+          REJECTED_COUNT: ${{ steps.council.outputs.rejected_count }}
         run: |
           set -euo pipefail
           BUNDLE_DIR="$RUNNER_TEMP/qa_radar/bundle"
@@ -160,14 +166,17 @@ jobs:
           cp "$RUNNER_TEMP/qa_radar/council_report.json" "$BUNDLE_DIR/council_report.json"
           cp "$RUNNER_TEMP/qa_radar/pr_body.md" "$BUNDLE_DIR/pr_body.md"
           cp "$RUNNER_TEMP/qa_radar/WEEKLY_UPGRADE_BRIEF.md" "$BUNDLE_DIR/WEEKLY_UPGRADE_BRIEF.md"
-          if [ ! -s "$BUNDLE_DIR/skills_update.patch" ]; then
+          if [ "${ACCEPTED_COUNT:-0}" -gt 0 ] && [ -s "$BUNDLE_DIR/skills_update.patch" ]; then
+            echo "has_updates=true" >> "$GITHUB_OUTPUT"
+          elif [ "${ACCEPTED_COUNT:-0}" -eq 0 ] && [ "${REJECTED_COUNT:-0}" -gt 0 ]; then
+            echo "::warning::Editorial Council deferred $REJECTED_COUNT item(s) fail-closed due to LLM unavailability; skipping PR creation and state advancement so next run retries."
             echo "has_updates=false" >> "$GITHUB_OUTPUT"
           else
-            echo "has_updates=true" >> "$GITHUB_OUTPUT"
+            echo "has_updates=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Upload Verified Radar Bundle Artifact
-        if: steps.bundle.outputs.has_updates == 'true'
+        if: steps.bundle.outputs.has_updates == 'true' || steps.radar.outputs.deltas_count != '0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qa-radar-verified-bundle

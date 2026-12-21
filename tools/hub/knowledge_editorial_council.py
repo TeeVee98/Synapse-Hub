@@ -249,6 +249,7 @@ def _call_gemini_ai_studio_direct(
     user_prompt: str,
     max_output_tokens: int = 2048,
     min_interval_sec: float = 13.0,
+    timeout_sec: float = 60.0,
 ) -> Optional[str]:
     """Calls Google AI Studio Gemini REST API with 404/429/503 failover across active Dec 2026 models."""
     global _LAST_LLM_ERROR
@@ -284,7 +285,7 @@ def _call_gemini_ai_studio_direct(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=30.0) as resp:  # nosec B310
+            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:  # nosec B310
                 body = json.loads(resp.read(512 * 1024).decode("utf-8", errors="replace"))
             parts = (
                 body.get("candidates", [{}])[0]
@@ -395,6 +396,63 @@ def _build_editorial_user_prompt(
     )
 
 
+def _clean_deterministic_excerpt(raw_summary: str, max_chars: int = 360) -> str:
+    """Normalizes raw upstream release notes into clean single-line prose without broken Markdown."""
+    text = raw_summary or ""
+    text = re.sub(r"```.*?```", " ", text, flags=re.DOTALL)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"(?m)^\s*#{1,6}\s+", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_chars:
+        clipped = text[: max_chars - 3].rstrip()
+        if " " in clipped:
+            clipped = clipped.rsplit(" ", 1)[0]
+        clipped = clipped.rstrip("([,;:|- ")
+        text = clipped + "..."
+    return text
+
+
+def _make_llm_unavailable_proposal(
+    delta: RadarDeltaEventDTO,
+    skill_id: str,
+    skill_path: Path,
+    effective_date: str,
+    autonomy_mode: AutonomyMode,
+    reason: str,
+) -> EditorialUpgradeProposalDTO:
+    """Builds a fail-closed deferred proposal when LLM critique is unavailable."""
+    critique = EditorialCritiqueDTO(
+        source_id=delta.source_id,
+        skill_id=skill_id,
+        decision="UPGRADE_LOW_RISK",
+        significance_score=0.0,
+        cohesion_score=0.0,
+        weighted_score=0.0,
+        gap_analysis=f"Deferred: LLM critique unavailable for {delta.source_id} ({delta.latest_ref}) against '{skill_id}'.",
+        rationale_summary=f"Fail-closed: skipped deterministic raw-excerpt fallback ({reason}).",
+        used_llm=False,
+    )
+    return EditorialUpgradeProposalDTO(
+        source_id=delta.source_id,
+        skill_id=skill_id,
+        skill_path=str(skill_path),
+        critique=critique,
+        citations=(),
+        updated_last_verified=effective_date,
+        rewritten_markdown_section="",
+        gate_1_security_passed=True,
+        gate_2_schema_passed=True,
+        gate_3_citation_passed=True,
+        gate_4_non_bloat_passed=True,
+        skillspector_verdict="APPROVE",
+        risk_score=0,
+        autonomy_mode=autonomy_mode,
+        autonomy_action="REJECTED_FAIL_CLOSED",
+        accepted=False,
+        blocked_reasons=(f"LLM critique unavailable (fail-closed): {reason}",),
+    )
+
+
 def _deterministic_critique_and_section(
     delta: RadarDeltaEventDTO,
     skill_id: str,
@@ -436,7 +494,7 @@ def _deterministic_critique_and_section(
     if not approved:
         decision = "SKIP_NOISE"
 
-    safe_excerpt = _sanitize_summary_for_markdown(delta.summary_excerpt)
+    safe_excerpt = _clean_deterministic_excerpt(delta.summary_excerpt)
     section = (
         f"### Upstream Knowledge Upgrade ({delta.source_id} @ {delta.latest_ref})\n"
         f"- **Verified Date:** `{verified_date}`\n"
@@ -637,6 +695,7 @@ def review_and_upgrade_delta(
     verified_date: Optional[str] = None,
     llm_caller: Optional[Callable[[str, str, str], Optional[str]]] = None,
     precomputed_llm_result: Optional[Tuple[EditorialCritiqueDTO, str]] = None,
+    fail_closed_on_llm_error: bool = False,
 ) -> EditorialUpgradeProposalDTO:
     """Runs the 4-step AI Editorial Council (Read -> Critique -> Rewrite + 4 Gates -> Autonomy Route)."""
     path = Path(skill_path)
@@ -644,7 +703,7 @@ def review_and_upgrade_delta(
     effective_date = verified_date or date.today().isoformat()
     original_content = path.read_text(encoding="utf-8") if path.is_file() else ""
 
-    # Step 1 & 2: Read, Compare & Critique (precomputed batch LLM -> single LLM -> deterministic fallback)
+    # Step 1 & 2: Read, Compare & Critique (precomputed batch LLM -> single LLM -> fail-closed or deterministic fallback)
     citation_preview = delta.release_url.strip() or "UNVERIFIED"
     if precomputed_llm_result is not None:
         llm_result: Optional[Tuple[EditorialCritiqueDTO, str]] = precomputed_llm_result
@@ -654,6 +713,9 @@ def review_and_upgrade_delta(
         llm_result = None
     if llm_result is not None:
         critique, rewritten = llm_result
+    elif use_llm and fail_closed_on_llm_error:
+        reason = _LAST_LLM_ERROR or "llm_returned_empty_or_invalid_response"
+        return _make_llm_unavailable_proposal(delta, skill_id, path, effective_date, autonomy_mode, reason)
     else:
         critique, rewritten = _deterministic_critique_and_section(delta, skill_id, effective_date, citation_preview)
 
@@ -769,6 +831,15 @@ def render_editorial_digest_markdown(batch_result: Dict[str, Any]) -> str:
             lines.append(f"  - *Gap:* {c['gap_analysis']}")
             if item.get("citations"):
                 lines.append(f"  - *Source:* {item['citations'][0]}")
+    rejected_items = [p for p in batch_result.get("proposals", []) if p.get("autonomy_action") == "REJECTED_FAIL_CLOSED"]
+    if rejected_items:
+        lines.extend(["", "### Deferred / Blocked Proposals"])
+        last_err = batch_result.get("llm_last_error")
+        if last_err:
+            lines.append(f"- **Last LLM Error:** `{last_err}`")
+        for item in rejected_items:
+            reason = (item.get("blocked_reasons") or ["Blocked by fail-closed gate"])[0]
+            lines.append(f"- **`{item['skill_id']}`** <- `{item['source_id']}`: {reason}")
     lines.extend(
         [
             "",
@@ -826,6 +897,27 @@ def render_ide_upgrade_brief_markdown(
             if deep_doc:
                 lines.append(f"- **Official Deep-Doc Excerpt:** {deep_doc[:1200]}")
 
+    deferred_items = [
+        p
+        for p in batch_result.get("proposals", [])
+        if any("LLM critique unavailable" in r for r in p.get("blocked_reasons", []))
+    ]
+    if deferred_items:
+        lines.append("\n## Deferred / Unverified Items (LLM Unavailable — Manual IDE Review)")
+        for prop in deferred_items:
+            src_id = str(prop.get("source_id", ""))
+            delta_obj = deltas_by_source.get(src_id, {})
+            reason = (prop.get("blocked_reasons") or ["LLM critique unavailable"])[0]
+            lines.append(f"\n### `{prop.get('skill_id')}` <- `{src_id}` (`DEFERRED_LLM_UNAVAILABLE`)")
+            lines.append(f"- **Skill File:** `{prop.get('skill_path')}`")
+            rel_url = str(delta_obj.get("release_url") or "").strip()
+            if rel_url:
+                lines.append(f"- **Source URL:** {rel_url}")
+            lines.append(f"- **Reason:** {reason}")
+            deep_doc = str(delta_obj.get("deep_doc_excerpt") or "").strip()
+            if deep_doc:
+                lines.append(f"- **Official Deep-Doc Excerpt:** {deep_doc[:1200]}")
+
     stale = radar_report.get("stale_skills", [])
     if stale:
         lines.append("\n## Stale Skills (> Freshness TTL)")
@@ -849,8 +941,12 @@ def run_editorial_council_batch(
     apply_changes: bool = False,
     verified_date: Optional[str] = None,
     llm_caller: Optional[Callable[[str, str, str], Optional[str]]] = None,
+    fail_closed_on_llm_error: bool = False,
 ) -> Dict[str, Any]:
     """Executes the AI Editorial Council across all deltas with multi-skill batching and hard LLM cap."""
+    global _LAST_LLM_ERROR
+    _LAST_LLM_ERROR = None
+    recorded_llm_error: Optional[str] = None
     allowlisted_hosts = extract_allowlisted_hosts(registry_path)
     skill_paths = _index_skill_paths(skills_dir)
     proposals: List[EditorialUpgradeProposalDTO] = []
@@ -895,23 +991,29 @@ def run_editorial_council_batch(
 
     # Optional multi-skill batching (1 API call = up to batch_size items, skipping obvious noise first)
     precomputed_map: Dict[str, Tuple[EditorialCritiqueDTO, str]] = {}
-    if use_llm and eff_batch_size > 1 and capped_limit > 0:
+    pre_skipped_keys: set[str] = set()
+    if use_llm and eff_batch_size > 1:
         llm_eligible: List[Tuple[str, RadarDeltaEventDTO, str, str]] = []
         for item_key, delta, skill_id, target_path in tasks:
             det_crit, _ = _deterministic_critique_and_section(
                 delta, skill_id, effective_date, delta.release_url or "UNVERIFIED"
             )
             if det_crit.decision == "SKIP_NOISE":
+                pre_skipped_keys.add(item_key)
                 continue
             skill_text = target_path.read_text(encoding="utf-8") if target_path.is_file() else ""
             llm_eligible.append((item_key, delta, skill_id, skill_text))
 
+        if capped_limit == 0 and llm_eligible:
+            llm_budget_exhausted = True
         for start in range(0, len(llm_eligible), eff_batch_size):
             if llm_calls_used >= capped_limit:
                 llm_budget_exhausted = True
                 break
             chunk = llm_eligible[start : start + eff_batch_size]
             batch_res = _try_llm_batch_critique(chunk, effective_date, model_id, _budgeted_llm_caller)
+            if _LAST_LLM_ERROR:
+                recorded_llm_error = _LAST_LLM_ERROR
             precomputed_map.update(batch_res)
 
     for item_key, delta, skill_id, target_path in tasks:
@@ -926,10 +1028,44 @@ def run_editorial_council_batch(
                 verified_date=effective_date,
                 precomputed_llm_result=precomputed_map[item_key],
             )
+        elif item_key in pre_skipped_keys:
+            proposal = review_and_upgrade_delta(
+                delta=delta,
+                skill_path=target_path,
+                allowlisted_hosts=allowlisted_hosts,
+                autonomy_mode=autonomy_mode,
+                use_llm=False,
+                model_id=model_id,
+                verified_date=effective_date,
+                fail_closed_on_llm_error=False,
+            )
+        elif use_llm and eff_batch_size > 1 and fail_closed_on_llm_error:
+            reason = (
+                "llm_budget_exhausted"
+                if llm_budget_exhausted and not (recorded_llm_error or _LAST_LLM_ERROR)
+                else (recorded_llm_error or _LAST_LLM_ERROR or "llm_batch_omitted_or_failed")
+            )
+            proposal = _make_llm_unavailable_proposal(
+                delta, skill_id, target_path, effective_date, autonomy_mode, reason
+            )
+        elif use_llm and eff_batch_size == 1 and llm_calls_used >= capped_limit:
+            llm_budget_exhausted = True
+            if fail_closed_on_llm_error:
+                proposal = _make_llm_unavailable_proposal(
+                    delta, skill_id, target_path, effective_date, autonomy_mode, "llm_budget_exhausted"
+                )
+            else:
+                proposal = review_and_upgrade_delta(
+                    delta=delta,
+                    skill_path=target_path,
+                    allowlisted_hosts=allowlisted_hosts,
+                    autonomy_mode=autonomy_mode,
+                    use_llm=False,
+                    model_id=model_id,
+                    verified_date=effective_date,
+                )
         else:
             can_call_single = bool(use_llm and eff_batch_size == 1 and llm_calls_used < capped_limit)
-            if use_llm and eff_batch_size == 1 and not can_call_single:
-                llm_budget_exhausted = True
             proposal = review_and_upgrade_delta(
                 delta=delta,
                 skill_path=target_path,
@@ -939,7 +1075,10 @@ def run_editorial_council_batch(
                 model_id=model_id,
                 verified_date=effective_date,
                 llm_caller=_budgeted_llm_caller if can_call_single else None,
+                fail_closed_on_llm_error=fail_closed_on_llm_error,
             )
+            if _LAST_LLM_ERROR:
+                recorded_llm_error = _LAST_LLM_ERROR
         proposals.append(proposal)
         if apply_changes and proposal.accepted:
             current = target_path.read_text(encoding="utf-8")
@@ -963,6 +1102,9 @@ def run_editorial_council_batch(
     accepted = [p for p in proposals if p.accepted]
     skipped_noise = [p for p in proposals if p.autonomy_action == "SKIPPED_NOISE"]
     rejected = [p for p in proposals if p.autonomy_action == "REJECTED_FAIL_CLOSED"]
+    llm_unavailable_deferred_count = sum(
+        1 for p in rejected if any("LLM critique unavailable" in r for r in p.blocked_reasons)
+    )
     used_llm_count = sum(1 for p in proposals if p.critique.used_llm)
 
     if not accepted:
@@ -983,9 +1125,10 @@ def run_editorial_council_batch(
         "accepted_count": len(accepted),
         "skipped_noise_count": len(skipped_noise),
         "rejected_count": len(rejected),
+        "llm_unavailable_deferred_count": llm_unavailable_deferred_count,
         "llm_calls_used": llm_calls_used,
         "used_llm_count": used_llm_count,
-        "llm_last_error": _LAST_LLM_ERROR,
+        "llm_last_error": recorded_llm_error or _LAST_LLM_ERROR,
         "max_llm_calls": capped_limit,
         "llm_budget_exhausted": llm_budget_exhausted,
         "applied": bool(apply_changes),
@@ -1002,6 +1145,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--skills-dir", type=str, default=str(DEFAULT_SKILLS_DIR))
     parser.add_argument("--autonomy-mode", choices=["level_a", "level_b"], default="level_a")
     parser.add_argument("--use-llm", action="store_true", default=False)
+    parser.add_argument(
+        "--fail-closed-on-llm-error",
+        action="store_true",
+        default=False,
+        help="Defer items as REJECTED_FAIL_CLOSED when LLM critique is unavailable instead of using raw-excerpt fallback",
+    )
     parser.add_argument("--model-id", type=str, default="gemini-3.8-flash")
     parser.add_argument("--max-llm-calls", type=int, default=10, help="Hard cap on LLM calls per run (cost guard)")
     parser.add_argument("--batch-size", type=int, default=8, help="Items packed per LLM call (reduces RPD usage)")
@@ -1025,6 +1174,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         batch_size=args.batch_size,
         apply_changes=bool(args.apply),
         verified_date=args.verified_date,
+        fail_closed_on_llm_error=bool(args.fail_closed_on_llm_error),
     )
 
     if args.out:
