@@ -5,15 +5,17 @@
 name: CI / Failure Recovery
 
 on:
-  workflow_run:
-    workflows: ["CI / Quality Gates", "Release / Publish"]
-    types: [completed]
   workflow_dispatch:
     inputs:
       run_id:
         description: "Failed CI workflow run ID to analyze and heal"
         required: true
         type: string
+      source_attempt:
+        description: "Reserved for automatic recovery. Leave empty for manual CI analysis."
+        type: string
+        required: false
+        default: ""
       dry_run:
         description: "Analyze and draft patch bundle without pushing branch or opening PR"
         required: false
@@ -25,6 +27,38 @@ permissions:
   actions: read
 
 jobs:
+  resolve:
+    name: Verify the completed failure on main
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (inputs.source_attempt == '' || (github.actor == 'github-actions[bot]' && !inputs.dry_run))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_id: ${{ steps.target.outputs.run_id }}
+      attempt: ${{ steps.target.outputs.attempt }}
+      head_branch: ${{ steps.target.outputs.head_branch }}
+      head_sha: ${{ steps.target.outputs.head_sha }}
+      heal: ${{ steps.target.outputs.heal }}
+      inspect: ${{ steps.target.outputs.inspect }}
+      release: ${{ steps.target.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/recovery_request.py
+          sparse-checkout-cone-mode: false
+      - id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          SOURCE_ATTEMPT: ${{ inputs.source_attempt }}
+        run: python3 -I scripts/recovery_request.py
+
   # ==========================================================================
   # JOB 1 (UNPRIVILEGED / READ-ONLY): Checkout target commit & generate patch
   # ==========================================================================
@@ -35,90 +69,22 @@ jobs:
     permissions:
       contents: read
       actions: read
-    if: >
-      github.event_name == 'workflow_dispatch' ||
-      (
-        github.event_name == 'workflow_run' &&
-        github.event.workflow_run.path == '.github/workflows/ci_quality_gates.yml' &&
-        github.event.workflow_run.conclusion == 'failure' &&
-        github.event.workflow_run.display_title != 'NPM benchmark only' &&
-        github.event.workflow_run.head_repository.full_name == github.repository &&
-        !startsWith(github.event.workflow_run.head_branch, 'auto-heal/') &&
-        !startsWith(github.event.workflow_run.head_branch, 'copilot/') &&
-        github.actor != 'github-actions[bot]' &&
-        github.actor != 'Copilot'
-      )
+    needs: resolve
+    if: needs.resolve.outputs.heal == 'true'
     outputs:
-      run_id: ${{ steps.target.outputs.run_id }}
-      head_branch: ${{ steps.target.outputs.head_branch }}
-      head_sha: ${{ steps.target.outputs.head_sha }}
+      run_id: ${{ needs.resolve.outputs.run_id }}
+      head_branch: ${{ needs.resolve.outputs.head_branch }}
+      head_sha: ${{ needs.resolve.outputs.head_sha }}
       applied_count: ${{ steps.heal.outputs.applied_count }}
       verified: ${{ steps.heal.outputs.verified }}
       has_patch: ${{ steps.bundle.outputs.has_patch }}
       patch_sha256: ${{ steps.bundle.outputs.patch_sha256 }}
 
     steps:
-      - name: Resolve & Strictly Validate Target Run, Branch & Commit SHA
-        id: target
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_RUN_ID: ${{ inputs.run_id }}
-          WF_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          WF_RUN_ID: ${{ github.event.workflow_run.id }}
-          WF_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          WF_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            RUN_ID="$INPUT_RUN_ID"
-            if ! [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]]; then
-              echo "::error::Invalid workflow_dispatch run_id"
-              exit 1
-            fi
-            RUN_JSON=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
-            jq -e --arg repo "$GITHUB_REPOSITORY" '
-              .head_repository.full_name == $repo and .conclusion == "failure" and
-              .path == ".github/workflows/ci_quality_gates.yml"
-            ' <<< "$RUN_JSON" >/dev/null
-            ATTEMPT=$(jq -er '.run_attempt' <<< "$RUN_JSON")
-            HEAD_BRANCH=$(jq -er '.head_branch' <<< "$RUN_JSON")
-            HEAD_SHA=$(jq -er '.head_sha' <<< "$RUN_JSON")
-          else
-            RUN_ID="$WF_RUN_ID"
-            ATTEMPT="$WF_ATTEMPT"
-            HEAD_BRANCH="$WF_HEAD_BRANCH"
-            HEAD_SHA="$WF_HEAD_SHA"
-          fi
-
-          if ! [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]]; then
-            echo "::error::Invalid numeric run_id"
-            exit 1
-          fi
-          if ! [[ "$ATTEMPT" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::Invalid run attempt"
-            exit 1
-          fi
-          if ! [[ "$HEAD_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$ ]] || [[ "$HEAD_BRANCH" == *".."* ]] || [[ "$HEAD_BRANCH" == */ ]] || [[ "$HEAD_BRANCH" == *.lock ]]; then
-            echo "::error::Rejected unsafe head_branch format"
-            exit 1
-          fi
-          if ! [[ "$HEAD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
-            echo "::error::Rejected non-40-hex head_sha"
-            exit 1
-          fi
-
-          {
-            echo "attempt=$ATTEMPT"
-            echo "run_id=${RUN_ID}"
-            echo "head_branch=${HEAD_BRANCH}"
-            echo "head_sha=${HEAD_SHA}"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Checkout Exact Failed Commit (No Persisted Credentials)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.target.outputs.head_sha }}
+          ref: ${{ needs.resolve.outputs.head_sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -136,8 +102,8 @@ jobs:
       - name: Download Failed CI Artifacts & Logs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_RUN_ID: ${{ steps.target.outputs.run_id }}
-          TARGET_ATTEMPT: ${{ steps.target.outputs.attempt }}
+          TARGET_RUN_ID: ${{ needs.resolve.outputs.run_id }}
+          TARGET_ATTEMPT: ${{ needs.resolve.outputs.attempt }}
         run: |
           mkdir -p artifacts reports
           gh run download "$TARGET_RUN_ID" --dir artifacts/ || echo "::warning::No downloadable artifacts"
@@ -147,8 +113,8 @@ jobs:
       - name: Run Deterministic CI Auto-Healer & Quality Gate Verification
         id: heal
         env:
-          TARGET_RUN_ID: ${{ steps.target.outputs.run_id }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+          TARGET_RUN_ID: ${{ needs.resolve.outputs.run_id }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           EXTRA_FLAG="--apply"
@@ -177,9 +143,9 @@ jobs:
       - name: Export Verified Unified Patch Bundle
         id: bundle
         env:
-          TARGET_RUN_ID: ${{ steps.target.outputs.run_id }}
-          TARGET_BRANCH: ${{ steps.target.outputs.head_branch }}
-          TARGET_SHA: ${{ steps.target.outputs.head_sha }}
+          TARGET_RUN_ID: ${{ needs.resolve.outputs.run_id }}
+          TARGET_BRANCH: ${{ needs.resolve.outputs.head_branch }}
+          TARGET_SHA: ${{ needs.resolve.outputs.head_sha }}
           HEAL_APPLIED: ${{ steps.heal.outputs.applied_count }}
           HEAL_VERIFIED: ${{ steps.heal.outputs.verified }}
         run: |
@@ -271,7 +237,7 @@ jobs:
       contents: write
       pull-requests: write
     if: >
-      (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) &&
+      inputs.dry_run != true &&
       needs.analyze-and-heal.outputs.verified == 'true' &&
       needs.analyze-and-heal.outputs.has_patch == 'true'
 
@@ -383,18 +349,13 @@ jobs:
       contents: read
       actions: read
       checks: read
-    if: >-
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.path == '.github/workflows/ci_quality_gates.yml' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.run_attempt == 1 &&
-      github.event.workflow_run.conclusion == 'failure'
+    needs: resolve
+    if: needs.resolve.outputs.inspect == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       job_id: ${{ steps.classify.outputs.job_id }}
+      run_id: ${{ needs.resolve.outputs.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -404,6 +365,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - id: classify
         env:
+          RUN_ID: ${{ needs.resolve.outputs.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PYTHON'
@@ -412,8 +374,7 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           def read(path):
               return json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/{path}"]))
-          with open(os.environ["GITHUB_EVENT_PATH"]) as event:
-              run_id = int(json.load(event)["workflow_run"]["id"])
+          run_id = int(os.environ["RUN_ID"])
           jobs = [job for page in read(f"actions/runs/{run_id}/attempts/1/jobs") for job in page["jobs"]]
           notes = [note for job in jobs if job["name"] == ARM_JOB and job["conclusion"] == "cancelled"
                    for page in read(f"check-runs/{job['id']}/annotations") for note in page]
@@ -428,7 +389,7 @@ jobs:
 
   recover:
     concurrency:
-      group: macos-recovery-${{ github.event.workflow_run.id }}
+      group: macos-recovery-${{ needs.inspect.outputs.run_id }}
       cancel-in-progress: false
     needs: inspect
     if: vars.MACOS_CAPACITY_RECOVERY == 'true' && github.run_attempt == 1 && needs.inspect.outputs.job_id != ''
@@ -442,7 +403,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ needs.inspect.outputs.run_id }}
           JOB_ID: ${{ needs.inspect.outputs.job_id }}
         run: |
           set -euo pipefail
@@ -466,16 +427,10 @@ jobs:
   recover-release:
     name: Retry one failed release setup
     concurrency:
-      group: release-recovery-${{ github.event.workflow_run.id }}
+      group: release-recovery-${{ needs.resolve.outputs.run_id }}
       cancel-in-progress: false
-    if: >-
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.path == '.github/workflows/release.yml' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.event == 'push' &&
-      startsWith(github.event.workflow_run.head_branch, 'v') &&
-      github.event.workflow_run.run_attempt == 1 &&
-      github.event.workflow_run.conclusion == 'failure'
+    needs: resolve
+    if: needs.resolve.outputs.release == 'true'
     permissions:
       contents: read
       actions: write
@@ -491,4 +446,6 @@ jobs:
       - name: Check tag and retry one eligible setup failure
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ needs.resolve.outputs.run_id }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
         run: python3 -I scripts/release_recovery.py

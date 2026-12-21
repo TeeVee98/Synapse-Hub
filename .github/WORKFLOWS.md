@@ -33,6 +33,12 @@ The quality suites still run on PRs targeting main, pushes to main or develop, a
 
 The optional Rust/PyO3 build and differential parity benchmark (`native-accel-benchmark`) also lives inside [ci_quality_gates.yml](workflows/ci_quality_gates.yml). It runs on PRs touching `native/` or `native_accel` files, or manually via `native_accel=true`.
 
+## Failure recovery
+
+[Quality Gates](workflows/ci_quality_gates.yml) and [Release](workflows/release.yml) each have a final `request-recovery` job. Keep its `needs` list in sync with all other jobs. A successful or cancelled run skips this job and creates no separate recovery run. Only an eligible failure dispatches [Failure Recovery](workflows/ci_auto_heal.yml) on `main`. The dispatcher has Actions write access and never checks out source code.
+
+The read-only resolver waits for the originating attempt to finish and validates it against GitHub. It routes same-repository CI failures to patch analysis, first main push failures to macOS inspection, and first stable tag push failures to the release setup check. For manual CI analysis select `main`, supply a failed `run_id`, leave `source_attempt` empty and select `dry_run` to suppress publication.
+
 The macOS retry remains disabled unless `MACOS_CAPACITY_RECOVERY=true`. Only one eligible ARM job may be retried. The manual auto-heal inputs `run_id` and `dry_run` control the patch workflow separately.
 
 ## Dependency checks and security

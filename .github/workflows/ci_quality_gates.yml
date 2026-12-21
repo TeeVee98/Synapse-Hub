@@ -877,3 +877,30 @@ jobs:
           name: native-accel-benchmark-${{ matrix.os }}
           path: reports/perf/native_accel_benchmark.json
           retention-days: 7
+
+  # Dispatch only after every producer has finished, including optional benchmarks.
+  request-recovery:
+    name: Request failure recovery
+    needs: [scope, pr-lint, workflow-release-acceptance, static-gates, api-suite, e2e-crm-suite,
+            perf-sla-sentinel, mobile-som-suite, rc-evidence-lane, dod-acceptance,
+            npm-footprint-and-latency, native-accel-benchmark]
+    if: >-
+      failure() && !cancelled() && contains(needs.*.result, 'failure') &&
+      (github.event_name != 'pull_request' ||
+        (github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository)) &&
+      (!inputs.benchmark_only || inputs.release_candidate) &&
+      !startsWith(github.head_ref || github.ref_name, 'auto-heal/') &&
+      !startsWith(github.head_ref || github.ref_name, 'copilot/') &&
+      ((github.actor != 'github-actions[bot]' && github.actor != 'Copilot') ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the failed CI attempt without checking out source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run ci_auto_heal.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f run_id="$GITHUB_RUN_ID" -f source_attempt="$GITHUB_RUN_ATTEMPT"

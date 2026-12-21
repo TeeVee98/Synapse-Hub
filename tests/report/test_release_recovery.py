@@ -3,7 +3,6 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 """Constrain recovery to an unambiguous, verified pre-publication failure."""
-import json
 from pathlib import Path
 
 import pytest
@@ -68,9 +67,10 @@ def test_boundaries_match_workflow_definitions(jobs):
 
     release = load("release.yml")
     workflow = load("ci_auto_heal.yml")
-    assert release["name"] in workflow[True]["workflow_run"]["workflows"]
+    assert "ci_auto_heal.yml" in release["jobs"]["request-recovery"]["steps"][0]["run"]
+    assert workflow["jobs"]["recover-release"]["if"] == "needs.resolve.outputs.release == 'true'"
     assert workflow["jobs"]["recover-release"]["concurrency"] == {
-        "group": "release-recovery-${{ github.event.workflow_run.id }}", "cancel-in-progress": False
+        "group": "release-recovery-${{ needs.resolve.outputs.run_id }}", "cancel-in-progress": False
     }
     assert workflow["jobs"]["recover-release"]["permissions"] == {"contents": "read", "actions": "write"}
     assert workflow["jobs"]["recover-release"]["steps"][0]["with"]["ref"] == "${{ github.sha }}"
@@ -90,10 +90,9 @@ def test_boundaries_match_workflow_definitions(jobs):
         assert recovery.candidate(jobs) is None
 
 
-def test_only_failed_job_is_retried_once(tmp_path, monkeypatch, run, jobs):
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps({"workflow_run": run}), encoding="utf8")
-    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+def test_only_failed_job_is_retried_once(monkeypatch, run, jobs):
+    monkeypatch.setenv("RUN_ID", "12")
+    monkeypatch.setenv("HEAD_SHA", SHA)
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
     requests = []
     data = {"actions/runs/12": run, "commits/refs/tags/v5.13.1": {"sha": SHA},

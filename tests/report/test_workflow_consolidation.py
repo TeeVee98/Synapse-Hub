@@ -45,8 +45,9 @@ def test_positive_release_owner_and_archive():
     assert ".github/workflows/release.yml" in MANDATORY_ARCHIVE_ENTRIES
     release = workflow("release")
     assert release["on"]["push"] == {"tags": ["v*"]}
-    sources = workflow("ci_auto_heal")["on"]["workflow_run"]["workflows"]
-    assert sources == [workflow("ci_quality_gates")["name"], release["name"]]
+    recovery = workflow("ci_auto_heal")["on"]
+    assert set(recovery) == {"workflow_dispatch"}
+    assert set(recovery["workflow_dispatch"]["inputs"]) == {"run_id", "dry_run", "source_attempt"}
     inputs = release["on"]["workflow_dispatch"]["inputs"]
     assert inputs["mode"]["options"] == ["release", "npm", "pypi", "vscode", "release-pr"]
     assert inputs["publish"]["default"] == "false"
@@ -99,13 +100,14 @@ def test_resilience_independent_schedules_and_manual_tasks(name, routes):
 
 def test_negative_recovery_cannot_cross_workflow_boundaries():
     jobs = workflow("ci_auto_heal")["jobs"]
-    for job in ("analyze-and-heal", "inspect", "recover-release"):
-        source = "release" if job == "recover-release" else "ci_quality_gates"
-        guard = jobs[job]["if"]
-        assert "github.event_name == 'workflow_run'" in guard
-        assert f"github.event.workflow_run.path == '.github/workflows/{source}.yml'" in guard
-        assert "github.event.workflow_run.head_repository.full_name == github.repository" in guard
-        assert "github.event.workflow_run.conclusion == 'failure'" in guard
+    assert jobs["resolve"]["permissions"] == {"contents": "read", "actions": "read"}
+    assert "github.ref == 'refs/heads/main'" in jobs["resolve"]["if"]
+    assert "github-actions[bot]" in jobs["resolve"]["if"]
+    assert "scripts/recovery_request.py" in jobs["resolve"]["steps"][-1]["run"]
+    for job, route in (("analyze-and-heal", "heal"), ("inspect", "inspect"), ("recover-release", "release")):
+        assert jobs[job]["needs"] == "resolve"
+        assert f"needs.resolve.outputs.{route} == 'true'" in jobs[job]["if"]
+        assert jobs["resolve"]["outputs"][route] == "${{ steps.target.outputs." + route + " }}"
     assert jobs["recover"]["needs"] == "inspect"
     assert jobs["publish-auto-heal-pr"]["needs"] == ["analyze-and-heal"]
 
@@ -148,3 +150,27 @@ def test_boundary_required_check_rejects_unexpected_skips():
     assert 'exit 1' in step["run"]
     for key in ("PREFLIGHT_RESULT", "STATIC_RESULT", "MATRIX_RESULT"):
         assert f'test "${key}" = success' in step["run"]
+
+@pytest.mark.parametrize("name", ["ci_quality_gates", "release"])
+def test_only_eligible_failures_dispatch_once_after_all_jobs(name):
+    jobs = workflow(name)["jobs"]
+    dispatch = jobs["request-recovery"]
+    assert set(dispatch["needs"]) == set(jobs) - {"request-recovery"}
+    assert dispatch["permissions"] == {"actions": "write"}
+    guard = " ".join(dispatch["if"].split())
+    assert guard.startswith("failure() && !cancelled() &&")
+    assert "contains(needs.*.result, 'failure')" in guard
+    if name == "release":
+        assert "github.event_name == 'push'" in guard and "github.run_attempt == 1" in guard
+        assert "startsWith(github.ref, 'refs/tags/v')" in guard
+    else:
+        for term in ("github.event.pull_request.head.repo.full_name == github.repository",
+                     "github.base_ref == 'main'", "!inputs.benchmark_only || inputs.release_candidate",
+                     "auto-heal/", "copilot/", "github-actions[bot]", "Copilot"):
+            assert term in guard
+    step, = dispatch["steps"]
+    assert "uses" not in step
+    assert "gh workflow run ci_auto_heal.yml" in step["run"]
+    assert "--ref main" in step["run"]
+    assert 'run_id="$GITHUB_RUN_ID"' in step["run"]
+    assert 'source_attempt="$GITHUB_RUN_ATTEMPT"' in step["run"]

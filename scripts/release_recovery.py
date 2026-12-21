@@ -8,7 +8,6 @@ import json
 import os
 import re
 import subprocess
-from pathlib import Path
 from typing import Any
 
 RECEIPT = ("Verify Release Once (11 Gates + Sharded Fast/Slow + >=80% Coverage)"
@@ -74,12 +73,12 @@ def api(path: str, *, post: bool = False) -> dict[str, Any]:
 
 
 def main() -> None:
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))["workflow_run"]
     repo = os.environ["GITHUB_REPOSITORY"]
-    run_id, sha = event["id"], event["head_sha"]
-    if type(run_id) is not int or not trusted(event, repo, run_id, sha):
-        return
+    run_id, sha = int(os.environ["RUN_ID"]), os.environ["HEAD_SHA"]
     path = f"actions/runs/{run_id}"
+    event = api(path)
+    if not trusted(event, repo, run_id, sha):
+        return
     page = api(f"{path}/attempts/1/jobs?per_page=100")
     jobs = page["jobs"]
     job_id = candidate(jobs) if len(jobs) == page["total_count"] else None

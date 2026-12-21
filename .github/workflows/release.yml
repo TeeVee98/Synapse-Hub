@@ -604,3 +604,24 @@ jobs:
           skip-github-release: true
           config-file: .release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  request-recovery:
+    name: Request failure recovery
+    needs: [verify-release, verify-npm, verify-and-build-sdist-wheel, verify-vscode,
+            publish-github-packages, publish-npm, publish-pypi, publish-vscode, publish-docker,
+            build-binaries, create-release, publish-homebrew, release-please]
+    if: >-
+      failure() && !cancelled() && contains(needs.*.result, 'failure') &&
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the failed release attempt without checking out source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
+          gh workflow run ci_auto_heal.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f run_id="$GITHUB_RUN_ID" -f source_attempt="$GITHUB_RUN_ATTEMPT"

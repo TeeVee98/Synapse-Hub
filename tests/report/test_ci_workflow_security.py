@@ -319,8 +319,9 @@ def test_capacity_recovery_is_opt_in_and_limited_to_one_job():
     assert jobs["inspect"].get("permissions", data["permissions"])["actions"] == "read"
     assert jobs["recover"]["permissions"] == {"actions": "write", "contents": "read"}
     assert "vars.MACOS_CAPACITY_RECOVERY == 'true'" in jobs["recover"]["if"]
-    assert "run_attempt == 1" in jobs["inspect"]["if"]
-    assert "head_repository.full_name == github.repository" in jobs["inspect"]["if"]
+    assert jobs["inspect"]["needs"] == "resolve"
+    assert jobs["inspect"]["if"] == "needs.resolve.outputs.inspect == 'true'"
+    assert jobs["inspect"]["steps"][-1]["env"]["RUN_ID"] == "${{ needs.resolve.outputs.run_id }}"
     assert "github.run_attempt == 1" in jobs["recover"]["if"]
     assert jobs["recover"]["needs"] == "inspect"
     assert not any("uses" in step for step in jobs["recover"]["steps"])
@@ -335,12 +336,9 @@ def test_capacity_recovery_is_opt_in_and_limited_to_one_job():
 def test_failure_logs_are_bound_to_completed_attempt():
     """A concurrent rerun must not redirect recovery to unfinished logs."""
     steps = _load_workflow(AUTO_HEAL_WORKFLOW)["jobs"]["analyze-and-heal"]["steps"]
-    target = next(step for step in steps if step.get("id") == "target")
-    assert target["env"]["WF_ATTEMPT"] == "${{ github.event.workflow_run.run_attempt }}"
-    assert "jq -er '.run_attempt'" in target["run"]
-    assert 'ATTEMPT="$WF_ATTEMPT"' in target["run"]
-    assert '"$ATTEMPT" =~ ^[1-9][0-9]*$' in target["run"]
-    assert 'echo "attempt=$ATTEMPT"' in target["run"]
+    resolver = _load_workflow(AUTO_HEAL_WORKFLOW)["jobs"]["resolve"]
+    assert resolver["steps"][-1]["env"]["SOURCE_ATTEMPT"] == "${{ inputs.source_attempt }}"
+    assert resolver["outputs"]["attempt"] == "${{ steps.target.outputs.attempt }}"
     download = next(step for step in steps if "gh run view" in step.get("run", ""))
-    assert download["env"]["TARGET_ATTEMPT"] == "${{ steps.target.outputs.attempt }}"
+    assert download["env"]["TARGET_ATTEMPT"] == "${{ needs.resolve.outputs.attempt }}"
     assert 'gh run view "$TARGET_RUN_ID" --attempt "$TARGET_ATTEMPT" --log-failed' in download["run"]
