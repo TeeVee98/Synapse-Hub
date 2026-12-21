@@ -162,6 +162,15 @@
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
+    "formal-contract-verification": {
+      "source": "TeeVee98/Synapse-Hub",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/08-code-quality/formal-contract-verification/SKILL.md",
+      "skillPath": "skills/08-code-quality/formal-contract-verification/SKILL.md",
+      "skillFolderHash": "d0b272515f08238093d1a928b263cb8bd5a4cbc496d53195020aa0845de7e8f9",
+      "installedAt": "2026-12-21T12:46:00Z",
+      "updatedAt": "2026-12-21T12:46:00Z"
+    },
     "gherkin-to-suite": {
       "source": "TeeVee98/Synapse-Hub",
       "sourceType": "github",

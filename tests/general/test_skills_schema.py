@@ -46,15 +46,15 @@ def _get_skill_files():
 class TestSkillsSchema(unittest.TestCase):
 
     def test_all_56_skills_discovered(self):
-        """Asserts exactly 51 SKILL.md files are discovered."""
+        """Asserts exactly 52 SKILL.md files are discovered."""
         skills = _get_skill_files()
-        self.assertEqual(len(skills), 51, f"Expected 51 skills, found {len(skills)}")
+        self.assertEqual(len(skills), 52, f"Expected 52 skills, found {len(skills)}")
 
     def test_all_skills_pass_schema_validation(self):
-        """Runs validate_skills_schema across all 51 skills with layer='all'; asserts 0 errors."""
+        """Runs validate_skills_schema across all 52 skills with layer='all'; asserts 0 errors."""
         target_dir = SKILLS_DIR if SKILLS_DIR.is_dir() else REPO_ROOT
         total, failures = validate_skills_schema.run_validation(target_dir, check_links=True, layer="all")
-        self.assertEqual(total, 51)
+        self.assertEqual(total, 52)
         self.assertEqual(failures, {}, f"Schema validation failures: {json.dumps(failures, indent=2)}")
 
     def test_policies_enum_values_strictly_valid(self):
@@ -102,7 +102,7 @@ class TestSkillsSchema(unittest.TestCase):
         invalid = [f"---\n{header}\n---\n# Bad\n" for header in bad_headers]
         files = sorted(_get_skill_files())
         workflows = sorted((REPO_ROOT / ".agent/skills").glob("*/SKILL.md"))
-        self.assertEqual((len(files), len(workflows)), (51, 7))
+        self.assertEqual((len(files), len(workflows)), (52, 7))
         catalog = [path.read_text(encoding="utf-8") for path in files + workflows]
         cases = [sample, *invalid, "", "---\nname: missing-end\n", *catalog]
         validator = TOOLS_DIR / "lint/validate_skills_schema.py"
@@ -159,7 +159,7 @@ class TestSkillsSchema(unittest.TestCase):
                     )
                     data = json.loads(cli.stdout)
                     self.assertEqual(cli.returncode, 0, str(data["failures"])[:300])
-                    self.assertEqual(data["valid_skills"], 51)
+                    self.assertEqual(data["valid_skills"], 52)
                     self.assertEqual(data["freshness"]["invalid_count"], 0)
                     self.assertEqual(data["freshness"], validate_skills_schema.validate_skills_freshness(SKILLS_DIR))
 
@@ -171,11 +171,11 @@ class TestSkillsSchema(unittest.TestCase):
             if SKILLS_DIR in path.parents:
                 self.assertIsInstance(actual[0]["upstream_refs"], list)
                 report = validate_skills_schema.validate_skill_freshness_metadata(
-                    actual[0], str(path), reference_date="2026-12-17",
+                    actual[0], str(path), reference_date="2026-12-21",
                 )
                 self.assertIn(report.status, ("fresh", "stale"), path)
                 self.assertEqual(report, validate_skills_schema.validate_skill_freshness_metadata(
-                    normal[0], str(path), reference_date="2026-12-17",
+                    normal[0], str(path), reference_date="2026-12-21",
                 ))
 
     def test_frontmatter_matches_skills_manifest(self):
@@ -194,7 +194,7 @@ class TestSkillsSchema(unittest.TestCase):
             self.assertEqual(fm["version"], m_data["version"])
             self.assertEqual(fm["policies"], m_data["policies"])
             checked += 1
-        self.assertGreaterEqual(checked, 51, f"Expected >= 51 skills checked, got {checked}")
+        self.assertGreaterEqual(checked, 52, f"Expected >= 52 skills checked, got {checked}")
 
     def test_relative_markdown_links_are_valid(self):
         """Asserts all local markdown links resolve to existing filesystem paths."""
@@ -361,7 +361,7 @@ class TestSkillsSchema(unittest.TestCase):
         self.assertEqual(len(wf_json["scanned_files"]), 7)
         self.assertTrue(wf_json["passed"])
 
-        # 2. skills scans exact 51 domain skills with domain_catalog_2level profile
+        # 2. skills scans exact 52 domain skills with domain_catalog_2level profile
         res_dom = run_cli_inprocess(
             [sys.executable, str(script), "--skills-dir", "skills", "--check-links", "--json"],
             cwd=str(REPO_ROOT),
@@ -372,7 +372,7 @@ class TestSkillsSchema(unittest.TestCase):
         )
         self.assertEqual(res_dom.returncode, 0, res_dom.stdout + res_dom.stderr)
         dom_json = json.loads(res_dom.stdout)
-        self.assertEqual(dom_json["total_skills"], 51, dom_json)
+        self.assertEqual(dom_json["total_skills"], 52, dom_json)
         self.assertEqual(dom_json["layout_profile"], "domain_catalog_2level")
         self.assertTrue(dom_json["passed"])
 

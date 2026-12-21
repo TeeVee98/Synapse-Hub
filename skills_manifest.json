@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "Synapse-Hub",
   "version": "5.14.0",
-  "description": "Unified Catalog of 51 Skills across 11 Domain Packages for Enterprise QA AI Agents.",
-  "totalSkills": 51,
+  "description": "Unified Catalog of 52 Skills across 11 Domain Packages for Enterprise QA AI Agents.",
+  "totalSkills": 52,
   "domains": {
     "01-web-automation": {
       "id": "01-web-automation",
@@ -88,7 +88,8 @@
         "senior-code-review",
         "lean-code-ladder",
         "repo-quality-audit",
-        "graphify-impact-analyzer"
+        "graphify-impact-analyzer",
+        "formal-contract-verification"
       ]
     },
     "09-ci-and-devops": {
@@ -195,6 +196,7 @@
         "repo-quality-audit",
         "senior-code-review",
         "graphify-impact-analyzer",
+        "formal-contract-verification",
         "persistent-planning-files",
         "meta-prompt-crafter",
         "manual-qa-and-rtm-bridge"
@@ -261,7 +263,7 @@
     },
     "full": {
       "name": "Complete Enterprise Hub",
-      "description": "All 51 skills enabled across context optimization, multi-agent swarms, performance, and architecture.",
+      "description": "All 52 skills enabled across context optimization, multi-agent swarms, performance, and architecture.",
       "skills": "all"
     },
     "playwright": {
@@ -977,6 +979,24 @@
         "network": "none",
         "shell": "workspace-sandbox",
         "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "formal-contract-verification",
+      "name": "Formal Contract Verification",
+      "domain": "08-code-quality",
+      "category": "architecture_and_analysis",
+      "path": "skills/08-code-quality/formal-contract-verification/SKILL.md",
+      "summary": "Apply contract-first verification (@requires/@ensures, stateful invariants, differential parity) and audit Rattle/AnTT formal specs.",
+      "version": "1.0.0",
+      "profiles": [
+        "enterprise-rbt"
+      ],
+      "description": "Apply contract-first verification (@requires/@ensures preconditions, postconditions, seeded stateful invariants, and differential parity) and audit Rattle/AnTT formal-verification specifications while respecting cross-platform boundaries. Use when designing runtime contracts, stateful property tests, or reviewing formally verified systems specs.",
+      "policies": {
+        "network": "none",
+        "shell": "workspace-sandbox",
+        "filesystem": "read-only"
       }
     },
     {

@@ -11,6 +11,7 @@ skills:
   - verification-before-completion
   - skillspector-security-guard
   - senior-code-review
+  - formal-contract-verification
   - web-agent-gym-benchmarking
 tools:
   - tools/core/verify_all.py

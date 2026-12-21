@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+
+[package]
+name = "synapse_native"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Thế Vị (@TeeVee98)"]
+description = "Optional Rust/PyO3 native accelerator for Synapse Hub hot lexical and hashing paths"
+
+[lib]
+name = "_synapse_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module"] }
+sha2 = "0.10"

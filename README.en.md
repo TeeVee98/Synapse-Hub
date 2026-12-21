@@ -22,7 +22,7 @@ catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 
 <br>
 
-| 🧩 51 QA Skills | 🎭 15 Agent Roles | 🛡️ 11 Quality Gates | 🧭 7 End-to-End Workflows |
+| 🧩 52 QA Skills | 🎭 15 Agent Roles | 🛡️ 11 Quality Gates | 🧭 7 End-to-End Workflows |
 | :--- | :--- | :--- | :--- |
 | Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists for cross-review | Fake-pass, Clean POM, secrets, perf & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship` |
 
@@ -126,7 +126,7 @@ Choose the track that fits your workflow — review [installation prerequisites]
 | Track | Best when you want to... | Key commands |
 | :--- | :--- | :--- |
 | **[1. Test Automation & CI](#track-1)** | Audit an existing suite, scaffold Playwright, or enforce CI gates | `lint`, `new`, `init`, `verify` |
-| **[2. Connect Your AI Assistant](#track-2)** | Wire 51 QA skills & 7 workflows into Codex, Claude, Cursor, Windsurf... | `setup --target .` |
+| **[2. Connect Your AI Assistant](#track-2)** | Wire 52 QA skills & 7 workflows into Codex, Claude, Cursor, Windsurf... | `setup --target .` |
 | **[3. Manual QA/QC & Quick Lookup](#track-3)** | Export a 12-column Excel workbook or browse skills / test linter online | `export-excel` · [Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground) |
 
 <a name="track-1"></a>
@@ -375,7 +375,7 @@ Remove `--dry-run` only after reviewing the target list (may include `synapse.co
 <details>
 <summary><b>Release inventory & log distillation for bug reports</b></summary>
 
-> **Version:** `v5.14.0` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 175 CLI Commands (252 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
+> **Version:** `v5.14.0` | **Scale:** 52 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 175 CLI Commands (252 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
 
 Include the version, command, exit code, and a minimal reproducer when filing an issue. For long CI logs, distill them first and redact sensitive data:
 

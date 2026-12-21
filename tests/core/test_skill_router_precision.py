@@ -859,9 +859,9 @@ def test_wave2_m3_registry65_positive_header_and_contrastive_pairs():
     """Positive (M3): Registry declares 58 routes accurately and disambiguates contrastive VI paraphrases."""
     from tools.core import skill_utterances_registry as reg
 
-    assert len(reg.SKILL_ROUTE_SPECS) == 58
+    assert len(reg.SKILL_ROUTE_SPECS) == 59
     doc = reg.__doc__ or ""
-    assert "58" in doc, f"Registry docstring must declare 58 routes: {doc}"
+    assert "59" in doc, f"Registry docstring must declare 59 routes: {doc}"
     assert "60-Skill" not in doc, f"Stale 60-Skill header remains: {doc}"
     assert "3 local .agent/skills" not in doc, f"Stale 3 workflows count remains: {doc}"
     assert "7 local .agent/skills" in doc or "7 .agent/skills" in doc
@@ -947,7 +947,7 @@ def test_wave2_m3_registry65_negative_unknown_spec_and_no_duplicates():
     assert reg.get_skill_route_spec("") is None
     assert reg.get_skill_route_spec("does-not-exist-route") is None
     ids = [spec.skill_id for spec in reg.SKILL_ROUTE_SPECS]
-    assert len(ids) == len(set(ids)) == 58
+    assert len(ids) == len(set(ids)) == 59
     for spec in reg.SKILL_ROUTE_SPECS:
         assert len(spec.utterances_en) >= 3, spec.skill_id
         assert len(spec.utterances_vi) >= 3, spec.skill_id
@@ -1161,3 +1161,28 @@ def test_workflow_precedence_hotfix_is_bounded():
     assert result["is_triggered"] and not result["is_exempt"]
     plain = evaluate_skill_first_trigger("fix one character", ["README.md"], True)
     assert plain["exempt_reason"].startswith("Single-line")
+
+
+def test_formal_contract_verification_routing_and_non_trigger():
+    en_res = evaluate_skill_first_trigger(
+        "add requires and ensures contracts with stateful invariant property tests",
+        [],
+        False,
+    )
+    assert en_res["is_triggered"] is True
+    assert en_res["recommended_skill"] == "formal-contract-verification"
+
+    vi_res = evaluate_skill_first_trigger(
+        "kiểm chứng hợp đồng requires ensures và kiểm thử hình thức Rattle",
+        [],
+        False,
+    )
+    assert vi_res["is_triggered"] is True
+    assert vi_res["recommended_skill"] == "formal-contract-verification"
+
+    non_trigger = evaluate_skill_first_trigger(
+        "fix typo in README badge link",
+        ["README.md"],
+        True,
+    )
+    assert non_trigger["recommended_skill"] != "formal-contract-verification"

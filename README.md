@@ -22,7 +22,7 @@ giúp bắt lỗi test "xanh giả", giữ sạch Clean POM và xuất bộ test
 
 <br>
 
-| 🧩 51 Kỹ năng QA | 🎭 15 Vai trò Agent | 🛡️ 11 Cổng kiểm định | 🧭 7 Quy trình đầu–cuối |
+| 🧩 52 Kỹ năng QA | 🎭 15 Vai trò Agent | 🛡️ 11 Cổng kiểm định | 🧭 7 Quy trình đầu–cuối |
 | :--- | :--- | :--- | :--- |
 | Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists kiểm định chéo | Fake-pass, Clean POM, bí mật, hiệu năng & đột biến | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship` |
 
@@ -126,7 +126,7 @@ Chọn đúng lộ trình theo nhu cầu của bạn — xem [điều kiện cà
 | Lộ trình | Dành cho bạn khi muốn... | Lệnh trọng tâm |
 | :--- | :--- | :--- |
 | **[1. Kiểm thử tự động & CI](#track-1)** | Quét bộ test sẵn có, dựng dự án Playwright mới hoặc siết cổng CI | `lint`, `new`, `init`, `verify` |
-| **[2. Kết nối Trợ lý AI](#track-2)** | Gắn 51 kỹ năng & 7 quy trình QA vào Codex, Claude, Cursor, Windsurf... | `setup --target .` |
+| **[2. Kết nối Trợ lý AI](#track-2)** | Gắn 52 kỹ năng & 7 quy trình QA vào Codex, Claude, Cursor, Windsurf... | `setup --target .` |
 | **[3. Manual QA/QC & Tra cứu nhanh](#track-3)** | Xuất mẫu Excel 12 cột chuẩn hoặc tra cứu kỹ năng / thử linter trên web | `export-excel` · [Tra cứu nhanh](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground) |
 
 <a name="track-1"></a>
@@ -375,7 +375,7 @@ Chỉ bỏ `--dry-run` sau khi kiểm tra danh sách tệp sẽ gỡ (có thể 
 <details>
 <summary><b>Thông số phiên bản & Hướng dẫn rút gọn log báo lỗi</b></summary>
 
-> **Phiên bản:** `v5.14.0` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 175 Lệnh CLI (252 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
+> **Phiên bản:** `v5.14.0` | **Quy mô:** 52 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 175 Lệnh CLI (252 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
 
 Khi gửi báo lỗi, đính kèm phiên bản, lệnh, mã thoát và ví dụ tối thiểu. Với log CI dài, rút gọn trước bằng lệnh sau và xóa thông tin nhạy cảm:
 

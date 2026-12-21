@@ -142,6 +142,7 @@
     "localization-and-i18n-qa": "Kiểm thử đa ngôn ngữ (i18n): định dạng ngày tháng, tiền tệ, vỡ layout khi chữ dài và cơ chế fallback ngôn ngữ",
     "synthetic-test-data-generator": "Sinh dữ liệu test giả theo giá trị biên kèm timestamp duy nhất để chạy song song không bị trùng khóa DB",
     "graphify-impact-analyzer": "Dùng đồ thị phụ thuộc AST để khoanh vùng code bị ảnh hưởng, chỉ chạy đúng các test liên quan tới thay đổi",
+    "formal-contract-verification": "Áp dụng kiểm chứng theo hợp đồng (@requires/@ensures, bất biến trạng thái có seed, parity đối chiếu) và rà soát đặc tả hình thức Rattle/AnTT",
     "lean-code-ladder": "Ưu tiên tái sử dụng theo 7 bậc từ có sẵn trong repo đến thư viện chuẩn để giữ code test gọn và ít phải bảo trì",
     "repo-quality-audit": "Rà soát toàn bộ repo để phát hiện bug tiềm ẩn, điểm nghẽn hiệu năng, code thừa và lỗi vi phạm kiến trúc",
     "senior-code-review": "Review pull request kỹ theo góc nhìn Senior: logic, bảo mật, xử lý đồng thời và độ phủ test trước khi merge",
@@ -296,7 +297,8 @@
     "ADR-0077-routing-and-startup": "ADR-0077 | Giới hạn token từng skill và đo thời gian khởi động theo phiên bản",
     "ADR-0078-operational-stability": "ADR-0078 | Ổn định vận hành",
     "ADR-0079-repair-learning": "ADR-0079 | Học từ kết quả sửa lỗi",
-    "ADR-0080-codex-instructions-and-skill-ownership": "ADR-0080 | Hướng dẫn Codex và quyền quản lý tệp của skill"
+    "ADR-0080-codex-instructions-and-skill-ownership": "ADR-0080 | Hướng dẫn Codex và quyền quản lý tệp của skill",
+    "ADR-0081-rattle-inspired-contracts-native-accel-and-formal-skill": "ADR-0081 | Hợp đồng lấy cảm hứng từ Rattle, lớp tăng tốc native tùy chọn và kỹ năng kiểm chứng hình thức"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",

@@ -255,3 +255,47 @@ def test_state_machine_resilience() -> None:
     assert "FsmSessionStatus" in payload["enums"]
     assert "JobStatus" in payload["enums"]
     assert "McpStartupState" in payload["enums"]
+
+
+def test_state_machine_contract_invariants_and_rollback() -> None:
+    """Contract-First: invariants roll back state atomically on violation and pass seeded fuzzing."""
+    from tools.core.contract_verifier import ContractViolationError, verify_state_machine_invariants
+    from tools.core.state_machine import JOB_STATUS_TRANSITIONS, JOB_TERMINAL_STATES, JobStatus, StateMachine
+
+    sm = StateMachine(
+        machine="guarded_job",
+        initial_state=JobStatus.IDLE,
+        transitions=JOB_STATUS_TRANSITIONS,
+        terminal_states=JOB_TERMINAL_STATES,
+        invariants=(lambda env: env.current_state != "FAILED",),
+    )
+
+    env_run = sm.transition(JobStatus.RUNNING)
+    assert env_run.current_state == "RUNNING"
+    assert sm.version == 2
+
+    with pytest.raises(ContractViolationError) as exc_info:
+        sm.transition(JobStatus.FAILED)
+    assert exc_info.value.kind == "invariant"
+    # Atomic rollback: neither _state nor _version mutated after postcondition failure
+    assert sm.current_state == JobStatus.RUNNING
+    assert sm.version == 2
+
+    with pytest.raises(ContractViolationError):
+        sm.reset(JobStatus.FAILED)
+    assert sm.current_state == JobStatus.RUNNING
+    assert sm.version == 2
+
+    def _factory() -> StateMachine[JobStatus]:
+        return StateMachine(
+            machine="qa_job",
+            initial_state=JobStatus.IDLE,
+            transitions=JOB_STATUS_TRANSITIONS,
+            terminal_states=JOB_TERMINAL_STATES,
+            invariants=(lambda env: env.state_version >= 1,),
+        )
+
+    fuzz_report = verify_state_machine_invariants(_factory, seed=42, iterations=100)
+    assert fuzz_report.passed_cases == 100
+    assert fuzz_report.failed_cases == 0
+    assert fuzz_report.first_counterexample == ()

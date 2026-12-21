@@ -105,7 +105,7 @@ class TestSkillClientPortability(unittest.TestCase):
         s_payload = json.loads(s_proc.stdout)
         self.assertTrue(s_payload["passed"])
         self.assertTrue(s_payload["portability"]["passed"])
-        self.assertEqual(s_payload["portability"]["checked_skills"], 51)
+        self.assertEqual(s_payload["portability"]["checked_skills"], 52)
 
         bench_script = REPO_ROOT / "benchmarks" / "qa_eval" / "bilingual_vi_intent_bench.py"
         proc = run_cli_inprocess(
@@ -139,7 +139,7 @@ class TestSkillDepthParity(unittest.TestCase):
             rdir.mkdir(exist_ok=True)
             (rdir / "playbook.md").write_text("# Playbook\nDetailed test matrix.\n", encoding="utf-8")
 
-    def test_depth_parity_positive_all_51_hub_skills_and_valid_fixture(self):
+    def test_depth_parity_positive_all_52_hub_skills_and_valid_fixture(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             body = (
@@ -154,8 +154,8 @@ class TestSkillDepthParity(unittest.TestCase):
             self.assertEqual(report.findings, ())
 
         hub_report = validate_skills_schema.validate_skill_depth_parity(REPO_ROOT)
-        self.assertTrue(hub_report.passed, f"Expected all 51 hub skills to pass depth gate, got: {hub_report.findings}")
-        self.assertEqual(hub_report.checked_skills, 51)
+        self.assertTrue(hub_report.passed, f"Expected all 52 hub skills to pass depth gate, got: {hub_report.findings}")
+        self.assertEqual(hub_report.checked_skills, 52)
         self.assertEqual(hub_report.findings, ())
 
     def test_depth_parity_negative_rejects_thin_stub_and_missing_artifacts(self):
@@ -227,7 +227,7 @@ class TestSkillDepthParity(unittest.TestCase):
         payload = json.loads(proc.stdout)
         self.assertTrue(payload["passed"])
         self.assertTrue(payload["depth_parity"]["passed"])
-        self.assertEqual(payload["depth_parity"]["checked_skills"], 51)
+        self.assertEqual(payload["depth_parity"]["checked_skills"], 52)
         self.assertEqual(payload["depth_parity"]["findings"], [])
 
 
@@ -237,7 +237,7 @@ if __name__ == "__main__":
 
 def test_explicit_codex_positive_exports(tmp_path):
     from tools.core import setup_project as sp
-    for profile, count in (("core", 19), ("full", 58)):
+    for profile, count in (("core", 19), ("full", 59)):
         result = sp.install_codex_skills(str(tmp_path), profile)
         assert len(set(result.installed_skills)) == len(result.installed_skills) == count
         root = Path(result.target_dir)

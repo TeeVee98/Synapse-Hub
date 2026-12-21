@@ -474,6 +474,46 @@ def check_rule_generic(rule_num: int, repo_root: str) -> List[Dict[str, Any]]:
     return violations
 
 
+def check_rule_19_contract_invariants(repo_root: str) -> List[Dict[str, Any]]:
+    """Rule 19 (Opt-In): Contract-first kernel presence and deterministic StateMachine invariant check."""
+    violations: List[Dict[str, Any]] = []
+    kernel_path = os.path.join(repo_root, "tools", "core", "contract_verifier.py")
+    if not os.path.isfile(kernel_path):
+        violations.append({
+            "rule": 19,
+            "name": "Contract-First Invariants",
+            "file": "tools/core/contract_verifier.py",
+            "message": "tools/core/contract_verifier.py is missing from repository.",
+        })
+        return violations
+
+    from tools.core.contract_verifier import verify_state_machine_invariants
+    from tools.core.state_machine import JOB_STATUS_TRANSITIONS, JOB_TERMINAL_STATES, JobStatus, StateMachine
+
+    report = verify_state_machine_invariants(
+        lambda: StateMachine(
+            machine="qa_job",
+            initial_state=JobStatus.IDLE,
+            transitions=JOB_STATUS_TRANSITIONS,
+            terminal_states=JOB_TERMINAL_STATES,
+            invariants=(lambda env: env.state_version >= 1,),
+        ),
+        seed=42,
+        iterations=25,
+    )
+    if report.failed_cases > 0:
+        violations.append({
+            "rule": 19,
+            "name": "Contract-First Invariants",
+            "file": "tools/core/state_machine.py",
+            "message": (
+                f"StateMachine invariant fuzz failed ({report.failed_cases}/{report.iterations}); "
+                f"counterexample={list(report.first_counterexample)}"
+            ),
+        })
+    return violations
+
+
 CHECKERS = {
     1: check_rule_1_utf8,
     2: check_rule_2_truth_anchor,
@@ -485,6 +525,7 @@ CHECKERS = {
     16: check_rule_16_english_codebase,
     17: check_rule_17_adversarial_audit,
     18: check_rule_18_arch_boundaries,
+    19: check_rule_19_contract_invariants,
 }
 
 
@@ -492,13 +533,19 @@ def evaluate_invariants(
     repo_root: Optional[str] = None,
     rule_scope: Optional[int] = None,
     invariants_doc: str = "docs/INVARIANTS.md",
+    include_contracts: bool = False,
 ) -> Tuple[Dict[str, Any], int]:
     """Evaluates requested or all invariants and returns report dict and exit code."""
     root = os.path.abspath(repo_root or _REPO_ROOT)
     doc_path = os.path.join(root, invariants_doc) if not os.path.isabs(invariants_doc) else invariants_doc
 
     all_violations: List[Dict[str, Any]] = []
-    rules_to_check = [rule_scope] if rule_scope is not None else [1, 2, 3, 5, 7, 10, 11, 16, 17, 18]
+    if rule_scope is not None:
+        rules_to_check = [rule_scope]
+    else:
+        rules_to_check = [1, 2, 3, 5, 7, 10, 11, 16, 17, 18]
+        if include_contracts:
+            rules_to_check.append(19)
 
     for r in rules_to_check:
         checker = CHECKERS.get(r, lambda rp, rn=r: check_rule_generic(rn, rp))
@@ -520,7 +567,7 @@ def evaluate_invariants(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Mechanical Invariant Sentinel (Invariant Registry Sensor)")
-    parser.add_argument("--rule", type=int, default=None, help="Check a specific invariant rule (1-17)")
+    parser.add_argument("--rule", type=int, default=None, help="Check a specific invariant rule (1-19)")
     parser.add_argument("--invariants-doc", type=str, default="docs/INVARIANTS.md", help="Path to formal invariants registry")
     parser.add_argument("--json", action="store_true", help="Output pure JSON report")
     return parser

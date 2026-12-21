@@ -47,7 +47,31 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from tools.core import cli_runtime  # noqa: F401 - shared UTF-8 console setup
+from tools.core.contract_verifier import ContractViolationError
 from state_machine import FsmSessionStatus, build_state_envelope
+
+
+def verify_fsm_stage_postcondition(
+    result: Dict[str, Any],
+    prev_history_len: int,
+    new_history_len: int,
+) -> None:
+    """Enforces monotonic stage-history progression and non-empty proof token on PASS transitions."""
+    if result.get("status") != "PASS":
+        return
+    token = result.get("proof_token")
+    if not isinstance(token, str) or not token.strip():
+        raise ContractViolationError(
+            "FsmEnforcer.advance_stage",
+            "ensures",
+            "PASS transition must emit a non-empty proof_token string",
+        )
+    if new_history_len != prev_history_len + 1:
+        raise ContractViolationError(
+            "FsmEnforcer.advance_stage",
+            "ensures",
+            f"stage_history must grow monotonically by 1 ({prev_history_len} -> {new_history_len})",
+        )
 
 FSM_SESSION_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
     FsmSessionStatus.INITIALIZED.value: (FsmSessionStatus.IN_PROGRESS.value,),
@@ -543,6 +567,7 @@ class FsmEnforcer:
                     }
             now_iso = datetime.now(timezone.utc).isoformat()
             proof_token, ev_hash = compute_proof_token(self.state["session_id"], stage_upper, actor, evidence, now_iso)
+            prev_history_len = len(self.state["stage_history"])
             self.state["completed_stages"][stage_upper] = {
                 "actor": actor,
                 "evidence": evidence,
@@ -557,14 +582,16 @@ class FsmEnforcer:
             )
             if stage_upper == self.state.get("final_stage"):
                 self.state["status"] = FsmSessionStatus.COMPLETED.value
-            self._save_state()
-            return {
+            sop_result = {
                 "status": "PASS",
                 "stage": stage_upper,
                 "proof_token": proof_token,
                 "sop_id": self.state.get("sop_id"),
                 "workflow_status": self.state["status"]
             }
+            verify_fsm_stage_postcondition(sop_result, prev_history_len, len(self.state["stage_history"]))
+            self._save_state()
+            return sop_result
 
         if stage_upper not in STAGES_ORDER:
             return {
@@ -672,6 +699,7 @@ class FsmEnforcer:
             "signed_at": now_iso,
         }
 
+        prev_history_len = len(self.state["stage_history"])
         self.state["completed_stages"][stage_upper] = record
         self.state["stage_history"].append(record)
         self.state["current_stage"] = stage_upper
@@ -680,12 +708,10 @@ class FsmEnforcer:
         if len(self.state["completed_stages"]) == len(STAGES_ORDER):
             self.state["status"] = FsmSessionStatus.COMPLETED.value
 
-        self._save_state()
-
         next_idx = target_idx + 1
         next_stage = STAGES_ORDER[next_idx] if next_idx < len(STAGES_ORDER) else None
 
-        return {
+        result = {
             "status": "PASS",
             "session_id": self.state["session_id"],
             "stage_advanced": stage_upper,
@@ -696,6 +722,9 @@ class FsmEnforcer:
             "orthogonal_audit": asdict(ortho_verdict) if ortho_verdict is not None else None,
             "workflow_completed": (self.state["status"] == "COMPLETED")
         }
+        verify_fsm_stage_postcondition(result, prev_history_len, len(self.state["stage_history"]))
+        self._save_state()
+        return result
 
     def verify_compliance(self) -> Dict[str, Any]:
         """Audits workflow session to verify if task definition of done is legally satisfied."""

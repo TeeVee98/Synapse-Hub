@@ -5,9 +5,9 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 
 """
-tools/core/skill_utterances_registry.py — 58-Route Bilingual Utterance Registry
+tools/core/skill_utterances_registry.py — 59-Route Bilingual Utterance Registry
 -------------------------------------------------------------------------------
-Immutable semantic-router style Route specifications covering all 51 indexed skills
+Immutable semantic-router style Route specifications covering all 52 indexed skills
 in skills_index.json plus 7 local .agent/skills workflows (super-plan, solo, review,
 debug, manual, ship, teamwork) with curated English and natural Vietnamese utterances
 and calibrated confidence thresholds.
@@ -647,7 +647,24 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.40,
     ),
-    # --- 08-code-quality (4) ---
+    # --- 08-code-quality (5) ---
+    SkillRouteSpec(
+        skill_id="formal-contract-verification",
+        domain="08-code-quality",
+        utterances_en=(
+            "add requires and ensures contracts with stateful invariant property tests",
+            "audit Rattle AnTT formal verification preconditions and postconditions",
+            "verify runtime state machine invariants with seeded property fuzzing",
+            "check differential parity between native accelerator and pure Python fallback",
+        ),
+        utterances_vi=(
+            "kiểm chứng hợp đồng requires ensures và bất biến trạng thái",
+            "kiểm thử thuộc tính property-based và kiểm chứng hình thức Rattle",
+            "ràng buộc tiền điều kiện hậu điều kiện và rollback bất biến cho state machine",
+            "kiểm tra tương đương differential parity giữa bản native Rust và fallback Python",
+        ),
+        confidence_threshold=0.42,
+    ),
     SkillRouteSpec(
         skill_id="graphify-impact-analyzer",
         domain="08-code-quality",
