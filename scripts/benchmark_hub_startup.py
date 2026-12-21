@@ -75,16 +75,25 @@ def _probe_mcp(root: Path, version: str, home: str, env: dict[str, str]) -> floa
             handshake(proc.stdin, proc.stdout, version)
             return time.perf_counter() - start
         finally:
-            timer.cancel()
-            proc.kill()
-            timer.join()
+            # EOF lets the supervisor reap its worker before Windows removes the temporary home.
+            try:
+                if proc.stdin is not None:
+                    proc.stdin.close()
+                proc.wait(timeout=5)
+            except (BrokenPipeError, subprocess.TimeoutExpired):
+                proc.kill()
+                proc.wait()
+            finally:
+                timer.cancel()
+                timer.join()
 
 
 def probe(root: Path, version: str, target: str) -> float:
     with tempfile.TemporaryDirectory(prefix="hub-startup-") as home:
         env = {
             **os.environ, "HOME": home, "USERPROFILE": home, "SYNAPSE_API_OFFLINE": "1",
-            "SYNAPSE_AUTO_SYNC_HOSTS": "0", "PYTHONIOENCODING": "utf-8", "SYNAPSE_MODE": "client",
+            "SYNAPSE_AUTO_SYNC_HOSTS": "0", "SYNAPSE_AUTO_SYNC_SKILLS": "0",
+            "PYTHONIOENCODING": "utf-8", "SYNAPSE_MODE": "client",
         }
         if target == "cli":
             command = ["node", str(root / "bin/agent-qa.js"), "--version"]

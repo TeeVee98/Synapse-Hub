@@ -69,3 +69,23 @@ def test_cli_rejects_zero_runs(bench, monkeypatch):
     with pytest.raises(SystemExit) as error:
         bench.main()
     assert error.value.code == 2
+
+
+def test_probe_closes_input_and_reaps_worker_before_removing_home(bench, tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+
+    proc = MagicMock()
+    proc.__enter__.return_value = proc
+    proc.stdin = io.StringIO()
+    init = {"serverInfo": {"version": "1.2.3"}, "protocolVersion": "2025-06-18"}
+    proc.stdout = io.StringIO(rpc(init, 1) + rpc({"tools": [{"name": "lint"}]}, 2))
+    monkeypatch.setattr(bench.subprocess, "Popen", MagicMock(return_value=proc))
+
+    def wait(timeout):
+        assert proc.stdin.closed and 0 < timeout <= bench.TIMEOUT
+        return 0
+
+    proc.wait.side_effect = wait
+    assert bench._probe_mcp(tmp_path, "1.2.3", str(tmp_path), {}) >= 0
+    proc.wait.assert_called_once()
+    proc.kill.assert_not_called()

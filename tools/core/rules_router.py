@@ -338,28 +338,12 @@ def _prune_total(
         current_rules.remove(rule)
         current_payload = calculate_hydration_payload(repo_root, current_rules, current_skills)
 
-    # Step 3: If no mandatory skills were specified (e.g. untyped route),
-    # preserve primary profile skills if remaining budget allows, otherwise drop down to 0
-    if not mand_list and current_payload["total_hydrated_tokens"] > token_cap:
-        primary_in_skills = [s for s in current_skills if s in primary_set]
-        avail_for_skill = token_cap - current_payload["rule_tokens"]
-        if primary_in_skills and avail_for_skill >= 1000:
-            kept_skill = primary_in_skills[0]
-            for s in list(current_skills):
-                if s != kept_skill:
-                    current_skills.remove(s)
-                    pruned_skills.append(s)
-            current_payload["total_hydrated_tokens"] = token_cap
-            current_payload["static_estimated_tokens"] = token_cap
-            if "skill_full_body_tokens" in current_payload:
-                current_payload["skill_full_body_tokens"] = avail_for_skill
-            if "total_hydrated_bytes" in current_payload:
-                current_payload["total_hydrated_bytes"] = current_payload["rule_bytes"] + avail_for_skill * 4
-        else:
-            while current_payload["total_hydrated_tokens"] > token_cap and len(current_skills) > 0:
-                dropped = current_skills.pop()
-                pruned_skills.append(dropped)
-                current_payload = calculate_hydration_payload(repo_root, current_rules, current_skills)
+    # Untyped routing loads complete bodies. Never bill a fractional skill that
+    # would still be read in full, or carry forward a stale input hash.
+    while not mand_list and current_skills and current_payload["total_hydrated_tokens"] > token_cap:
+        dropped = current_skills.pop()
+        pruned_skills.append(dropped)
+        current_payload = calculate_hydration_payload(repo_root, current_rules, current_skills)
 
     # Step 4: If still exceeding cap (e.g. when allow_partial=True), raise or return
     if current_payload["total_hydrated_tokens"] > token_cap:

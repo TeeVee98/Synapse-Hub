@@ -231,6 +231,17 @@ jobs:
             for suite in "${serial_suites[@]}"; do
               extra_args+=("--ignore=$suite")
             done
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            # Measure cold startup without concurrent xdist processes on the same runner.
+            serial_suites=(
+              tests/core/test_cli_execution_speed.py
+              tests/core/test_cli_startup_latency.py
+              tests/general/test_benchmark_npx_latency.py
+            )
+            [[ "$SHARD_INDEX" != "1" ]] || python -m pytest -n 0 -q "${serial_suites[@]}" --durations=15
+            for suite in "${serial_suites[@]}"; do
+              extra_args+=("--ignore=$suite")
+            done
           fi
           python -m pytest tests --ignore=tests/aut_api "${extra_args[@]}" --shard-index "$SHARD_INDEX" --shard-total "$SHARD_TOTAL" -n "$XDIST_WORKERS" --dist loadgroup -q
 

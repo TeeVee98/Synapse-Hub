@@ -29,6 +29,15 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+# A plain host launch only needs the pipe supervisor. Keep explicit CLI and
+# environment configuration on the normal validation path below.
+if __name__ == "__main__" and len(sys.argv) == 1 and not getattr(sys, "frozen", False):
+    from tools.mcp.stdio_supervisor import WORKER_ENV, serve
+
+    if WORKER_ENV not in os.environ and not any(key.startswith("SYNAPSE_MCP_") for key in os.environ):
+        serve([])
+        sys.exit(0)
+
 from tools.context.output_budget import (  # noqa: E402, F401
     DEFAULT_INLINE_MAX_BYTES,
     BudgetFitResultDTO,
@@ -1271,16 +1280,17 @@ def _dispatch_stdio_line(
     line: str,
     rpc_out: Any,
     runtime_config: Optional[McpServerRuntimeConfigDTO],
+    acknowledge: bool = False,
 ) -> None:
     msg = json.loads(line)
     with _redirect_stdout_to_stderr():
         response = process_message(msg, runtime_config=runtime_config)
-    if response is not None:
+    if response is not None or acknowledge:
         rpc_out.write(json.dumps(response) + "\n")
         rpc_out.flush()
 
 
-def run_stdio_server(runtime_config: Optional[McpServerRuntimeConfigDTO] = None) -> None:
+def run_stdio_server(runtime_config: Optional[McpServerRuntimeConfigDTO] = None, *, acknowledge: bool = False) -> None:
     """Runs the MCP server over standard input/output without blocking initialization."""
     _reset_startup_state()
     rpc_in = sys.stdin
@@ -1293,7 +1303,7 @@ def run_stdio_server(runtime_config: Optional[McpServerRuntimeConfigDTO] = None)
                 break
             stripped = line.strip()
             if stripped:
-                _dispatch_stdio_line(stripped, rpc_out, runtime_config)
+                _dispatch_stdio_line(stripped, rpc_out, runtime_config, acknowledge)
         except KeyboardInterrupt:
             break
         except Exception as e:
@@ -1340,7 +1350,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         run_http_server(http_cfg, _http_dispatch)
         return 0
 
-    run_stdio_server(runtime_config)
+    from tools.mcp.stdio_supervisor import WORKER_ENV, serve
+
+    if os.environ.pop(WORKER_ENV, None) == "1":
+        run_stdio_server(runtime_config, acknowledge=True)
+    elif getattr(sys, "frozen", False):
+        run_stdio_server(runtime_config)
+    else:
+        serve(args)
     return 0
 
 

@@ -33,6 +33,7 @@ from tools.core.rules_router import (
     TASK_TYPE_CONFIGS,
 )
 from tools.core.token_estimator import (
+    calculate_hydration_payload,
     count_tokens,
 )
 
@@ -127,9 +128,12 @@ class TestTokenCapProfileFallbacks(unittest.TestCase):
             with open(os.path.join(ws, "playwright.config.ts"), "w", encoding="utf-8") as f:
                 f.write("export default {};\n")
 
-            # Route with intermediate cap allowing core rules + 1 primary skill (~2,925 tokens)
-            res = route_rules(ws, token_cap=3000)
-            self.assertLessEqual(res["hydration_contracts"]["full_hydration"]["routed_tokens"], 3000)
+            cap = calculate_hydration_payload(
+                PROJECT_ROOT, sorted(CORE_BASE_RULES), ["e2e-testing-patterns"]
+            )["total_hydrated_tokens"]
+            res = route_rules(ws, token_cap=cap)
+            self.assertEqual(res["hydration_contracts"]["full_hydration"]["routed_tokens"], cap)
+            self.assertEqual(route_rules(ws, token_cap=cap - 1)["recommended_skills"], [])
             # Primary skill should be retained over secondary skills
             self.assertIn("e2e-testing-patterns", res["recommended_skills"])
             self.assertNotIn("api-network-mocking-interception", res["recommended_skills"])

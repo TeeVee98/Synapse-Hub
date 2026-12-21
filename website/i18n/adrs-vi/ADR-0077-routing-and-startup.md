@@ -27,7 +27,7 @@ Trong Python, dùng `route_rules(..., skill_token_cap=4000)`. Nếu bỏ tùy ch
 | `source` | `file` khi đọc được tệp, `estimate` khi dùng số ước tính thay thế vì thiếu tệp |
 | `decision` | `selected` nếu được giữ, `skill_cap` nếu vượt mức riêng, `total_cap` nếu bị loại do giới hạn tổng |
 
-Nếu skill bắt buộc vượt mức riêng, Hub báo `TokenCapExceededError` kể cả khi dùng `--allow-partial`. Tùy chọn đó chỉ áp dụng cho mức tối thiểu của tổng dung lượng. Khi chưa chỉ định loại tác vụ, skill chính có thể được phân bổ ít token hơn toàn văn. Không dùng số token toàn văn để tính chi phí thực tế của nhà cung cấp.
+Nếu skill bắt buộc vượt mức riêng, Hub báo `TokenCapExceededError` kể cả khi dùng `--allow-partial`. Tùy chọn đó chỉ áp dụng cho mức tối thiểu của tổng dung lượng. Khi chưa chỉ định loại tác vụ, Hub chỉ giữ skill chính nếu đủ ngân sách cho toàn văn. Không dùng số token toàn văn để tính chi phí thực tế của nhà cung cấp.
 
 ## Đo thời gian khởi động
 

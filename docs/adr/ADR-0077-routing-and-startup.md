@@ -27,7 +27,7 @@ The Python API accepts `route_rules(..., skill_token_cap=4000)`. Omitting the op
 | `source` | `file` for a local document or `estimate` for the missing-file fallback |
 | `decision` | `selected`, `skill_cap` or `total_cap` |
 
-A mandatory skill above the per-skill ceiling raises `TokenCapExceededError` even with `--allow-partial`. That switch only applies to the aggregate floor. A selected primary skill can receive a smaller allocation under the existing untyped total budget. Full-body sizes describe potential cost and cannot measure provider usage or actual billed savings.
+A mandatory skill above the per-skill ceiling raises `TokenCapExceededError` even with `--allow-partial`. That switch only applies to the aggregate floor. Untyped routing retains a primary skill only when its full body fits the total budget. Full-body sizes describe potential cost and cannot measure provider usage or actual billed savings.
 
 ## Startup evidence
 

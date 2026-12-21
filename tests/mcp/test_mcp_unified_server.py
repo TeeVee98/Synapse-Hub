@@ -893,3 +893,95 @@ def test_transport_envelope_positive_negative_boundary_cli_resilience(message, c
         assert response["error"]["code"] == code
     else:
         assert "error" not in response and isinstance(response["result"], dict)
+
+
+def test_stdio_real_worker_exit_and_clean_shutdown(tmp_path, monkeypatch):
+    from tools.mcp.stdio_supervisor import Session, Worker
+
+    for key in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(key, str(tmp_path))
+    monkeypatch.setenv("SYNAPSE_API_OFFLINE", "1")
+    monkeypatch.setenv("SYNAPSE_AUTO_SYNC_SKILLS", "0")
+    monkeypatch.chdir(tmp_path)
+    session = Session(lambda: Worker(["--tools", "synapse_lint"], timeout=20))
+    try:
+        init = session.request({"jsonrpc": "2.0", "method": "initialize", "id": 0})
+        assert init["result"]["protocolVersion"]
+        assert session.request({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+        first = session.worker.process
+        first.kill()
+        first.wait(timeout=5)
+        response = session.request({"jsonrpc": "2.0", "method": "tools/list", "id": 1})
+        assert [tool["name"] for tool in response["result"]["tools"]] == ["synapse_lint"]
+        assert session.worker.process is not first and session.worker.alive()
+        second = session.worker.process
+    finally:
+        session.close()
+    assert second.returncode == 0
+
+
+def test_stdio_restart_limit_and_cooldown(monkeypatch):
+    from tools.mcp import stdio_supervisor as supervisor
+
+    attempts = []
+
+    def unavailable():
+        attempts.append(1)
+        raise OSError("startup failed")
+
+    now = [0]
+    monkeypatch.setattr(supervisor.time, "monotonic", lambda: now[0])
+    session = supervisor.Session(unavailable)
+    for _ in range(4):
+        assert session.request({"method": "ping", "id": 0})["error"]["code"] == -32603
+    assert len(attempts) == 3
+    now[0] = 60
+    assert session.request({"method": "notifications/initialized"}) is None
+    assert len(attempts) == 4
+
+
+def test_stdio_invalid_frames_and_eof(monkeypatch, capsys):
+    from io import StringIO
+    from tools.mcp import stdio_supervisor as supervisor
+
+    monkeypatch.setattr(supervisor.sys, "stdin", StringIO("\n{broken\nnull\n[]\n"))
+    supervisor.serve([])
+    replies = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [reply["error"]["code"] for reply in replies] == [-32700, -32600, -32600]
+    assert all(reply["id"] is None for reply in replies)
+
+
+def test_stdio_protocol_drift_blocks_new_calls():
+    from unittest.mock import Mock
+    from tools.mcp.stdio_supervisor import Session
+
+    previous, replacement = Mock(), Mock()
+    previous.exchange.return_value = {"result": {"protocolVersion": "2025-06-18"}}
+    previous.alive.return_value = False
+    replacement.exchange.return_value = {"result": {"protocolVersion": "2024-11-05"}}
+    session = Session(Mock(side_effect=[previous, replacement]))
+    init = {"method": "initialize", "id": 1}
+    session.request(init)
+    assert session.request({"method": "tools/call", "id": 2})["error"]["code"] == -32603
+    replacement.exchange.assert_called_once_with(init)
+    replacement.close.assert_called_once()
+
+
+def test_stdio_default_launch_avoids_loading_handlers_in_supervisor(monkeypatch):
+    import os
+    import runpy
+    import sys
+    from unittest.mock import Mock
+    from tools.mcp import mcp_server, stdio_supervisor
+
+    serve = Mock()
+    monkeypatch.setattr(stdio_supervisor, "serve", serve)
+    monkeypatch.setattr(sys, "argv", [mcp_server.__file__])
+    for key in list(os.environ):
+        if key.startswith("SYNAPSE_MCP_") or key == stdio_supervisor.WORKER_ENV:
+            monkeypatch.delenv(key)
+    monkeypatch.setitem(sys.modules, "tools.mcp.mcp_tool_handlers", None)
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_path(mcp_server.__file__, run_name="__main__")
+    assert exit_info.value.code == 0
+    serve.assert_called_once_with([])
