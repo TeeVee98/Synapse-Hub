@@ -79,3 +79,87 @@ def test_relative_spelling_preserves_property_binding(tmp_path: Path):
     row = ledger(tmp_path, "record", "one", "./a.py", "f", "--covers", "./a.py")
     assert row["binding"]["module"] == "a.py"
     assert row["binding"]["covers"] == ["a.py"]
+
+
+def test_opaque_symbol_ast_cache_and_decorator_bridge(tmp_path: Path):
+    """Upgrade 2: AnTT-style symbol AST hashing ignores comments/siblings and opaque callee bodies."""
+    mod = tmp_path / "calc.py"
+    mod.write_text(
+        "from tools.core.contract_verifier import ensures, requires\n\n"
+        "@requires(lambda n: n >= 0, 'non-neg')\n"
+        "@ensures(lambda r: r >= 1, 'at least one')\n"
+        "def helper(n: int) -> int:\n"
+        "    return n + 1\n\n"
+        "@requires(lambda x: x >= 0, 'non-neg')\n"
+        "@ensures(lambda r, x: r >= x, 'monotonic')\n"
+        "def caller(x: int) -> int:\n"
+        "    return helper(x)\n\n"
+        "def unrelated(z: int) -> int:\n"
+        "    return z * 2\n",
+        encoding="utf-8",
+    )
+    rec = ledger(tmp_path, "record", "caller_sym", "calc.py", "caller", "--granularity", "symbol")
+    assert rec["state"] == "passed"
+    assert rec["binding"]["granularity"] == "symbol"
+    assert "calc.py::caller" in rec["snapshot"]
+    assert "calc.py::helper#contract" in rec["snapshot"]
+
+    # 1. Editing comment and unrelated sibling keeps symbol evidence PASSED (cache hit)
+    mod.write_text(
+        "# Added explanatory comment\n"
+        "from tools.core.contract_verifier import ensures, requires\n\n"
+        "@requires(lambda n: n >= 0, 'non-neg')\n"
+        "@ensures(lambda r: r >= 1, 'at least one')\n"
+        "def helper(n: int) -> int:\n"
+        "    return n + 1\n\n"
+        "@requires(lambda x: x >= 0, 'non-neg')\n"
+        "@ensures(lambda r, x: r >= x, 'monotonic')\n"
+        "def caller(x: int) -> int:\n"
+        "    return helper(x)\n\n"
+        "def unrelated(z: int) -> int:\n"
+        "    return z * 99\n",
+        encoding="utf-8",
+    )
+    assert ledger(tmp_path, "status", "caller_sym")["state"] == "passed"
+
+    # 2. Refactoring internal body of contracted callee keeps caller evidence PASSED (opaque-by-default)
+    mod.write_text(
+        "# Added explanatory comment\n"
+        "from tools.core.contract_verifier import ensures, requires\n\n"
+        "@requires(lambda n: n >= 0, 'non-neg')\n"
+        "@ensures(lambda r: r >= 1, 'at least one')\n"
+        "def helper(n: int) -> int:\n"
+        "    total = n + 2\n"
+        "    return total - 1\n\n"
+        "@requires(lambda x: x >= 0, 'non-neg')\n"
+        "@ensures(lambda r, x: r >= x, 'monotonic')\n"
+        "def caller(x: int) -> int:\n"
+        "    return helper(x)\n\n"
+        "def unrelated(z: int) -> int:\n"
+        "    return z * 99\n",
+        encoding="utf-8",
+    )
+    assert ledger(tmp_path, "status", "caller_sym")["state"] == "passed"
+
+    # 3. Changing callee contract invalidates caller evidence (STALE)
+    mod.write_text(
+        "from tools.core.contract_verifier import ensures, requires\n\n"
+        "@requires(lambda n: n >= 0, 'non-neg')\n"
+        "@ensures(lambda r: r >= 5, 'changed contract')\n"
+        "def helper(n: int) -> int:\n"
+        "    return n + 5\n\n"
+        "@requires(lambda x: x >= 0, 'non-neg')\n"
+        "@ensures(lambda r, x: r >= x, 'monotonic')\n"
+        "def caller(x: int) -> int:\n"
+        "    return helper(x)\n",
+        encoding="utf-8",
+    )
+    stale = ledger(tmp_path, "status", "caller_sym", expected=1)
+    assert stale["state"] == "stale"
+    assert stale["changed"] == ["calc.py::helper#contract"]
+
+    # 4. Removing target function marks evidence STALE
+    mod.write_text("def other(): return 1\n", encoding="utf-8")
+    stale_removed = ledger(tmp_path, "status", "caller_sym", expected=1)
+    assert stale_removed["state"] == "stale"
+    assert "calc.py::caller" in stale_removed["changed"]

@@ -88,6 +88,49 @@ class TestInferLinter8Cases(unittest.TestCase):
             self.assertTrue(len(taut) > 0, f"L3: Tautology '{snippet}' must be detected as CRITICAL")
             self.assertEqual(taut[0]["severity"], "CRITICAL")
 
+    def test_contract_hygiene_tautology_and_swallowed_violation(self):
+        """Upgrade 3b: flag vacuous @requires/@ensures decorators and silenced ContractViolationError."""
+        clean_py = (
+            "@requires(lambda x: x > 0, 'pos')\n"
+            "@ensures(lambda r: r >= 0, 'non-neg')\n"
+            "def f(x):\n"
+            "    return x\n"
+        )
+        res_clean = self._analyze_code(clean_py, ".py")
+        contract_defs = [
+            d for d in res_clean["defects"]
+            if d["type"] in ("TAUTOLOGICAL_CONTRACT", "SWALLOWED_CONTRACT_VIOLATION")
+        ]
+        self.assertEqual(contract_defs, [])
+
+        bad_py = (
+            "@ensures(lambda r: True, 'vacuous')\n"
+            "def g(x):\n"
+            "    return x\n\n"
+            "@ensures(lambda r: r == r, 'reflexive')\n"
+            "def h(x):\n"
+            "    try:\n"
+            "        return x\n"
+            "    except ContractViolationError:\n"
+            "        pass\n"
+        )
+        res_bad = self._analyze_code(bad_py, ".py")
+        taut_c = [d for d in res_bad["defects"] if d["type"] == "TAUTOLOGICAL_CONTRACT"]
+        swallow_c = [d for d in res_bad["defects"] if d["type"] == "SWALLOWED_CONTRACT_VIOLATION"]
+        self.assertEqual(len(taut_c), 2)
+        self.assertTrue(all(d["severity"] == "CRITICAL" for d in taut_c))
+        self.assertEqual(len(swallow_c), 1)
+        self.assertEqual(swallow_c[0]["severity"], "CRITICAL")
+
+        # Boundary: syntax error Python and non-Python files do not crash
+        res_syn = self._analyze_code("def broken(:", ".py")
+        self.assertIsInstance(res_syn["defects"], list)
+        res_js = self._analyze_code("const x = 1;", ".js")
+        self.assertEqual(
+            [d for d in res_js["defects"] if d["type"] == "TAUTOLOGICAL_CONTRACT"],
+            [],
+        )
+
     def test_l4_unawaited_playwright_assertion(self):
         """L4: expect(locator).toBeVisible() without await in TS/JS caught as CRITICAL."""
         code = """

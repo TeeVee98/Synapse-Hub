@@ -29,6 +29,89 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _canonical_ast_digest(node: ast.AST) -> str:
+    """Hashes canonical AST structure ignoring comments, whitespace, and line numbers."""
+    return _digest(ast.dump(node, include_attributes=False).encode("utf-8"))
+
+
+def _index_functions(source: bytes) -> dict[str, ast.FunctionDef]:
+    tree = ast.parse(source)
+    return {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+
+
+def _extract_opaque_contract_digest(source: bytes, fn_name: str, fn_node: ast.FunctionDef) -> str | None:
+    """Hashes signature + declared contract clauses only (AnTT opaque-by-default boundary)."""
+    contracts = verifier.FormalContractVerifier.extract_contracts_from_source(source.decode("utf-8"))
+    contract = next((c for c in contracts if c.function_name == fn_name), None)
+    if contract is None:
+        return None
+    sig_payload = {
+        "name": fn_node.name,
+        "args": ast.dump(fn_node.args, include_attributes=False),
+        "returns": ast.dump(fn_node.returns, include_attributes=False) if fn_node.returns is not None else "",
+        "requires": contract.requires,
+        "ensures": contract.ensures,
+        "invariants": contract.invariants,
+    }
+    return _digest(json.dumps(sig_payload, sort_keys=True).encode("utf-8"))
+
+
+def _collect_local_callees(fn_node: ast.FunctionDef) -> set[str]:
+    callees: set[str] = set()
+    for node in ast.walk(fn_node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id != fn_node.name:
+            callees.add(node.func.id)
+    return callees
+
+
+def _symbol_snapshot(root: Path, module: str, function: str, extra_covers: list[str]) -> dict[str, str]:
+    snapshot = {
+        "@verifier": _digest(Path(verifier.__file__).read_bytes()),
+        "@ledger": _digest(Path(__file__).read_bytes()),
+    }
+    source = _covered_path(root, module).read_bytes()
+    funcs = _index_functions(source)
+    target = funcs.get(function)
+    if target is None:
+        raise ValueError(f"Function '{function}' not found in {module}")
+    snapshot[f"{module}::{function}"] = _canonical_ast_digest(target)
+    for callee_name in sorted(_collect_local_callees(target)):
+        callee_node = funcs.get(callee_name)
+        if callee_node is None:
+            continue
+        contract_digest = _extract_opaque_contract_digest(source, callee_name, callee_node)
+        if contract_digest is not None:
+            snapshot[f"{module}::{callee_name}#contract"] = contract_digest
+        else:
+            snapshot[f"{module}::{callee_name}"] = _canonical_ast_digest(callee_node)
+    for name in extra_covers:
+        if name != module:
+            snapshot[name] = _digest(_covered_path(root, name).read_bytes())
+    return snapshot
+
+
+def _resolve_snapshot_entry(root: Path, name: str) -> str:
+    if name == "@verifier":
+        return _digest(Path(verifier.__file__).read_bytes())
+    if name == "@ledger":
+        return _digest(Path(__file__).read_bytes())
+    if "::" in name:
+        mod_rel, sym_spec = name.split("::", 1)
+        is_opaque = sym_spec.endswith("#contract")
+        fn_name = sym_spec[: -len("#contract")] if is_opaque else sym_spec
+        source = _covered_path(root, mod_rel).read_bytes()
+        fn_node = _index_functions(source).get(fn_name)
+        if fn_node is None:
+            raise ValueError(f"Missing symbol: {name}")
+        if is_opaque:
+            opaque_digest = _extract_opaque_contract_digest(source, fn_name, fn_node)
+            if opaque_digest is None:
+                raise ValueError(f"Contract removed from symbol: {name}")
+            return opaque_digest
+        return _canonical_ast_digest(fn_node)
+    return _digest(_covered_path(root, name).read_bytes())
+
+
 def _snapshot(root: Path, names: list[str]) -> dict[str, str]:
     snapshot = {"@verifier": _digest(Path(verifier.__file__).read_bytes()),
                 "@ledger": _digest(Path(__file__).read_bytes())}
@@ -42,6 +125,7 @@ def _measure(source: bytes, function: str, predicate: str | None) -> Any:
     nodes = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == function]
     if len(nodes) != 1:
         raise ValueError("Expected one uniquely named function")
+    peer_nodes = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name != function}
     contracts = verifier.FormalContractVerifier.extract_contracts_from_source(source.decode("utf-8"))
     contract = next((c for c in contracts if c.function_name == function), None)
     if contract is None:
@@ -50,8 +134,9 @@ def _measure(source: bytes, function: str, predicate: str | None) -> Any:
         if predicate not in (*contract.ensures, *contract.invariants):
             raise ValueError("Predicate does not match a declared postcondition or invariant")
         contract = replace(contract, ensures=[predicate], invariants=[])
+    peer_callables = {name: verifier._make_safe_ast_callable(p_node) for name, p_node in peer_nodes.items()}
     return verifier.FormalContractVerifier.verify_function_contract(
-        contract, verifier._make_safe_ast_callable(nodes[0]))
+        contract, verifier._make_safe_ast_callable(nodes[0], peer_callables=peer_callables))
 
 
 def record(root: Path, db: Path, args: argparse.Namespace) -> dict[str, Any]:
@@ -59,12 +144,18 @@ def record(root: Path, db: Path, args: argparse.Namespace) -> dict[str, Any]:
     names = sorted({Path(n).as_posix() for n in (module, *args.covers)})
     if any(n in {"@ledger", "@verifier"} for n in names):
         raise ValueError("Reserved fingerprint name")
+    granularity = getattr(args, "granularity", "file") or "file"
     source = _covered_path(root, module).read_bytes()
-    before = _snapshot(root, names)
-    if before[module] != _digest(source):
-        raise ValueError("Source changed before measurement")
+    if granularity == "symbol":
+        before = _symbol_snapshot(root, module, args.function, names)
+    else:
+        before = _snapshot(root, names)
+        if before[module] != _digest(source):
+            raise ValueError("Source changed before measurement")
     result = _measure(source, args.function, args.predicate)
-    binding = dict(module=module, function=args.function, predicate=args.predicate, covers=names)
+    binding: dict[str, Any] = dict(module=module, function=args.function, predicate=args.predicate, covers=names)
+    if granularity == "symbol":
+        binding["granularity"] = "symbol"
     entry = dict(id=args.id, recorded_at=datetime.now(timezone.utc).isoformat(),
                  binding=binding, snapshot=before, scope=result.scope,
                  state=result.scope["outcome"], counterexample=result.counterexample,
@@ -78,7 +169,8 @@ def record(root: Path, db: Path, args: argparse.Namespace) -> dict[str, Any]:
                             (args.id,)).fetchone()
         if last and json.loads(last[0])["binding"] != binding:
             raise ValueError("Property ID already has a different binding")
-        if _snapshot(root, names) != before:
+        after = _symbol_snapshot(root, module, args.function, names) if granularity == "symbol" else _snapshot(root, names)
+        if after != before:
             raise ValueError("Covered inputs changed during measurement")
         conn.execute("INSERT INTO evidence VALUES (?, ?)", (args.id, json.dumps(entry)))
     return entry
@@ -87,17 +179,9 @@ def record(root: Path, db: Path, args: argparse.Namespace) -> dict[str, Any]:
 def _current(root: Path, row: dict[str, Any]) -> dict[str, Any]:
     changed = []
     for name, old_hash in row["snapshot"].items():
-        if name == "@verifier":
-            path = Path(verifier.__file__)
-        elif name == "@ledger":
-            path = Path(__file__)
-        else:
-            path = root / name
         try:
-            if name not in {"@ledger", "@verifier"}:
-                path = _covered_path(root, name)
-            matches = _digest(path.read_bytes()) == old_hash
-        except (OSError, ValueError):
+            matches = _resolve_snapshot_entry(root, name) == old_hash
+        except (OSError, ValueError, SyntaxError, UnicodeError):
             matches = False
         if not matches:
             changed.append(name)
@@ -136,6 +220,7 @@ def main() -> int:
     rec.add_argument("function")
     rec.add_argument("--predicate")
     rec.add_argument("--covers", nargs="*", default=[])
+    rec.add_argument("--granularity", choices=("file", "symbol"), default="file")
     status_parser = commands.add_parser("status")
     status_parser.add_argument("id", nargs="?")
     history_parser = commands.add_parser("history")

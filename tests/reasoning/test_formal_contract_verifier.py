@@ -350,3 +350,96 @@ def test_default_boundary_samples_exercise_zero_and_both_signs():
         assert {args[0] for args in observed} == expected
         assert len(observed) == len(expected) ** len(parameters)
         assert result.scope["cases_exercised"] == len(observed)
+
+
+def test_decorator_contract_bridge_and_tautology_sentinel():
+    """Upgrade 1 & 3a: extract @requires/@ensures decorators and reject vacuous or silenced contracts."""
+    from tools.reasoning.formal_contract_verifier import detect_tautological_predicate
+
+    src = """
+from tools.core.contract_verifier import ensures, requires
+
+@requires(lambda x, y: x >= 0 and y > 0, "positive inputs")
+@ensures(lambda res, x, y: res >= x, "monotonic")
+def add_pos(x: int, y: int) -> int:
+    return x + y
+
+@ensures(lambda r: True, "fake")
+def vacuous_const(x: int) -> int:
+    return x
+
+@ensures(lambda r: r == r, "tautology")
+def vacuous_self(x: int) -> int:
+    return x
+
+def silent_escape(x: int) -> int:
+    try:
+        return x
+    except ContractViolationError:
+        pass
+"""
+    contracts = {c.function_name: c for c in FormalContractVerifier.extract_contracts_from_source(src)}
+    assert "add_pos" in contracts
+    assert contracts["add_pos"].requires == ["x >= 0", "y > 0"]
+    assert contracts["add_pos"].ensures == ["result >= x"]
+
+    # Tautology predicate checks
+    assert detect_tautological_predicate("True") is not None
+    assert detect_tautological_predicate("not False") is not None
+    assert detect_tautological_predicate("result == result") is not None
+    assert detect_tautological_predicate("x >= 0 or True") is not None
+    assert detect_tautological_predicate("result >= x") is None
+    assert detect_tautological_predicate("invalid syntax ===") is None
+
+    # audit_contract_strength flags tautological contracts and swallowed ContractViolationError
+    findings = FormalContractVerifier.audit_contract_strength(src)
+    types = {(f["type"], f.get("function")) for f in findings}
+    assert ("TAUTOLOGICAL_CONTRACT", "vacuous_const") in types
+    assert ("TAUTOLOGICAL_CONTRACT", "vacuous_self") in types
+    assert any(f["type"] == "SWALLOWED_CONTRACT_VIOLATION" for f in findings)
+
+    # verify_function_contract fails closed on tautological ensures/invariant
+    vacuous_res = FormalContractVerifier.verify_function_contract(
+        FunctionContract("vacuous", ["x"], [], ["result == result"]),
+        lambda x: x,
+    )
+    assert vacuous_res.is_verified is False
+    assert vacuous_res.scope["outcome"] == "violated"
+    assert any("Tautological contract" in v for v in vacuous_res.violations)
+
+    # Edge cases: non-call decorator, over-arity lambda, non-tautological compare, and non-silent except body
+    edge_src = """
+@plain_dec
+@requires(lambda a, b, c: a > 0, "too many lambda args")
+@ensures(lambda r, a, b: r > a, "too many ensures args")
+@ensures(lambda r: r <= 10, "real bound")
+def edge_fn(x: int) -> int:
+    try:
+        return x
+    except ContractViolationError:
+        return 0
+"""
+    edge_contracts = {c.function_name: c for c in FormalContractVerifier.extract_contracts_from_source(edge_src)}
+    assert edge_contracts["edge_fn"].requires == []
+    assert edge_contracts["edge_fn"].ensures == ["result <= 10"]
+    assert FormalContractVerifier.audit_contract_strength(edge_src) == []
+
+    # Peer callable invocation via AST evaluator (non-dict default + positional arg)
+    peer_src = """
+@requires(lambda n: n >= 0, "non-neg")
+@ensures(lambda r: r >= 1, "pos")
+def inc(n: int) -> int:
+    return n + 1
+
+@requires(lambda x: x >= 0, "non-neg")
+@ensures(lambda r, x: r == x + 1, "exact")
+def wrap(x: int) -> int:
+    return inc(x)
+"""
+    import ast
+    from tools.reasoning.formal_contract_verifier import _make_safe_ast_callable
+    ptree = ast.parse(peer_src)
+    pfuncs = {n.name: n for n in ptree.body if isinstance(n, ast.FunctionDef)}
+    peer_map = {"inc": _make_safe_ast_callable(pfuncs["inc"])}
+    wrap_fn = _make_safe_ast_callable(pfuncs["wrap"], peer_callables=peer_map)
+    assert wrap_fn(x=4) == 5

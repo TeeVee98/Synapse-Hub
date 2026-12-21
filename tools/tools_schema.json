@@ -5859,6 +5859,15 @@
             "--covers": {
               "type": "array",
               "required": false
+            },
+            "--granularity": {
+              "type": "string",
+              "choices": [
+                "file",
+                "symbol"
+              ],
+              "default": "file",
+              "required": false
             }
           }
         },

@@ -930,6 +930,8 @@ def analyze_script(
             ast_backend = "tree_sitter"
 
     _scan_common_rules(clean_code, raw_lines, role, defects)
+    if file_ext == ".py":
+        _scan_python_contract_hygiene(content, raw_lines, defects)
     cross_file_resolved = _scan_test_rules(
         file_path, content, clean_code, clean_lines, raw_lines, file_ext, role,
         managed, methods, ts_tree, policy, assertion_map, defects,
@@ -939,6 +941,90 @@ def analyze_script(
         defects, disabled_rules, policy, raw_lines, baseline_set, file_path, rel_path,
         role, ast_backend, cross_file_resolved,
     )
+
+
+def _is_vacuous_lambda_body(node: ast.AST) -> str | None:
+    """Returns reason when a contract lambda body is vacuously true."""
+    if isinstance(node, ast.Constant) and bool(node.value):
+        return "constant truthy literal"
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        if isinstance(node.operand, ast.Constant) and not bool(node.operand.value):
+            return "negated falsy constant"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1 and len(node.comparators) == 1:
+        if isinstance(node.ops[0], (ast.Eq, ast.LtE, ast.GtE, ast.Is)):
+            if ast.dump(node.left) == ast.dump(node.comparators[0]):
+                return "reflexive comparison"
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        for val in node.values:
+            if _is_vacuous_lambda_body(val) is not None:
+                return "disjunction with tautology"
+    return None
+
+
+def _is_silent_contract_handler(handler: ast.ExceptHandler) -> bool:
+    exc = handler.type
+    if exc is None:
+        return False
+    items = exc.elts if isinstance(exc, ast.Tuple) else [exc]
+    catches_contract = any(
+        (item.id if isinstance(item, ast.Name) else (item.attr if isinstance(item, ast.Attribute) else ""))
+        == "ContractViolationError"
+        for item in items
+    )
+    if not catches_contract or not handler.body:
+        return False
+    for stmt in handler.body:
+        if isinstance(stmt, ast.Pass):
+            continue
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and stmt.value.value is Ellipsis:
+            continue
+        if isinstance(stmt, ast.Assign) and all(isinstance(t, ast.Name) and t.id == "_" for t in stmt.targets):
+            continue
+        return False
+    return True
+
+
+def _decorator_contract_name(dec: ast.expr) -> str:
+    if not isinstance(dec, ast.Call) or not dec.args:
+        return ""
+    func = dec.func
+    name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else "")
+    return name if name in ("requires", "ensures") else ""
+
+
+def _scan_python_contract_hygiene(content: str, raw_lines: List[str], defects: List[dict[str, Any]]) -> None:
+    """Flags vacuous @requires/@ensures decorators and silenced ContractViolationError blocks."""
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        return
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                name = _decorator_contract_name(dec)
+                if not name:
+                    continue
+                assert isinstance(dec, ast.Call)
+                lam = dec.args[0]
+                reason = _is_vacuous_lambda_body(lam.body) if isinstance(lam, ast.Lambda) else None
+                if reason is not None:
+                    defects.append({
+                        "type": "TAUTOLOGICAL_CONTRACT",
+                        "severity": "CRITICAL",
+                        "line": dec.lineno,
+                        "message": f"@{name} decorator is vacuously true ({reason}).",
+                    })
+        elif isinstance(node, ast.ExceptHandler) and _is_silent_contract_handler(node):
+            line_text = raw_lines[node.lineno - 1] if node.lineno <= len(raw_lines) else ""
+            if _is_suppressed(line_text, "SWALLOWED_CONTRACT_VIOLATION"):
+                continue
+            defects.append({
+                "type": "SWALLOWED_CONTRACT_VIOLATION",
+                "severity": "CRITICAL",
+                "line": node.lineno,
+                "message": "ContractViolationError caught and silenced without handling.",
+            })
 
 
 def _scan_common_rules(clean_code: str, raw_lines: List[str], role: str, defects: List[dict[str, Any]]) -> None:

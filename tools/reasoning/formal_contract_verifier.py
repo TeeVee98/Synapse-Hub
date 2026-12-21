@@ -11,6 +11,7 @@ soundness and extracts concrete counter-examples upon violation.
 """
 
 import ast
+import copy
 import itertools
 import operator
 import os
@@ -84,7 +85,11 @@ class _UnsafeAstError(ValueError):
     """Raised when a contract expression contains disallowed AST constructs."""
 
 
-def _eval_safe_ast_node(node: ast.AST, context: Dict[str, Any]) -> Any:
+def _eval_safe_ast_node(
+    node: ast.AST,
+    context: Dict[str, Any],
+    peer_callables: Optional[Dict[str, Callable[..., Any]]] = None,
+) -> Any:
     """Evaluates a whitelisted pure AST expression node without eval() or attribute access."""
     if isinstance(node, ast.Expression):
         return _eval_safe_ast_node(node.body, context)
@@ -167,10 +172,7 @@ def _eval_safe_ast_node(node: ast.AST, context: Dict[str, Any]) -> Any:
         }
 
     if isinstance(node, ast.Call):
-        if isinstance(node.func, ast.Name) and node.func.id in _SAFE_PURE_FUNCS and not node.keywords:
-            args = [_eval_safe_ast_node(a, context) for a in node.args]
-            return _SAFE_PURE_FUNCS[node.func.id](*args)
-        raise _UnsafeAstError("Arbitrary function calls are prohibited in contract predicates")
+        return _eval_safe_call(node, context, peer_callables)
 
     raise _UnsafeAstError(f"Disallowed AST construct: {type(node).__name__}")
 
@@ -215,7 +217,26 @@ def evaluate_ast_predicate_safe(predicate: str, context: Dict[str, Any]) -> Safe
         )
 
 
-def _make_safe_ast_callable(func_node: ast.FunctionDef) -> Callable[..., Any]:
+def _eval_safe_call(
+    node: ast.Call,
+    context: Dict[str, Any],
+    peer_callables: Optional[Dict[str, Callable[..., Any]]] = None,
+) -> Any:
+    if node.keywords or not isinstance(node.func, ast.Name):
+        raise _UnsafeAstError("Only positional calls to whitelisted pure functions are allowed")
+    fn = _SAFE_PURE_FUNCS.get(node.func.id)
+    if fn is not None:
+        return fn(*[_eval_safe_ast_node(arg, context, peer_callables) for arg in node.args])
+    if peer_callables and node.func.id in peer_callables:
+        args = [_eval_safe_ast_node(arg, context, peer_callables) for arg in node.args]
+        return peer_callables[node.func.id](*args)
+    raise _UnsafeAstError(f"Disallowed function call in contract: {node.func.id}")
+
+
+def _make_safe_ast_callable(
+    func_node: ast.FunctionDef,
+    peer_callables: Optional[Dict[str, Callable[..., Any]]] = None,
+) -> Callable[..., Any]:
     """Builds a pure static AST interpreter for a FunctionDef without executing module code."""
     param_names = [arg.arg for arg in func_node.args.args if arg.arg != "self"]
     defaults = func_node.args.defaults or []
@@ -233,9 +254,9 @@ def _make_safe_ast_callable(func_node: ast.FunctionDef) -> Callable[..., Any]:
             if isinstance(stmt, ast.Return):
                 if stmt.value is None:
                     return True, None
-                return True, _eval_safe_ast_node(stmt.value, env)
+                return True, _eval_safe_ast_node(stmt.value, env, peer_callables)
             if isinstance(stmt, ast.Assign):
-                val = _eval_safe_ast_node(stmt.value, env)
+                val = _eval_safe_ast_node(stmt.value, env, peer_callables)
                 for tgt in stmt.targets:
                     if isinstance(tgt, ast.Name) and not (tgt.id.startswith("__") or tgt.id.endswith("__")):
                         env[tgt.id] = val
@@ -248,11 +269,11 @@ def _make_safe_ast_callable(func_node: ast.FunctionDef) -> Callable[..., Any]:
                 op_fn = _BIN_OPS.get(type(stmt.op))
                 if op_fn is None:
                     raise _UnsafeAstError(f"Unsupported augmented op: {type(stmt.op).__name__}")
-                rhs = _eval_safe_ast_node(stmt.value, env)
+                rhs = _eval_safe_ast_node(stmt.value, env, peer_callables)
                 env[stmt.target.id] = op_fn(env[stmt.target.id], rhs)
                 continue
             if isinstance(stmt, ast.If):
-                cond = bool(_eval_safe_ast_node(stmt.test, env))
+                cond = bool(_eval_safe_ast_node(stmt.test, env, peer_callables))
                 branch = stmt.body if cond else stmt.orelse
                 returned, val = _run_stmts(branch, env, steps)
                 if returned:
@@ -261,14 +282,16 @@ def _make_safe_ast_callable(func_node: ast.FunctionDef) -> Callable[..., Any]:
             raise _UnsafeAstError(f"Unsupported statement in pure AST contract execution: {type(stmt).__name__}")
         return False, None
 
-    def _ast_callable(**kwargs: Any) -> Any:
+    def _ast_callable(*args: Any, **kwargs: Any) -> Any:
         env: Dict[str, Any] = {}
         default_offset = len(param_names) - len(defaults)
         for idx, pname in enumerate(param_names):
-            if pname in kwargs:
+            if idx < len(args):
+                env[pname] = args[idx]
+            elif pname in kwargs:
                 env[pname] = kwargs[pname]
             elif idx >= default_offset:
-                env[pname] = _eval_safe_ast_node(defaults[idx - default_offset], env)
+                env[pname] = _eval_safe_ast_node(defaults[idx - default_offset], env, peer_callables)
             else:
                 raise TypeError(f"Missing required argument: {pname}")
         _, val = _run_stmts(func_node.body, env, [0])
@@ -309,6 +332,122 @@ class ContractVerificationResult:
     counterexample: Optional[Dict[str, Any]] = None
     duration_ms: float = 0.0
     scope: Optional[ContractScope] = None
+
+
+_REFLEXIVE_OPS = (ast.Eq, ast.LtE, ast.GtE, ast.Is)
+
+
+def _is_tautological_node(node: ast.AST) -> Optional[str]:
+    """Detects vacuous AST predicates (constant True, not False, reflexive compare, or True)."""
+    if isinstance(node, ast.Constant) and bool(node.value):
+        return "constant truthy literal"
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        if isinstance(node.operand, ast.Constant) and not bool(node.operand.value):
+            return "negated falsy constant"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1 and len(node.comparators) == 1:
+        if isinstance(node.ops[0], _REFLEXIVE_OPS) and ast.dump(node.left) == ast.dump(node.comparators[0]):
+            return "reflexive comparison"
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        for val in node.values:
+            if _is_tautological_node(val) is not None:
+                return "disjunction with tautology"
+    return None
+
+
+def detect_tautological_predicate(predicate: str) -> Optional[str]:
+    """Returns a reason string if predicate is vacuously true, else None."""
+    try:
+        tree = ast.parse(predicate, mode="eval")
+    except SyntaxError:
+        return None
+    return _is_tautological_node(tree.body)
+
+
+def _rebind_lambda_names(node: ast.AST, param_map: Dict[str, str]) -> ast.AST:
+    cloned = copy.deepcopy(node)
+    for sub in ast.walk(cloned):
+        if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load) and sub.id in param_map:
+            sub.id = param_map[sub.id]
+    return cloned
+
+
+def _split_and_exprs(node: ast.AST) -> List[ast.AST]:
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+        out: List[ast.AST] = []
+        for item in node.values:
+            out.extend(_split_and_exprs(item))
+        return out
+    return [node]
+
+
+def _decorator_contract_kind(decorator: ast.expr) -> Optional[str]:
+    if not isinstance(decorator, ast.Call) or not decorator.args:
+        return None
+    func = decorator.func
+    name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else "")
+    return name if name in ("requires", "ensures") else None
+
+
+def _extract_decorator_contracts(node: ast.FunctionDef, params: List[str]) -> Tuple[List[str], List[str]]:
+    """Extracts @requires/@ensures lambda predicates rebound to function parameter names."""
+    requires: List[str] = []
+    ensures: List[str] = []
+    for dec in node.decorator_list:
+        kind = _decorator_contract_kind(dec)
+        if kind is None:
+            continue
+        assert isinstance(dec, ast.Call)
+        lam = dec.args[0]
+        if not isinstance(lam, ast.Lambda):
+            continue
+        lam_args = [a.arg for a in lam.args.args]
+        if kind == "requires":
+            if len(lam_args) > len(params):
+                continue
+            mapping = {l_arg: p_arg for l_arg, p_arg in zip(lam_args, params)}
+            target = requires
+        else:
+            if not lam_args or len(lam_args) - 1 > len(params):
+                continue
+            mapping = {lam_args[0]: "result"}
+            for l_arg, p_arg in zip(lam_args[1:], params):
+                mapping[l_arg] = p_arg
+            target = ensures
+        for part in _split_and_exprs(_rebind_lambda_names(lam.body, mapping)):
+            target.append(ast.unparse(part))
+    return requires, ensures
+
+
+def _catches_contract_violation(handler: ast.ExceptHandler) -> bool:
+    exc = handler.type
+    if exc is None:
+        return False
+    items = exc.elts if isinstance(exc, ast.Tuple) else [exc]
+    for item in items:
+        name = item.id if isinstance(item, ast.Name) else (item.attr if isinstance(item, ast.Attribute) else "")
+        if name == "ContractViolationError":
+            return True
+    return False
+
+
+def _body_silences_exception(stmts: List[ast.stmt]) -> bool:
+    if not stmts:
+        return False
+    for stmt in stmts:
+        if isinstance(stmt, ast.Pass):
+            continue
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and stmt.value.value is Ellipsis:
+            continue
+        if isinstance(stmt, ast.Assign) and all(isinstance(t, ast.Name) and t.id == "_" for t in stmt.targets):
+            continue
+        return False
+    return True
+
+
+def _append_unique(target: List[str], items: List[str]) -> None:
+    for item in items:
+        if item and item not in target:
+            target.append(item)
 
 
 class FormalContractVerifier:
@@ -355,6 +494,10 @@ class FormalContractVerifier:
                         conds = [c.strip() for c in re.split(r"\band\b", m_inv.group(1)) if c.strip()]
                         invariants.extend(conds)
 
+                dec_req, dec_ens = _extract_decorator_contracts(node, params)
+                _append_unique(requires, dec_req)
+                _append_unique(ensures, dec_ens)
+
                 if requires or ensures or invariants:
                     contracts.append(FunctionContract(
                         function_name=node.name,
@@ -366,6 +509,42 @@ class FormalContractVerifier:
                     ))
 
         return contracts
+
+    @classmethod
+    def audit_contract_strength(cls, source_code: str) -> List[Dict[str, Any]]:
+        """Detects tautological contracts and silenced ContractViolationError handlers."""
+        findings: List[Dict[str, Any]] = []
+        try:
+            tree = ast.parse(source_code)
+        except SyntaxError:
+            return findings
+
+        for contract in cls.extract_contracts_from_source(source_code):
+            for clause, preds in (
+                ("requires", contract.requires),
+                ("ensures", contract.ensures),
+                ("invariant", contract.invariants),
+            ):
+                for pred in preds:
+                    reason = detect_tautological_predicate(pred)
+                    if reason is not None:
+                        findings.append({
+                            "type": "TAUTOLOGICAL_CONTRACT",
+                            "function": contract.function_name,
+                            "clause": clause,
+                            "predicate": pred,
+                            "reason": reason,
+                        })
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ExceptHandler) and _catches_contract_violation(node):
+                if _body_silences_exception(node.body):
+                    findings.append({
+                        "type": "SWALLOWED_CONTRACT_VIOLATION",
+                        "line": node.lineno,
+                        "reason": "ContractViolationError caught and silenced",
+                    })
+        return findings
 
     @classmethod
     def evaluate_ast_predicate_safe(cls, predicate: str, context: Dict[str, Any]) -> SafeAstPredicateResultDTO:
@@ -419,6 +598,11 @@ class FormalContractVerifier:
         counterexample: Optional[Dict[str, Any]] = None
         proof_method = "Deterministic Static AST Boundary & Invariant Evaluation"
 
+        for pred in (*contract.ensures, *contract.invariants):
+            vacuous_reason = detect_tautological_predicate(pred)
+            if vacuous_reason is not None:
+                violations.append(f"Tautological contract '{pred}' is vacuous ({vacuous_reason})")
+
         sample_inputs = test_inputs
         if sample_inputs is None:
             arity = len(contract.parameters)
@@ -434,7 +618,7 @@ class FormalContractVerifier:
         reason = ""
         if func is None:
             reason = "Missing callable"
-        else:
+        elif not violations:
             for inp in sample_inputs:
                 seen += 1
                 ran, gap, violation = cls._check_sample(contract, func, inp)
