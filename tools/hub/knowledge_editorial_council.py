@@ -685,6 +685,45 @@ def _run_schema_and_bloat_gates(
     return gate2_ok, gate4_ok, spillover, skill_id, reasons
 
 
+def _noise_proposal(
+    delta: RadarDeltaEventDTO, skill_id: str, path: Path, critique: EditorialCritiqueDTO,
+    effective_date: str, autonomy_mode: AutonomyMode,
+) -> EditorialUpgradeProposalDTO:
+    return EditorialUpgradeProposalDTO(
+        source_id=delta.source_id,
+        skill_id=skill_id,
+        skill_path=str(path),
+        critique=critique,
+        citations=(),
+        updated_last_verified=effective_date,
+        rewritten_markdown_section="",
+        gate_1_security_passed=True,
+        gate_2_schema_passed=True,
+        gate_3_citation_passed=True,
+        gate_4_non_bloat_passed=True,
+        skillspector_verdict="APPROVE",
+        risk_score=0,
+        autonomy_mode=autonomy_mode,
+        autonomy_action="SKIPPED_NOISE",
+        accepted=False,
+        blocked_reasons=(),
+    )
+
+
+def _check_citation(
+    release_url: str, allowlisted_hosts: Sequence[str], rewritten: str,
+) -> Tuple[Tuple[str, ...], List[str]]:
+    if not release_url or not release_url.strip():
+        return (), ["Gate 3 Citation failed: missing release_url"]
+    try:
+        validated_url = validate_allowlisted_https_url(release_url, allowed_hosts=allowlisted_hosts)
+    except ValueError as exc:
+        return (), [f"Gate 3 Citation failed: {exc}"]
+    if validated_url not in rewritten:
+        return (validated_url,), ["Gate 3 Citation failed: rewritten section omits verified source citation URL"]
+    return (validated_url,), []
+
+
 def review_and_upgrade_delta(
     delta: RadarDeltaEventDTO,
     skill_path: Path,
@@ -720,43 +759,10 @@ def review_and_upgrade_delta(
         critique, rewritten = _deterministic_critique_and_section(delta, skill_id, effective_date, citation_preview)
 
     if critique.decision == "SKIP_NOISE":
-        return EditorialUpgradeProposalDTO(
-            source_id=delta.source_id,
-            skill_id=skill_id,
-            skill_path=str(path),
-            critique=critique,
-            citations=(),
-            updated_last_verified=effective_date,
-            rewritten_markdown_section="",
-            gate_1_security_passed=True,
-            gate_2_schema_passed=True,
-            gate_3_citation_passed=True,
-            gate_4_non_bloat_passed=True,
-            skillspector_verdict="APPROVE",
-            risk_score=0,
-            autonomy_mode=autonomy_mode,
-            autonomy_action="SKIPPED_NOISE",
-            accepted=False,
-            blocked_reasons=(),
-        )
+        return _noise_proposal(delta, skill_id, path, critique, effective_date, autonomy_mode)
 
-    blocked_reasons: List[str] = []
-
-    # Gate 3: Citation allowlist & presence in rewritten section
-    citations: Tuple[str, ...] = ()
-    gate3_ok = False
-    if not delta.release_url or not delta.release_url.strip():
-        blocked_reasons.append("Gate 3 Citation failed: missing release_url")
-    else:
-        try:
-            validated_url = validate_allowlisted_https_url(delta.release_url, allowed_hosts=allowlisted_hosts)
-            citations = (validated_url,)
-            if validated_url in rewritten:
-                gate3_ok = True
-            else:
-                blocked_reasons.append("Gate 3 Citation failed: rewritten section omits verified source citation URL")
-        except ValueError as exc:
-            blocked_reasons.append(f"Gate 3 Citation failed: {exc}")
+    citations, blocked_reasons = _check_citation(delta.release_url, allowlisted_hosts, rewritten)
+    gate3_ok = not blocked_reasons
 
     # Gate 1: SkillSpector Anti-Poisoning & Steganography (covers summary + deep doc + rewrite)
     raw_untrusted = f"{delta.latest_ref}\n{delta.summary_excerpt}\n{delta.deep_doc_excerpt}"
@@ -929,6 +935,118 @@ def render_ide_upgrade_brief_markdown(
     return "\n".join(lines) + "\n"
 
 
+_EditorialTask = Tuple[str, RadarDeltaEventDTO, str, Path]
+
+
+def _collect_editorial_tasks(
+    radar_report: Dict[str, Any], skill_paths: Dict[str, Path],
+) -> List[_EditorialTask]:
+    tasks: List[_EditorialTask] = []
+    for idx_d, raw_delta in enumerate(radar_report.get("deltas", [])):
+        if not isinstance(raw_delta, dict):
+            continue
+        impacted = tuple(str(s) for s in raw_delta.get("impacted_skills", []) if str(s).strip())
+        delta = RadarDeltaEventDTO(
+            source_id=str(raw_delta.get("source_id") or ""),
+            domain=str(raw_delta.get("domain") or ""),
+            previous_ref=raw_delta.get("previous_ref"),
+            latest_ref=str(raw_delta.get("latest_ref") or ""),
+            release_url=str(raw_delta.get("release_url") or ""),
+            published_at=str(raw_delta.get("published_at") or ""),
+            impacted_skills=impacted,
+            summary_excerpt=str(raw_delta.get("summary_excerpt") or ""),
+            deep_doc_excerpt=str(raw_delta.get("deep_doc_excerpt") or ""),
+        )
+        for skill_id in delta.impacted_skills:
+            target_path = skill_paths.get(skill_id)
+            if target_path is None:
+                continue
+            item_key = f"{idx_d}:{delta.source_id}:{skill_id}"
+            tasks.append((item_key, delta, skill_id, target_path))
+    return tasks
+
+
+def _prepare_batch_inputs(
+    tasks: Sequence[_EditorialTask], effective_date: str,
+) -> Tuple[List[Tuple[str, RadarDeltaEventDTO, str, str]], set[str]]:
+    pre_skipped_keys: set[str] = set()
+    llm_eligible: List[Tuple[str, RadarDeltaEventDTO, str, str]] = []
+    for item_key, delta, skill_id, target_path in tasks:
+        det_crit, _ = _deterministic_critique_and_section(
+            delta, skill_id, effective_date, delta.release_url or "UNVERIFIED"
+        )
+        if det_crit.decision == "SKIP_NOISE":
+            pre_skipped_keys.add(item_key)
+            continue
+        skill_text = target_path.read_text(encoding="utf-8") if target_path.is_file() else ""
+        llm_eligible.append((item_key, delta, skill_id, skill_text))
+    return llm_eligible, pre_skipped_keys
+
+
+def _apply_editorial_proposal(
+    target_path: Path, delta: RadarDeltaEventDTO, proposal: EditorialUpgradeProposalDTO,
+) -> None:
+    current = target_path.read_text(encoding="utf-8")
+    marker = f"({proposal.source_id} @ {delta.latest_ref})"
+    if proposal.spillover_to_references:
+        updated_skill = _update_frontmatter_last_verified(current, proposal.updated_last_verified)
+        target_path.write_text(updated_skill, encoding="utf-8")
+        ref_path = target_path.parent / "references" / "upstream_updates.md"
+        ref_path.parent.mkdir(parents=True, exist_ok=True)
+        ref_existing = ref_path.read_text(encoding="utf-8") if ref_path.is_file() else "# Upstream Knowledge Advisories\n"
+        if marker not in ref_existing:
+            ref_path.write_text(
+                ref_existing.rstrip() + "\n\n" + proposal.rewritten_markdown_section.strip() + "\n",
+                encoding="utf-8",
+            )
+    elif marker not in current:
+        updated = _update_frontmatter_last_verified(current, proposal.updated_last_verified)
+        updated = updated.rstrip() + "\n\n" + proposal.rewritten_markdown_section.strip() + "\n"
+        target_path.write_text(updated, encoding="utf-8")
+
+
+def _summarize_editorial_batch(
+    proposals: Sequence[EditorialUpgradeProposalDTO], autonomy_mode: AutonomyMode,
+    llm_calls_used: int, capped_limit: int, llm_budget_exhausted: bool,
+    recorded_llm_error: Optional[str], apply_changes: bool,
+) -> Dict[str, Any]:
+    accepted = [p for p in proposals if p.accepted]
+    skipped_noise = [p for p in proposals if p.autonomy_action == "SKIPPED_NOISE"]
+    rejected = [p for p in proposals if p.autonomy_action == "REJECTED_FAIL_CLOSED"]
+    llm_unavailable_deferred_count = sum(
+        1 for p in rejected if any("LLM critique unavailable" in r for r in p.blocked_reasons)
+    )
+    used_llm_count = sum(1 for p in proposals if p.critique.used_llm)
+
+    if not accepted:
+        batch_verdict = "NO_ACTION"
+    elif (
+        autonomy_mode == "level_b"
+        and len(rejected) == 0
+        and all(p.autonomy_action == "AUTO_MERGE_SAFE" for p in accepted)
+    ):
+        batch_verdict = "AUTO_MERGE_SAFE"
+    else:
+        batch_verdict = "OPEN_DRAFT_PR"
+
+    return {
+        "autonomy_mode": autonomy_mode,
+        "batch_autonomy_verdict": batch_verdict,
+        "evaluated_total": len(proposals),
+        "accepted_count": len(accepted),
+        "skipped_noise_count": len(skipped_noise),
+        "rejected_count": len(rejected),
+        "llm_unavailable_deferred_count": llm_unavailable_deferred_count,
+        "llm_calls_used": llm_calls_used,
+        "used_llm_count": used_llm_count,
+        "llm_last_error": recorded_llm_error,
+        "max_llm_calls": capped_limit,
+        "llm_budget_exhausted": llm_budget_exhausted,
+        "applied": bool(apply_changes),
+        "proposals": [asdict(p) for p in proposals],
+    }
+
+
 def run_editorial_council_batch(
     radar_report: Dict[str, Any],
     registry_path: Path,
@@ -965,44 +1083,13 @@ def run_editorial_council_batch(
         actual = llm_caller if llm_caller is not None else _default_gateway_llm_caller
         return actual(m_id, sys_p, usr_p)
 
-    # Flatten (delta, skill_id, target_path) tasks
-    tasks: List[Tuple[str, RadarDeltaEventDTO, str, Path]] = []
-    for idx_d, raw_delta in enumerate(radar_report.get("deltas", [])):
-        if not isinstance(raw_delta, dict):
-            continue
-        impacted = tuple(str(s) for s in raw_delta.get("impacted_skills", []) if str(s).strip())
-        delta = RadarDeltaEventDTO(
-            source_id=str(raw_delta.get("source_id") or ""),
-            domain=str(raw_delta.get("domain") or ""),
-            previous_ref=raw_delta.get("previous_ref"),
-            latest_ref=str(raw_delta.get("latest_ref") or ""),
-            release_url=str(raw_delta.get("release_url") or ""),
-            published_at=str(raw_delta.get("published_at") or ""),
-            impacted_skills=impacted,
-            summary_excerpt=str(raw_delta.get("summary_excerpt") or ""),
-            deep_doc_excerpt=str(raw_delta.get("deep_doc_excerpt") or ""),
-        )
-        for skill_id in delta.impacted_skills:
-            target_path = skill_paths.get(skill_id)
-            if target_path is None:
-                continue
-            item_key = f"{idx_d}:{delta.source_id}:{skill_id}"
-            tasks.append((item_key, delta, skill_id, target_path))
+    tasks = _collect_editorial_tasks(radar_report, skill_paths)
 
     # Optional multi-skill batching (1 API call = up to batch_size items, skipping obvious noise first)
     precomputed_map: Dict[str, Tuple[EditorialCritiqueDTO, str]] = {}
     pre_skipped_keys: set[str] = set()
     if use_llm and eff_batch_size > 1:
-        llm_eligible: List[Tuple[str, RadarDeltaEventDTO, str, str]] = []
-        for item_key, delta, skill_id, target_path in tasks:
-            det_crit, _ = _deterministic_critique_and_section(
-                delta, skill_id, effective_date, delta.release_url or "UNVERIFIED"
-            )
-            if det_crit.decision == "SKIP_NOISE":
-                pre_skipped_keys.add(item_key)
-                continue
-            skill_text = target_path.read_text(encoding="utf-8") if target_path.is_file() else ""
-            llm_eligible.append((item_key, delta, skill_id, skill_text))
+        llm_eligible, pre_skipped_keys = _prepare_batch_inputs(tasks, effective_date)
 
         if capped_limit == 0 and llm_eligible:
             llm_budget_exhausted = True
@@ -1017,55 +1104,23 @@ def run_editorial_council_batch(
             precomputed_map.update(batch_res)
 
     for item_key, delta, skill_id, target_path in tasks:
-        if item_key in precomputed_map:
-            proposal = review_and_upgrade_delta(
-                delta=delta,
-                skill_path=target_path,
-                allowlisted_hosts=allowlisted_hosts,
-                autonomy_mode=autonomy_mode,
-                use_llm=False,
-                model_id=model_id,
-                verified_date=effective_date,
-                precomputed_llm_result=precomputed_map[item_key],
-            )
-        elif item_key in pre_skipped_keys:
-            proposal = review_and_upgrade_delta(
-                delta=delta,
-                skill_path=target_path,
-                allowlisted_hosts=allowlisted_hosts,
-                autonomy_mode=autonomy_mode,
-                use_llm=False,
-                model_id=model_id,
-                verified_date=effective_date,
-                fail_closed_on_llm_error=False,
-            )
-        elif use_llm and eff_batch_size > 1 and fail_closed_on_llm_error:
-            reason = (
-                "llm_budget_exhausted"
-                if llm_budget_exhausted and not (recorded_llm_error or _LAST_LLM_ERROR)
-                else (recorded_llm_error or _LAST_LLM_ERROR or "llm_batch_omitted_or_failed")
-            )
+        precomputed = precomputed_map.get(item_key)
+        needs_llm = use_llm and precomputed is None and item_key not in pre_skipped_keys
+        single = needs_llm and eff_batch_size == 1
+        if single and llm_calls_used >= capped_limit:
+            llm_budget_exhausted = True
+        can_call_single = single and llm_calls_used < capped_limit
+        if needs_llm and not can_call_single and fail_closed_on_llm_error:
+            if single:
+                reason = "llm_budget_exhausted"
+            else:
+                reason = recorded_llm_error or _LAST_LLM_ERROR or (
+                    "llm_budget_exhausted" if llm_budget_exhausted else "llm_batch_omitted_or_failed"
+                )
             proposal = _make_llm_unavailable_proposal(
                 delta, skill_id, target_path, effective_date, autonomy_mode, reason
             )
-        elif use_llm and eff_batch_size == 1 and llm_calls_used >= capped_limit:
-            llm_budget_exhausted = True
-            if fail_closed_on_llm_error:
-                proposal = _make_llm_unavailable_proposal(
-                    delta, skill_id, target_path, effective_date, autonomy_mode, "llm_budget_exhausted"
-                )
-            else:
-                proposal = review_and_upgrade_delta(
-                    delta=delta,
-                    skill_path=target_path,
-                    allowlisted_hosts=allowlisted_hosts,
-                    autonomy_mode=autonomy_mode,
-                    use_llm=False,
-                    model_id=model_id,
-                    verified_date=effective_date,
-                )
         else:
-            can_call_single = bool(use_llm and eff_batch_size == 1 and llm_calls_used < capped_limit)
             proposal = review_and_upgrade_delta(
                 delta=delta,
                 skill_path=target_path,
@@ -1074,66 +1129,20 @@ def run_editorial_council_batch(
                 use_llm=can_call_single,
                 model_id=model_id,
                 verified_date=effective_date,
+                precomputed_llm_result=precomputed,
                 llm_caller=_budgeted_llm_caller if can_call_single else None,
                 fail_closed_on_llm_error=fail_closed_on_llm_error,
             )
-            if _LAST_LLM_ERROR:
+            if can_call_single and _LAST_LLM_ERROR:
                 recorded_llm_error = _LAST_LLM_ERROR
         proposals.append(proposal)
         if apply_changes and proposal.accepted:
-            current = target_path.read_text(encoding="utf-8")
-            marker = f"({proposal.source_id} @ {delta.latest_ref})"
-            if proposal.spillover_to_references:
-                updated_skill = _update_frontmatter_last_verified(current, proposal.updated_last_verified)
-                target_path.write_text(updated_skill, encoding="utf-8")
-                ref_path = target_path.parent / "references" / "upstream_updates.md"
-                ref_path.parent.mkdir(parents=True, exist_ok=True)
-                ref_existing = ref_path.read_text(encoding="utf-8") if ref_path.is_file() else "# Upstream Knowledge Advisories\n"
-                if marker not in ref_existing:
-                    ref_path.write_text(
-                        ref_existing.rstrip() + "\n\n" + proposal.rewritten_markdown_section.strip() + "\n",
-                        encoding="utf-8",
-                    )
-            elif marker not in current:
-                updated = _update_frontmatter_last_verified(current, proposal.updated_last_verified)
-                updated = updated.rstrip() + "\n\n" + proposal.rewritten_markdown_section.strip() + "\n"
-                target_path.write_text(updated, encoding="utf-8")
+            _apply_editorial_proposal(target_path, delta, proposal)
 
-    accepted = [p for p in proposals if p.accepted]
-    skipped_noise = [p for p in proposals if p.autonomy_action == "SKIPPED_NOISE"]
-    rejected = [p for p in proposals if p.autonomy_action == "REJECTED_FAIL_CLOSED"]
-    llm_unavailable_deferred_count = sum(
-        1 for p in rejected if any("LLM critique unavailable" in r for r in p.blocked_reasons)
+    return _summarize_editorial_batch(
+        proposals, autonomy_mode, llm_calls_used, capped_limit, llm_budget_exhausted,
+        recorded_llm_error or _LAST_LLM_ERROR, apply_changes,
     )
-    used_llm_count = sum(1 for p in proposals if p.critique.used_llm)
-
-    if not accepted:
-        batch_verdict = "NO_ACTION"
-    elif (
-        autonomy_mode == "level_b"
-        and len(rejected) == 0
-        and all(p.autonomy_action == "AUTO_MERGE_SAFE" for p in accepted)
-    ):
-        batch_verdict = "AUTO_MERGE_SAFE"
-    else:
-        batch_verdict = "OPEN_DRAFT_PR"
-
-    return {
-        "autonomy_mode": autonomy_mode,
-        "batch_autonomy_verdict": batch_verdict,
-        "evaluated_total": len(proposals),
-        "accepted_count": len(accepted),
-        "skipped_noise_count": len(skipped_noise),
-        "rejected_count": len(rejected),
-        "llm_unavailable_deferred_count": llm_unavailable_deferred_count,
-        "llm_calls_used": llm_calls_used,
-        "used_llm_count": used_llm_count,
-        "llm_last_error": recorded_llm_error or _LAST_LLM_ERROR,
-        "max_llm_calls": capped_limit,
-        "llm_budget_exhausted": llm_budget_exhausted,
-        "applied": bool(apply_changes),
-        "proposals": [asdict(p) for p in proposals],
-    }
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

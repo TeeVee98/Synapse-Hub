@@ -5,6 +5,7 @@
 
 import json
 import subprocess
+from pathlib import Path
 
 from tools.lint import maintainability_metrics as metrics
 
@@ -17,6 +18,14 @@ def _violations(base, candidate):
     result = metrics.compare_snapshots(base=base, candidate=candidate)
     assert isinstance(result.violations, tuple)
     return list(result.violations)
+
+
+def test_editorial_council_stays_within_function_budget():
+    path = Path(__file__).resolve().parents[2] / "tools/hub/knowledge_editorial_council.py"
+    module = metrics.measure_source(path.read_text(encoding="utf-8"), str(path))
+    lengths = {item["name"]: item["lines"] for item in module["functions"]}
+    assert {"review_and_upgrade_delta", "run_editorial_council_batch"} <= lengths.keys()
+    assert {name: size for name, size in lengths.items() if size > 100} == {}
 
 
 def test_positive_equal_or_smaller():
