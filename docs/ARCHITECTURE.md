@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
 > **Phạm vi:** Enterprise Multi-Agent QA Hub  
-> **Version:** `5.14.0` | **Trạng thái:** Hoạt động / Tiêu chuẩn Sản xuất
+> **Version:** `6.0.0` | **Trạng thái:** Hoạt động / Tiêu chuẩn Sản xuất
 > **Tác giả:** Thế Vị (@TeeVee98) | **Giấy phép:** MIT License
 
 ---

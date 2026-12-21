@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [6.0.0] - 2026-12-21
+
+### Added
+- Check function preconditions and postconditions with `@requires` and `@ensures`. Replay state-machine failures with a fixed seed and inspect the first counterexample.
+- Use the new `formal-contract-verification` skill to design contract tests and compare implementations. The catalog now contains 52 QA skills.
+- Optionally build the Rust/PyO3 extension for source scanning and file hashing. Standard installations continue to work with Python alone.
+
+### Changed
+- Consolidate 25 GitHub Actions workflows into 14. Tag releases use `release.yml` and share one verification run across publishers. Dependency checks run once before the test matrix.
+- **Migration for automation maintainers** — Update scripts that dispatch retired workflow filenames. See the [workflow migration table](https://github.com/TeeVee98/Synapse-Hub/blob/v6.0.0/.github/WORKFLOWS.md) for replacement names and inputs. For example, run `weekly_qa_radar.yml` with `task=lint-corpus` for the lint corpus check.
+
+### Fixed
+- Retrieve the failed attempt’s logs even when a new CI attempt is already running.
+- Preserve canonical project state in worktrees and scoped verification runs.
+
 ## [5.14.0] - 2026-12-21
 
 ### Added

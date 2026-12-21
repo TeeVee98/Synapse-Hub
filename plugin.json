@@ -1,7 +1,7 @@
 {
   "name": "synapse-hub",
   "displayName": "Synapse Hub Enterprise QA",
-  "version": "5.14.0",
+  "version": "6.0.0",
   "description": "Enterprise AI Agent Intelligence Hub & Autonomous Skill Network for Quality Engineering, Clean POM, and Automated Testing.",
   "logo": "assets/logo.svg",
   "author": {
