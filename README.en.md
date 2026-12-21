@@ -288,6 +288,10 @@ Observed `verify` outcomes on the two Clean POM sample files above across each `
 
 In static mode, Gate 8 estimates assertion sensitivity — live mutation testing requires rerunning your suite against mutated code. See evaluation scope and boundaries in [benchmarks/qa_eval/README.md](benchmarks/qa_eval/README.md).
 
+### Compare AI-assisted QA across Hub versions
+
+Run `python -m tools.report.ai_upgrade baseline.json candidate.json` from the Hub root to compare detections, missed defects and false alarms on the same test cases. Add `--memory-db .synapse/runtime/qa.db` to retain missed defects for future runs. The [upgrade comparison guide](docs/guides/ai-upgrade.md) includes sample data, instructions for comparing token estimates with provider records and the criteria for `--gate`.
+
 ### How the Pieces Fit
 
 ```mermaid
