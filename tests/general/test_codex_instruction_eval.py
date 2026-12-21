@@ -4,10 +4,11 @@
 
 from pathlib import Path
 import json
-import subprocess
 import sys
 
 import pytest
+
+from tests.helpers.cli_harness import run_cli_inprocess
 
 
 def _measure():
@@ -59,9 +60,12 @@ def test_cli_instruction_bytes(tmp_path):
     project.mkdir()
     (project / "AGENTS.override.md").write_bytes(b"one\r\n")
     assert measure(tmp_path, project, "cli", counter=len).project_override
-    output = subprocess.check_output([sys.executable, "-m", "benchmarks.qa_eval.codex_instruction_eval",
-                                     str(tmp_path), str(project), "--snapshot", "cli"], text=True)
-    data = json.loads(output)
+    proc = run_cli_inprocess(
+        [sys.executable, "-m", "benchmarks.qa_eval.codex_instruction_eval", str(tmp_path), str(project), "--snapshot", "cli"],
+        text=True,
+        check=True,
+    )
+    data = json.loads(proc.stdout)
     assert data["total_bytes"] == 5 and data["snapshot"] == "cli"
     assert data["encoding"] in {"unavailable", "cl100k_base"}
 
@@ -77,7 +81,7 @@ def test_boundary_missing_layer_is_not_override(tmp_path):
 def test_cli_requires_snapshot_and_canonical_json(tmp_path):
     _measure()
     args = [sys.executable, "-m", "benchmarks.qa_eval.codex_instruction_eval", str(tmp_path), str(tmp_path)]
-    invalid = subprocess.run(args, capture_output=True, text=True)
+    invalid = run_cli_inprocess(args, capture_output=True, text=True)
     assert invalid.returncode == 2 and "--snapshot" in invalid.stderr
-    raw = subprocess.check_output([*args, "--snapshot", "x"], text=True)
+    raw = run_cli_inprocess([*args, "--snapshot", "x"], text=True, check=True).stdout
     assert raw.strip() == json.dumps(json.loads(raw), sort_keys=True)

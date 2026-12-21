@@ -4,10 +4,11 @@
 
 import json
 from pathlib import Path
-import subprocess
 import sys
 
 import pytest
+
+from tests.helpers.cli_harness import run_cli_inprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR = "ADR-0080-codex-instructions-and-skill-ownership"
@@ -83,7 +84,11 @@ class TestPairs:
         for path, mode, cost in zip(paths, ("full", "compact"), (0.5, 0.25)):
             path.write_text(json.dumps(_run(mode, cost_usd=cost, pricing="fixed")))
         assert pairs.compare_instruction_runs(*paths).cost_delta_usd == -0.25
-        out = subprocess.check_output([sys.executable, "-m", "benchmarks.qa_eval.codex_pairs", *map(str, paths)])
+        out = run_cli_inprocess(
+            [sys.executable, "-m", "benchmarks.qa_eval.codex_pairs", *map(str, paths)],
+            text=True,
+            check=True,
+        ).stdout
         data = json.loads(out)
         assert data["status"] == "eligible" and data["token_delta"] == 0
         assert pairs.compare(_run("full", cost_usd=1, pricing="a"),
