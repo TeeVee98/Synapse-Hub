@@ -358,20 +358,8 @@ def serialize_skill_summary(skill_name: str, meta: Optional[Dict[str, Any]] = No
     return f"- {skill_name}: Enterprise QA Automation Skill"
 
 
-def calculate_hydration_payload(
-    repo_root: str,
-    rules: List[str],
-    skills: List[str],
-) -> Dict[str, Any]:
-    """
-    Computes precise dual-tier token metrics for a set of selected rules and skills:
-      1. summary: Catalog metadata only (serialized name + domain + description).
-      2. full: Complete SKILL.md body hydrated into context.
-    """
+def _rule_cost(repo_root: str, rules: List[str]) -> Tuple[int, int]:
     rules_dir = os.path.join(repo_root, ".agents", "rules")
-    skills_root = os.path.join(repo_root, ".agents", "skills")
-    manifest = _get_skills_manifest(repo_root)
-
     rule_tokens = 0
     rule_bytes = 0
     for r in rules:
@@ -410,6 +398,24 @@ def calculate_hydration_payload(
             rule_tokens += 500  # Default estimate for virtual rule
             rule_bytes += 2000
 
+    return rule_tokens, rule_bytes
+
+
+def calculate_hydration_payload(
+    repo_root: str,
+    rules: List[str],
+    skills: List[str],
+) -> Dict[str, Any]:
+    """
+    Computes precise dual-tier token metrics for a set of selected rules and skills:
+      1. summary: Catalog metadata only (serialized name + domain + description).
+      2. full: Complete SKILL.md body hydrated into context.
+    """
+    rule_tokens, rule_bytes = _rule_cost(repo_root, rules)
+    skill_context: Dict[str, Dict[str, Any]] = {}
+    skills_root = os.path.join(repo_root, ".agents", "skills")
+    manifest = _get_skills_manifest(repo_root)
+
     catalog_lines = []
     full_skill_tokens = 0
     full_skill_bytes = 0
@@ -427,12 +433,13 @@ def calculate_hydration_payload(
         if skill_file and os.path.isfile(skill_file):
             tokens = count_file_tokens(skill_file)
             size = os.path.getsize(skill_file)
-            full_skill_tokens += tokens
-            full_skill_bytes += size
+            source = "file"
         else:
             # Fallback average skill size if file missing
-            full_skill_tokens += 1200
-            full_skill_bytes += 4500
+            tokens, size, source = 1200, 4500, "estimate"
+        full_skill_tokens += tokens
+        full_skill_bytes += size
+        skill_context[skill_name] = {"body_tokens": tokens, "source": source}
 
     catalog_skill_tokens = count_tokens("\n".join(catalog_lines)) if catalog_lines else 0
 
@@ -459,6 +466,7 @@ def calculate_hydration_payload(
         "avoided_disk_bytes": 0,
         "rule_tokens": rule_tokens,
         "rule_bytes": rule_bytes,
+        "skill_context": skill_context,
         "skill_catalog_tokens": catalog_skill_tokens,
         "skill_full_body_tokens": full_skill_tokens,
         "skill_full_bytes": full_skill_bytes,

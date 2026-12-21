@@ -31,6 +31,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from tools.core.rules_router import (
+    prune_payload_to_cap,
     route_rules,
     TokenCapExceededError,
     CORE_BASE_RULES,
@@ -42,6 +43,19 @@ from tools.core.token_estimator import (
     _get_skills_manifest,
     clear_skills_manifest_cache,
 )
+
+
+def test_task_rule_survives_until_optional_rules_are_exhausted(tmp_path):
+    core = sorted(CORE_BASE_RULES)
+    task = "priority.md"
+    retained = [*core, task]
+    cap = calculate_hydration_payload(str(tmp_path), retained, [])["total_hydrated_tokens"]
+    rules, skills, pruned, payload = prune_payload_to_cap(
+        str(tmp_path), [*core, "optional.md", task], [], cap, task_rules=[task],
+    )
+    assert rules == retained
+    assert skills == pruned == []
+    assert payload["total_hydrated_tokens"] == cap
 
 
 class TestRouterTaskWorkspaceMatrix(unittest.TestCase):

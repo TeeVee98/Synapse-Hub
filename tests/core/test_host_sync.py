@@ -99,6 +99,58 @@ class TestCodexBridgeUpgrade(unittest.TestCase):
 class TestHostSyncPositive(unittest.TestCase):
     """Positive scenario tests: detection, multi-host sync, idempotency, uninstall."""
 
+    def test_switching_mcp_source_keeps_five_hosts_compatible(self):
+        hs = _load_host_sync()
+        paths = {
+            "codex": ".codex/config.toml",
+            "claude": ".claude.json",
+            "cursor": ".cursor/mcp.json",
+            "windsurf": ".codeium/windsurf/mcp_config.json",
+        }
+        native = {"command": "node", "args": ["personal.js"]}
+        with tempfile.TemporaryDirectory(prefix="hub hosts ") as tmp:
+            home = Path(tmp)
+            (home / ".gemini").mkdir()
+            (home / ".claude").mkdir()
+            for host, relative in paths.items():
+                path = home / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                content = (
+                    '[mcp_servers.personal]\ncommand = "node"\nargs = ["personal.js"]\n'
+                    if host == "codex" else json.dumps({"mcpServers": {"personal": native}})
+                )
+                path.write_text(content, encoding="utf-8")
+
+            for source in ("local", "npx", "local"):
+                report = hs.sync_global_hosts(home_dir=home, mcp_source=source)
+                self.assertEqual({h.host for h in report.hosts}, {*paths, "antigravity"})
+                for outcome in report.hosts:
+                    self.assertIn(outcome.status, ("synced", "up_to_date"), outcome)
+                    self.assertFalse(outcome.conflicts)
+                for host, relative in paths.items():
+                    with self.subTest(host=host, source=source):
+                        self._check_server(hs, home / relative, host, source, native)
+                plugin = home / ".gemini/config/plugins/synapse-hub"
+                for manifest in ("plugin.json", "agents_manifest.json", ".synapse-owner.json"):
+                    meta = json.loads((plugin / manifest).read_text(encoding="utf-8"))
+                    self.assertEqual(meta["version"], report.hub_version, manifest)
+                self.assertTrue(any((plugin / "skills").rglob("SKILL.md")))
+
+    def _check_server(self, hs, path, host, source, native):
+        raw = path.read_text(encoding="utf-8")
+        servers = (hs.loads_toml(raw)["mcp_servers"] if host == "codex"
+                   else json.loads(raw)["mcpServers"])
+        self.assertEqual(servers["personal"], native)
+        config = servers["synapse-hub"]
+        self.assertEqual(config["env"]["SYNAPSE_MODE"], "client")
+        self.assertEqual(config["env"]["PYTHONIOENCODING"], "utf-8")
+        if source == "local":
+            self.assertEqual(Path(config["command"]).resolve(), Path(sys.executable).resolve())
+            self.assertEqual(config["args"], [(REPO_ROOT / "tools/mcp/mcp_server.py").as_posix()])
+        else:
+            self.assertEqual(config["command"], "npx")
+            self.assertEqual(config["args"], ["-y", "@teevee98/synapse-hub", "mcp"])
+
     def test_positive_detects_and_syncs_all_five_hosts_idempotently(self):
         hs = _load_host_sync()
         self.assertIsNotNone(hs, "tools.core.host_sync module must exist")

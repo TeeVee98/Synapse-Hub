@@ -30,12 +30,11 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 import tools
 
 import argparse
-from datetime import datetime, timezone
-import json
+from tools.core.routing_report import format_routing_report, routing_metrics
 import logging
 
 logger = logging.getLogger("rules_router")
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 tools._configure_utf8()
 
@@ -67,6 +66,7 @@ except ImportError:
             "skill_catalog_tokens": s_cat,
             "skill_full_body_tokens": s_full,
             "skill_full_bytes": s_full * 4,
+            "skill_context": {name: {"body_tokens": 1165, "source": "estimate"} for name in skills},
             "total_summary_tokens": r_tokens + s_cat,
             "total_hydrated_tokens": r_tokens + s_full,
             "total_hydrated_bytes": (r_tokens + s_full) * 4,
@@ -228,6 +228,7 @@ def prune_payload_to_cap(
     mandatory_skills: Optional[List[str]] = None,
     task_rules: Optional[List[str]] = None,
     allow_partial: bool = False,
+    skill_token_cap: Optional[int] = None,
 ) -> Tuple[List[str], List[str], List[str], Dict[str, Any]]:
     """
     Enforces token_cap against total_hydrated_tokens using priority-based pruning.
@@ -240,10 +241,46 @@ def prune_payload_to_cap(
     Raises:
       TokenCapExceededError: When minimal mandatory floor exceeds token_cap (and allow_partial is False).
     """
-    if token_cap is None:
-        payload = calculate_hydration_payload(repo_root, rules, skills)
-        return rules, skills, [], payload
+    if skill_token_cap is not None and (type(skill_token_cap) is not int or skill_token_cap <= 0):
+        raise TokenCapExceededError(
+            "skill_token_cap must be a positive integer.", item_type="skill_cap_validation",
+        )
 
+    payload = calculate_hydration_payload(repo_root, rules, skills)
+    context = payload["skill_context"]
+    mandatory = mandatory_skills or []
+    excluded = []
+    if skill_token_cap is not None:
+        for name, item in context.items():
+            cost = item["body_tokens"]
+            if cost <= skill_token_cap:
+                continue
+            if name in mandatory:
+                raise TokenCapExceededError(
+                    f"Mandatory skill '{name}' requires {cost} tokens, exceeding skill_token_cap ({skill_token_cap}).",
+                    required_tokens=cost, token_cap=skill_token_cap, item_type="mandatory_skill",
+                )
+            excluded.append(name)
+    if excluded:
+        skills = [name for name in skills if name not in excluded]
+        payload = calculate_hydration_payload(repo_root, rules, skills)
+
+    removed: List[str] = []
+    if token_cap is not None:
+        rules, skills, removed, payload = _prune_total(
+            repo_root, rules, skills, token_cap, primary_skills, mandatory, task_rules, allow_partial, payload,
+        )
+    for name, item in context.items():
+        item["decision"] = "skill_cap" if name in excluded else "total_cap" if name in removed else "selected"
+    payload["skill_context"] = context
+    return rules, skills, excluded + removed, payload
+
+
+def _prune_total(
+    repo_root: str, rules: List[str], skills: List[str], token_cap: int,
+    primary_skills: Optional[List[str]], mand_list: List[str], task_rules: Optional[List[str]],
+    allow_partial: bool, current_payload: Dict[str, Any],
+) -> Tuple[List[str], List[str], List[str], Dict[str, Any]]:
     if not isinstance(token_cap, int) or token_cap <= 0:
         raise TokenCapExceededError(
             f"Insufficient token_cap: {token_cap}. Must be a positive integer greater than 0.",
@@ -253,7 +290,6 @@ def prune_payload_to_cap(
         )
 
     # 1. Hard Floor Validation: CORE_BASE_RULES and mandatory_skills cannot be pruned
-    mand_list = list(mandatory_skills) if mandatory_skills is not None else []
     floor_payload = calculate_hydration_payload(repo_root, sorted(CORE_BASE_RULES), mand_list)
     hard_floor_tokens = floor_payload["total_hydrated_tokens"]
 
@@ -272,7 +308,6 @@ def prune_payload_to_cap(
     current_skills = list(skills)
     pruned_skills: List[str] = []
 
-    current_payload = calculate_hydration_payload(repo_root, current_rules, current_skills)
     if current_payload["total_hydrated_tokens"] <= token_cap:
         return current_rules, current_skills, pruned_skills, current_payload
 
@@ -294,23 +329,14 @@ def prune_payload_to_cap(
         pruned_skills.append(dropped)
         current_payload = calculate_hydration_payload(repo_root, current_rules, current_skills)
 
-    # Step 2: If still exceeding cap, drop non-task non-core rules first, then task rules
-    if current_payload["total_hydrated_tokens"] > token_cap:
-        task_rule_set = set(task_rules) if task_rules is not None else set()
-        # Drop external/other stack rules before dropping task-specific rules
-        other_rules = [r for r in current_rules if r not in CORE_BASE_RULES and r not in task_rule_set]
-        while current_payload["total_hydrated_tokens"] > token_cap and len(other_rules) > 0:
-            dropped_rule = other_rules.pop()
-            current_rules.remove(dropped_rule)
-            current_payload = calculate_hydration_payload(repo_root, current_rules, current_skills)
-
-        # If still exceeding cap after dropping all other rules, drop task rules
-        if current_payload["total_hydrated_tokens"] > token_cap:
-            t_rules = [r for r in current_rules if r in task_rule_set and r not in CORE_BASE_RULES]
-            while current_payload["total_hydrated_tokens"] > token_cap and len(t_rules) > 0:
-                dropped_rule = t_rules.pop()
-                current_rules.remove(dropped_rule)
-                current_payload = calculate_hydration_payload(repo_root, current_rules, current_skills)
+    task_set = set(task_rules or [])
+    optional = [rule for rule in reversed(current_rules) if rule not in CORE_BASE_RULES]
+    # Stable sorting keeps reverse priority inside each group, with task rules last.
+    for rule in sorted(optional, key=task_set.__contains__):
+        if current_payload["total_hydrated_tokens"] <= token_cap:
+            break
+        current_rules.remove(rule)
+        current_payload = calculate_hydration_payload(repo_root, current_rules, current_skills)
 
     # Step 3: If no mandatory skills were specified (e.g. untyped route),
     # preserve primary profile skills if remaining budget allows, otherwise drop down to 0
@@ -386,89 +412,69 @@ def _scan_directory_markers(target_dir: str, prefix: str = "", max_depth: int = 
         detected["git"].append(ev)
         confidence["git"] = max(confidence["git"], 1.0)
 
-    # 1. Inspect package.json
-    pkg_json = os.path.join(target_dir, "package.json")
-    if os.path.isfile(pkg_json):
-        try:
-            with open(pkg_json, "r", encoding="utf-8", errors="ignore") as f:
-                content = f.read().lower()
-                if "playwright" in content or "@playwright/test" in content:
-                    detected["playwright"].append(f"{prefix}package.json (playwright)")
-                    confidence["playwright"] = max(confidence["playwright"], 0.90)
-                if "cypress" in content:
-                    detected["cypress"].append(f"{prefix}package.json (cypress)")
-                    confidence["cypress"] = max(confidence["cypress"], 0.90)
-                if "appium" in content:
-                    detected["mobile"].append(f"{prefix}package.json (appium)")
-                    confidence["mobile"] = max(confidence["mobile"], 0.90)
-                if "selenium-webdriver" in content or "webdriverio" in content or "@wdio/" in content:
-                    detected["selenium"].append(f"{prefix}package.json (selenium/wdio)")
-                    confidence["selenium"] = max(confidence["selenium"], 0.90)
-                if "supertest" in content or "axios" in content or "pact" in content:
-                    detected["api"].append(f"{prefix}package.json (api/contract)")
-                    confidence["api"] = max(confidence["api"], 0.70)
-                if "k6" in content or "artillery" in content:
-                    detected["performance"].append(f"{prefix}package.json (perf)")
-                    confidence["performance"] = max(confidence["performance"], 0.90)
-        except Exception as err:
-            logger.debug("Failed to inspect package.json: %s", err)
+    _scan_manifests(target_dir, prefix, detected, confidence)
+    _scan_files(target_dir, prefix, detected, confidence, max_depth)
+    return detected, confidence
 
-    # 2. Inspect Python requirements / pyproject / Pipfile
-    for py_cfg_name in ("requirements.txt", "requirements-dev.txt", "pyproject.toml", "Pipfile", "setup.py"):
-        py_cfg = os.path.join(target_dir, py_cfg_name)
-        if os.path.isfile(py_cfg):
-            try:
-                with open(py_cfg, "r", encoding="utf-8", errors="ignore") as f:
-                    content = f.read().lower()
-                    if "pytest-playwright" in content or "playwright" in content:
-                        detected["playwright"].append(f"{prefix}{py_cfg_name} (playwright)")
-                        confidence["playwright"] = max(confidence["playwright"], 0.90)
-                    if "selenium" in content or "pytest-selenium" in content:
-                        detected["selenium"].append(f"{prefix}{py_cfg_name} (selenium)")
-                        confidence["selenium"] = max(confidence["selenium"], 0.90)
-                    if "appium" in content:
-                        detected["mobile"].append(f"{prefix}{py_cfg_name} (appium)")
-                        confidence["mobile"] = max(confidence["mobile"], 0.90)
-                    if any(pkg in content for pkg in ("requests", "httpx", "aiohttp", "fastapi", "pact-python")):
-                        detected["api"].append(f"{prefix}{py_cfg_name} (api clients)")
-                        confidence["api"] = max(confidence["api"], 0.80)
-                    if "locust" in content or "k6" in content:
-                        detected["performance"].append(f"{prefix}{py_cfg_name} (perf)")
-                        confidence["performance"] = max(confidence["performance"], 0.85)
-                    if "bandit" in content or "semgrep" in content:
-                        detected["security"].append(f"{prefix}{py_cfg_name} (security)")
-                        confidence["security"] = max(confidence["security"], 0.80)
-            except Exception as err:
-                logger.debug("Failed to inspect configuration: %s", err)
+
+def _marker_text(directory: str, filename: str) -> str:
+    path = os.path.join(directory, filename)
+    if not os.path.isfile(path):
+        return ""
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as handle:
+            return handle.read().lower()
+    except OSError as exc:
+        logger.debug("Failed to inspect %s: %s", filename, exc)
+        return ""
+
+
+# Stack, evidence label, confidence, and alternative substrings in a manifest.
+_COMMON_DRIVERS = (
+    ("playwright", "playwright", 0.90, ("playwright",)),
+    ("selenium", "selenium", 0.90, ("selenium",)),
+    ("mobile", "appium", 0.90, ("appium",)),
+)
+_MANIFEST_MARKERS = (
+    (("package.json",), (
+        ("playwright", "playwright", 0.90, ("playwright",)),
+        ("cypress", "cypress", 0.90, ("cypress",)),
+        ("mobile", "appium", 0.90, ("appium",)),
+        ("selenium", "selenium/wdio", 0.90, ("selenium-webdriver", "webdriverio", "@wdio/")),
+        ("api", "api/contract", 0.70, ("supertest", "axios", "pact")),
+        ("performance", "perf", 0.90, ("k6", "artillery")),
+    )),
+    (("requirements.txt", "requirements-dev.txt", "pyproject.toml", "Pipfile", "setup.py"), (
+        *_COMMON_DRIVERS,
+        ("api", "api clients", 0.80, ("requests", "httpx", "aiohttp", "fastapi", "pact-python")),
+        ("performance", "perf", 0.85, ("locust", "k6")),
+        ("security", "security", 0.80, ("bandit", "semgrep")),
+    )),
+    (("build.gradle", "build.gradle.kts", "pom.xml"), (
+        *_COMMON_DRIVERS,
+        ("api", "api", 0.85, ("rest-assured", "pact")),
+        ("performance", "perf", 0.85, ("jmeter", "gatling")),
+    )),
+)
+
+
+def _scan_manifests(
+    target_dir: str, prefix: str, detected: Dict[str, List[str]], confidence: Dict[str, float],
+) -> None:
+    for filenames, markers in _MANIFEST_MARKERS:
+        for filename in filenames:
+            content = _marker_text(target_dir, filename)
+            if not content:
                 continue
+            for stack, label, score, keywords in markers:
+                if any(keyword in content for keyword in keywords):
+                    detected[stack].append(f"{prefix}{filename} ({label})")
+                    confidence[stack] = max(confidence[stack], score)
 
-    # 3. Inspect JVM build markers (build.gradle, pom.xml)
-    for jvm_cfg_name in ("build.gradle", "build.gradle.kts", "pom.xml"):
-        jvm_cfg = os.path.join(target_dir, jvm_cfg_name)
-        if os.path.isfile(jvm_cfg):
-            try:
-                with open(jvm_cfg, "r", encoding="utf-8", errors="ignore") as f:
-                    content = f.read().lower()
-                    if "playwright" in content:
-                        detected["playwright"].append(f"{prefix}{jvm_cfg_name} (playwright)")
-                        confidence["playwright"] = max(confidence["playwright"], 0.90)
-                    if "selenium" in content:
-                        detected["selenium"].append(f"{prefix}{jvm_cfg_name} (selenium)")
-                        confidence["selenium"] = max(confidence["selenium"], 0.90)
-                    if "appium" in content:
-                        detected["mobile"].append(f"{prefix}{jvm_cfg_name} (appium)")
-                        confidence["mobile"] = max(confidence["mobile"], 0.90)
-                    if "rest-assured" in content or "pact" in content:
-                        detected["api"].append(f"{prefix}{jvm_cfg_name} (api)")
-                        confidence["api"] = max(confidence["api"], 0.85)
-                    if "jmeter" in content or "gatling" in content:
-                        detected["performance"].append(f"{prefix}{jvm_cfg_name} (perf)")
-                        confidence["performance"] = max(confidence["performance"], 0.85)
-            except Exception as err:
-                logger.debug("Failed to inspect configuration: %s", err)
-                continue
 
-    # 4. Walk directory structure up to depth 2
+def _scan_files(
+    target_dir: str, prefix: str, detected: Dict[str, List[str]], confidence: Dict[str, float], max_depth: int,
+) -> None:
     ignored = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", "target", ".gradle"}
     for root, dirs, files in os.walk(target_dir):
         rel = os.path.relpath(root, target_dir)
@@ -499,20 +505,12 @@ def _scan_directory_markers(target_dir: str, prefix: str = "", max_depth: int = 
                 confidence["cypress"] = max(confidence["cypress"], 1.0)
 
             # Selenium markers
-            if f_lower.startswith("wdio.conf.") or f_lower in ("selenium.json", "pytest.ini"):
-                # If pytest.ini, inspect content for selenium
-                if f_lower == "pytest.ini":
-                    try:
-                        with open(os.path.join(root, file_name), "r", encoding="utf-8", errors="ignore") as pf:
-                            if "selenium" in pf.read().lower():
-                                detected["selenium"].append(full_evidence_path)
-                                confidence["selenium"] = max(confidence["selenium"], 0.80)
-                    except Exception as err:
-                        logger.debug("Failed to inspect file: %s", err)
-                        continue
-                else:
-                    detected["selenium"].append(full_evidence_path)
-                    confidence["selenium"] = max(confidence["selenium"], 0.95)
+            if f_lower == "pytest.ini" and "selenium" in _marker_text(root, file_name):
+                detected["selenium"].append(full_evidence_path)
+                confidence["selenium"] = max(confidence["selenium"], 0.80)
+            elif f_lower.startswith("wdio.conf.") or f_lower == "selenium.json":
+                detected["selenium"].append(full_evidence_path)
+                confidence["selenium"] = max(confidence["selenium"], 0.95)
 
             # Mobile markers
             if f_lower in ("caps.json", "androidmanifest.xml") or f_lower.endswith(".xcodeproj"):
@@ -536,26 +534,19 @@ def _scan_directory_markers(target_dir: str, prefix: str = "", max_depth: int = 
 
             # conftest.py check for api / selenium fixtures
             if f_lower == "conftest.py":
-                try:
-                    with open(os.path.join(root, file_name), "r", encoding="utf-8", errors="ignore") as cf:
-                        ct = cf.read().lower()
-                        if "requests" in ct or "client" in ct or "base_url" in ct or "api" in ct:
-                            detected["api"].append(full_evidence_path)
-                            confidence["api"] = max(confidence["api"], 0.75)
-                        if "selenium" in ct or "webdriver" in ct:
-                            detected["selenium"].append(full_evidence_path)
-                            confidence["selenium"] = max(confidence["selenium"], 0.80)
-                except Exception as err:
-                    logger.debug("Failed to inspect python file: %s", err)
-                    continue
+                ct = _marker_text(root, file_name)
+                if "requests" in ct or "client" in ct or "base_url" in ct or "api" in ct:
+                    detected["api"].append(full_evidence_path)
+                    confidence["api"] = max(confidence["api"], 0.75)
+                if "selenium" in ct or "webdriver" in ct:
+                    detected["selenium"].append(full_evidence_path)
+                    confidence["selenium"] = max(confidence["selenium"], 0.80)
 
         # Directory-level markers (Katalon Keywords/Profiles)
         for d in dirs:
             if d.lower() in ("keywords", "profiles", "object repository"):
                 detected["katalon"].append(f"{prefix}{os.path.join(rel, d) if rel != '.' else d}/")
                 confidence["katalon"] = max(confidence["katalon"], 0.85)
-
-    return detected, confidence
 
 
 def detect_workspace_stacks(workspace_dir: str, depth: int = 5) -> Dict[str, Any]:
@@ -628,123 +619,32 @@ def detect_workspace_stacks(workspace_dir: str, depth: int = 5) -> Dict[str, Any
     }
 
 
-def route_rules(
-    workspace_dir: str = ".",
-    minimal: bool = False,
-    task_type: Optional[str] = None,
-    token_cap: Optional[int] = None,
-    allow_partial: bool = False,
-    depth: int = 5,
-) -> Dict[str, Any]:
-    """
-    Determines minimal rules and skills for target workspace, with dual-tier token hydration
-    accounting, priority pruning under token_cap, and strict truth-anchoring for unknown stacks.
-    """
-    repo_root = _find_repo_root()
-    stack_info = detect_workspace_stacks(workspace_dir, depth=depth)
-    active_stacks = stack_info["detected_stacks"]
-
-    is_unknown_stack = len(active_stacks) == 0
-
-    if task_type is not None:
-        if task_type not in TASK_TYPE_CONFIGS:
-            raise ValueError(f"Unknown task_type: '{task_type}'. Valid choices: {list(TASK_TYPE_CONFIGS.keys())}")
-
-    # Determine effective task_mode and cap
-    is_minimal_mode = minimal or (task_type is not None)
-    effective_cap = token_cap
-    if effective_cap is None and is_minimal_mode:
-        if task_type is not None:
-            effective_cap = TASK_TYPE_CONFIGS[task_type]["default_token_cap"]
-        else:
-            effective_cap = 6000
-
-    # Compile rules
-    rules_set: Set[str] = set(CORE_BASE_RULES)
+def _routing_candidates(
+    active_stacks: List[str], task_type: Optional[str], minimal: bool,
+) -> Tuple[List[str], List[str], List[str], List[str]]:
+    rules = set(CORE_BASE_RULES)
     for stack in active_stacks:
-        for r in STACK_RULE_MAPPINGS.get(stack, []):
-            rules_set.add(r)
-
-    # Compile candidate skills in priority order
-    ordered_skills: List[str] = []
-    mandatory_skills_list: List[str] = []
-    task_rules_list: List[str] = []
-
+        rules.update(STACK_RULE_MAPPINGS.get(stack, []))
     if task_type is not None:
         cfg = TASK_TYPE_CONFIGS[task_type]
-        task_rules_list = list(cfg.get("rules", []))
-        for r in task_rules_list:
-            rules_set.add(r)
+        task_rules = list(cfg.get("rules", []))
+        rules.update(task_rules)
+        mandatory = list(cfg.get("primary_skills", []))
+        ordered = list(dict.fromkeys([*mandatory, *cfg.get("secondary_skills", [])]))
+        return sorted(rules), ordered, mandatory, task_rules
+    if not active_stacks:
+        return sorted(rules), [], [], []
+    candidates = [s for stack in active_stacks for s in STACK_SKILL_MAPPINGS.get(stack, [])]
+    ordered = list(dict.fromkeys([*candidates, *DEFAULT_CORE_SKILLS]))
+    return sorted(rules), ordered[:2] if minimal else ordered, [], []
 
-        mandatory_skills_list = list(cfg.get("primary_skills", []))
-        # Primary skills first, then secondary skills
-        for s in mandatory_skills_list:
-            if s not in ordered_skills:
-                ordered_skills.append(s)
-        for s in cfg.get("secondary_skills", []):
-            if s not in ordered_skills:
-                ordered_skills.append(s)
-    else:
-        # Stack-specific skills first, then default core skills
-        for stack in active_stacks:
-            for s in STACK_SKILL_MAPPINGS.get(stack, []):
-                if s not in ordered_skills:
-                    ordered_skills.append(s)
-        for s in DEFAULT_CORE_SKILLS:
-            if s not in ordered_skills:
-                ordered_skills.append(s)
 
-        if minimal:
-            ordered_skills = ordered_skills[:2]
-
-    candidate_rules = sorted(rules_set)
-
-    # Hard Floor measurement: CORE_BASE_RULES + mandatory skills for specific task
-    floor_payload = calculate_hydration_payload(repo_root, sorted(CORE_BASE_RULES), mandatory_skills_list)
-    hard_floor_tokens = floor_payload["total_hydrated_tokens"]
-    core_floor_tokens = floor_payload["rule_tokens"]
-
-    # Calculate full unrouted baseline dynamically by enumerating 100% of skills & rules
-    baseline = get_full_unrouted_baseline(repo_root)
-    unrouted_summary_baseline = baseline["total_summary_baseline"]
-    unrouted_full_baseline = baseline["total_full_baseline"]
-    unrouted_full_bytes = baseline["total_full_bytes"]
-    estimator_info = baseline.get("estimator_info", get_estimator_info())
-
-    measurement_kind = "synthetic" if estimator_info.get("is_exact") else "static_estimate"
-    tokenizer_name = estimator_info.get("encoding", "cl100k_base")
-
-    # A fallback uses core rules only and cannot claim workload-specific savings.
-    fallback = is_unknown_stack and task_type is None
-    if fallback:
-        ordered_skills = []
-
-    primary_skills_list: Optional[List[str]] = None
-    if task_type is not None:
-        primary_skills_list = mandatory_skills_list
-    elif ordered_skills:
-        primary_skills_list = ordered_skills[:1]
-
-    final_rules, final_skills, pruned_skills, routed_payload = prune_payload_to_cap(
-        repo_root=repo_root,
-        rules=candidate_rules,
-        skills=ordered_skills,
-        token_cap=effective_cap,
-        primary_skills=primary_skills_list,
-        mandatory_skills=mandatory_skills_list,
-        task_rules=task_rules_list,
-        allow_partial=allow_partial,
-    )
-
-    summary_saved = 0 if fallback else max(0, unrouted_summary_baseline - routed_payload["total_summary_tokens"])
-    summary_pct = round((summary_saved / max(1, unrouted_summary_baseline)) * 100, 1)
-
-    hydrated_saved = 0 if fallback else max(0, unrouted_full_baseline - routed_payload["total_hydrated_tokens"])
-    hydrated_pct = round((hydrated_saved / max(1, unrouted_full_baseline)) * 100, 1)
-
-    avoided_io_bytes = 0 if fallback else max(0, unrouted_full_bytes - routed_payload["total_hydrated_bytes"])
-    io_reduction_pct = round((avoided_io_bytes / max(1, unrouted_full_bytes)) * 100, 1)
-
+def _routing_status(
+    stack_info: Dict[str, Any], task_type: Optional[str], effective_cap: Optional[int],
+    routed_payload: Dict[str, Any], hard_floor_tokens: int, fallback: bool,
+) -> Dict[str, Any]:
+    active_stacks = stack_info["detected_stacks"]
+    is_unknown_stack = not active_stacks
     partial_reason = None
     if fallback:
         avg_conf = 0.0
@@ -780,143 +680,86 @@ def route_rules(
                         "Cap applies to hydrated documentation, not host context.")
 
     return {
+        "status": status_label, "classification": class_label, "confidence_score": round(avg_conf, 2),
+        "partial_reason": partial_reason, "note": routing_note,
+    }
+
+
+def route_rules(
+    workspace_dir: str = ".",
+    minimal: bool = False,
+    task_type: Optional[str] = None,
+    token_cap: Optional[int] = None,
+    allow_partial: bool = False,
+    depth: int = 5,
+    skill_token_cap: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Determines minimal rules and skills for target workspace, with dual-tier token hydration
+    accounting, priority pruning under token_cap, and strict truth-anchoring for unknown stacks.
+    """
+    repo_root = _find_repo_root()
+    stack_info = detect_workspace_stacks(workspace_dir, depth=depth)
+    active_stacks = stack_info["detected_stacks"]
+
+    is_unknown_stack = len(active_stacks) == 0
+
+    if task_type is not None:
+        if task_type not in TASK_TYPE_CONFIGS:
+            raise ValueError(f"Unknown task_type: '{task_type}'. Valid choices: {list(TASK_TYPE_CONFIGS.keys())}")
+
+    # Determine effective task_mode and cap
+    is_minimal_mode = minimal or (task_type is not None)
+    effective_cap = token_cap
+    if effective_cap is None and is_minimal_mode:
+        if task_type is not None:
+            effective_cap = TASK_TYPE_CONFIGS[task_type]["default_token_cap"]
+        else:
+            effective_cap = 6000
+
+    candidate_rules, ordered_skills, mandatory_skills_list, task_rules_list = _routing_candidates(
+        active_stacks, task_type, minimal,
+    )
+    fallback = is_unknown_stack and task_type is None
+    # Hard Floor measurement: CORE_BASE_RULES + mandatory skills for specific task
+    floor_payload = calculate_hydration_payload(repo_root, sorted(CORE_BASE_RULES), mandatory_skills_list)
+    final_rules, final_skills, pruned_skills, routed_payload = prune_payload_to_cap(
+        repo_root=repo_root,
+        rules=candidate_rules,
+        skills=ordered_skills,
+        token_cap=effective_cap,
+        primary_skills=mandatory_skills_list or ordered_skills[:1],
+        skill_token_cap=skill_token_cap,
+        mandatory_skills=mandatory_skills_list,
+        task_rules=task_rules_list,
+        allow_partial=allow_partial,
+    )
+
+    baseline = get_full_unrouted_baseline(repo_root)
+    status = _routing_status(
+        stack_info, task_type, effective_cap, routed_payload, floor_payload["total_hydrated_tokens"], fallback,
+    )
+    return {
         "workspace": os.path.abspath(workspace_dir),
         "task_mode": "minimal" if is_minimal_mode else "full",
         "token_cap": effective_cap,
         "token_cap_enforced": effective_cap is not None,
         "pruned_skills": pruned_skills,
         "task_type": task_type,
-        "status": status_label,
+        "skill_context": routed_payload["skill_context"],
+        "skill_token_cap": skill_token_cap,
+        "status": status["status"],
+        "classification": status["classification"],
+        "confidence_score": status["confidence_score"],
         "detected_stacks": active_stacks if active_stacks else ["unknown"],
-        "classification": class_label,
-        "confidence_score": round(avg_conf, 2),
         "evidence": {} if fallback else stack_info["evidence"],
         "recommended_rules": final_rules,
         "recommended_skills": final_skills,
-        "estimator_info": estimator_info,
-        "token_metrics": {
-            "unrouted_baseline_tokens": unrouted_summary_baseline,
-            "routed_tokens": routed_payload["total_summary_tokens"],
-            "catalog_summary_tokens": routed_payload["total_summary_tokens"],
-            "estimated_payload_tokens": routed_payload["total_hydrated_tokens"],
-            "estimated_hydration_tokens": routed_payload["total_hydrated_tokens"],
-            "static_estimated_tokens": routed_payload["total_hydrated_tokens"],
-            "commit_sha": routed_payload.get("commit_sha", "unversioned"),
-            "timestamp": routed_payload.get("timestamp") or datetime.now(timezone.utc).isoformat(),
-            "input_hash": routed_payload.get("input_hash", ""),
-            "is_fallback": routed_payload.get("is_fallback", not estimator_info.get("is_exact", False)),
-            "encoding": routed_payload.get("encoding", estimator_info.get("encoding", "cl100k_base")),
-            "synthetic_tokens": None,
-            "provider_reported_input_tokens": None,
-            "provider_reported_output_tokens": None,
-            "provider_cached_tokens": None,
-            "token_cap": effective_cap,
-            "provider_reported_tokens": None,
-            "measurement_kind": measurement_kind,
-            "tokenizer_or_model": tokenizer_name,
-            "measurement_source": "offline_token_estimator",
-            "context_scope": "hydrated_documentation_and_rules",
-            "avoided_disk_bytes": avoided_io_bytes,
-            "tokens_saved": summary_saved,
-            "reduction_percentage": summary_pct,
-            "core_rule_tokens": core_floor_tokens,
-            "hard_floor_tokens": hard_floor_tokens,
-            "pruned_items_count": len(pruned_skills),
-            "cap_excludes_system_prompt_and_wrapper": True,
-            **({"partial_reason": partial_reason} if partial_reason else {}),
-            "note": routing_note,
-        },
-        "hydration_contracts": {
-            "catalog_summary": {
-                "baseline_tokens": unrouted_summary_baseline,
-                "routed_tokens": routed_payload["total_summary_tokens"],
-                "catalog_summary_tokens": routed_payload["total_summary_tokens"],
-                "estimated_payload_tokens": routed_payload["total_summary_tokens"],
-                "measurement_kind": measurement_kind,
-                "tokenizer_or_model": tokenizer_name,
-                "measurement_source": "offline_token_estimator",
-                "tokens_saved": summary_saved,
-                "reduction_pct": summary_pct,
-                "scope": "Skill registry metadata for Front-Door Orchestrator",
-            },
-            "full_hydration": {
-                "baseline_tokens": unrouted_full_baseline,
-                "routed_tokens": routed_payload["total_hydrated_tokens"],
-                "static_estimated_tokens": routed_payload["total_hydrated_tokens"],
-                "estimated_hydration_tokens": routed_payload["total_hydrated_tokens"],
-                "estimated_payload_tokens": routed_payload["total_hydrated_tokens"],
-                "provider_reported_input_tokens": None,
-                "provider_reported_output_tokens": None,
-                "provider_cached_tokens": None,
-                "token_cap": effective_cap,
-                "cap_excludes_system_prompt_and_wrapper": True,
-                "provider_reported_tokens": None,
-                "measurement_kind": measurement_kind,
-                "tokenizer_or_model": tokenizer_name,
-                "measurement_source": "offline_token_estimator",
-                "tokens_saved": hydrated_saved,
-                "reduction_pct": hydrated_pct,
-                "scope": "Complete SKILL.md bodies injected into Specialized Subagents",
-            },
-            "retrieval_footprint": {
-                "full_catalog_bytes": unrouted_full_bytes,
-                "routed_catalog_bytes": routed_payload["total_hydrated_bytes"],
-                "avoided_bytes": avoided_io_bytes,
-                "avoided_disk_bytes": avoided_io_bytes,
-                "io_reduction_pct": io_reduction_pct,
-                "measurement_kind": "synthetic",
-                "measurement_source": "disk_file_stat",
-                "label": "Disk Read I/O Footprint Avoided (Disk File Size, Not Context Tokens)",
-            },
-        },
+        **routing_metrics(
+            baseline.get("estimator_info") or get_estimator_info(), baseline, routed_payload, floor_payload, effective_cap,
+            fallback, pruned_skills, status,
+        ),
     }
-
-
-def format_routing_report(result: Dict[str, Any], fmt: str = "text") -> str:
-    """Formats the routing outcome into human-readable text or JSON."""
-    if fmt == "json":
-        return json.dumps(result, indent=2, ensure_ascii=False)
-
-    metrics = result["token_metrics"]
-    stacks_str = ", ".join(result["detected_stacks"]) if result["detected_stacks"] else "unknown"
-    conf = result.get("confidence_score", 0.0)
-
-    lines = [
-        "╔══════════════════════════════════════════════════════════════════╗",
-        "║      SYNAPSE HUB — PROGRESSIVE RULES ROUTER (BOOST B2)          ║",
-        "╚══════════════════════════════════════════════════════════════════╝",
-        f"Target Workspace: {result['workspace']}",
-        f"Active Stacks   : {stacks_str} (Confidence: {conf})",
-        f"Status          : {result['status']}",
-        "",
-        "─── Minimal Recommended Rules ───",
-    ]
-    for r in result["recommended_rules"]:
-        lines.append(f"  ✓ standards/**/{r}")
-
-    lines.append("")
-    lines.append("─── Minimal Recommended Skills ───")
-    for s in result["recommended_skills"]:
-        lines.append(f"  ⚡ {s}")
-
-    lines.append("")
-    lines.append("─── Dual-Tier Token Optimization Metrics ───")
-    if "hydration_contracts" in result:
-        cat = result["hydration_contracts"]["catalog_summary"]
-        hyd = result["hydration_contracts"]["full_hydration"]
-        rf = result["hydration_contracts"].get("retrieval_footprint", {})
-        est = result.get("estimator_info", {})
-        lines.append(f"  Estimator Engine : {est.get('engine', 'cl100k_base')} (Exact BPE: {est.get('is_exact', False)})")
-        lines.append(f"  [Tier 1 - Catalog Summary] Baseline: {cat['baseline_tokens']:,} | Routed: {cat['routed_tokens']:,} | Saved: {cat['tokens_saved']:,} ({cat['reduction_pct']}%)")
-        lines.append(f"  [Tier 2 - Full Hydration ] Baseline: {hyd['baseline_tokens']:,} | Routed: {hyd['routed_tokens']:,} | Saved: {hyd['tokens_saved']:,} ({hyd['reduction_pct']}%)")
-        lines.append(f"  [Disk I/O Footprint      ] Full: {rf.get('full_catalog_bytes', 0):,} B | Routed: {rf.get('routed_catalog_bytes', 0):,} B | Avoided: ~{rf.get('avoided_bytes', 0) // 1024} KB ({rf.get('io_reduction_pct', 0.0)}%)")
-    else:
-        lines.append(f"  Unrouted Baseline : {metrics['unrouted_baseline_tokens']:,} tokens")
-        lines.append(f"  Progressive Routed: {metrics['routed_tokens']:,} tokens")
-        lines.append(f"  Tokens Saved/Turn : {metrics['tokens_saved']:,} tokens ({metrics['reduction_percentage']}%)")
-    lines.append("════════════════════════════════════════════════════════════════════")
-
-    return "\n".join(lines)
 
 
 def main() -> None:
@@ -956,6 +799,10 @@ def main() -> None:
         help="Enforce custom token cap ceiling for managed skill/rule hydrated documentation payload (excluding host system prompt, user prompt, and model context window)",
     )
     parser.add_argument(
+        "--skill-token-cap", type=int,
+        help="Limit each full skill body before total pruning. Oversized mandatory skills cause an error.",
+    )
+    parser.add_argument(
         "--allow-partial",
         action="store_true",
         help="Permit partial routing status instead of raising TokenCapExceededError when cap < floor",
@@ -975,6 +822,7 @@ def main() -> None:
         token_cap=args.token_cap,
         allow_partial=args.allow_partial,
         depth=args.depth,
+        skill_token_cap=args.skill_token_cap,
     )
 
     if args.json:
@@ -988,4 +836,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except TokenCapExceededError as exc:
+        sys.exit(str(exc))

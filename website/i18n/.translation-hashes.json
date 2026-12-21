@@ -66,6 +66,7 @@
   "adr:ADR-0074-maintainability-evidence": "34c6f0d522b7ad27553d698a54cf4af37bf45d5391afada1602607f9b0a3f55e",
   "adr:ADR-0075-gate-11-empirical-bpe-verification-and-tier-honesty": "925a0eb27346d34ec65b2724fc5f31abea258d6c6ed1fc75ceafd3f413095633",
   "adr:ADR-0076-productionizing-tiers-8-13-14-for-real-token-savings": "83ccb821302def756a5e865617b46b02004994f90807f024c3acc34cd6f86d52",
+  "adr:ADR-0077-routing-and-startup": "7964c25ad20b8a865b69c4b5ae2f7e521a70f2bdf94d3f581fe3537bbdaed24b",
   "adr:ADR-packaged-qa-evidence": "a3f083636b02f8dbe7541e87cecc07a861ed560fbd02b4d43f759b3032c0baf3",
   "skill:actor-qa-swarm": "19067b47882d797ca2c35918759425ea03f7e0a0df338a10676c9df15275e559",
   "skill:agent-orchestration-multi-agent-optimize": "d287c137746950696479d73d3370a154771a10ed42a81bf1ec199012e34e9c3f",
