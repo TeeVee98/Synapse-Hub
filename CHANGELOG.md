@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [6.0.1] - 2026-12-21
+
+### Fixed
+- Report the line containing a null byte in Python source instead of stopping the linter on Python 3.10.
+- Keep empty sessions quiet when a workspace scan times out. The snapshot still records the timeout and preserves any project information already available.
+- Separate SOP stage recording from transition checks and extract the quality gate summary formatter. Regression tests cover missing proof tokens, premature completion, and gate counts.
+
+### Security
+- Update the optional Rust extension to PyO3 0.29.3 and include `Cargo.lock`. CI now builds with `--locked` on Linux, macOS, and Windows. Standard Python and npm installations still work without Rust.
+
 ## [6.0.0] - 2026-12-21
 
 ### Added

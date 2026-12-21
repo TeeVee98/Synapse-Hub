@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-21 20:58:44",
+  "last_sync": "2026-12-21 21:45:31",
   "overall_status": "BLOCKED",
   "active_goal": "v5.11.0 Released - Core-First Hardening & Real-World Validation",
   "tasks": [
