@@ -50,6 +50,10 @@ echo "[1/4] Copying plugin manifest..."
 cp "$REPO_ROOT/plugin.json" "$TARGET_PLUGIN_DIR/plugin.json"
 [ -f "$REPO_ROOT/agents_manifest.json" ] && cp "$REPO_ROOT/agents_manifest.json" "$TARGET_PLUGIN_DIR/agents_manifest.json"
 [ -f "$REPO_ROOT/README.md" ] && cp "$REPO_ROOT/README.md" "$TARGET_PLUGIN_DIR/README.md"
+if [ -d "$REPO_ROOT/assets" ]; then
+    mkdir -p "$TARGET_PLUGIN_DIR/assets"
+    cp -R "$REPO_ROOT/assets/." "$TARGET_PLUGIN_DIR/assets/"
+fi
 
 echo "[2/4] Symlinking skills, agents, commands, and tools..."
 ln -sfn "$SKILLS_SRC" "$TARGET_PLUGIN_DIR/skills"

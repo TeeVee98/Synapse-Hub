@@ -937,6 +937,12 @@ def test_channel_update_plugin_registration(tmp_path, monkeypatch):
     assert receipt["owner"] == str(Path(sp.HUB_ROOT).resolve())
     assert receipt["version"] == json.loads((plugin / "plugin.json").read_bytes())["version"]
     assert "ai-agents/hooks/session_start.py" in receipt["baselines"]
+    assert "assets/logo.svg" in receipt["baselines"]
+    assert (plugin / "assets" / "logo.svg").is_file()
+    assert (plugin / "assets" / "logo.svg").read_bytes() == (
+        Path(sp.HUB_ROOT) / "website" / "public" / "logo.svg"
+    ).read_bytes()
+    assert json.loads((plugin / "plugin.json").read_bytes())["logo"] == "assets/logo.svg"
     path = plugin / "hooks.json"
     data = json.loads(path.read_bytes())
     assert list(data) == ["synapse-auto-updater"]
@@ -1230,3 +1236,71 @@ def test_skill_removal_rejects_linked_ancestors(tmp_path):
     manifest.symlink_to(moved)
     with pytest.raises(ValueError, match="Linked"):
         sp.plan_skill_removal(root)
+
+
+def test_antigravity_logo_validation_and_packaging_contract(tmp_path):
+    """4-scenario contract for Antigravity plugin logo validation in verify_antigravity."""
+    import subprocess
+    import sys
+    from tools.hub import validate_host_interop as vhi
+
+    # 1. Positive: real repo root passes with valid assets/logo.svg
+    real_res = vhi.verify_antigravity(str(Path(sp.HUB_ROOT)))
+    assert real_res["verdict"] == "VERIFIED_PASS", real_res["issues"]
+    assert json.loads((Path(sp.HUB_ROOT) / "plugin.json").read_text(encoding="utf-8")).get("logo") == "assets/logo.svg"
+
+    _MISSING = object()
+
+    def _make_fake_repo(name: str, logo_val, create_file=None) -> Path:
+        root = tmp_path / name
+        (root / ".agents" / "skills").mkdir(parents=True)
+        (root / "tools" / "core").mkdir(parents=True)
+        (root / "tools" / "core" / "rules_router.py").write_text(
+            "import json\nprint(json.dumps({'ok': True}))\n", encoding="utf-8"
+        )
+        manifest = {"name": "synapse-hub", "version": "1.0.0"}
+        if logo_val is not _MISSING:
+            manifest["logo"] = logo_val
+        (root / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (root / "agentskills.json").write_text("{}", encoding="utf-8")
+        if create_file:
+            target = root / create_file
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("<svg xmlns='http://www.w3.org/2000/svg'></svg>", encoding="utf-8")
+        return root
+
+    # 2. Negative: missing logo, URL logo, path traversal, and missing file
+    for label, logo_val, create_file in (
+        ("missing_field", _MISSING, None),
+        ("url_logo", "https://example.com/logo.svg", None),
+        ("abs_path", "/etc/logo.svg", None),
+        ("traversal", "../escape.svg", None),
+        ("missing_file", "assets/logo.svg", None),
+    ):
+        res = vhi.verify_antigravity(str(_make_fake_repo(label, logo_val, create_file)))
+        assert res["verdict"] == "FAILED", f"Expected FAILED for {label}"
+        assert any("logo" in issue.lower() for issue in res["issues"]), (label, res["issues"])
+
+    # 3. Boundary: unsupported extension and empty string
+    for label, logo_val, create_file in (
+        ("empty_str", "", None),
+        ("non_str", 123, None),
+        ("bad_ext", "assets/logo.bmp", "assets/logo.bmp"),
+    ):
+        res = vhi.verify_antigravity(str(_make_fake_repo(label, logo_val, create_file)))
+        assert res["verdict"] == "FAILED", f"Expected FAILED for {label}"
+        assert any("logo" in issue.lower() for issue in res["issues"]), (label, res["issues"])
+
+    # 4. Resilience / CLI: validate_host_interop.py --json reports Antigravity VERIFIED_PASS
+    cli_res = subprocess.run(
+        [sys.executable, str(Path(sp.HUB_ROOT) / "tools" / "hub" / "validate_host_interop.py"), "--json"],
+        cwd=str(Path(sp.HUB_ROOT)),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    assert cli_res.returncode == 0, cli_res.stdout + cli_res.stderr
+    payload = json.loads(cli_res.stdout)
+    ag = next(h for h in payload["hosts"] if h["host_name"] == "Google Antigravity")
+    assert ag["verdict"] == "VERIFIED_PASS", ag["issues"]

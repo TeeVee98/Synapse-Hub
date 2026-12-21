@@ -47,6 +47,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
@@ -100,6 +101,35 @@ def _run_cmd(cmd: List[str], cwd: Optional[str] = None, timeout: float = 15.0) -
         }
 
 
+_ALLOWED_LOGO_SUFFIXES = frozenset({".svg", ".png", ".jpg", ".jpeg", ".webp"})
+
+
+def _validate_plugin_logo(repo_root: str, pdata: Dict[str, Any]) -> Optional[str]:
+    """Validates plugin.json logo as a safe relative image path inside repo_root."""
+    logo = pdata.get("logo")
+    if not isinstance(logo, str) or not logo.strip():
+        return "plugin.json missing valid non-empty string 'logo' field"
+    raw = logo.strip()
+    if "://" in raw:
+        return f"plugin.json logo must be a relative path, not URL: {raw}"
+    if os.path.isabs(raw) or raw.startswith(("/", "\\")) or (len(raw) >= 2 and raw[1] == ":"):
+        return f"plugin.json logo must be a relative path, not absolute: {raw}"
+    rel_parts = Path(raw.replace("\\", "/")).parts
+    if ".." in rel_parts:
+        return f"plugin.json logo must not traverse parent directories: {raw}"
+    suffix = Path(raw).suffix.lower()
+    if suffix not in _ALLOWED_LOGO_SUFFIXES:
+        allowed = ", ".join(sorted(_ALLOWED_LOGO_SUFFIXES))
+        return f"plugin.json logo extension '{suffix or '<none>'}' not in allowed set ({allowed})"
+    root_path = Path(repo_root).resolve()
+    resolved = (root_path / raw).resolve()
+    if not resolved.is_relative_to(root_path):
+        return f"plugin.json logo escapes plugin root: {raw}"
+    if not resolved.is_file():
+        return f"plugin.json logo file not found: {raw}"
+    return None
+
+
 def verify_antigravity(repo_root: str) -> Dict[str, Any]:
     """Verifies Google Antigravity discovery and invocation evidence."""
     skills_dir = os.path.join(repo_root, ".agents", "skills")
@@ -121,8 +151,14 @@ def verify_antigravity(repo_root: str) -> Dict[str, Any]:
         try:
             with open(plugin_json, "r", encoding="utf-8") as fp:
                 pdata = json.load(fp)
-            if "name" not in pdata or "version" not in pdata:
-                issues.append("plugin.json missing required top-level name or version")
+            if not isinstance(pdata, dict):
+                issues.append("plugin.json root must be a JSON object")
+            else:
+                if "name" not in pdata or "version" not in pdata:
+                    issues.append("plugin.json missing required top-level name or version")
+                logo_err = _validate_plugin_logo(repo_root, pdata)
+                if logo_err:
+                    issues.append(logo_err)
         except Exception as err:
             issues.append(f"plugin.json invalid JSON: {err}")
 

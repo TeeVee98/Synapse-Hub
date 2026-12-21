@@ -529,7 +529,7 @@ def register_session_hook(settings: Path, host: str) -> None:
 def _plugin_package_files(root: Path) -> dict[str, Path]:
     """Collect distributed plugin files, excluding transient repository maps."""
     files: dict[str, Path] = {}
-    for name in ("skills", "ai-agents", "commands", "tools"):
+    for name in ("skills", "ai-agents", "commands", "tools", "assets"):
         source = root / name
         if name == "skills" and not source.is_dir():
             source = root / ".agents/skills"

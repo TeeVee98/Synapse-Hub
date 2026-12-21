@@ -83,6 +83,7 @@ tools = [
     "synapse.config.json",
     "../synapse.config.json",
     "../plugin.json",
+    "../assets/logo.svg",
     "../agents_manifest.json",
     "../LICENSE",
     "../NOTICE",

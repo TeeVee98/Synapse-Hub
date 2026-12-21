@@ -134,6 +134,11 @@ class TestHostSyncPositive(unittest.TestCase):
                 for manifest in ("plugin.json", "agents_manifest.json", ".synapse-owner.json"):
                     meta = json.loads((plugin / manifest).read_text(encoding="utf-8"))
                     self.assertEqual(meta["version"], report.hub_version, manifest)
+                self.assertEqual(
+                    json.loads((plugin / "plugin.json").read_text(encoding="utf-8")).get("logo"),
+                    "assets/logo.svg",
+                )
+                self.assertTrue((plugin / "assets" / "logo.svg").is_file())
                 self.assertTrue(any((plugin / "skills").rglob("SKILL.md")))
 
     def _check_server(self, hs, path, host, source, native):
@@ -701,7 +706,7 @@ def test_codex_removal_linked_host_rejected(tmp_path):
 def test_codex_removal_digest_ownership_inputs(tmp_path):
     hs = _load_host_sync()
     for key in (".agent/skills/ship/agents/openai.yaml", "skills/domain/tool/agents/openai.yaml",
-                "tools/core/sync_agent_rules.py"):
+                "tools/core/sync_agent_rules.py", "plugin.json", "assets/logo.svg"):
         path = tmp_path / key
         path.parent.mkdir(parents=True, exist_ok=True)
         before = hs.compute_global_sync_digest(tmp_path)

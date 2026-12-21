@@ -108,6 +108,7 @@
     "skills_manifest.json",
     "skills_index.json",
     "plugin.json",
+    "assets/logo.svg",
     "agentskills.json",
     "!**/node_modules/**",
     "!**/playwright-report/**",

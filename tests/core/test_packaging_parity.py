@@ -530,6 +530,7 @@ def test_m7_packaging_release_notification_positive(tmp_path: Path, _m7_shared_a
         whl_names = set(zf.namelist())
     for required in (
         "plugin.json",
+        "assets/logo.svg",
         "LICENSE",
         "NOTICE",
         "README.md",
@@ -559,6 +560,7 @@ def test_m7_packaging_release_notification_positive(tmp_path: Path, _m7_shared_a
 
     whl_plugin = whl_home / ".gemini" / "config" / "plugins" / "synapse-hub"
     assert (whl_plugin / "plugin.json").is_file()
+    assert (whl_plugin / "assets" / "logo.svg").is_file()
     whl_owner = json.loads((whl_plugin / ".synapse-owner.json").read_text(encoding="utf-8"))
     expected_ver = json.loads((site_dir / "plugin.json").read_text(encoding="utf-8"))["version"]
     assert os.path.realpath(whl_owner["owner"]) == os.path.realpath(site_dir)
@@ -588,6 +590,7 @@ def test_m7_packaging_release_notification_positive(tmp_path: Path, _m7_shared_a
     )
     assert res_npm.returncode == 0, res_npm.stdout + res_npm.stderr
     npm_plugin = npm_home / ".gemini" / "config" / "plugins" / "synapse-hub"
+    assert (npm_plugin / "assets" / "logo.svg").is_file()
     npm_owner = json.loads((npm_plugin / ".synapse-owner.json").read_text(encoding="utf-8"))
     npm_pkg_root = npm_client / "node_modules" / "@teevee98" / "synapse-hub"
     assert os.path.realpath(npm_owner["owner"]) == os.path.realpath(npm_pkg_root)

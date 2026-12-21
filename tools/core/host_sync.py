@@ -163,6 +163,8 @@ def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
     hasher.update(setup_project._resolve_hub_pkg_version().encode("utf-8"))
 
     watched = [
+        root / "plugin.json",
+        root / "assets" / "logo.svg",
         root / "skills_index.json",
         root / "templates" / "ai_bridges" / "AGENTS.md",
         root / "templates" / "ai_bridges" / "CLAUDE.md",
@@ -1104,7 +1106,7 @@ def main() -> int:
             print(json.dumps({"error": str(exc)}))
             return 1
         print(json.dumps(result, ensure_ascii=False, indent=2))
-        return int(args.check and result["changed"])
+        return 1 if args.check and result["changed"] else 0
 
     if args.if_stale:
         res = auto_sync_global_hosts_if_stale(home_dir=home)

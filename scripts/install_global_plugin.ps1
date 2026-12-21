@@ -60,6 +60,10 @@ if (Test-Path "$RepoRoot\agents_manifest.json") {
 if (Test-Path "$RepoRoot\README.md") {
     Copy-Item "$RepoRoot\README.md" "$TargetPluginDir\README.md" -Force
 }
+if (Test-Path "$RepoRoot\assets") {
+    New-Item -ItemType Directory -Path "$TargetPluginDir\assets" -Force | Out-Null
+    Copy-Item "$RepoRoot\assets\*" "$TargetPluginDir\assets\" -Recurse -Force
+}
 
 # 2. Setup skills, agents, commands, and tools via NTFS Junctions (Instant, zero duplication)
 Write-Host "[4/5] Linking skills, agents, commands, and rules into Global Plugin..." -ForegroundColor Yellow
