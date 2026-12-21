@@ -44,6 +44,7 @@ def test_positive_verified_digest(tmp_path, name, body):
 
 @pytest.mark.parametrize("name,body", [
     (API, ""), (API, "<testsuites/>"), (API, "<invalid"), (API, junit("rc_device")),
+    (API, "<!DOCTYPE testsuites>" + junit("rc_api")),
     (MOBILE, junit("rc_mock")), (WEB, junit("rc_chromium", "rc_firefox")),
     (API, junit("rc_api").replace(TOKEN, "b" * 64)),
     (API, junit("rc_api").replace('tests="1"', 'tests="2"')),

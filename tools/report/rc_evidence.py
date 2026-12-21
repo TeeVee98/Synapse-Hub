@@ -8,7 +8,8 @@ import json
 import os
 from pathlib import Path
 from typing import Any
-from xml.etree import ElementTree as ET
+
+from tools.core.safe_xml import ParseError, safe_fromstring
 
 
 SOURCES = {
@@ -40,7 +41,7 @@ def _valid_k6(data: dict[str, Any]) -> bool:
 
 
 def _valid_junit(name: str, report: bytes, expected: str) -> bool:
-    root = ET.fromstring(report)
+    root = safe_fromstring(report.decode("utf-8-sig"))
     cases = root.findall(".//testcase")
     if root.tag not in {"testsuites", "testsuite"} or not cases:
         return False
@@ -72,7 +73,7 @@ def verified_digest(name: str, path: Path, expected: str) -> str:
         else:
             valid = _valid_junit(name, report, expected)
         return hashlib.sha256(report).hexdigest() if expected and valid else ""
-    except (OSError, ValueError, TypeError, ET.ParseError, LookupError):
+    except (OSError, ValueError, TypeError, ParseError, LookupError):
         return ""
 
 
