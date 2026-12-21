@@ -53,6 +53,15 @@ class TestCLIContracts(unittest.TestCase):
         self.assertIn("tools", self.schema)
         self.assertGreaterEqual(len(self.schema["tools"]), 10)
 
+    def test_ai_upgrade_standalone_help(self):
+        """Direct script execution must not depend on an editable installation or PYTHONPATH."""
+        script = os.path.join(PROJECT_ROOT, self.schema["tools"]["ai_upgrade"]["path"])
+        result = _probe_utf8([sys.executable, "-I", "-S", script, "--help"], cwd=SCRIPT_DIR, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--baseline-receipts", result.stdout)
+        self.assertIn("--candidate-receipts", result.stdout)
+        self.assertIn("--gate", result.stdout)
+
     def test_all_tools_exist_and_respond_to_help(self):
         """Verifies each registered tool responds to --help cleanly."""
         from concurrent.futures import ThreadPoolExecutor

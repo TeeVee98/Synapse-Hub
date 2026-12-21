@@ -12,7 +12,11 @@ import math
 from pathlib import Path
 import re
 import sqlite3
+import sys
 from typing import Any, Sequence
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.context.paired_provider_benchmark import load_verified_receipt
 from tools.core.provider_usage_adapter import ProviderUsageRecord, compare_paired_provider_runs
