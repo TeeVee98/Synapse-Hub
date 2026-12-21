@@ -157,7 +157,7 @@ class TestRulesRouter(unittest.TestCase):
         b = get_full_unrouted_baseline(repo_root)
 
         # Truth Anchor: verify exact physical file counts in hub
-        self.assertEqual(b["skill_count"], 51, "Must discover and count all 51 skills")
+        self.assertEqual(b["skill_count"], 52, "Must discover and count all 52 skills")
         self.assertEqual(b["rule_count"], 15, "Must discover and count all 15 rules")
         self.assertGreater(b["total_full_baseline"], 50000, "Full baseline must reflect real bodies")
         self.assertGreater(b["total_full_baseline"], b["total_summary_baseline"])

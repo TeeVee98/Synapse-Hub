@@ -1938,7 +1938,7 @@ def generate_hub_html(
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     total_skills = manifest.get("totalSkills", len(manifest.get("skills", [])))
     if total_skills == 0:
-        total_skills = 51
+        total_skills = 52
     skills = manifest.get("skills", [])
 
     gates = _get_hub_gates()

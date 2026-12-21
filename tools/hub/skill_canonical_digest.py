@@ -83,7 +83,7 @@ EXCLUDED_DIRNAMES = frozenset({
     ".hg",
 })
 
-TOTAL_REGISTERED_SKILLS = 51
+TOTAL_REGISTERED_SKILLS = 52
 
 
 def resolve_contained_skill_path(repo_root: str, skill_path: str) -> str:

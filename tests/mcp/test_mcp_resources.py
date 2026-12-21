@@ -61,7 +61,7 @@ def test_positive_list_resources_includes_51_skills_15_personas_and_core_uris(tm
 
     skill_uris = [u for u in uris if u.startswith("synapse://skills/") and u != "synapse://skills/index"]
     persona_uris = [u for u in uris if u.startswith("synapse://personas/") and u != "synapse://personas/index"]
-    assert len(skill_uris) == 51
+    assert len(skill_uris) == 52
     assert len(persona_uris) == 15
 
     templates = list_resource_templates()
@@ -72,7 +72,7 @@ def test_positive_list_resources_includes_51_skills_15_personas_and_core_uris(tm
     skills_index = read_resource("synapse://skills/index", hub_root=HUB_ROOT, workspace_root=str(tmp_path))
     assert skills_index.mime_type == "application/json"
     skills_payload = json.loads(skills_index.text)
-    assert len(skills_payload["skills"]) == 51
+    assert len(skills_payload["skills"]) == 52
 
     skill_doc = read_resource(
         "synapse://skills/mcp-server-and-bridge-qa",
@@ -120,7 +120,7 @@ def test_positive_list_resources_includes_51_skills_15_personas_and_core_uris(tm
     assert persona_comp["completion"]["values"] == ["orchestrator"]
     paged_comp = complete_resource_argument("synapse://skills/{skill_id}", "skill_id", "", HUB_ROOT, limit=5)
     assert len(paged_comp["completion"]["values"]) == 5
-    assert paged_comp["completion"]["total"] == 51
+    assert paged_comp["completion"]["total"] == 52
     assert paged_comp["completion"]["hasMore"] is True
     with pytest.raises(McpResourceNotFoundError):
         complete_resource_argument("synapse://unknown/{id}", "id", "", HUB_ROOT)

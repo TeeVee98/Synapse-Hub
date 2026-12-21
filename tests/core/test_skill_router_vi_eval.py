@@ -384,6 +384,15 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         domain="08-code-quality",
     ),
     ViEvalCaseDTO(
+        case_id="VI-QUAL-08",
+        prompt="Kiểm chứng hợp đồng requires ensures và kiểm thử bất biến trạng thái với Rattle",
+        expected_skill="formal-contract-verification",
+        acceptable_siblings=(),
+        expected_intent="DIAGNOSTIC",
+        target_files=("tools/lint/contract_check.py",),
+        domain="08-code-quality",
+    ),
+    ViEvalCaseDTO(
         case_id="VI-QUAL-05",
         prompt="Kiểm toán sức khỏe toàn bộ repository để xếp hạng nợ kỹ thuật, điểm nghẽn và vi phạm bất biến",
         expected_skill="repo-quality-audit",
@@ -669,9 +678,9 @@ def evaluate_vi_router_corpus(
 
 def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
     """Every labeled Vietnamese task must keep its exact route in both modes."""
-    assert len(HELD_OUT_POSITIVE_CASES) == 58
+    assert len(HELD_OUT_POSITIVE_CASES) == 59
     assert {c.expected_skill for c in HELD_OUT_POSITIVE_CASES} == {s.skill_id for s in SKILL_ROUTE_SPECS}
-    assert len({c.case_id for c in HELD_OUT_POSITIVE_CASES}) == 58
+    assert len({c.case_id for c in HELD_OUT_POSITIVE_CASES}) == 59
 
     all_cases = HELD_OUT_POSITIVE_CASES + HELD_OUT_CONTROL_CASES
     summary_fileless = evaluate_vi_router_corpus(all_cases, use_target_files=False)
@@ -685,8 +694,8 @@ def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
 
 
 def test_vi_eval_positive_all_65_slash_routes():
-    """Positive (M5): All 58 /<id> slash commands resolve deterministically with 100% accuracy."""
-    assert len(SKILL_ROUTE_SPECS) == 58
+    """Positive (M5): All 59 /<id> slash commands resolve deterministically with 100% accuracy."""
+    assert len(SKILL_ROUTE_SPECS) == 59
     for spec in SKILL_ROUTE_SPECS:
         res = evaluate_skill_first_trigger(prompt=f"/{spec.skill_id}", target_files=[], repo_root=REPO_ROOT)
         assert res["is_triggered"] is True, spec.skill_id

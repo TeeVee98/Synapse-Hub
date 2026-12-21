@@ -24,6 +24,8 @@ import sys
 import threading
 from typing import Any, Callable, Dict, Generic, Mapping, Optional, Sequence, Tuple, TypeVar
 
+from tools.core.contract_verifier import ContractViolationError
+
 S = TypeVar("S", bound=str)
 
 
@@ -200,6 +202,7 @@ class StateMachine(Generic[S]):
         transitions: Mapping[S, Sequence[S]],
         terminal_states: Sequence[S] = (),
         recommended_actions: Optional[Mapping[S, str]] = None,
+        invariants: Sequence[Callable[[StateEnvelopeDTO], bool]] = (),
     ) -> None:
         clean_machine = machine.strip() if isinstance(machine, str) else ""
         if not clean_machine:
@@ -230,6 +233,7 @@ class StateMachine(Generic[S]):
         self._transitions = normalized_transitions
         self._terminal_states = frozenset(terminal_states)
         self._recommended_actions: Dict[S, str] = dict(recommended_actions or {})
+        self._invariants: Tuple[Callable[[StateEnvelopeDTO], bool], ...] = tuple(invariants)
         self._version = 1
         self._lock = threading.RLock()
 
@@ -279,9 +283,13 @@ class StateMachine(Generic[S]):
                             f"{reason or 'guard returned False'}"
                         ),
                     )
+            prev_state = self._state
+            prev_version = self._version
             self._state = target_state
             self._version += 1
-            return self._envelope_unlocked()
+            env = self._envelope_unlocked()
+            self._verify_post_invariants_unlocked(prev_state, prev_version, env)
+            return env
 
     def reset(self, state: Optional[S] = None) -> StateEnvelopeDTO:
         with self._lock:
@@ -294,9 +302,47 @@ class StateMachine(Generic[S]):
                     allowed_next=[_state_str(s) for s in self._transitions.keys()],
                     reason=f"StateMachine '{self._machine}' cannot reset to undeclared state '{_state_str(target)}'.",
                 )
+            prev_state = self._state
+            prev_version = self._version
             self._state = target
             self._version += 1
-            return self._envelope_unlocked()
+            env = self._envelope_unlocked()
+            self._verify_post_invariants_unlocked(prev_state, prev_version, env)
+            return env
+
+    def _verify_post_invariants_unlocked(
+        self,
+        prev_state: S,
+        prev_version: int,
+        env: StateEnvelopeDTO,
+    ) -> None:
+        if env.state_version != prev_version + 1:
+            self._state = prev_state
+            self._version = prev_version
+            raise ContractViolationError(
+                self._machine,
+                "invariant",
+                f"state_version did not advance monotonically ({prev_version} -> {env.state_version})",
+            )
+        for idx, invariant in enumerate(self._invariants):
+            try:
+                ok = bool(invariant(env))
+            except Exception as exc:
+                self._state = prev_state
+                self._version = prev_version
+                raise ContractViolationError(
+                    f"{self._machine}.invariant[{idx}]",
+                    "invariant",
+                    f"invariant predicate raised {type(exc).__name__}: {exc}",
+                ) from exc
+            if not ok:
+                self._state = prev_state
+                self._version = prev_version
+                raise ContractViolationError(
+                    f"{self._machine}.invariant[{idx}]",
+                    "invariant",
+                    f"postcondition invariant failed at state '{env.current_state}'",
+                )
 
     def _envelope_unlocked(
         self,

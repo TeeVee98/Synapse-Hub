@@ -309,17 +309,17 @@ class TestWave3SkillIntegrity(unittest.TestCase):
 
         ok, msg = validate_lockfile_integrity(str(REPO_ROOT), enforce_content_hash=True)
         self.assertTrue(ok, msg)
-        self.assertIn("51/51 skills verified", msg)
+        self.assertIn("52/52 skills verified", msg)
 
         report_dto = Wave3IntegrityReportDTO(
             flaky_sequences_covered=32,
             synthetic_json_blocks_valid=True,
             memory_os_cli_isolated=True,
             broken_links_count=0,
-            lockfile_skills_verified=51,
+            lockfile_skills_verified=52,
         )
         self.assertEqual(report_dto.flaky_sequences_covered, 32)
-        self.assertEqual(report_dto.lockfile_skills_verified, 51)
+        self.assertEqual(report_dto.lockfile_skills_verified, 52)
 
     def test_negative_flaky_n1_returns_insufficient_data(self):
         """Negative: sequences shorter than 5 runs return INSUFFICIENT_DATA."""
@@ -457,7 +457,7 @@ class TestWave3SkillIntegrity(unittest.TestCase):
 
     def test_cli_schema_and_link_validator_domain_and_workflow_skills(self):
         """CLI & Gate: validate_skills_schema --check-links passes for both skills/ and .agent/skills/."""
-        for rel_dir, expected_total in (("skills", 51), (".agent/skills", 7)):
+        for rel_dir, expected_total in (("skills", 52), (".agent/skills", 7)):
             proc = subprocess.run(
                 [
                     sys.executable,

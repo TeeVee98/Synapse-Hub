@@ -80,104 +80,12 @@ def strip_comments_and_strings(source: str, lang: str) -> str:
     """
     Sanitizes code by replacing comments and string literals with spaces,
     preserving exact newline positions so line numbers remain 100% synchronized.
+    Delegates to `tools.context.native_accel.strip_comments_and_strings_fast`
+    for transparent Rust/PyO3 dispatch with byte-identical pure-Python fallback.
     """
-    chars: List[str] = []
-    i = 0
-    n = len(source)
-    state = "NORMAL"
+    from tools.context.native_accel import strip_comments_and_strings_fast
 
-    is_c_like = lang in ("typescript", "javascript", "java", "groovy")
-    is_hash_comment = lang in ("python", "groovy")
-
-    while i < n:
-        c = source[i]
-        nxt = source[i + 1] if i + 1 < n else ""
-
-        if state == "NORMAL":
-            if is_c_like and c == "/" and nxt == "/":
-                state = "LINE_COMMENT"
-                chars.append("  ")
-                i += 2
-                continue
-            elif is_c_like and c == "/" and nxt == "*":
-                state = "BLOCK_COMMENT"
-                chars.append("  ")
-                i += 2
-                continue
-            elif is_hash_comment and c == "#":
-                state = "LINE_COMMENT"
-                chars.append(" ")
-                i += 1
-                continue
-            elif c == '"':
-                state = "DOUBLE_QUOTE"
-                chars.append(" ")
-                i += 1
-                continue
-            elif c == "'":
-                state = "SINGLE_QUOTE"
-                chars.append(" ")
-                i += 1
-                continue
-            elif c == "`" and lang in ("typescript", "javascript"):
-                state = "BACKTICK"
-                chars.append(" ")
-                i += 1
-                continue
-            else:
-                chars.append(c)
-                i += 1
-        elif state == "LINE_COMMENT":
-            if c == "\n":
-                state = "NORMAL"
-                chars.append("\n")
-            else:
-                chars.append(" ")
-            i += 1
-        elif state == "BLOCK_COMMENT":
-            if c == "*" and nxt == "/":
-                state = "NORMAL"
-                chars.append("  ")
-                i += 2
-                continue
-            else:
-                chars.append("\n" if c == "\n" else " ")
-                i += 1
-        elif state == "DOUBLE_QUOTE":
-            if c == "\\":
-                chars.append("  ")
-                i += 2
-                continue
-            elif c == '"':
-                state = "NORMAL"
-                chars.append(" ")
-            else:
-                chars.append("\n" if c == "\n" else " ")
-            i += 1
-        elif state == "SINGLE_QUOTE":
-            if c == "\\":
-                chars.append("  ")
-                i += 2
-                continue
-            elif c == "'":
-                state = "NORMAL"
-                chars.append(" ")
-            else:
-                chars.append("\n" if c == "\n" else " ")
-            i += 1
-        elif state == "BACKTICK":
-            if c == "\\":
-                chars.append("  ")
-                i += 2
-                continue
-            elif c == "`":
-                state = "NORMAL"
-                chars.append(" ")
-            else:
-                chars.append("\n" if c == "\n" else " ")
-            i += 1
-
-    return "".join(chars)
+    return strip_comments_and_strings_fast(source, lang)
 
 
 def _find_block_end(lines: List[str], start_idx: int) -> int:

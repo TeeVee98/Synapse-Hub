@@ -40,7 +40,7 @@ def test_positive_compiles_51_skills_14_core_cli_and_zero_broken_links(tmp_path:
     manifest = compile_docs_site(str(REPO_ROOT), str(tmp_path))
     with pytest.raises(FrozenInstanceError):
         manifest.skills_count = 0  # type: ignore[misc]
-    assert manifest.skills_count == 51
+    assert manifest.skills_count == 52
     assert manifest.core_cli_count == 14
     assert manifest.namespaces_count == 4
     assert manifest.docs_pages_count >= 14
@@ -57,7 +57,7 @@ def test_positive_compiles_51_skills_14_core_cli_and_zero_broken_links(tmp_path:
     assert (gen / "adr" / "index.md").is_file()
 
     skills_data = json.loads((gen / "skills-catalog.json").read_text(encoding="utf-8"))
-    assert len(skills_data) == 51
+    assert len(skills_data) == 52
     cli_data = json.loads((gen / "cli-catalog.json").read_text(encoding="utf-8"))
     assert len(cli_data["core_commands"]) == 14
     assert len(cli_data["namespaces"]) == 4
@@ -152,9 +152,9 @@ def test_positive_all_51_skills_have_vietnamese_summaries_and_vi_routes(tmp_path
     assert f"](/vi/skills/{first_skill['id']})" in vi_skills_index
     assert skill_summaries[first_skill["id"]] in vi_skills_index
 
-    # All 51 /vi/skills/<id>.md pages must be generated
+    # All 52 /vi/skills/<id>.md pages must be generated
     vi_skill_pages = list((gen / "vi" / "skills").glob("*.md"))
-    assert len(vi_skill_pages) == 52  # index.md + 51 skill pages
+    assert len(vi_skill_pages) == 53  # index.md + 52 skill pages
     sample_vi_page = (gen / "vi" / "skills" / f"{first_skill['id']}.md").read_text(encoding="utf-8")
     assert skill_summaries[first_skill["id"]] in sample_vi_page
 
@@ -333,7 +333,7 @@ def test_resilience_cli_check_json_does_not_mutate_output_dir(tmp_path: Path) ->
     )
     assert proc.returncode == 0
     payload = json.loads(proc.stdout)
-    assert payload["skills_count"] == 51
+    assert payload["skills_count"] == 52
     assert payload["core_cli_count"] == 14
     assert payload["domains_count"] == 11
     assert payload["quality_gates_count"] == 11
@@ -357,7 +357,7 @@ def test_positive_emits_live_site_stats_json_and_dynamic_synthetic_counts(tmp_pa
     stats = json.loads(stats_path.read_text(encoding="utf-8"))
     assert stats["version"] == pkg_version
     assert stats["major_version"] == pkg_version.split(".")[0]
-    assert stats["skills_count"] == manifest.skills_count == 51
+    assert stats["skills_count"] == manifest.skills_count == 52
     assert stats["domains_count"] == manifest.domains_count == 11
     assert stats["core_cli_count"] == manifest.core_cli_count == 14
     assert stats["namespaces_count"] == manifest.namespaces_count == 4

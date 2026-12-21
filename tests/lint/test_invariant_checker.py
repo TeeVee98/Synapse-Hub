@@ -133,3 +133,39 @@ class TestInvariantCheckerCLIFlags:
         res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         assert "[PASS]" in res.stdout
+
+    def test_rule_19_contract_invariants_cli_and_missing_kernel(self, tmp_path):
+        import pytest
+        from tools.core.contract_verifier import ContractViolationError
+        from tools.core.fsm_enforcer import verify_fsm_stage_postcondition
+
+        report, code = evaluate_invariants(rule_scope=19)
+        assert code == 0
+        assert report["status"] == "PASS"
+        assert report["rules_checked"] == 1
+
+        # Missing contract_verifier.py in isolated temp repo must report Rule 19 violation
+        missing_report, missing_code = evaluate_invariants(repo_root=str(tmp_path), rule_scope=19)
+        assert missing_code == 1
+        assert missing_report["status"] == "VIOLATIONS_DETECTED"
+        assert missing_report["violations"][0]["rule"] == 19
+
+        # opt-in include_contracts=True stays backward-compatible when omitted
+        base_report, _ = evaluate_invariants(repo_root=str(tmp_path), rule_scope=None)
+        with_contracts_report, _ = evaluate_invariants(
+            repo_root=str(tmp_path), rule_scope=None, include_contracts=True
+        )
+        assert with_contracts_report["rules_checked"] == base_report["rules_checked"] + 1
+
+        tool = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "lint", "invariant_checker.py")
+        res = run_cli_inprocess([sys.executable, tool, "--rule", "19", "--json"], capture_output=True, text=True)
+        assert res.returncode == 0
+        payload = json.loads(res.stdout.strip())
+        assert payload["status"] == "PASS"
+
+        # FSM monotonic stage postcondition verifier
+        verify_fsm_stage_postcondition({"status": "PASS", "proof_token": "tok_abc"}, 0, 1)
+        with pytest.raises(ContractViolationError):
+            verify_fsm_stage_postcondition({"status": "PASS", "proof_token": "tok_abc"}, 1, 1)
+        with pytest.raises(ContractViolationError):
+            verify_fsm_stage_postcondition({"status": "PASS", "proof_token": ""}, 0, 1)

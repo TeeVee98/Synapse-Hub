@@ -32,6 +32,7 @@ Repository = "https://github.com/TeeVee98/Synapse-Hub"
 Issues = "https://github.com/TeeVee98/Synapse-Hub/issues"
 
 [project.optional-dependencies]
+contracts = ["hypothesis>=6.100.0"]
 excel = ["openpyxl>=3.1.0"]
 vision = ["Pillow>=10.0.0"]
 treesitter = ["tree-sitter>=0.23.0", "tree-sitter-language-pack>=0.6.0"]

@@ -273,6 +273,36 @@ pytest = ">=7.0.0"
         sym_names = {s["name"] for s in res_json["symbols"]}
         self.assertTrue(any("/planning" in n or "planning" in n for n in sym_names))
 
+    def test_strip_comments_and_strings_differential_parity_and_native_dispatch(self):
+        import types
+        from unittest.mock import patch
+        from tools.context import native_accel
+        from tools.context.polyglot_ast_parser import strip_comments_and_strings
+
+        samples = [
+            ("", "python"),
+            ('x = "a\\"b" # c\ny = \'ok\'\n', "python"),
+            ("const a = 1; // comment\n/* block\nline */\nconst t = `hi\\`there`;\n", "typescript"),
+            ("class Foo { // note\n  String s = \"bar\";\n}\n", "java"),
+            ("def g = 'hello' # groovy\n/* multi */\n", "groovy"),
+            ("/* unclosed\nblock comment", "javascript"),
+            ("plain_key: value # keep", "yaml"),
+            ('{"a": "b"}', "json"),
+        ]
+        for src, lang in samples:
+            self.assertEqual(
+                strip_comments_and_strings(src, lang),
+                native_accel.strip_comments_and_strings_fast(src, lang, force_python=True),
+            )
+
+        calls = []
+        fake_mod = types.ModuleType("_synapse_native")
+        fake_mod.strip_comments_and_strings_fast = lambda s, lang: (calls.append((s, lang)) or "DISPATCHED")  # type: ignore[attr-defined]
+        with patch.object(native_accel, "_load_native_module", return_value=fake_mod):
+            out = strip_comments_and_strings("const x = 1;", "javascript")
+        self.assertEqual(out, "DISPATCHED")
+        self.assertEqual(calls, [("const x = 1;", "javascript")])
+
 
 if __name__ == "__main__":
     unittest.main()
