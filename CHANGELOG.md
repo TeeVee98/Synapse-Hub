@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.14.0] - 2026-12-21
+
+### Added
+- Learn project-local repair suggestions from test outcomes (`feat(heal)`).
+- Protect Codex skill edits with compact global rules, workflow routing, and proof checks (`feat(codex)`).
+- Bundle Synapse Hub's canonical neural S-logo (`assets/logo.svg`) in `plugin.json`, wheel/npm/sdist packages, and global Antigravity plugin installers, with manifest logo validation in `validate_host_interop.py`.
+
+### Fixed
+- Align lockfile CVE refresh with Node 24.24 TypeScript syntax checks and strict `mypy` typing in `codex_rules.py` and `host_sync.py`.
+
 ## [5.13.1] - 2026-12-21
 
 ### Fixed
