@@ -248,6 +248,47 @@ def test_dspy_multimodal_signature_and_immutable_history_contract(monkeypatch: p
     assert empty_history.messages == [{"question": "First check?", "verdict": "ABSTAIN"}]
 
 
+def _check_typescript_syntax(path: Path) -> subprocess.CompletedProcess[str]:
+    """Parse the example without executing it or resolving Playwright imports."""
+    probe = subprocess.run(
+        ["node", "-p", "typeof require('node:module').stripTypeScriptTypes"],
+        capture_output=True, text=True, check=True,
+    )
+    if probe.stdout.strip() != "function":
+        # Older Node 22 releases only expose the CLI type stripper.
+        return subprocess.run(
+            ["node", "--experimental-strip-types", "--check", str(path)],
+            capture_output=True, text=True, check=False,
+        )
+
+    # Node 24.24 can parse .ts as JavaScript under --check. Transform first
+    # because the page constructor uses a TypeScript parameter property.
+    transform = subprocess.run(
+        ["node", "-e", (
+            "const { stripTypeScriptTypes } = require('node:module');"
+            "const source = require('node:fs').readFileSync(process.argv[1], 'utf8');"
+            "process.stdout.write(stripTypeScriptTypes(source, { mode: 'transform' }));"
+        ), str(path)],
+        capture_output=True, text=True, check=False,
+    )
+    if transform.returncode:
+        return transform
+    return subprocess.run(
+        ["node", "--input-type=module", "--check"], input=transform.stdout,
+        capture_output=True, text=True, check=False,
+    )
+
+
+def test_typescript_syntax_check_rejects_invalid_source(tmp_path: Path) -> None:
+    if (_node_major_version() or 0) < 22:
+        pytest.skip("TypeScript syntax checks require Node 22+")
+    invalid = tmp_path / "broken.ts"
+    invalid.write_text("export const label: string = ;", encoding="utf-8")
+    proc = _check_typescript_syntax(invalid)
+    assert proc.returncode != 0
+    assert "SyntaxError" in proc.stderr
+
+
 def test_playwright_v166_clean_pom_example_syntax_and_contract() -> None:
     """Executable spec: Playwright v1.66 TS example parses cleanly and upholds Clean POM."""
     content = PLAYWRIGHT_EXAMPLE_PATH.read_text(encoding="utf-8")
@@ -262,15 +303,9 @@ def test_playwright_v166_clean_pom_example_syntax_and_contract() -> None:
     assert "waitForTimeout" not in content
     assert "networkidle" not in content
 
-    # Verify TypeScript syntax via Node strip-types when Node >= 22 is installed
     node_major = _node_major_version()
     if node_major is not None and node_major >= 22:
-        proc = subprocess.run(
-            ["node", "--experimental-strip-types", "--check", str(PLAYWRIGHT_EXAMPLE_PATH)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc = _check_typescript_syntax(PLAYWRIGHT_EXAMPLE_PATH)
         assert proc.returncode == 0, f"TypeScript syntax check failed:\n{proc.stderr}"
 
 

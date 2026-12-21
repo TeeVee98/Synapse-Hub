@@ -8,6 +8,7 @@ import difflib
 import hashlib
 from pathlib import Path
 import tempfile
+from typing import Literal
 
 from tools.core import setup_project
 from tools.core.file_lock import FileLock
@@ -100,7 +101,9 @@ def _commit(path: Path, raw: bytes, candidate: bytes) -> str:
     return backup
 
 
-def select_rules(home: Path, mode: str, expected: str | None, preview: bool) -> dict[str, object]:
+def select_rules(
+    home: Path, mode: Literal["full", "compact"], expected: str | None, preview: bool
+) -> dict[str, object]:
     """Apply a reviewed proposal only if the input still matches its preview."""
     path = home / ".codex/AGENTS.md"
     if _read(path.with_name("AGENTS.override.md")).strip():
@@ -111,8 +114,13 @@ def select_rules(home: Path, mode: str, expected: str | None, preview: bool) -> 
     desired = render_codex_global(mode)
     candidate = _proposal(raw, current, desired)
     diff = difflib.unified_diff(current.splitlines(True), desired.splitlines(True), "managed", mode)
-    result = {"mode": mode, "changed": candidate != raw, "diff": "".join(diff),
-              "digest": digest, "warning": "Keep required QA gates in project rules." if mode == "compact" else ""}
+    result: dict[str, object] = {
+        "mode": mode,
+        "changed": candidate != raw,
+        "diff": "".join(diff),
+        "digest": digest,
+        "warning": "Keep required QA gates in project rules." if mode == "compact" else "",
+    }
     if preview:
         return result
     if expected != digest:

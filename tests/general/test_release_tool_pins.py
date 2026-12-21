@@ -172,6 +172,7 @@ def test_lockfile_cve_refresh_enforces_privilege_separation_and_path_allowlist()
     jobs = wf["jobs"]
     refresh_job = jobs["refresh-and-verify"]
     publish_job = jobs["publish-refresh-pr"]
+    assert _node_version(refresh_job["steps"]) == _node_version(_steps("release.yml", "publish-npm"))
 
     refresh_perms = refresh_job.get("permissions") or top_perms
     assert "write" not in set(refresh_perms.values())
