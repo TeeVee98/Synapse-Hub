@@ -250,6 +250,26 @@ test('Logout uses the desktop menu and confirms the active timer warning', async
   await expect(login.txtEmail).toBeVisible();
 });
 
+test('Logout finds the localized sidebar action without an English label or logout URL', async ({ page }) => {
+  const login = new LoginPage(page);
+  const label = '\u0110\u0103ng xu\u1ea5t';
+  await page.setContent(`
+    <ul hidden><li class="header-user-profile">
+      <ul><li class="header-logout"><a href="/mobile/logout">Logout</a></li></ul>
+    </li></ul>
+    <div class="dropdown sidebar-user-profile open">
+      <a class="dropdown-toggle profile" href="#" aria-expanded="true">Profile</a>
+      <ul class="dropdown-menu">
+        <li class="header-my-profile"><a href="/admin/profile">Profile</a></li>
+        <li class="header-logout"><a href="#">${label}</a></li>
+      </ul>
+    </div>`);
+
+  await expect(login.linkLogout).toBeVisible();
+  await expect(login.linkLogout).toHaveText(label);
+  await expect(login.linkLogout).toHaveAttribute('href', '#');
+});
+
 test('Logout confirms a localized active timer warning in the system popup', async ({ page }) => {
   const login = new LoginPage(page);
   const dashboard = 'https://crm.test/admin/';

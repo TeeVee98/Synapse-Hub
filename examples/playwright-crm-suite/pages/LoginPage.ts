@@ -48,7 +48,8 @@ export class LoginPage extends BasePage {
     // Dashboard navigation & user session elements
     this.profileDropdown = page.locator('li.header-user-profile a.profile, a.dropdown-toggle.profile').first();
     this.menuItemDashboard = page.locator('li.menu-item-dashboard, a.profile').first();
-    this.linkLogout = page.locator('li.header-user-profile li.header-logout a, a:has-text("Logout")')
+    // Perfex keeps the same action class when the profile menu moves to the sidebar.
+    this.linkLogout = page.locator('li.header-logout a, a:has-text("Logout")')
       .filter({ visible: true }).first();
 
     // Forgot Password form controls
