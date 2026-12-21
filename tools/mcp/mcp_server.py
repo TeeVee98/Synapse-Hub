@@ -359,11 +359,12 @@ MCP_TOOLS = [
     },
     {
         "name": "query_memory_cache",
-        "description": "Queries the 0-token SQLite semantic memory cache for known UI exceptions and proven repair patches.",
+        "description": "Find advisory repairs and failed attempts. Review the outcome evidence and re-test suggestions before use.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "error_signature": {"type": "string", "description": "Exception trace or error message to lookup."}
+                "error_signature": {"type": "string", "description": "Exception trace or error message to lookup."},
+                "module_name": {"type": "string", "description": "Exact repair context or page. Defaults to GLOBAL."}
             },
             "required": ["error_signature"]
         }

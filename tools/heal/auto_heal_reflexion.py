@@ -25,6 +25,8 @@ Reference:
 import os
 import io
 import sys
+import sqlite3
+from uuid import uuid4
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -61,7 +63,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from tools.core import cache_resolver
+from tools.core import cache_resolver, repair_memory
 
 
 @dataclass
@@ -375,6 +377,8 @@ class ClosedLoopHealer:
     """Orchestrates multi-trial reflection loops for self-healing test automation."""
 
     def __init__(self, max_trials: int = 3):
+        if type(max_trials) is not int or max_trials < 1:
+            raise ValueError("max_trials must be a positive integer")
         self.max_trials = max_trials
         self.memory_buffer: List[ReflexionTrial] = []
 
@@ -415,6 +419,7 @@ class ClosedLoopHealer:
         Returns (is_success, winning_patch, trial_history).
         """
         self.memory_buffer.clear()
+        run_id = uuid4().hex
         current_error = initial_error
 
         print(f"\n🔄 [REFLEXION LOOP] Starting Multi-Trial Self-Healing (Max K={self.max_trials}) for '{failing_test}'...")
@@ -432,23 +437,27 @@ class ClosedLoopHealer:
             print(f"\n  --- Trial {t}/{self.max_trials} ---")
             print(f"  🧠 Verbal Reflection:\n{reflection}")
 
-            # Synthesize next patch conditioned on reflection memory
+            # Only a completed verifier trial is evidence.
+            candidate_patch = ""
+            observed = False
             try:
                 if patch_synthesizer is not None:
                     candidate_patch = patch_synthesizer(failing_test, reflection, self.memory_buffer)
                 else:
                     sem = generate_semantic_reflexion(initial_error, failing_selector, aom_tree=aom_tree)
                     candidate_patch = sem["recommended_patch"]
-            except Exception as e:
-                candidate_patch = f"// Error in patch_synthesizer: {e}"
-
-            print(f"  🔧 Candidate Patch  : {candidate_patch[:100]}...")
-
-            # Verify patch in headless execution safely
-            try:
+                if not isinstance(candidate_patch, str) or not candidate_patch.strip():
+                    candidate_patch = ""
+                    raise ValueError("Empty repair")
                 is_pass, new_error = verifier(failing_test, candidate_patch)
+                if not isinstance(is_pass, bool) or not isinstance(new_error, str):
+                    raise ValueError("Malformed verifier result")
+                observed = True
             except Exception as err:
-                is_pass, new_error = False, f"Verifier execution error: {err}"
+                is_pass, new_error = False, f"Inconclusive repair trial: {type(err).__name__}"
+
+            if observed and repair_memory.enabled():
+                self._remember_trial(initial_error, page_context, candidate_patch, is_pass, run_id, reflection)
 
             trial = ReflexionTrial(
                 trial_number=t,
@@ -461,15 +470,25 @@ class ClosedLoopHealer:
 
             if is_pass:
                 print(f"  ✅ [TRIAL {t} SUCCESS] Patch verified passing!")
-                self._record_positive_memory(page_context, initial_error, candidate_patch, reflection)
                 return True, candidate_patch, self.memory_buffer
             else:
                 print(f"  ❌ [TRIAL {t} FAILED] Error: {new_error[:100]}")
                 current_error = new_error
 
-        print(f"\n⚠️  [REFLEXION EXHAUSTED] Failed after {self.max_trials} trials. Persisting to negative memory blacklist.")
-        self._record_negative_memory(initial_error, self.memory_buffer[-1].patch_attempt, f"Failed across {self.max_trials} multi-trial attempts")
+        print(f"\n[REFLEXION EXHAUSTED] No verified repair after {self.max_trials} trials.")
         return False, None, self.memory_buffer
+
+    def _remember_trial(self, error: str, module: str, patch: str, passed: bool,
+                        run_id: str, reflection: str) -> None:
+        try:
+            added = cache_resolver.record_outcome(
+                error, module, patch, "pass" if passed else "fail", run_id, verified=True,
+            )
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            sys.stderr.write(f"Repair evidence unavailable: {type(exc).__name__}\n")
+            return
+        if added and passed and cache_resolver.resolve_db_path() == cache_resolver.LOCAL_DB:
+            self._record_positive_memory(module, error, patch, reflection)
 
     def _record_positive_memory(self, page_context: str, error_sig: str, patch: str, reflection: str) -> None:
         try:
@@ -483,17 +502,6 @@ class ClosedLoopHealer:
             )
         except Exception as e:
             sys.stderr.write(f"Notice: Failed to record positive memory: {e}\n")
-
-    def _record_negative_memory(self, error_sig: str, failed_patch: str, reason: str) -> None:
-        try:
-            cache_resolver.record_failed_fix(
-                error_signature=error_sig,
-                attempted_patch=failed_patch,
-                failure_reason=reason,
-                agent_role="failure-analyst"
-            )
-        except Exception as e:
-            sys.stderr.write(f"Notice: Failed to record negative memory: {e}\n")
 
 
 def main() -> int:

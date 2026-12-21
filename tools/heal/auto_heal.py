@@ -10,6 +10,7 @@ semantic memory cache for proven patches, and orchestrates targeted re-tests.
 Dispatched automatically by AI Agents when test runs encounter failures.
 """
 import os
+import sqlite3
 import io
 import sys
 
@@ -407,6 +408,22 @@ def _populate_heal_recommendation(
         plan["recommended_patch"] = "Inspect element using Playwright Live Explorer and apply resilient locator / smart wait."
 
 
+def _project_repair_history(
+    target_dir: str, context: Any, err_sig: str, test_name: str,
+) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Read the target project only. An unavailable cache must not prevent diagnosis."""
+    db = os.path.join(os.path.abspath(target_dir), ".synapse", "cache.db")
+    module = context.strip() if isinstance(context, str) and context.strip() else "GLOBAL"
+    cached = None
+    lessons = []
+    try:
+        cached = cache_resolver.query_solution(err_sig, module, threshold=0.35, target_db=db)
+        lessons = cache_resolver.query_lessons(f"{test_name} {err_sig}", limit=2, target_db=db)
+    except (OSError, sqlite3.Error) as exc:
+        print(f"  [WARN] Project repair memory unavailable: {type(exc).__name__}")
+    return cached, lessons
+
+
 def diagnose_and_plan_heal(
     target_dir: str = HUB_ROOT,
     junit_xml_path: Optional[str] = None,
@@ -451,8 +468,9 @@ def diagnose_and_plan_heal(
     macro_cache_match = bool(macro_repair and macro_repair.get("repaired"))
 
     print(f"{BOLD}[1/2] Checking 3-Layer Heuristic Matcher & Memory Cache...{RESET}")
-    cache_solution = cache_resolver.query_solution(err_sig, threshold=0.35)
-    lessons = cache_resolver.query_lessons(f"{test_name} {err_sig}", limit=2)
+    cached, lessons = _project_repair_history(target_dir, failure_info.get("page_context"), err_sig, test_name)
+    has_patch = cached and any(cached.get(key) for key in ("solution", "code_patch", "recommended_fix"))
+    cache_solution = cached if has_patch else None
     associative_matches = _query_associative_matches(target_dir, err_sig, pruned_err_sig)
 
     plan = {
@@ -464,6 +482,8 @@ def diagnose_and_plan_heal(
         "pruned_error_signature": pruned_err_sig,
         "pruned_chars_saved": pruned_chars_saved,
         "cache_match": bool(cache_solution),
+        "repair_evidence": (cached or {}).get("evidence"),
+        "failed_fixes": (cached or {}).get("failed_fixes", []),
         "macro_cache_match": macro_cache_match,
         "macro_repair": macro_repair,
         "heuristic_match": None,

@@ -292,6 +292,17 @@ Kết quả thực tế khi chạy `verify` trên hai tệp mẫu Clean POM theo
 
 Chạy `python -m tools.report.ai_upgrade baseline.json candidate.json` từ thư mục Hub để xem các lỗi phát hiện được, bỏ sót và cảnh báo sai trên cùng bộ ca kiểm thử. Thêm `--memory-db .synapse/runtime/qa.db` để lưu những lỗi từng bị bỏ sót cho lần sau. [Hướng dẫn so sánh phiên bản](docs/guides/ai-upgrade.md) có dữ liệu mẫu, cách đối chiếu token với số liệu nhà cung cấp và điều kiện để dùng `--gate`.
 
+### Học từ kết quả sửa lỗi
+
+Sau khi kiểm thử, bạn có thể báo kết quả để Hub gợi ý cách sửa cho lần gặp lỗi tiếp theo trong cùng dự án và mô-đun.
+
+```bash
+synapse-hub lab heal feedback --error "ReceiptGridError after 3s" --module Grid --patch "readTotal()" --outcome pass --run-id ci-184
+synapse-hub lab heal query --error "ReceiptGridError after 1s" --module Grid --json
+```
+
+Nếu lần chạy sau thất bại, báo lại với `--outcome fail` và mã lượt chạy mới. Hub sẽ ngừng gợi ý cách sửa đó. [Xem cách xếp hạng, giới hạn lưu trữ và cách tắt](docs/adr/ADR-0079-repair-learning.md).
+
 ### Kiến trúc phối hợp
 
 ```mermaid

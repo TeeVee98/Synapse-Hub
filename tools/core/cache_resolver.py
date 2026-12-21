@@ -6,7 +6,7 @@
 Universal Local Semantic Memory Cache & Self-Healing Resolver
 -------------------------------------------------------------
 Provides 100% Offline, Zero-Token diagnostic resolution for known test failures.
-Saves solutions directly into an SQLite database (tools/memory_cache.db).
+Stores repair recommendations in project-local SQLite (.synapse/cache.db).
 When identical failures occur, returns pre-tested patches with 0 LLM Tokens.
 
 Features:
@@ -42,6 +42,8 @@ from collections import Counter
 from datetime import datetime
 from typing import Any, Callable, Literal, TypeVar, cast, Dict
 
+from tools.core import repair_memory
+
 _F = TypeVar("_F", bound=Callable[..., Any])
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
@@ -57,8 +59,12 @@ if isinstance(sys.stderr, io.TextIOWrapper):
         pass
 
 def _find_project_root() -> Any:
-    """Traverses up from CWD or script directory to find the target project root."""
+    """Respect an explicit project boundary, otherwise discover it from the working directory."""
+    explicit = os.environ.get("SYNAPSE_PROJECT_ROOT", "").strip()
+    if explicit:
+        return os.path.abspath(explicit)
     curr = os.path.abspath(os.getcwd())
+    start = curr
     while True:
         if any(os.path.exists(os.path.join(curr, m)) for m in ("package.json", "PROJECT_AI_GUIDE.md", ".git", "pyproject.toml")):
             return curr
@@ -66,7 +72,7 @@ def _find_project_root() -> Any:
         if parent == curr:
             break
         curr = parent
-    return os.path.abspath(os.path.dirname(os.path.dirname(__file__)))
+    return start
 
 
 GLOBAL_DIR = os.path.expanduser("~/.agent_memory")
@@ -320,11 +326,30 @@ def get_db(db_path: Any=None, timeout: float=30.0) -> Any:
     return conn
 
 
+def _create_telemetry_table(cursor: sqlite3.Cursor) -> None:
+    # 4. Flaky Test Historical Telemetry & Quarantine Matrix
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS test_telemetry (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            test_id TEXT NOT NULL,
+            run_timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            status TEXT NOT NULL,
+            is_retry INTEGER DEFAULT 0,
+            duration_ms REAL DEFAULT 0.0,
+            error_signature TEXT DEFAULT '',
+            context TEXT DEFAULT ''
+        )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_test_id ON test_telemetry (test_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_timestamp ON test_telemetry (run_timestamp)")
+
+
 @retry_on_locked()
 def init_db(seed: bool=True, target_db: Any=None) -> None:
     current_db = target_db or DB_FILE
     with get_db(current_db) as conn:
         cursor = conn.cursor()
+        repair_memory.initialize(conn)
         # 1. Positive Memory Table (Verified Working Patches)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS healing_cache (
@@ -373,21 +398,7 @@ def init_db(seed: bool=True, target_db: Any=None) -> None:
             )
         """)
 
-        # 4. Flaky Test Historical Telemetry & Quarantine Matrix
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS test_telemetry (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                test_id TEXT NOT NULL,
-                run_timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                status TEXT NOT NULL,
-                is_retry INTEGER DEFAULT 0,
-                duration_ms REAL DEFAULT 0.0,
-                error_signature TEXT DEFAULT '',
-                context TEXT DEFAULT ''
-            )
-        """)
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_test_id ON test_telemetry (test_id)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_timestamp ON test_telemetry (run_timestamp)")
+        _create_telemetry_table(cursor)
         conn.commit()
 
         # Migrate existing solutions from local DB if initializing global DB for the first time
@@ -606,94 +617,90 @@ def record_failed_fix(error_signature: Any, attempted_patch: Any, failure_reason
         return True
 
 
-def query_solution(error_signature: str, module_name: str = "GLOBAL", threshold: float = 0.35) -> Any:
-    """
-    Two-Way Query:
-    1. Returns verified working patch from positive memory.
-    2. Attaches blacklist of previously failed fixes from negative memory.
-    """
-    init_db(seed=True)
-    with get_db() as conn:
-        cursor = conn.cursor()
-        # 1. Exact match with module
-        cursor.execute("""
-            SELECT * FROM healing_cache
-            WHERE error_signature = ? AND module_name = ?
-        """, (error_signature, module_name))
-        row = cursor.fetchone()
-        match_type = "EXACT_MODULE"
+@retry_on_locked()
+def record_outcome(error_signature: str, module_name: str, patch: str, outcome: str,
+                   run_id: str, *, verified: bool = False) -> bool:
+    """Record a repair result in the local project only. A lookup is never an outcome."""
+    repair_memory.validate(error_signature, module_name, patch, outcome, run_id)
+    if sanitize_text(patch) != patch:
+        raise ValueError("Refusing sensitive repair text")
+    if not repair_memory.enabled():
+        return False
+    init_db(seed=False, target_db=LOCAL_DB)
+    with get_db(LOCAL_DB) as conn:
+        return repair_memory.record(conn, error_signature, module_name, patch, outcome, run_id, verified)
 
-        # 2. Fallback to GLOBAL match
-        if not row:
-            cursor.execute("""
-                SELECT * FROM healing_cache
-                WHERE error_signature = ? AND module_name = 'GLOBAL'
-            """, (error_signature,))
-            row = cursor.fetchone()
-            match_type = "GLOBAL_MATCH"
 
-        # 3. Fuzzy search on symptom/error
-        if not row:
-            cursor.execute("""
-                SELECT * FROM healing_cache
-                WHERE error_signature LIKE ? OR symptom LIKE ?
-            """, (f"%{error_signature}%", f"%{error_signature}%"))
-            row = cursor.fetchone()
-            match_type = "FUZZY_SQL"
+def _legacy_match(conn: sqlite3.Connection, error: str, module: str, threshold: float,
+                  blocked: set[str]) -> tuple[sqlite3.Row, str, float] | None:
+    """Preserve exact, shared, substring and semantic match priority after negative filtering."""
+    rows = conn.execute("""
+        SELECT * FROM healing_cache WHERE module_name IN (?, 'GLOBAL')
+        ORDER BY CASE WHEN module_name=? THEN 0 ELSE 1 END, id
+    """, (module, module)).fetchall()
+    denied_pairs = {(r[0], r[1].strip()) for r in conn.execute(
+        "SELECT error_signature, attempted_patch FROM failed_fixes"
+    )}
+    eligible = []
+    for row in rows:
+        patch = (row["code_patch"] or row["groovy_patch"]).strip()
+        if patch and patch not in blocked and (row["error_signature"], patch) not in denied_pairs:
+            eligible.append(row)
+    for row in eligible:
+        if row["error_signature"] == error:
+            return row, "EXACT_MODULE" if row["module_name"] == module else "GLOBAL_MATCH", 1.0
+    for row in eligible:
+        if any(error.casefold() in text.casefold() for text in (row["error_signature"], row["symptom"] or "")):
+            return row, "FUZZY_SQL", 1.0
+    if eligible:
+        corpus = [f"{r['error_signature']} {r['symptom']} {r['root_cause']}" for r in eligible]
+        scores = compute_tfidf_similarities(error, corpus)
+        best = max(range(len(scores)), key=scores.__getitem__)
+        score = scores[best]
+        if score > 0 and score >= threshold:
+            return eligible[best], f"SEMANTIC_TFIDF ({score*100:.1f}%)", score
+    return None
 
-        # 4. Offline Semantic Vector TF-IDF Cosine Similarity
-        confidence = 1.0
-        if not row:
-            cursor.execute("SELECT * FROM healing_cache")
-            all_rows = cursor.fetchall()
-            if all_rows:
-                candidates_corpus = [
-                    f"{c['error_signature']} {c['symptom']} {c['root_cause']}"
-                    for c in all_rows
-                ]
-                scores = compute_tfidf_similarities(error_signature, candidates_corpus)
-                best_idx = -1
-                best_score = 0.0
-                for idx, score in enumerate(scores):
-                    if score > best_score:
-                        best_score = score
-                        best_idx = idx
 
-                if best_idx >= 0 and best_score >= threshold:
-                    row = all_rows[best_idx]
-                    match_type = f"SEMANTIC_TFIDF ({best_score*100:.1f}%)"
-                    confidence = best_score
-
-        # Query negative memory for this error
-        failed_fixes = get_failed_fixes(error_signature)
-
-        if row:
-            cursor.execute("""
-                UPDATE healing_cache
-                SET hit_count = hit_count + 1
-                WHERE id = ?
-            """, (row["id"],))
-            conn.commit()
-            result = dict(row)
-            patch = result.get("code_patch") or result.get("groovy_patch")
-            result["code_patch"] = patch
-            result["groovy_patch"] = patch
-            result["match_type"] = match_type
-            result["confidence"] = confidence
-            result["failed_fixes"] = failed_fixes
-            return result
-        elif failed_fixes:
-            # No solution yet, but we have failed fixes recorded!
+def query_solution(error_signature: str, module_name: str = "GLOBAL", threshold: float = 0.35,
+                   *, target_db: str | None = None) -> Any:
+    """Suggest a repair scoped to this project and module, or return negative evidence alone."""
+    if not isinstance(error_signature, str) or not error_signature.strip():
+        return None
+    if not isinstance(module_name, str) or not module_name.strip():
+        raise ValueError("Expected a non-empty module name")
+    target = target_db or DB_FILE
+    init_db(seed=True, target_db=target)
+    with get_db(target) as conn:
+        error = sanitize_text(error_signature)
+        conn.create_function("normalize_error", 1, repair_memory.normalize)
+        failures = [dict(row) for row in conn.execute("""
+            SELECT * FROM failed_fixes
+            WHERE instr(error_signature, ?) > 0 OR normalize_error(error_signature) = ?
+            ORDER BY id DESC
+        """, (error, repair_memory.normalize(error)))]
+        if repair_memory.enabled() and target != GLOBAL_DB:
+            denied = {f["attempted_patch"].strip() for f in failures}
+            learned, rejected = repair_memory.rank(conn, error_signature, module_name, denied)
+            if learned:
+                learned["failed_fixes"] = (rejected + failures)[:10]
+                return learned
+            failures = rejected + failures
+        blocked = {f["attempted_patch"].strip() for f in failures}
+        match = _legacy_match(conn, error, module_name, threshold, blocked)
+        failures = failures[:10]
+        if match:
+            row, strategy, confidence = match
+            conn.execute("UPDATE healing_cache SET hit_count = hit_count + 1 WHERE id = ?", (row["id"],))
+            patch = row["code_patch"] or row["groovy_patch"]
+            return dict(dict(row), code_patch=patch, groovy_patch=patch, match_type=strategy,
+                        confidence=confidence, failed_fixes=failures)
+        if failures:
             return {
-                "error_signature": error_signature,
-                "module_name": module_name,
-                "symptom": "Unknown solution",
-                "root_cause": "Unknown",
-                "code_patch": None,
-                "groovy_patch": None,
-                "match_type": "NEGATIVE_MEMORY_ONLY",
-                "confidence": 0.0,
-                "failed_fixes": failed_fixes
+                "error_signature": sanitize_text(error_signature), "module_name": module_name,
+                "symptom": "Unknown solution", "root_cause": "Unknown", "code_patch": None,
+                "groovy_patch": None, "match_type": "NEGATIVE_MEMORY_ONLY",
+                "confidence": 0.0, "failed_fixes": failures,
             }
         return None
 
@@ -803,17 +810,17 @@ def record_lesson(page_context: Any, error_signature: Any, root_cause: Any, fail
         return True
 
 
-def query_lessons(context_or_keyword: Any, limit: int=2) -> Any:
+def query_lessons(context_or_keyword: Any, limit: int=2, *, target_db: str | None = None) -> Any:
     """
     Episodic Reflexion Memory Query:
     Retrieves the top N (default: 2) most relevant historical lessons learned for a given page, flow, or error.
     Returns: List[Dict[str, Any]]
     """
-    init_db(seed=True)
+    init_db(seed=True, target_db=target_db)
     if not context_or_keyword:
         context_or_keyword = "GLOBAL"
 
-    with get_db() as conn:
+    with get_db(target_db) as conn:
         cursor = conn.cursor()
         rows = cursor.execute("SELECT * FROM lessons_learned").fetchall()
         if not rows:
@@ -951,6 +958,7 @@ def purge_cache(keep_seeds: bool=True, target_db: Any=None) -> Any:
     init_db(seed=False, target_db=target)
     with get_db(target) as conn:
         cursor = conn.cursor()
+        cursor.execute("DELETE FROM repair_outcomes")
         cursor.execute("DELETE FROM failed_fixes")
         cursor.execute("DELETE FROM lessons_learned")
         cursor.execute("DELETE FROM test_telemetry")
@@ -983,6 +991,57 @@ def export_cache(target_db: Any=None) -> Any:
     }
 
 
+def _repair_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    if args.command == "feedback":
+        try:
+            recorded = record_outcome(args.error, args.module, args.patch, args.outcome, args.run_id)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(json.dumps({"recorded": recorded, "enabled": repair_memory.enabled()}))
+        return
+
+    if args.command == "query":
+        if not args.module.strip():
+            parser.error("Expected a non-empty module name")
+        sol = query_solution(args.error, args.module, target_db=DB_FILE)
+        if args.json:
+            print(json.dumps(sol))
+            if sol is None:
+                sys.exit(1)
+            return
+        if sol:
+            print("==================================================")
+            if sol.get("groovy_patch"):
+                if "evidence" in sol:
+                    print("Prior repair suggestion. Verify before use.", sol["evidence"])
+                else:
+                    print("Cached solution. Verify before use.")
+                print(f"Database Scope  : {'LOCAL' if DB_FILE == LOCAL_DB else 'GLOBAL CENTRAL (~/.agent_memory)'}")
+                print(f"Match Strategy  : {sol.get('match_type', 'EXACT')}")
+                print(f"Error Signature : {sol.get('error_signature', sanitize_text(args.error))}")
+                print(f"Module Scope    : {sol['module_name']}")
+                print(f"Root Cause      : {sol['root_cause']}")
+                print(f"Hit Count       : {sol.get('hit_count', 0)}")
+                print("--------------------------------------------------")
+                print("💡 Recommended Healing Patch:")
+                print(sol["groovy_patch"])
+            else:
+                print(f"⚠️ [NO VERIFIED SOLUTION YET] for error: '{sanitize_text(args.error)}'")
+
+            failed_fixes = sol.get("failed_fixes", [])
+            if failed_fixes:
+                print("--------------------------------------------------")
+                print(f"🚫 FORBIDDEN ANTI-PATCHES ({len(failed_fixes)} previously failed - DO NOT REPEAT):")
+                for idx, ff in enumerate(failed_fixes, 1):
+                    print(f"  {idx}. [FAILED ATTEMPT by {ff.get('agent_role', 'agent')}]:")
+                    print(f"     Patch : {ff.get('attempted_patch')}")
+                    print(f"     Reason: {ff.get('failure_reason')}")
+            print("==================================================")
+        else:
+            print(f"❌ [CACHE MISS] No cached solution found for: '{sanitize_text(args.error)}'. Triggering LLM reasoning.")
+            sys.exit(1)
+
+
 def main() -> None:
     global DB_FILE
     parser = argparse.ArgumentParser(description="Enterprise Central Agent Memory & Self-Healing Resolver")
@@ -993,6 +1052,14 @@ def main() -> None:
     query_parser = subparsers.add_parser("query", help="Query solution & anti-patches for an error (Zero Token)")
     query_parser.add_argument("--error", required=True, help="Error signature or keyword")
     query_parser.add_argument("--module", default="GLOBAL", help="Module or Page Class name")
+
+    query_parser.add_argument("--json", action="store_true", help="Print structured advice and evidence")
+    feedback = subparsers.add_parser("feedback", help="Report a tested repair outcome to project-local memory")
+    feedback.add_argument("--error", required=True)
+    feedback.add_argument("--module", default="GLOBAL")
+    feedback.add_argument("--patch", required=True)
+    feedback.add_argument("--outcome", required=True, choices=["pass", "fail"])
+    feedback.add_argument("--run-id", required=True, help="Stable test run identifier for deduplication")
 
     # Learn command (Positive Memory)
     learn_parser = subparsers.add_parser("learn", help="Save verified solution into positive memory")
@@ -1068,41 +1135,12 @@ def main() -> None:
 
     args = parser.parse_args()
     if args.local:
-        DB_FILE = resolve_db_path(use_local=True)
+        DB_FILE = LOCAL_DB if args.command == "query" else resolve_db_path(use_local=True)
     else:
         DB_FILE = resolve_db_path(use_local=False)
 
-    if args.command == "query":
-        sol = query_solution(args.error, args.module)
-        if sol:
-            print("==================================================")
-            if sol.get("groovy_patch"):
-                print("✅ [CACHE HIT - 0 TOKENS] Found pre-tested solution!")
-                print(f"Database Scope  : {'LOCAL' if args.local else 'GLOBAL CENTRAL (~/.agent_memory)'}")
-                print(f"Match Strategy  : {sol.get('match_type', 'EXACT')}")
-                print(f"Error Signature : {sol['error_signature']}")
-                print(f"Module Scope    : {sol['module_name']}")
-                print(f"Root Cause      : {sol['root_cause']}")
-                print(f"Hit Count       : {sol.get('hit_count', 0)}")
-                print("--------------------------------------------------")
-                print("💡 Recommended Healing Patch:")
-                print(sol["groovy_patch"])
-            else:
-                print(f"⚠️ [NO VERIFIED SOLUTION YET] for error: '{args.error}'")
-
-            failed_fixes = sol.get("failed_fixes", [])
-            if failed_fixes:
-                print("--------------------------------------------------")
-                print(f"🚫 FORBIDDEN ANTI-PATCHES ({len(failed_fixes)} previously failed - DO NOT REPEAT):")
-                for idx, ff in enumerate(failed_fixes, 1):
-                    print(f"  {idx}. [FAILED ATTEMPT by {ff.get('agent_role', 'agent')}]:")
-                    print(f"     Patch : {ff.get('attempted_patch')}")
-                    print(f"     Reason: {ff.get('failure_reason')}")
-            print("==================================================")
-        else:
-            print(f"❌ [CACHE MISS] No cached solution found for: '{args.error}'. Triggering LLM reasoning.")
-            sys.exit(1)
-
+    if args.command in ("feedback", "query"):
+        _repair_cli(args, parser)
     elif args.command == "learn":
         ok = learn_solution(args.error, args.module, args.symptom, args.cause, args.patch)
         if ok:
@@ -1168,7 +1206,7 @@ def main() -> None:
     elif args.command == "stats":
         stats = get_stats()
         print("==================================================")
-        print(f"📊 AGENT MEMORY CACHE STATISTICS ({'LOCAL' if args.local else 'GLOBAL CENTRAL'})")
+        print(f"📊 AGENT MEMORY CACHE STATISTICS ({'LOCAL' if DB_FILE == LOCAL_DB else 'GLOBAL CENTRAL'})")
         print(f"Database Path           : {DB_FILE}")
         print(f"Verified Solutions (✅)  : {stats['total_solutions']}")
         print(f"Failed Fixes Blacklist (🚫): {stats['total_failed_fixes']}")

@@ -225,7 +225,7 @@ def _handle_check_contract_drift(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_query_memory_cache(arguments: Dict[str, Any]) -> str:
-    res = cache_resolver.query_solution(arguments["error_signature"])
+    res = cache_resolver.query_solution(arguments["error_signature"], arguments.get("module_name", "GLOBAL"))
     return json.dumps(res, indent=2) if res else "No matching solution found in memory cache."
 
 

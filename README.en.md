@@ -292,6 +292,17 @@ In static mode, Gate 8 estimates assertion sensitivity — live mutation testing
 
 Run `python -m tools.report.ai_upgrade baseline.json candidate.json` from the Hub root to compare detections, missed defects and false alarms on the same test cases. Add `--memory-db .synapse/runtime/qa.db` to retain missed defects for future runs. The [upgrade comparison guide](docs/guides/ai-upgrade.md) includes sample data, instructions for comparing token estimates with provider records and the criteria for `--gate`.
 
+### Learn from repair outcomes
+
+Report the result after testing a repair. Hub can suggest it when the failure recurs in the same project and module.
+
+```bash
+synapse-hub lab heal feedback --error "ReceiptGridError after 3s" --module Grid --patch "readTotal()" --outcome pass --run-id ci-184
+synapse-hub lab heal query --error "ReceiptGridError after 1s" --module Grid --json
+```
+
+If the next run fails, report `--outcome fail` with a new run ID to stop suggesting that repair. [See ranking, retention and opt-out settings](docs/adr/ADR-0079-repair-learning.md).
+
 ### How the Pieces Fit
 
 ```mermaid
