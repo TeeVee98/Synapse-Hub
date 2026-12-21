@@ -17,6 +17,7 @@ Validates the structural and semantic integrity of:
 
 import os
 from pathlib import Path
+import re
 import tempfile
 import shutil
 import subprocess
@@ -65,6 +66,14 @@ def _resolve_bash(os_name=None, which=shutil.which, environ=None):
 
 class TestDockerIntegration(unittest.TestCase):
     """Verifies Docker container configuration and enterprise CI/CD integration."""
+
+    def test_chromium_and_driver_match_and_reject_retired_bookworm_pin(self):
+        dockerfile = (Path(REPO_ROOT) / "Dockerfile").read_text(encoding="utf-8")
+        browser = re.findall(r"^\s*chromium=(\S+)", dockerfile, re.MULTILINE)
+        driver = re.findall(r"^\s*chromium-driver=(\S+)", dockerfile, re.MULTILINE)
+        self.assertEqual(len(browser), 1, "Pin exactly one Chromium version")
+        self.assertEqual(driver, browser, "ChromeDriver must match the browser package")
+        self.assertNotEqual(browser[0], "156.0.8078.149-1~deb12u1", "Removed from Debian Bookworm")
 
     def test_dockerfile_exists_and_valid(self):
         dockerfile_path = os.path.join(REPO_ROOT, "Dockerfile")

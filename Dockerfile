@@ -44,8 +44,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get update && apt-get install -y --no-install-recommends \
     nodejs=20.20.2-1nodesource1 \
     default-jre-headless=2:1.17-74 \
-    chromium=156.0.8078.149-1~deb12u1 \
-    chromium-driver=156.0.8078.149-1~deb12u1 \
+    chromium=156.0.8078.159-1~deb12u1 \
+    chromium-driver=156.0.8078.159-1~deb12u1 \
     libnss3=2:3.87.1-1+deb12u4 \
     libatk1.0-0=2.46.0-5 \
     libatk-bridge2.0-0=2.46.0-5 \
