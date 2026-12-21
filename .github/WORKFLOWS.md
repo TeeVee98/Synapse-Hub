@@ -29,4 +29,6 @@ The other defaults are `task=evolution` at midnight UTC and `task=radar` on Mond
 
 The quality suites still run on PRs targeting main, pushes to main or develop, and normal manual runs. Other PRs run a scope check to decide whether the benchmark applies. An explicit `release_candidate=true` takes precedence over `benchmark_only`. The required `validate-skills` check stays in [validate_skills.yml](workflows/validate_skills.yml).
 
+The optional Rust/PyO3 build and differential parity benchmark (`native-accel-benchmark`) also lives inside [ci_quality_gates.yml](workflows/ci_quality_gates.yml) so the repository stays consolidated at 16 workflows. It runs on PRs touching `native/` or `native_accel` files, or manually via `native_accel=true`.
+
 The macOS retry remains disabled unless `MACOS_CAPACITY_RECOVERY=true`. Only one eligible ARM job may be retried. The manual auto-heal inputs `run_id` and `dry_run` control the patch workflow separately.

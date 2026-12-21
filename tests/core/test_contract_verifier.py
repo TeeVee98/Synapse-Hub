@@ -9,12 +9,12 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 from typing import Dict, Tuple
 
 import pytest
+from tests.helpers.cli_harness import run_cli_inprocess
 
 from tools.core.contract_verifier import (
     ContractCheckResultDTO,
@@ -201,7 +201,7 @@ def test_contract_verifier_boundary() -> None:
 def test_contract_verifier_cli_and_resilience() -> None:
     """CLI/Resilience: --json exits 0 with valid schema and handles exception in predicate."""
     repo_root = Path(__file__).resolve().parents[2]
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, "tools/core/contract_verifier.py", "--json"],
         cwd=str(repo_root),
         capture_output=True,

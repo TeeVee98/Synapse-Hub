@@ -33,6 +33,10 @@ on:
         required: false
         type: string
         default: "staging"
+      native_accel:
+        description: "Build and benchmark the optional Rust/PyO3 native accelerator"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.benchmark_only && !inputs.release_candidate && 'benchmark' || 'quality' }}
@@ -52,6 +56,7 @@ jobs:
             (!inputs.benchmark_only || inputs.release_candidate) && 'true' || 'false' }}
       docs_only: ${{ steps.change-scope.outputs.docs_only }}
       benchmark: ${{ steps.package-scope.outputs.benchmark }}
+      native_accel: ${{ steps.native-scope.outputs.native_accel }}
     steps:
       - name: Checkout Source Code
         if: github.event_name == 'pull_request'
@@ -99,6 +104,24 @@ jobs:
             rc=$?
             if [ "$rc" -ne 1 ]; then exit "$rc"; fi
             echo 'benchmark=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check native accelerator paths against the PR merge base
+        id: native-scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet --no-renames "$BASE_SHA...$HEAD_SHA" -- \
+              native/ tools/context/native_accel.py tests/context/test_native_accel.py \
+              tests/context/test_native_accel_benchmark.py benchmarks/perf/native_accel_benchmark.py; then
+            echo 'native_accel=false' >> "$GITHUB_OUTPUT"
+          else
+            rc=$?
+            if [ "$rc" -ne 1 ]; then exit "$rc"; fi
+            echo 'native_accel=true' >> "$GITHUB_OUTPUT"
           fi
 
   pr-lint:
@@ -804,3 +827,45 @@ jobs:
             --warm-npx-p90-ms 600.0 \
             --check-slo \
             --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+
+  native-accel-benchmark:
+    needs: scope
+    if: >-
+      needs.scope.outputs.native_accel == 'true' ||
+      (github.event_name == 'workflow_dispatch' && inputs.native_accel)
+    name: Optional Rust/PyO3 Native Accelerator Parity & Benchmark (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install maturin and pytest
+        run: python -m pip install maturin pytest
+
+      - name: Build optional Rust/PyO3 extension
+        run: maturin develop --release --manifest-path native/synapse_native/Cargo.toml
+
+      - name: Run native accelerator parity and benchmark tests
+        run: python -m pytest -q tests/context/test_native_accel.py tests/context/test_polyglot_anchors.py tests/context/test_native_accel_benchmark.py
+
+      - name: Run differential speed benchmark
+        run: python benchmarks/perf/native_accel_benchmark.py --target-dir tools/context --max-files 50 --iterations 3 --json --out reports/perf/native_accel_benchmark.json
+
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-accel-benchmark-${{ matrix.os }}
+          path: reports/perf/native_accel_benchmark.json
+          retention-days: 7

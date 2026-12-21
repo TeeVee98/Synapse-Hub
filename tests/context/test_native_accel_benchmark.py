@@ -4,19 +4,19 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 # Author: Thế Vị (@TeeVee98) | MIT License
 
-"""4-scenario battery for benchmarks/perf/native_accel_benchmark.py and native_accel_ci.yml."""
+"""4-scenario battery for benchmarks/perf/native_accel_benchmark.py and consolidated CI job."""
 
 from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
 import types
 from pathlib import Path
 
 import pytest
 import yaml
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -128,9 +128,9 @@ def test_native_accel_benchmark_boundary(tmp_path: Path) -> None:
 
 
 def test_native_accel_benchmark_cli_and_workflow_contract(tmp_path: Path) -> None:
-    """CLI/Resilience: --json/--out work cleanly and native_accel_ci.yml obeys SHA-pin policy."""
+    """CLI/Resilience: --json/--out work cleanly and native-accel-benchmark stays consolidated in ci_quality_gates.yml."""
     out_file = tmp_path / "out" / "bench.json"
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             "benchmarks/perf/native_accel_benchmark.py",
@@ -155,15 +155,17 @@ def test_native_accel_benchmark_cli_and_workflow_contract(tmp_path: Path) -> Non
     assert out_file.is_file()
     assert json.loads(out_file.read_text(encoding="utf-8")) == payload
 
-    wf_path = REPO_ROOT / ".github" / "workflows" / "native_accel_ci.yml"
+    assert not (REPO_ROOT / ".github" / "workflows" / "native_accel_ci.yml").exists()
+    wf_path = REPO_ROOT / ".github" / "workflows" / "ci_quality_gates.yml"
     assert wf_path.is_file()
     wf = yaml.load(wf_path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    assert "native/**" in wf["on"]["push"]["paths"]
-    assert "native/**" in wf["on"]["pull_request"]["paths"]
-    assert wf["permissions"]["contents"] == "read"
-    for job in wf["jobs"].values():
-        assert int(job["timeout-minutes"]) > 0
-        for step in job.get("steps", []):
-            uses = step.get("uses", "")
-            if uses and not uses.startswith("./"):
-                assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses), uses
+    assert wf["on"]["workflow_dispatch"]["inputs"]["native_accel"]["default"] == "false"
+    assert "native_accel" in wf["jobs"]["scope"]["outputs"]
+    job = wf["jobs"]["native-accel-benchmark"]
+    assert int(job["timeout-minutes"]) > 0
+    for step in job.get("steps", []):
+        uses = step.get("uses", "")
+        if uses and not uses.startswith("./"):
+            assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses), uses
+        if uses.startswith("actions/upload-artifact@"):
+            assert 1 <= int(step["with"]["retention-days"]) <= 14

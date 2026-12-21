@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 import sys
 import types
 from pathlib import Path
 from typing import Dict
 
 import pytest
+from tests.helpers.cli_harness import run_cli_inprocess
 
 from tools.context import native_accel
 from tools.context.native_accel import (
@@ -147,7 +147,7 @@ def test_native_accel_boundary(tmp_path: Path) -> None:
 def test_native_accel_cli_and_resilience() -> None:
     """CLI/Resilience: --json and --force-python return deterministic capability JSON."""
     repo_root = Path(__file__).resolve().parents[2]
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, "tools/context/native_accel.py", "--json", "--force-python"],
         cwd=str(repo_root),
         capture_output=True,
