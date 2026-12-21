@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.11.1] - 2026-12-21
+
+### Changed
+- Offline Playwright runs use local fixtures and ignore staging credentials. Live CRM checks run in the manually triggered release-candidate workflow.
+- Release verification checks the origin, run attempt and digest of API, browser, Appium and k6 reports. It rejects missing reports, unsafe XML and simulated results presented as live evidence.
+- Gate 11 distinguishes offline token estimates from observed provider usage and exercises context reduction in the healing and model-routing paths.
+
+### Fixed
+- Appium connection errors now fail live runs instead of falling back to a mock session.
+- CRM logout works with localized actions in the sidebar. The standalone mutation pack includes its generator and reporting modules.
+
 ## [5.11.0] - 2026-12-18
 
 ### Added
