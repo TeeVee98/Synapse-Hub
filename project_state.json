@@ -2,8 +2,8 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-19 19:38:00",
-  "overall_status": "IN_PROGRESS",
+  "last_sync": "2026-12-21 18:07:07",
+  "overall_status": "BLOCKED",
   "active_goal": "v5.11.0 Released - Core-First Hardening & Real-World Validation",
   "tasks": [
     {
@@ -26,13 +26,13 @@
     },
     {
       "id": "task-4",
-      "title": "Codebase regression test suite (5,395 passed tests)",
+      "title": "Codebase regression test suite (5,732 passed tests)",
       "completed": false,
       "status": "PENDING"
     }
   ],
   "watchpoints": [
-    "Focus: test_negative_security_auth_origin_payload_cap_and_non_loopback_guard -> p://localhost:3000"
+    "Focus: test_positive_weighted_lpt_sharding_separates_heavy_files_and_6way_slow_shards -> tests/core/test_cicd_optimization_contracts.py:627"
   ],
   "decisions": [
     "ADR-0051: Unified Typed StateMachine Kernel, Additive StateEnvelopeDTO, and 3-Wave Implicit FSM Convergence"
@@ -49,11 +49,10 @@
   },
   "state_envelope": {
     "machine": "project_state",
-    "current_state": "IN_PROGRESS",
+    "current_state": "BLOCKED",
     "allowed_next": [
-      "READY",
-      "BLOCKED",
-      "COMPLETED"
+      "IN_PROGRESS",
+      "READY"
     ],
     "terminal": false,
     "blocked_reason": null,
