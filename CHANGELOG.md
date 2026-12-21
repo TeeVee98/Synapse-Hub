@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.13.1] - 2026-12-21
+
+### Fixed
+- Keep the Python MCP stdio session open after a worker failure. Restore the handshake on the next request without replaying interrupted tool calls.
+- Report the full cost of selected skills and omit optional skills that cannot fit the remaining token budget.
+- Close MCP workers before removing temporary benchmark directories on Windows. Run Windows startup benchmarks outside the parallel test pool.
+- Defer QA Radar updates when a required AI review is unavailable and clean up deterministic excerpts.
+- Refresh the Docker browser pins and align standalone Docker verification with the release runtime.
+
+### Added
+- Retry a single eligible release setup failure once after verification, only when the publication step was skipped.
+
 ## [5.13.0] - 2026-12-21
 
 ### Added
