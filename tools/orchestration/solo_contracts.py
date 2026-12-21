@@ -29,6 +29,7 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
 import unicodedata
 from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
@@ -37,6 +38,8 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+from tools.core.file_lock import FileLock
 
 
 @dataclass(frozen=True)
@@ -298,15 +301,12 @@ def get_receipt_hmac_key_readonly(repo_root: Optional[str] = None) -> Optional[b
         return None
 
 
-def _get_receipt_hmac_key(repo_root: Optional[str] = None) -> bytes:
-    """Returns the local HMAC signing secret for Red receipts (env override or .git key file)."""
-    existing = get_receipt_hmac_key_readonly(repo_root)
-    if existing is not None:
-        return existing
-
-    key_path = _resolve_hmac_key_path(repo_root)
-    generated = secrets.token_hex(32)
-    tmp_path = f"{key_path}.tmp.{os.getpid()}"
+def _write_hmac_key_atomic(key_path: str, generated: str) -> None:
+    """Atomically persists a newly generated HMAC key with owner-only permissions."""
+    parent = os.path.dirname(key_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{key_path}.tmp.{os.getpid()}.{threading.get_ident()}"
     try:
         with open(tmp_path, "w", encoding="utf-8") as fh:
             fh.write(generated)
@@ -322,7 +322,31 @@ def _get_receipt_hmac_key(repo_root: Optional[str] = None) -> bytes:
                 os.remove(tmp_path)
             except OSError as rm_exc:
                 sys.stderr.write(f"[solo_runner] Notice: could not remove temp HMAC key file {tmp_path}: {rm_exc}\n")
-    return generated.encode("utf-8")
+
+
+def _get_receipt_hmac_key(repo_root: Optional[str] = None) -> bytes:
+    """Returns the local HMAC signing secret for Red receipts without clobbering concurrent creators."""
+    existing = get_receipt_hmac_key_readonly(repo_root)
+    if existing is not None:
+        return existing
+
+    key_path = _resolve_hmac_key_path(repo_root)
+    try:
+        with FileLock(key_path, timeout=5.0):
+            existing = get_receipt_hmac_key_readonly(repo_root)
+            if existing is not None:
+                return existing
+            generated = secrets.token_hex(32)
+            _write_hmac_key_atomic(key_path, generated)
+            return generated.encode("utf-8")
+    except (OSError, TimeoutError) as exc:
+        sys.stderr.write(f"[solo_runner] Notice: could not lock HMAC key file {key_path}: {exc}\n")
+        existing = get_receipt_hmac_key_readonly(repo_root)
+        if existing is not None:
+            return existing
+        generated = secrets.token_hex(32)
+        _write_hmac_key_atomic(key_path, generated)
+        return generated.encode("utf-8")
 
 
 def compute_red_receipt_hmac(payload: Dict[str, Any], key: Optional[bytes] = None) -> str:

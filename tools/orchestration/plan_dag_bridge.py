@@ -136,7 +136,8 @@ def _criterion_proof(summary: "PlanExecutionSummaryDTO", result: Dict[str, Any])
                 and path in summary.receipt_paths] if isinstance(refs, list) else []
     node = row["node_id"].strip() if isinstance(row.get("node_id"), str) else ""
     command = row["test_cmd"].strip() if isinstance(row.get("test_cmd"), str) else ""
-    verdict, reason = "unverified", "Missing or incomplete evidence"
+    verdict: Literal["met", "unmet", "unverified"] = "unverified"
+    reason = "Missing or incomplete evidence"
     review = summary.review_result if isinstance(summary.review_result, dict) else {}
     if state == "failed" or row.get("passed") is False or review.get("passed") is False:
         verdict, reason = "unmet", "Verification, scope or review failed"

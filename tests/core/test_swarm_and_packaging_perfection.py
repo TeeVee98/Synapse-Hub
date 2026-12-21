@@ -130,6 +130,28 @@ class TestGreenPhaseAntiReplay:
         assert res["passed"] is False
         assert res["status"] == "COMMAND_MISMATCH_REJECTED"
 
+    def test_hmac_key_first_creation_is_thread_safe(self, tmp_path, monkeypatch):
+        """Concurrent first-creation callers must agree on a single persisted HMAC key."""
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from tools.orchestration.solo_contracts import _get_receipt_hmac_key
+
+        monkeypatch.delenv("SYNAPSE_RECEIPT_HMAC_KEY", raising=False)
+        fresh_repo = tmp_path / "fresh_repo"
+        (fresh_repo / ".git").mkdir(parents=True)
+        barrier = threading.Barrier(6)
+
+        def _fetch_key(_idx: int) -> bytes:
+            barrier.wait(timeout=5.0)
+            return _get_receipt_hmac_key(repo_root=str(fresh_repo))
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            keys = list(pool.map(_fetch_key, range(6)))
+
+        assert len(set(keys)) == 1
+        persisted = (fresh_repo / ".git" / "synapse_receipt_hmac.key").read_bytes().strip()
+        assert keys[0] == persisted
+
 
 class TestPurpleAuditorHardening:
     """Verifies Purple Auditor security checks, swallowed exception catching, and blast radius."""

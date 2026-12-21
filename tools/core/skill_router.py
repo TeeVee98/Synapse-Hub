@@ -1286,63 +1286,34 @@ def _bounded_hotfix(files: List[str], prompt: str) -> bool:
     return not map_files_to_domains(files) or bool(re.match(r"fix (?:a )?(?:typo|spelling)\b", prompt, re.I))
 
 
-def evaluate_skill_first_trigger(
+def _filter_excluded_workflow_skills(
     prompt: str,
-    target_files: Optional[List[str]] = None,
-    is_single_line_hotfix: bool = False,
-    repo_root: str = _REPO_ROOT,
-) -> Dict[str, Any]:
-    """Evaluates whether Rule 7 (Skill-First Hard Blocker) is mechanically triggered (nesting <= 3)."""
-    raw_prompt = _workflow_requests(prompt or "")
-    norm_dto = normalize_bilingual_intent(raw_prompt)
-    intent = classify_intent(raw_prompt)
-    files = target_files or []
-    all_skills = _collect_all_skills(repo_root)
-    if raw_prompt != prompt:
-        mentioned = {m.group(1).lower() for m in _WORKFLOW_REFERENCE.finditer(prompt or "")}
-        active = {m.group(1).lower() for m in _WORKFLOW_REFERENCE.finditer(raw_prompt)}
-        excluded = mentioned - active
-        if excluded and not active and not files and not re.search(r"[,;\n]", raw_prompt):
-            return _build_exemption_result(intent, "Workflow mentioned without a request")
-        all_skills = [s for s in all_skills if s.get("id") not in excluded]
+    raw_prompt: str,
+    intent: str,
+    files: List[str],
+    all_skills: List[Dict[str, Any]],
+) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Filters workflow skills mentioned without an active request."""
+    if raw_prompt == prompt:
+        return None, all_skills
+    mentioned = {m.group(1).lower() for m in _WORKFLOW_REFERENCE.finditer(prompt or "")}
+    active = {m.group(1).lower() for m in _WORKFLOW_REFERENCE.finditer(raw_prompt)}
+    excluded = mentioned - active
+    if excluded and not active and not files and not re.search(r"[,;\n]", raw_prompt):
+        return _build_exemption_result(intent, "Workflow mentioned without a request"), all_skills
+    return None, [s for s in all_skills if s.get("id") not in excluded]
 
-    slash_matched = (
-        next((s for s in all_skills if str(s.get("id", "")).lower() == norm_dto.slash_skill), None)
-        if norm_dto.slash_skill
-        else None
-    )
-    if slash_matched is not None and (
-        (_POST_SOLO_REVIEW_RE.search(raw_prompt) and slash_matched.get("id") == "solo")
-        or (_TEAMWORK_BEFORE_REVIEW_RE.search(raw_prompt) and slash_matched.get("id") == "review")
-    ):
-        slash_matched = None
-    meta_explicit = bool(
-        _SUPER_PLAN_INTENT_RE.search(raw_prompt)
-        or _SOLO_INTENT_RE.search(raw_prompt)
-        or (_REVIEW_INTENT_RE.search(raw_prompt) and not _REVIEW_SPEC_GUARD_RE.search(raw_prompt))
-        or slash_matched is not None
-    )
 
-    if intent == "INQUIRY" and not meta_explicit:
-        if not _is_explicit_inquiry_prompt(raw_prompt) and not files and norm_dto.needs_clarification:
-            return _build_exemption_result(
-                intent=intent,
-                exempt_reason="Underspecified prompt requires context clarification",
-                needs_clarification=True,
-                clarification_reason="Unmapped colloquial or underspecified prompt without target files or recognizable technical domain tokens.",
-                clarifying_questions=list(norm_dto.clarifying_questions or build_clarification_questions(raw_prompt)),
-            )
-        return _build_exemption_result(
-            intent=intent,
-            exempt_reason="Pure inquiry intent (read-only conceptual question or explanation)",
-        )
-
-    if is_single_line_hotfix and not meta_explicit and _bounded_hotfix(files, raw_prompt):
-        return _build_exemption_result(
-            intent=intent,
-            exempt_reason="Single-line micro-fix exemption (no architectural boundary crossed)",
-        )
-
+def _resolve_domain_and_explicit_skills(
+    raw_prompt: str,
+    intent: str,
+    files: List[str],
+    norm_dto: Any,
+    all_skills: List[Dict[str, Any]],
+    slash_matched: Optional[Dict[str, Any]],
+    repo_root: str,
+) -> Tuple[Optional[Dict[str, Any]], Set[str], List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """Resolves matched domains, candidate skills, and any explicit/meta workflow skill."""
     matched_domains = map_files_to_domains(files)
     # A web Page Class can require locator repair across the file-domain boundary.
     if "01-web-automation" in matched_domains and {"heal", "locator"}.issubset(norm_dto.canonical_tokens):
@@ -1363,58 +1334,35 @@ def evaluate_skill_first_trigger(
 
     if files and not matched_domains and not explicit_skill:
         inferred_task_domains = set(_match_context_domains(files, "", raw_prompt))
-        if inferred_task_domains:
-            matched_domains.update(inferred_task_domains)
-            matched_skills = [s for s in all_skills if s.get("domain", "") in matched_domains]
-        else:
-            return _build_exemption_result(
+        if not inferred_task_domains:
+            exempt = _build_exemption_result(
                 intent=intent,
                 exempt_reason=f"Touched files ({len(files)} files) fall outside managed skill domains",
             )
+            return exempt, matched_domains, matched_skills, explicit_skill
+        matched_domains.update(inferred_task_domains)
+        matched_skills = [s for s in all_skills if s.get("domain", "") in matched_domains]
+    return None, matched_domains, matched_skills, explicit_skill
 
-    if slash_matched is None and _USER_MANUAL_DOC_RE.search(raw_prompt):
-        if not any(kw in raw_prompt.lower() for kw in ("brd", "rbt", "rtm", "iso 29119", "test case")):
-            return _build_exemption_result(
-                intent=intent,
-                exempt_reason="Documentation/user-manual task does not trigger QA workflow",
-            )
 
-    prompt_words, expanded_words = _build_prompt_word_sets(norm_dto)
-    utterance_matches = get_utterance_router_index().match_routes(
-        norm_dto.canonical_text,
-        top_k=5,
-        raw_query=raw_prompt,
-    )
-    route_by_id: Dict[str, BoundedRouteMatchDTO] = {m.skill_id: m for m in utterance_matches}
-    context_conflicts: List[str] = list(norm_dto.context_conflicts) if not files else []
-
-    top_score = 0.0
-    calibrated_conf = 0.0
-    matched_utts: List[str] = []
-
-    if not files and not matched_skills and not explicit_skill:
-        matched_skills, top_score, calibrated_conf, matched_utts = _rank_fileless_candidates(
-            all_skills, prompt_words, expanded_words, route_by_id, context_conflicts
-        )
-        if matched_skills and matched_skills[0].get("domain"):
-            matched_domains.add(str(matched_skills[0]["domain"]))
-    elif matched_skills:
-        matched_skills, top_score, calibrated_conf, matched_utts = _rank_file_matched_candidates(
-            matched_skills, prompt_words, expanded_words, route_by_id, _checked_skill_rates(repo_root)
-        )
-
-    recommended_skill = explicit_skill or (matched_skills[0] if matched_skills else None)
-    if explicit_skill is not None:
-        top_score = float(max(MIN_FILELESS_CONFIDENCE_SCORE, _score_skill_lexical(explicit_skill, _prefix_groups(prompt_words), expanded_words)))
-        calibrated_conf = 1.0
-        exp_rm = route_by_id.get(str(explicit_skill.get("id", "")))
-        if exp_rm is not None:
-            matched_utts = list(exp_rm.matched_utterances)
-
+def _build_trigger_response(
+    intent: str,
+    raw_prompt: str,
+    files: List[str],
+    norm_dto: Any,
+    matched_domains: Set[str],
+    matched_skills: List[Dict[str, Any]],
+    recommended_skill: Optional[Dict[str, Any]],
+    top_score: float,
+    calibrated_conf: float,
+    matched_utts: List[str],
+    context_conflicts: List[str],
+    repo_root: str,
+) -> Dict[str, Any]:
+    """Builds the structured Rule 7 trigger evaluation payload."""
     is_triggered = recommended_skill is not None
     rec_id = recommended_skill.get("id") if recommended_skill else None
     skill_md_path = _resolve_skill_md_path(recommended_skill, repo_root)
-
     needs_clarification = bool(
         not is_triggered and not files and intent in ("ACTION", "DIAGNOSTIC") and norm_dto.needs_clarification
     )
@@ -1428,7 +1376,6 @@ def evaluate_skill_first_trigger(
         if needs_clarification
         else []
     )
-
     return {
         "intent": intent,
         "is_triggered": is_triggered,
@@ -1447,6 +1394,95 @@ def evaluate_skill_first_trigger(
         "ambiguous_context": bool(context_conflicts),
         "context_conflicts": context_conflicts,
     }
+
+
+def evaluate_skill_first_trigger(
+    prompt: str,
+    target_files: Optional[List[str]] = None,
+    is_single_line_hotfix: bool = False,
+    repo_root: str = _REPO_ROOT,
+) -> Dict[str, Any]:
+    """Evaluates whether Rule 7 (Skill-First Hard Blocker) is mechanically triggered (nesting <= 3)."""
+    raw_prompt = _workflow_requests(prompt or "")
+    norm_dto = normalize_bilingual_intent(raw_prompt)
+    intent = classify_intent(raw_prompt)
+    files = target_files or []
+    early_exempt, all_skills = _filter_excluded_workflow_skills(
+        prompt, raw_prompt, intent, files, _collect_all_skills(repo_root)
+    )
+    if early_exempt is not None:
+        return early_exempt
+
+    slash_matched = (
+        next((s for s in all_skills if str(s.get("id", "")).lower() == norm_dto.slash_skill), None)
+        if norm_dto.slash_skill
+        else None
+    )
+    if slash_matched is not None and (
+        (_POST_SOLO_REVIEW_RE.search(raw_prompt) and slash_matched.get("id") == "solo")
+        or (_TEAMWORK_BEFORE_REVIEW_RE.search(raw_prompt) and slash_matched.get("id") == "review")
+    ):
+        slash_matched = None
+    meta_explicit = bool(
+        _SUPER_PLAN_INTENT_RE.search(raw_prompt)
+        or _SOLO_INTENT_RE.search(raw_prompt)
+        or (_REVIEW_INTENT_RE.search(raw_prompt) and not _REVIEW_SPEC_GUARD_RE.search(raw_prompt))
+        or slash_matched is not None
+    )
+    if intent == "INQUIRY" and not meta_explicit:
+        if not _is_explicit_inquiry_prompt(raw_prompt) and not files and norm_dto.needs_clarification:
+            return _build_exemption_result(
+                intent=intent,
+                exempt_reason="Underspecified prompt requires context clarification",
+                needs_clarification=True,
+                clarification_reason="Unmapped colloquial or underspecified prompt without target files or recognizable technical domain tokens.",
+                clarifying_questions=list(norm_dto.clarifying_questions or build_clarification_questions(raw_prompt)),
+            )
+        return _build_exemption_result(intent=intent, exempt_reason="Pure inquiry intent (read-only conceptual question or explanation)")
+
+    if is_single_line_hotfix and not meta_explicit and _bounded_hotfix(files, raw_prompt):
+        return _build_exemption_result(intent=intent, exempt_reason="Single-line micro-fix exemption (no architectural boundary crossed)")
+
+    domain_exempt, matched_domains, matched_skills, explicit_skill = _resolve_domain_and_explicit_skills(
+        raw_prompt, intent, files, norm_dto, all_skills, slash_matched, repo_root
+    )
+    if domain_exempt is not None:
+        return domain_exempt
+
+    if slash_matched is None and _USER_MANUAL_DOC_RE.search(raw_prompt):
+        if not any(kw in raw_prompt.lower() for kw in ("brd", "rbt", "rtm", "iso 29119", "test case")):
+            return _build_exemption_result(intent=intent, exempt_reason="Documentation/user-manual task does not trigger QA workflow")
+
+    prompt_words, expanded_words = _build_prompt_word_sets(norm_dto)
+    route_by_id: Dict[str, BoundedRouteMatchDTO] = {
+        m.skill_id: m for m in get_utterance_router_index().match_routes(norm_dto.canonical_text, top_k=5, raw_query=raw_prompt)
+    }
+    context_conflicts: List[str] = list(norm_dto.context_conflicts) if not files else []
+    top_score = 0.0
+    calibrated_conf = 0.0
+    matched_utts: List[str] = []
+    if not files and not matched_skills and not explicit_skill:
+        matched_skills, top_score, calibrated_conf, matched_utts = _rank_fileless_candidates(
+            all_skills, prompt_words, expanded_words, route_by_id, context_conflicts
+        )
+        if matched_skills and matched_skills[0].get("domain"):
+            matched_domains.add(str(matched_skills[0]["domain"]))
+    elif matched_skills:
+        matched_skills, top_score, calibrated_conf, matched_utts = _rank_file_matched_candidates(
+            matched_skills, prompt_words, expanded_words, route_by_id, _checked_skill_rates(repo_root)
+        )
+
+    recommended_skill = explicit_skill or (matched_skills[0] if matched_skills else None)
+    if explicit_skill is not None:
+        top_score = float(max(MIN_FILELESS_CONFIDENCE_SCORE, _score_skill_lexical(explicit_skill, _prefix_groups(prompt_words), expanded_words)))
+        calibrated_conf = 1.0
+        exp_rm = route_by_id.get(str(explicit_skill.get("id", "")))
+        if exp_rm is not None:
+            matched_utts = list(exp_rm.matched_utterances)
+    return _build_trigger_response(
+        intent, raw_prompt, files, norm_dto, matched_domains, matched_skills,
+        recommended_skill, top_score, calibrated_conf, matched_utts, context_conflicts, repo_root,
+    )
 
 
 def resolve_skill_version(skill_md_path: Optional[str]) -> Optional[str]:
