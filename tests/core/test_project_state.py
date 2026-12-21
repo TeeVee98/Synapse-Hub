@@ -240,3 +240,93 @@ def test_project_state_runtime_containment_and_legacy_fallback(tmp_path: Path, m
     assert migrated["active_goal"] == "Legacy Root Snapshot"
     assert (legacy_dir / ".synapse" / "runtime" / "PROJECT_STATE.md").is_file()
 
+
+def test_worktree_resolves_primary_repo_name_and_preserves_canonical(tmp_path: Path) -> None:
+    """Positive/Negative/Boundary: worktrees resolve primary repo name and preserve existing canonical names."""
+    primary = tmp_path / "MyPrimaryRepo"
+    wt_slug = "feat-x-1797856935"
+    wt = primary / ".synapse" / "worktrees" / wt_slug
+    wt.mkdir(parents=True)
+    (primary / ".git" / "worktrees" / wt_slug).mkdir(parents=True)
+    (wt / ".git").write_text(f"gitdir: ../../../.git/worktrees/{wt_slug}\n", encoding="utf-8")
+
+    assert project_state.is_ephemeral_worktree(str(primary)) is False
+    assert project_state.is_ephemeral_worktree(str(wt)) is True
+    assert project_state.is_ephemeral_worktree_project_name(wt_slug) is True
+    assert project_state.is_ephemeral_worktree_project_name("Synapse Hub") is False
+
+    # init_state inside worktree resolves primary repo name instead of worktree slug
+    project_state.init_state(str(wt), goal="Worktree Goal")
+    data = project_state.read_state_json(str(wt))
+    assert data is not None and data["project"] == "MyPrimaryRepo"
+
+    # update_state, complete_task_by_id_or_title, sync_project_state_dod preserve canonical name
+    project_state.update_state(str(wt), pending_task="Check worktree name")
+    assert project_state.read_state_json(str(wt))["project"] == "MyPrimaryRepo"
+    assert project_state.complete_task_by_id_or_title(str(wt), "Check worktree name") is True
+    assert project_state.read_state_json(str(wt))["project"] == "MyPrimaryRepo"
+    project_state.sync_project_state_dod(str(wt), gate_status="11/11 PASS", test_passed=10)
+    assert project_state.read_state_json(str(wt))["project"] == "MyPrimaryRepo"
+
+    # Previously polluted worktree project name heals back to primary repo name
+    json_path = Path(project_state.resolve_state_json(str(wt)))
+    polluted = json.loads(json_path.read_text(encoding="utf-8"))
+    polluted["project"] = wt_slug
+    json_path.write_text(json.dumps(polluted, indent=2), encoding="utf-8")
+    project_state.update_state(str(wt), goal="Healed Goal")
+    assert project_state.read_state_json(str(wt))["project"] == "MyPrimaryRepo"
+
+    # Custom canonical name in normal renamed directory is preserved
+    renamed = tmp_path / "renamed_dir"
+    renamed.mkdir()
+    project_state.init_state(str(renamed), goal="Custom")
+    r_json = Path(project_state.resolve_state_json(str(renamed)))
+    custom = json.loads(r_json.read_text(encoding="utf-8"))
+    custom["project"] = "Custom Canonical Name"
+    r_json.write_text(json.dumps(custom, indent=2), encoding="utf-8")
+    project_state.update_state(str(renamed), goal="Custom 2")
+    assert project_state.read_state_json(str(renamed))["project"] == "Custom Canonical Name"
+    project_state.sync_project_state_dod(str(renamed), gate_status="11/11 PASS", test_passed=5)
+    assert project_state.read_state_json(str(renamed))["project"] == "Custom Canonical Name"
+
+    # Empty/whitespace existing project falls back safely; malformed .git file does not crash
+    empty_proj = tmp_path / "fallback_repo"
+    empty_proj.mkdir()
+    (empty_proj / ".git").write_text("not a valid gitdir line\n", encoding="utf-8")
+    assert project_state.is_ephemeral_worktree(str(empty_proj)) is False
+    project_state.init_state(str(empty_proj), goal="Fallback")
+    e_json = Path(project_state.resolve_state_json(str(empty_proj)))
+    e_data = json.loads(e_json.read_text(encoding="utf-8"))
+    e_data["project"] = "   "
+    e_json.write_text(json.dumps(e_data, indent=2), encoding="utf-8")
+    project_state.update_state(str(empty_proj), goal="Fallback 2")
+    assert project_state.read_state_json(str(empty_proj))["project"] == "fallback_repo"
+
+    # Linked worktree located outside .synapse/worktrees resolves primary name via .git gitdir
+    ext_primary = tmp_path / "ExternalMain"
+    ext_wt = tmp_path / "external-wt-1797856999"
+    ext_wt.mkdir()
+    (ext_primary / ".git" / "worktrees" / "ext").mkdir(parents=True)
+    (ext_wt / ".git").write_text(
+        f"gitdir: {ext_primary / '.git' / 'worktrees' / 'ext'}\n",
+        encoding="utf-8",
+    )
+    assert project_state.is_ephemeral_worktree(str(ext_wt)) is True
+    project_state.init_state(str(ext_wt), goal="Ext WT")
+    assert project_state.read_state_json(str(ext_wt))["project"] == "ExternalMain"
+
+    # Managed worktree without .git pointer file resolves primary name via /.synapse/worktrees/
+    no_git_primary = tmp_path / "NoGitPrimary"
+    no_git_wt = no_git_primary / ".synapse" / "worktrees" / "nogit-1797856988"
+    no_git_wt.mkdir(parents=True)
+    project_state.init_state(str(no_git_wt), goal="NoGit WT")
+    assert project_state.read_state_json(str(no_git_wt))["project"] == "NoGitPrimary"
+
+    # Valid custom canonical name inside a worktree (differs from dir_base and not a slug) is preserved
+    ng_json = Path(project_state.resolve_state_json(str(no_git_wt)))
+    ng_data = json.loads(ng_json.read_text(encoding="utf-8"))
+    ng_data["project"] = "Canonical Hub Display"
+    ng_json.write_text(json.dumps(ng_data, indent=2), encoding="utf-8")
+    project_state.update_state(str(no_git_wt), goal="Preserve Canonical")
+    assert project_state.read_state_json(str(no_git_wt))["project"] == "Canonical Hub Display"
+

@@ -106,6 +106,86 @@ def resolve_state_json(target_dir: Any) -> Any:
     return os.path.join(target_dir, "project_state.json")
 
 
+_EPHEMERAL_WORKTREE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*-\d{9,11}$")
+
+
+def _read_linked_gitdir(abs_dir: str) -> Optional[str]:
+    """Reads the resolved gitdir path when abs_dir/.git is a linked-worktree pointer file."""
+    dot_git = os.path.join(abs_dir, ".git")
+    if not os.path.isfile(dot_git):
+        return None
+    try:
+        with open(dot_git, "r", encoding="utf-8", errors="ignore") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return None
+    for line in lines:
+        stripped = line.strip()
+        if not stripped.startswith("gitdir:"):
+            continue
+        raw = stripped[len("gitdir:"):].strip()
+        if not raw:
+            return None
+        return os.path.normpath(raw if os.path.isabs(raw) else os.path.join(abs_dir, raw))
+    return None
+
+
+def is_ephemeral_worktree(target_dir: Any) -> bool:
+    """Returns True when target_dir is inside .synapse/worktrees/ or is a linked git worktree."""
+    abs_dir = os.path.abspath(str(target_dir))
+    norm_dir = abs_dir.replace("\\", "/")
+    if "/.synapse/worktrees/" in norm_dir:
+        return True
+    gitdir = _read_linked_gitdir(abs_dir)
+    if gitdir and "/.git/worktrees/" in gitdir.replace("\\", "/"):
+        return True
+    return False
+
+
+def _resolve_primary_repo_name(target_dir: str) -> Optional[str]:
+    """Resolves the primary repository directory name from a linked or managed worktree."""
+    abs_dir = os.path.abspath(target_dir)
+    gitdir = _read_linked_gitdir(abs_dir)
+    if gitdir:
+        norm_gitdir = gitdir.replace("\\", "/")
+        if "/.git/worktrees/" in norm_gitdir:
+            primary_root = norm_gitdir.split("/.git/worktrees/", 1)[0]
+            base = os.path.basename(primary_root)
+            if base:
+                return base
+    norm_dir = abs_dir.replace("\\", "/")
+    if "/.synapse/worktrees/" in norm_dir:
+        primary_root = norm_dir.split("/.synapse/worktrees/", 1)[0]
+        base = os.path.basename(primary_root)
+        if base:
+            return base
+    return None
+
+
+def is_ephemeral_worktree_project_name(name: Any) -> bool:
+    """Returns True when name matches the auto-generated worktree slug pattern (<slug>-<timestamp>)."""
+    return isinstance(name, str) and bool(_EPHEMERAL_WORKTREE_SLUG_RE.match(name.strip()))
+
+
+def _resolve_project_name(target_dir: Any, existing_data: Optional[Dict[str, Any]] = None) -> str:
+    """Resolves the canonical project name without leaking ephemeral worktree directory slugs."""
+    abs_dir = os.path.abspath(str(target_dir))
+    dir_base = os.path.basename(abs_dir)
+    in_wt = is_ephemeral_worktree(abs_dir)
+    existing_proj = (
+        str(existing_data.get("project") or "").strip()
+        if isinstance(existing_data, dict)
+        else ""
+    )
+    if existing_proj and not (in_wt and existing_proj == dir_base) and not is_ephemeral_worktree_project_name(existing_proj):
+        return existing_proj
+    if in_wt:
+        primary = _resolve_primary_repo_name(abs_dir)
+        if primary:
+            return primary
+    return dir_base
+
+
 def _write_text_strict(path: str, content: str) -> None:
     """Writes UTF-8 text atomically via file_lock when available; propagates OSError visibly."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -406,7 +486,7 @@ def init_state(target_dir: Any, goal: str="Initial Autonomous Setup") -> Any:
             _write_text_strict(state_file, render_project_state_markdown(existing))
         return state_file
 
-    project_name = os.path.basename(os.path.abspath(target_dir))
+    project_name = _resolve_project_name(target_dir, None)
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     initial_tasks = [
         {"id": "task-1", "title": "Initialized project state anchor", "completed": True, "status": "COMPLETED"},
@@ -480,7 +560,7 @@ def _load_or_migrate_state(target_dir: str, default_goal: str = "Active Task") -
         return _load_existing_json_extras(json_file)
     if os.path.isfile(state_md):
         migrated = _parse_legacy_markdown(state_md)
-        project_name = os.path.basename(os.path.abspath(target_dir))
+        project_name = _resolve_project_name(target_dir, None)
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         _write_sot_and_render(
             target_dir=target_dir,
@@ -511,7 +591,7 @@ def update_state(
 ) -> Any:
     """Updates canonical project_state.json SOT and renders deterministic PROJECT_STATE.md (< 50 lines)."""
     current_data = _load_or_migrate_state(target_dir, goal or "Active Task")
-    project_name = os.path.basename(os.path.abspath(target_dir))
+    project_name = _resolve_project_name(target_dir, current_data)
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     existing_tasks = _cap_structured_tasks(list(current_data.get("tasks", [])))
@@ -643,7 +723,7 @@ def complete_task_by_id_or_title(target_dir: Any, identifier: Any) -> Any:
     if not updated:
         return False
 
-    project_name = os.path.basename(os.path.abspath(target_dir))
+    project_name = _resolve_project_name(target_dir, current_data)
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     raw_qv = current_data.get("quality_verification")
     qv: Dict[str, Any] = raw_qv if isinstance(raw_qv, dict) else {}
@@ -669,7 +749,7 @@ def add_task(target_dir: Any, title: Any) -> Any:
 def sync_project_state_dod(target_dir: Any, gate_status: str="UNKNOWN", test_passed: Any=None) -> Any:
     """Synchronizes canonical project_state.json SOT and renders PROJECT_STATE.md with verified DoD metrics."""
     current_data = _load_or_migrate_state(target_dir)
-    project_name = os.path.basename(os.path.abspath(target_dir))
+    project_name = _resolve_project_name(target_dir, current_data)
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     current_goal = str(current_data.get("active_goal") or "Continue autonomous QA workflow")
     existing_tasks = _cap_structured_tasks(list(current_data.get("tasks", [])))

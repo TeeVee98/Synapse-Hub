@@ -531,16 +531,98 @@ def check_project_state_invariants(repo_root: str) -> List[str]:
     if "schema_version" not in data or "tasks" not in data:
         violations.append("project_state.json missing mandatory schema fields ('schema_version', 'tasks').")
 
+    try:
+        from tools.core.project_state import (
+            is_ephemeral_worktree_project_name,
+            render_project_state_markdown,
+        )
+    except ImportError:
+        is_ephemeral_worktree_project_name = None  # type: ignore[assignment]
+        render_project_state_markdown = None  # type: ignore[assignment]
+
+    project_val = data.get("project")
+    if project_val and is_ephemeral_worktree_project_name and is_ephemeral_worktree_project_name(str(project_val)):
+        violations.append(
+            f"project_state.json contains ephemeral worktree project name '{project_val}'; "
+            "restore canonical project name or run 'python tools/core/project_state.py sync'."
+        )
+
     if os.path.exists(md_path):
-        try:
-            with open(md_path, "r", encoding="utf-8") as f:
-                md_content = f.read()
-            if data.get("project") and f"- **Project:** `{data.get('project')}`" not in md_content:
-                violations.append("Desynchronization drift: PROJECT_STATE.md project name does not match project_state.json.")
-        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-            pass
+        _check_or_sync_project_state_md(repo_root, md_path, data, project_val, violations, render_project_state_markdown)
 
     return violations
+
+
+def _check_or_sync_project_state_md(
+    repo_root: str,
+    md_path: str,
+    data: dict[str, Any],
+    project_val: Any,
+    violations: List[Any],
+    render_fn: Any,
+) -> None:
+    """Checks PROJECT_STATE.md parity and re-renders ignored view during valid merges."""
+    if not project_val:
+        return
+    try:
+        with open(md_path, "r", encoding="utf-8") as f:
+            md_content = f.read()
+    except OSError:
+        return
+    if f"- **Project:** `{project_val}`" in md_content:
+        return
+    can_auto_sync = (
+        not violations
+        and render_fn is not None
+        and _is_git_merge_in_progress(repo_root)
+        and _is_path_gitignored(repo_root, "PROJECT_STATE.md")
+    )
+    if can_auto_sync:
+        try:
+            with open(md_path, "w", encoding="utf-8") as wf:
+                wf.write(render_fn(data))
+            return
+        except OSError:
+            return
+    violations.append(
+        "Desynchronization drift: PROJECT_STATE.md project name does not match project_state.json. "
+        "Run 'python tools/core/project_state.py sync' to re-render."
+    )
+
+
+def _is_git_merge_in_progress(repo_root: str) -> bool:
+    """Returns True when MERGE_HEAD exists inside the repository's git dir."""
+    dot_git = os.path.join(repo_root, ".git")
+    git_dir = dot_git
+    if os.path.isfile(dot_git):
+        try:
+            with open(dot_git, "r", encoding="utf-8", errors="ignore") as fh:
+                lines = fh.readlines()
+        except OSError:
+            return False
+        for line in lines:
+            stripped = line.strip()
+            if not stripped.startswith("gitdir:"):
+                continue
+            raw = stripped[len("gitdir:"):].strip()
+            git_dir = raw if os.path.isabs(raw) else os.path.normpath(os.path.join(repo_root, raw))
+            break
+    return os.path.isfile(os.path.join(git_dir, "MERGE_HEAD"))
+
+
+def _is_path_gitignored(repo_root: str, rel_path: str) -> bool:
+    """Returns True when git check-ignore confirms rel_path is ignored."""
+    try:
+        res = subprocess.run(
+            ["git", "check-ignore", "-q", rel_path],
+            cwd=repo_root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return res.returncode == 0
+    except OSError:
+        return False
 
 
 def _find_crumb_violations(staged_files: List[str]) -> List[tuple[str, int]]:

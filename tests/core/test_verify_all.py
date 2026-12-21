@@ -598,3 +598,46 @@ def test_resolve_target_repo_stops_before_user_home_markers(tmp_path, monkeypatc
     monkeypatch.chdir(scratch)
 
     assert verify_all.resolve_target_repo() == str(scratch)
+
+
+def test_emit_nonfast_dod_artifacts_skips_project_state_for_impact_and_worktree(tmp_path):
+    """Impact runs and ephemeral worktrees must write runtime verify_state.json instead of mutating project_state.json."""
+    primary = tmp_path / "PrimaryHub"
+    primary.mkdir()
+    ps_path = primary / "project_state.json"
+    original_content = json.dumps({"schema_version": "1.1.0", "project": "PrimaryHub", "tasks": []}, indent=2)
+    ps_path.write_text(original_content, encoding="utf-8")
+
+    verify_all.LAST_GATE_METRICS["gate_7"] = {"passed": 42}
+    # 1. tier="impact" on primary repo leaves project_state.json untouched
+    verify_all._emit_nonfast_dod_artifacts(
+        str(primary), "HUB", 9, 1, 1, {"passed": 9}, tier="impact",
+    )
+    assert ps_path.read_text(encoding="utf-8") == original_content
+    rt_file = primary / ".synapse" / "runtime" / "verify_state.json"
+    assert rt_file.is_file()
+    rt_data = json.loads(rt_file.read_text(encoding="utf-8"))
+    assert rt_data["project"] == "PrimaryHub"
+    assert rt_data["tier"] == "impact"
+    assert rt_data["in_worktree"] is False
+
+    # 2. Ephemeral worktree even without tier="impact" leaves project_state.json untouched
+    wt = primary / ".synapse" / "worktrees" / "branch-1797856935"
+    wt.mkdir(parents=True)
+    wt_ps = wt / "project_state.json"
+    wt_ps.write_text(original_content, encoding="utf-8")
+    verify_all._emit_nonfast_dod_artifacts(
+        str(wt), "HUB", 9, 1, 1, {"passed": 9}, tier="full",
+    )
+    assert wt_ps.read_text(encoding="utf-8") == original_content
+    wt_rt = json.loads((wt / ".synapse" / "runtime" / "verify_state.json").read_text(encoding="utf-8"))
+    assert wt_rt["in_worktree"] is True
+    assert wt_rt["project"] == "PrimaryHub"
+
+    # 3. Full run on primary repo still updates project_state.json
+    verify_all._emit_nonfast_dod_artifacts(
+        str(primary), "HUB", 11, 0, 0, {"passed": 11}, tier="full",
+    )
+    updated = json.loads(ps_path.read_text(encoding="utf-8"))
+    assert updated["project"] == "PrimaryHub"
+    assert any("42 passed tests" in t["title"] for t in updated["tasks"])

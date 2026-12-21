@@ -321,18 +321,43 @@ def _emit_nonfast_dod_artifacts(
     heuristic_cnt: int,
     skipped_cnt: int,
     summary_dict: Dict[str, int],
+    tier: Optional[str] = None,
 ) -> None:
-    """Updates project_state and emits DoD receipt after full non-fast verification."""
+    """Updates project_state on full primary runs, or writes runtime snapshot in worktrees/scoped tiers."""
     g7 = LAST_GATE_METRICS.get("gate_7", {})
     test_cnt = g7.get("passed")
-    try:
-        from tools.core.project_state import sync_project_state_dod
+    gate_status = f"{strict_passed_cnt} PASS / {heuristic_cnt} HEURISTIC / {skipped_cnt} SKIPPED"
+    effective_tier = (tier or os.environ.get("SYNAPSE_VERIFY_TIER") or "").strip().lower()
+    is_scoped_tier = effective_tier in ("impact", "fast")
 
-        sync_project_state_dod(
-            repo_root,
-            gate_status=f"{strict_passed_cnt} PASS / {heuristic_cnt} HEURISTIC / {skipped_cnt} SKIPPED",
-            test_passed=test_cnt,
+    try:
+        from tools.core.project_state import (
+            _resolve_project_name,
+            is_ephemeral_worktree,
+            read_state_json,
+            sync_project_state_dod,
         )
+
+        in_worktree = is_ephemeral_worktree(repo_root)
+        if in_worktree or is_scoped_tier:
+            rt_dir = os.path.join(repo_root, ".synapse", "runtime")
+            os.makedirs(rt_dir, exist_ok=True)
+            rt_payload = {
+                "project": _resolve_project_name(repo_root, read_state_json(repo_root)),
+                "tier": effective_tier or "full",
+                "in_worktree": in_worktree,
+                "gate_status": gate_status,
+                "test_passed": test_cnt,
+                "timestamp": datetime.now().isoformat(),
+            }
+            with open(os.path.join(rt_dir, "verify_state.json"), "w", encoding="utf-8") as rf:
+                json.dump(rt_payload, rf, indent=2)
+        else:
+            sync_project_state_dod(
+                repo_root,
+                gate_status=gate_status,
+                test_passed=test_cnt,
+            )
     except Exception as sync_err:
         logger.debug("Automatic dual-state synchronization bypassed: %s", sync_err)
 
@@ -708,6 +733,7 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
                 _emit_nonfast_dod_artifacts(
                     repo_root, effective_mode,
                     strict_passed_cnt, heuristic_cnt, skipped_cnt, summary_dict,
+                    tier=tier,
                 )
 
             detail_parts = [f"{strict_passed_cnt} PASS"]

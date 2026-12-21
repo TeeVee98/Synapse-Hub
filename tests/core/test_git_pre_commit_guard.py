@@ -8,6 +8,7 @@ Validates secret scanning (Gate 6 patterns, allowlists, diff parsing) and author
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -199,6 +200,65 @@ class TestGitPreCommitGuard(unittest.TestCase):
                 f.write('{"schema_version": "1.1.0", "project": "demo", "tasks": []}')
             v_valid = git_pre_commit_guard.check_project_state_invariants(td)
             self.assertEqual(len(v_valid), 0)
+
+            # 4. Ephemeral worktree project name rejected
+            with open(json_file, "w", encoding="utf-8") as f:
+                f.write('{"schema_version": "1.1.0", "project": "implement-foo-1797856935", "tasks": []}')
+            v_wt = git_pre_commit_guard.check_project_state_invariants(td)
+            self.assertTrue(any("ephemeral worktree project name" in msg for msg in v_wt))
+
+            # 5. Drift outside merge still fails with actionable hint
+            md_file = os.path.join(td, "PROJECT_STATE.md")
+            with open(json_file, "w", encoding="utf-8") as f:
+                f.write('{"schema_version": "1.1.0", "project": "Synapse Hub", "tasks": []}')
+            with open(md_file, "w", encoding="utf-8") as f:
+                f.write("# Project Execution State\n\n- **Project:** `OtherName`\n")
+            v_drift = git_pre_commit_guard.check_project_state_invariants(td)
+            self.assertTrue(any("Desynchronization drift" in msg and "project_state.py" in msg for msg in v_drift))
+
+            # 6. During merge with gitignored PROJECT_STATE.md and valid SOT, auto-syncs MD and passes
+            subprocess.run(["git", "init"], cwd=td, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+            with open(os.path.join(td, ".gitignore"), "w", encoding="utf-8") as f:
+                f.write("PROJECT_STATE.md\n")
+            with open(os.path.join(td, ".git", "MERGE_HEAD"), "w", encoding="utf-8") as f:
+                f.write("0" * 40 + "\n")
+            v_merge = git_pre_commit_guard.check_project_state_invariants(td)
+            self.assertEqual(v_merge, [])
+            with open(md_file, "r", encoding="utf-8") as f:
+                self.assertIn("- **Project:** `Synapse Hub`", f.read())
+
+            # 7. During merge with NON-gitignored PROJECT_STATE.md, drift is NOT auto-overwritten
+            with open(os.path.join(td, ".gitignore"), "w", encoding="utf-8") as f:
+                f.write("")
+            with open(md_file, "w", encoding="utf-8") as f:
+                f.write("# Project Execution State\n\n- **Project:** `StaleTracked`\n")
+            v_not_ignored = git_pre_commit_guard.check_project_state_invariants(td)
+            self.assertTrue(any("Desynchronization drift" in msg for msg in v_not_ignored))
+
+            # 8. Helper boundary: unreadable/directory gitdir and non-git check-ignore return False
+            self.assertFalse(git_pre_commit_guard._is_path_gitignored(os.path.join(td, "no_such_dir"), "PROJECT_STATE.md"))
+            bad_wt = os.path.join(td, "bad_wt")
+            os.makedirs(bad_wt, exist_ok=True)
+            os.makedirs(os.path.join(bad_wt, ".git"), exist_ok=True)
+            self.assertFalse(git_pre_commit_guard._is_git_merge_in_progress(bad_wt))
+            from unittest.mock import patch
+            with patch("builtins.open", side_effect=OSError("unreadable")):
+                wt_file_dir = os.path.join(td, "wt_err")
+                os.makedirs(wt_file_dir, exist_ok=True)
+                self.assertFalse(git_pre_commit_guard._is_git_merge_in_progress(wt_file_dir))
+            wt_file_dir2 = os.path.join(td, "wt_err2")
+            os.makedirs(wt_file_dir2, exist_ok=True)
+            with open(os.path.join(wt_file_dir2, ".git"), "w", encoding="utf-8") as f:
+                f.write("gitdir: .git/worktrees/x\n")
+            orig_open = open
+            def _fail_git_file(path, *a, **kw):
+                if str(path).endswith(os.path.join("wt_err2", ".git")):
+                    raise OSError("boom")
+                return orig_open(path, *a, **kw)
+            with patch("builtins.open", side_effect=_fail_git_file):
+                self.assertFalse(git_pre_commit_guard._is_git_merge_in_progress(wt_file_dir2))
+            with patch("subprocess.run", side_effect=OSError("no git")):
+                self.assertFalse(git_pre_commit_guard._is_path_gitignored(td, "PROJECT_STATE.md"))
 
     def test_check_forbidden_paths_detects_in_diff(self):
         dummy_user = "/U" + "sers/dev/workspace"
