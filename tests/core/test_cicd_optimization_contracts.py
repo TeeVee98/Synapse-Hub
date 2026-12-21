@@ -455,9 +455,11 @@ def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
     workflow = REPO_ROOT / ".github/workflows/validate_skills.yml"
     steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["skills-matrix"]["steps"]
     script = next(step["run"] for step in steps if "XDIST_WORKERS" in step.get("env", {}))
-    macos, parallel = script.split("\nfi\n", 1)
+    platform_setup, parallel = script.split("\nfi\n", 1)
+    macos = platform_setup.split('elif [[ "$RUNNER_OS" == "Windows" ]]', 1)[0]
     assert 'if [[ "$RUNNER_OS" == "macOS" ]]' in macos
     for path in (
+        "tests/core/test_cli_daemon.py",
         "tests/core/test_ai_agent_eval_hardening.py",
         "tests/core/test_core_type_safety_and_win32_guards.py",
         "tests/general/test_real_world_fpr_runner.py",
