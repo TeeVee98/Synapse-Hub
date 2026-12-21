@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 # SPDX-License-Identifier: MIT
 
-name: Unified Release Orchestrator (Verify Once -> Fan-Out Publish)
+name: Release / Publish
 
 on:
   push:

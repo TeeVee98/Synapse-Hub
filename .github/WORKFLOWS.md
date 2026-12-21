@@ -15,13 +15,15 @@ Use **Actions → Run workflow** on the destination workflow. Update external sc
 | `monthly_skill_canary.yml` | [weekly_qa_radar.yml](workflows/weekly_qa_radar.yml) | `task=canary` | First day of each month at 04:00 UTC |
 | `npm_footprint_benchmark.yml` | [ci_quality_gates.yml](workflows/ci_quality_gates.yml) | `benchmark_only=true`, optional `runs=15` | PRs touching package inputs on any base branch |
 | `macos_capacity_recovery.yml` | [ci_auto_heal.yml](workflows/ci_auto_heal.yml) | Automatic inspection only | Failed first push run on the current main commit |
+| `release_recovery.yml` | [ci_auto_heal.yml](workflows/ci_auto_heal.yml) | Automatic retry only | Failed first release tag push with an eligible setup error |
+| `lint_corpus.yml` | [weekly_qa_radar.yml](workflows/weekly_qa_radar.yml) | `task=lint-corpus` | Mondays at 04:17 UTC when `LINT_CORPUS_READY=true` |
 
 ## Release safeguards
 
 - A tag push verifies once and fans out to the original publishers. Keep `release.yml` as the trusted publishing identity for npm, PyPI and Marketplace. Select a ref that contains the new workflow when dispatching manually.
 - Manual `release`, `npm`, `pypi` and `vscode` runs default to verification. Set `publish=true` to publish. With `mode=release` this enables the binary build and GHCR push. The remaining full-release publishers require a `v*` tag. For a standalone binary build use [build_binaries.yml](workflows/build_binaries.yml).
 - With `mode=release-pr`, Release Please may write a PR regardless of the publish checkbox. It skips GitHub Release creation.
-- [release_recovery.yml](workflows/release_recovery.yml) only considers tag pushes. Keep the workflow, job and publish step names aligned with `scripts/release_recovery.py`.
+- The release job in [CI / Failure Recovery](workflows/ci_auto_heal.yml) only considers tag pushes. Keep the workflow, job and publish step names aligned with `scripts/release_recovery.py`.
 
 ## Scheduled checks and CI
 
@@ -29,6 +31,10 @@ The other defaults are `task=evolution` at midnight UTC and `task=radar` on Mond
 
 The quality suites still run on PRs targeting main, pushes to main or develop, and normal manual runs. Other PRs run a scope check to decide whether the benchmark applies. An explicit `release_candidate=true` takes precedence over `benchmark_only`. The required `validate-skills` check stays in [validate_skills.yml](workflows/validate_skills.yml).
 
-The optional Rust/PyO3 build and differential parity benchmark (`native-accel-benchmark`) also lives inside [ci_quality_gates.yml](workflows/ci_quality_gates.yml) so the repository stays consolidated at 16 workflows. It runs on PRs touching `native/` or `native_accel` files, or manually via `native_accel=true`.
+The optional Rust/PyO3 build and differential parity benchmark (`native-accel-benchmark`) also lives inside [ci_quality_gates.yml](workflows/ci_quality_gates.yml). It runs on PRs touching `native/` or `native_accel` files, or manually via `native_accel=true`.
 
 The macOS retry remains disabled unless `MACOS_CAPACITY_RECOVERY=true`. Only one eligible ARM job may be retried. The manual auto-heal inputs `run_id` and `dry_run` control the patch workflow separately.
+
+## Dependency checks and security
+
+[CI / Skills & Tests](workflows/validate_skills.yml) checks dependency pins once per commit before starting the matrix. Every runner still installs with `--require-hashes`. For main pushes and PRs targeting main, the required `validate-skills` check includes [Security / Audit](workflows/security_audit.yml), which runs the fast gates and uploads SARIF. Develop and manual validation run the fast gates in the static job. The standalone Monday and manual security audits still check the lockfile and run all security steps.

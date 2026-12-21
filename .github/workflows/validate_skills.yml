@@ -1,4 +1,4 @@
-name: Skills Hub Quality & Integrity Sentinel
+name: CI / Skills & Tests
 
 on:
   push:
@@ -15,11 +15,57 @@ permissions:
   contents: read
 
 jobs:
+  # The lockfile and Dockerfile checks depend only on the checked-out revision.
+  preflight:
+    name: Verify dependency pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pins.outputs.sha }}
+      audit: >-
+        ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+            (github.event_name == 'pull_request' && github.base_ref == 'main')) && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Audit lockfile hashes and Dockerfile pins
+        id: pins
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Report a failed dependency audit
+        if: >-
+          failure() && (github.event_name == 'push' && github.ref == 'refs/heads/main' ||
+          github.event_name == 'pull_request' && github.base_ref == 'main' && !endsWith(github.actor, '[bot]'))
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: >-
+          python3 tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only
+          --workflow "Security / Audit" --failed-jobs "preflight" --summary "Dependency pin verification failed."
+
+  security-audit:
+    needs: preflight
+    if: needs.preflight.outputs.audit == 'true'
+    uses: ./.github/workflows/security_audit.yml
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      verified_lock_sha: ${{ needs.preflight.outputs.sha }}
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
   # ==========================================================================
   # OS-independent static checks, schema validation, SAST & offline evals
   # Executed ONCE on Ubuntu instead of duplicating across all 5 OS/Python legs
   # ==========================================================================
   static-checks:
+    needs: preflight
     name: static-checks (ubuntu-latest, 3.12)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -46,7 +92,6 @@ jobs:
       - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         shell: bash
         run: |
-          python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
           python -m pip install --require-hashes -r requirements.lock
 
       - name: Validate SKILL.md Schema and Synapse Policies
@@ -73,7 +118,9 @@ jobs:
           bandit -r tools/ -ll -q
           pip-audit -r requirements.lock
 
+      # Main pushes and PRs export SARIF from the same gates in Security / Audit.
       - name: Verify 11 DoD Quality Gates (including Gate 4 documentation lint)
+        if: needs.preflight.outputs.audit == 'false'
         shell: bash
         run: |
           python tools/core/verify_all.py --mode hub --fast
@@ -107,6 +154,7 @@ jobs:
   # - Push to main/develop & manual dispatch: Full suite on all 5 matrix legs
   # ==========================================================================
   skills-matrix:
+    needs: preflight
     name: validate-skills (${{ matrix.os }}, ${{ matrix.python-version }}${{ matrix.shard_label }})
     strategy:
       fail-fast: false
@@ -181,7 +229,6 @@ jobs:
       - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         shell: bash
         run: |
-          python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
           python -m pip install --require-hashes -r requirements.lock
 
       - name: Run Cross-Platform CLI Tools Smoke Test Matrix
@@ -261,13 +308,24 @@ jobs:
 
   validate-skills:
     if: ${{ always() }}
-    needs: [static-checks, skills-matrix]
+    needs: [preflight, static-checks, skills-matrix, security-audit]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require static-checks and skills-matrix to pass
+      - name: Require every selected check to pass
         shell: bash
         env:
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          AUDIT_REQUIRED: ${{ needs.preflight.outputs.audit }}
+          AUDIT_RESULT: ${{ needs.security-audit.result }}
           STATIC_RESULT: ${{ needs.static-checks.result }}
           MATRIX_RESULT: ${{ needs.skills-matrix.result }}
-        run: test "$STATIC_RESULT" = success && test "$MATRIX_RESULT" = success
+        run: |
+          set -euo pipefail
+          test "$PREFLIGHT_RESULT" = success
+          test "$STATIC_RESULT" = success
+          test "$MATRIX_RESULT" = success
+          case "$AUDIT_REQUIRED:$AUDIT_RESULT" in
+            true:success|false:skipped) exit 0 ;;
+            *) echo "::error::Unexpected security audit result ($AUDIT_REQUIRED:$AUDIT_RESULT)"; exit 1 ;;
+          esac

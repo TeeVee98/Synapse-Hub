@@ -24,12 +24,29 @@ def workflow(name):
 
 def test_positive_release_owner_and_archive():
     paths = [p for p in DIRECTORY.iterdir() if p.suffix in {".yml", ".yaml"}]
-    assert len(paths) == 16
+    names = {
+        "_reusable_verify_suite": "Release / Verification",
+        "auto_translate_vi": "Docs / Vietnamese Translation",
+        "build_binaries": "Release / Binaries",
+        "ci_auto_heal": "CI / Failure Recovery",
+        "ci_quality_gates": "CI / Quality Gates",
+        "copilot-setup-steps": "Copilot Setup Steps",
+        "deploy_docs": "Docs / Deploy",
+        "docker": "Release / Docker",
+        "lockfile_cve_refresh": "Security / Dependency Updates",
+        "nightly_evolution": "QA / Nightly Checks",
+        "release": "Release / Publish",
+        "security_audit": "Security / Audit",
+        "validate_skills": "CI / Skills & Tests",
+        "weekly_qa_radar": "QA / Scheduled Reviews",
+    }
+    assert len(paths) == 14
+    assert {p.stem: workflow(p.stem)["name"] for p in paths} == names
     assert ".github/workflows/release.yml" in MANDATORY_ARCHIVE_ENTRIES
     release = workflow("release")
     assert release["on"]["push"] == {"tags": ["v*"]}
-    assert workflow("release_recovery")["on"]["workflow_run"]["workflows"] == [release["name"]]
-    assert workflow("ci_auto_heal")["on"]["workflow_run"]["workflows"] == [workflow("ci_quality_gates")["name"]]
+    sources = workflow("ci_auto_heal")["on"]["workflow_run"]["workflows"]
+    assert sources == [workflow("ci_quality_gates")["name"], release["name"]]
     inputs = release["on"]["workflow_dispatch"]["inputs"]
     assert inputs["mode"]["options"] == ["release", "npm", "pypi", "vscode", "release-pr"]
     assert inputs["publish"]["default"] == "false"
@@ -62,7 +79,11 @@ def test_cli_monitor_queries_only_push_runs_and_handles_invalid_entries():
 
 @pytest.mark.parametrize(("name", "routes"), [
     ("nightly_evolution", [("nightly-evolution", "evolution", "0 0 * * *"), ("nightly-mutation", "mutation", "0 2 * * *")]),
-    ("weekly_qa_radar", [("scan-and-verify", "radar", "0 2 * * 1"), ("skill-canary-audit", "canary", "0 4 1 * *")]),
+    ("weekly_qa_radar", [
+        ("scan-and-verify", "radar", "0 2 * * 1"),
+        ("skill-canary-audit", "canary", "0 4 1 * *"),
+        ("replay", "lint-corpus", "17 4 * * 1"),
+    ]),
 ])
 def test_resilience_independent_schedules_and_manual_tasks(name, routes):
     data = workflow(name)
@@ -74,3 +95,56 @@ def test_resilience_independent_schedules_and_manual_tasks(name, routes):
         assert f"github.event.schedule == '{cron}'" in guard
         assert f"inputs.task == '{task}'" in guard
         assert guard.count("github.event.schedule") == guard.count("inputs.task") == 1
+
+
+def test_negative_recovery_cannot_cross_workflow_boundaries():
+    jobs = workflow("ci_auto_heal")["jobs"]
+    for job in ("analyze-and-heal", "inspect", "recover-release"):
+        source = "release" if job == "recover-release" else "ci_quality_gates"
+        guard = jobs[job]["if"]
+        assert "github.event_name == 'workflow_run'" in guard
+        assert f"github.event.workflow_run.path == '.github/workflows/{source}.yml'" in guard
+        assert "github.event.workflow_run.head_repository.full_name == github.repository" in guard
+        assert "github.event.workflow_run.conclusion == 'failure'" in guard
+    assert jobs["recover"]["needs"] == "inspect"
+    assert jobs["publish-auto-heal-pr"]["needs"] == ["analyze-and-heal"]
+
+
+def test_positive_lockfile_and_fast_gates_have_one_owner_per_route():
+    validation = workflow("validate_skills")["jobs"]
+    audit = workflow("security_audit")
+    assert set(audit["on"]) == {"workflow_call", "workflow_dispatch", "schedule"}
+    assert audit["on"]["schedule"] == [{"cron": "0 2 * * 1"}]
+    assert validation["security-audit"]["uses"] == "./.github/workflows/security_audit.yml"
+    assert validation["security-audit"]["permissions"] == {"contents": "read", "security-events": "write"}
+    assert validation["security-audit"]["if"] == "needs.preflight.outputs.audit == 'true'"
+    assert "github.ref == 'refs/heads/main'" in validation["preflight"]["outputs"]["audit"]
+    assert "github.base_ref == 'main'" in validation["preflight"]["outputs"]["audit"]
+    assert str(validation["preflight"]).count("lockfile_hash_auditor.py --check") == 1
+    for key in ("static-checks", "skills-matrix", "security-audit"):
+        assert validation[key]["needs"] == "preflight"
+        assert "lockfile_hash_auditor.py" not in str(validation[key])
+    for key in ("static-checks", "skills-matrix"):
+        assert "pip install --require-hashes -r requirements.lock" in str(validation[key])
+    fast, = [s for s in validation["static-checks"]["steps"] if "verify_all.py" in s.get("run", "")]
+    assert fast["if"] == "needs.preflight.outputs.audit == 'false'"
+    steps = audit["jobs"]["security-audit"]["steps"]
+    lock, = [s for s in steps if "lockfile_hash_auditor.py" in s.get("run", "")]
+    assert lock["if"] == "inputs.verified_lock_sha != github.sha"
+    assert validation["security-audit"]["with"]["verified_lock_sha"] == "${{ needs.preflight.outputs.sha }}"
+    assert str(steps).count("verify_all.py --mode hub --fast --sarif-out") == 1
+    assert "github/codeql-action/upload-sarif@" in str(steps)
+    assert "generate_sbom.py" in str(steps) and "security_scanner.py" in str(steps)
+
+
+def test_boundary_required_check_rejects_unexpected_skips():
+    gate = workflow("validate_skills")["jobs"]["validate-skills"]
+    assert gate["if"] == "${{ always() }}"
+    step, = gate["steps"]
+    assert step["env"]["AUDIT_REQUIRED"] == "${{ needs.preflight.outputs.audit }}"
+    assert step["env"]["AUDIT_RESULT"] == "${{ needs.security-audit.result }}"
+    assert 'case "$AUDIT_REQUIRED:$AUDIT_RESULT" in' in step["run"]
+    assert 'true:success|false:skipped) exit 0' in step["run"]
+    assert 'exit 1' in step["run"]
+    for key in ("PREFLIGHT_RESULT", "STATIC_RESULT", "MATRIX_RESULT"):
+        assert f'test "${key}" = success' in step["run"]

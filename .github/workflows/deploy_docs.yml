@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-name: Build & Deploy Docs Website (GitHub Pages)
+name: Docs / Deploy
 
 on:
   push:

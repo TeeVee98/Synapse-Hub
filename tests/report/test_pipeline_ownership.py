@@ -32,7 +32,7 @@ def test_positive_single_release_owner_and_required_check():
     assert workflow("copilot-setup-steps")["on"]["push"]["branches"] == ["**"]
     assert not (WORKFLOWS / "cleanup_npm_versions.yml").exists()
     jobs = workflow("validate_skills")["jobs"]
-    assert set(jobs["validate-skills"]["needs"]) == {"static-checks", "skills-matrix"}
+    assert set(jobs["validate-skills"]["needs"]) == {"preflight", "static-checks", "skills-matrix", "security-audit"}
     static = "\n".join(s.get("run", "") for s in jobs["static-checks"]["steps"])
     assert "verify_all.py --mode hub --fast" in static and "lint_ai_docs.py" not in static
     assert json.loads((ROOT / "synapse.config.json").read_text())["quality_gates"]["gates"]["gate_4_ai_docs_lint"]

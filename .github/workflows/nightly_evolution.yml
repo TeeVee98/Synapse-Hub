@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 # SPDX-License-Identifier: MIT
 
-name: Nightly Autonomous Self-Evolving Loop & Morning Digest
+name: QA / Nightly Checks
 
 on:
   schedule:
@@ -109,9 +109,9 @@ jobs:
           PR_OPENED: ${{ steps.evolution_pr.outputs.pr_opened }}
         run: |
           if [ "$JOB_STATUS" = "failure" ]; then
-            python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Nightly Evolution" --failed-jobs "nightly-evolution"
+            python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "QA / Nightly Checks" --failed-jobs "nightly-evolution"
           elif [ "$PR_OPENED" = "true" ]; then
-            python tools/hub/telegram_bot.py --ci-notify --ci-status success --notify-policy failures-only --workflow "Nightly Evolution" --has-changes --silent --summary "Đã mở/cập nhật PR dọn nợ kỹ thuật tự động."
+            python tools/hub/telegram_bot.py --ci-notify --ci-status success --notify-policy failures-only --workflow "QA / Nightly Checks" --has-changes --silent --summary "Đã mở/cập nhật PR dọn nợ kỹ thuật tự động."
           fi
 
   nightly-mutation:

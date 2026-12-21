@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-name: Weekly Hermetic Lockfile & CVE Refresh
+name: Security / Dependency Updates
 
 on:
   schedule:

@@ -1,4 +1,4 @@
-name: Build & Publish Docker Image (GHCR)
+name: Release / Docker
 
 on:
   # Tag releases (v*) invoke this workflow via workflow_call from release.yml after single verification.
