@@ -256,3 +256,30 @@ def test_contract_verifier_cli_and_resilience() -> None:
     with pytest.raises(ContractViolationError) as err:
         read_k({})
     assert err.value.kind == "requires"
+
+
+@pytest.mark.parametrize("decorator", [requires, ensures])
+def test_contract_label_fallbacks(decorator) -> None:
+    """Distinguish explicit, qualified, short, and missing callable names."""
+    class CallableObject:
+        def __call__(self, value: int) -> int:
+            return value
+
+    fn = CallableObject()
+    for explicit, qualified, short, expected in (
+        ("override", "qualified", "short", "override"),
+        (None, "qualified", "short", "qualified"),
+        (None, None, "short", "short"),
+        ("", "", "", "anonymous"),
+    ):
+        fn.__qualname__ = qualified
+        fn.__name__ = short
+        wrapped = decorator(lambda value: value > 0, "positive", contract_name=explicit)(fn)
+        assert wrapped.__wrapped__ is fn
+        assert wrapped.__name__ == short
+        if qualified is not None:
+            assert wrapped.__qualname__ == qualified
+        assert wrapped(1) == 1
+        with pytest.raises(ContractViolationError) as exc:
+            wrapped(-1)
+        assert exc.value.contract_name == expected

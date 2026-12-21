@@ -65,11 +65,11 @@ class TestSkillProfiles(unittest.TestCase):
         self.assertIn("tot-exploratory-testing", manual_ids)
         self.assertIn("manual-qa-and-rtm-bridge", manual_ids)
 
-    def test_four_core_capability_profiles_cover_all_56_skills(self):
-        """Verifies that 100% of the 56 skills are covered across the 4 core profiles with zero orphaned skills."""
+    def test_four_core_capability_profiles_cover_all_52_skills(self):
+        """Verifies that 100% of the 52 skills are covered across the 4 core profiles with zero orphaned skills."""
         manifest = skill_profiles.load_manifest()
         all_skills = {s["id"] for s in manifest.get("skills", [])}
-        self.assertEqual(len(all_skills), 51, "Catalog must declare exactly 51 skills")
+        self.assertEqual(len(all_skills), 52, "Catalog must declare exactly 52 skills")
 
         core_keys = ["core-web-qa", "perf-and-load", "api-security", "enterprise-rbt"]
         union_skills = set()
@@ -167,7 +167,7 @@ class TestCoreDefaultProfileAndOverlapDisambiguation(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="core_opt1_") as tmpdir:
             res = sp.install_codex_skills(tmpdir, profile="core")
-            # 12 core domain skills + 7 workflow skills = 19 (not all 58!)
+            # 12 core domain skills + 7 workflow skills = 19 (not all 59!)
             self.assertEqual(len(res.installed_skills), 19, f"Expected 19 skills for core, got {len(res.installed_skills)}")
             self.assertIn("clean-pom-crafter", res.installed_skills)
             self.assertIn("systematic-debugging", res.installed_skills)

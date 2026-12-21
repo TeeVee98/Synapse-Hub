@@ -330,3 +330,17 @@ def test_capacity_recovery_is_opt_in_and_limited_to_one_job():
     for token in ("commits/main", "workflow_id", "run_attempt", "run_id", "head_sha", "ci_quality_gates.yml"):
         assert token in commands
     assert not UNTRUSTED_SHELL_EXPR_RE.search(commands)
+
+
+def test_failure_logs_are_bound_to_completed_attempt():
+    """A concurrent rerun must not redirect recovery to unfinished logs."""
+    steps = _load_workflow(AUTO_HEAL_WORKFLOW)["jobs"]["analyze-and-heal"]["steps"]
+    target = next(step for step in steps if step.get("id") == "target")
+    assert target["env"]["WF_ATTEMPT"] == "${{ github.event.workflow_run.run_attempt }}"
+    assert "jq -er '.run_attempt'" in target["run"]
+    assert 'ATTEMPT="$WF_ATTEMPT"' in target["run"]
+    assert '"$ATTEMPT" =~ ^[1-9][0-9]*$' in target["run"]
+    assert 'echo "attempt=$ATTEMPT"' in target["run"]
+    download = next(step for step in steps if "gh run view" in step.get("run", ""))
+    assert download["env"]["TARGET_ATTEMPT"] == "${{ steps.target.outputs.attempt }}"
+    assert 'gh run view "$TARGET_RUN_ID" --attempt "$TARGET_ATTEMPT" --log-failed' in download["run"]

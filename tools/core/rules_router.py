@@ -77,7 +77,7 @@ except ImportError:
             "rule_count": 14,
             "rule_tokens": 8420,
             "rule_bytes": 31927,
-            "skill_count": 51,
+            "skill_count": 52,
             "skill_full_body_tokens": 61769,
             "skill_full_bytes": 232833,
             "skill_catalog_tokens": 3750,

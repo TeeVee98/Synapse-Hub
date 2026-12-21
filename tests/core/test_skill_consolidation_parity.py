@@ -7,10 +7,10 @@
 """
 tests/core/test_skill_consolidation_parity.py — Skill Consolidation Parity & Integrity Suite
 ---------------------------------------------------------------------------------------
-Covers 4 mandatory verification scenarios for consolidating 58 -> 51 domain skills:
-  1. Positive: 51 domain skills present with merged healing, lifecycle, CI/CD, and debt capabilities.
+Covers 4 mandatory verification scenarios for the 52-skill catalog after consolidation:
+  1. Positive: 52 domain skills present with merged healing, lifecycle, CI/CD, and debt capabilities.
   2. Negative: Retired skill IDs and directories removed with zero dangling router/catalog refs.
-  3. Boundary: 51/51 SHA-256 lockfile parity, AGENTS.md alignment, and 0 collision findings.
+  3. Boundary: 52/52 SHA-256 lockfile parity, AGENTS.md alignment, and 0 collision findings.
   4. CLI/Resilience: validate_skills_schema, check_version_sync, and skillspector --strict exit 0.
 """
 
@@ -49,17 +49,18 @@ RETIRED_SKILLS = (
 
 
 class TestSkillConsolidationParity(unittest.TestCase):
-    """Verifies consolidated 51-skill catalog, merged content, and zero regressions."""
+    """Verifies consolidated 52-skill catalog, merged content, and zero regressions."""
 
     def test_positive_consolidated_skills_and_merged_capabilities(self) -> None:
-        """Positive: 51 domain skills + merged healing, lifecycle, CI/CD, and debt capabilities."""
+        """Positive: 52 domain skills + merged healing, lifecycle, CI/CD, and debt capabilities."""
         index_data = json.loads((REPO_ROOT / "skills_index.json").read_text(encoding="utf-8"))
         manifest_data = json.loads((REPO_ROOT / "skills_manifest.json").read_text(encoding="utf-8"))
 
-        self.assertEqual(TOTAL_REGISTERED_SKILLS, 51)
-        self.assertEqual(len(index_data["skills"]), 51)
-        self.assertEqual(len(manifest_data["skills"]), 51)
-        self.assertEqual(len(SKILL_ROUTE_SPECS), 58)
+        self.assertEqual(TOTAL_REGISTERED_SKILLS, 52)
+        self.assertEqual(len(index_data["skills"]), 52)
+        self.assertEqual(len(manifest_data["skills"]), 52)
+        self.assertEqual(len(SKILL_ROUTE_SPECS), 59)
+        self.assertIn("formal-contract-verification", {skill["id"] for skill in manifest_data["skills"]})
 
         healing_dir = REPO_ROOT / "skills" / "06-healing-and-resilience" / "failure-autopsy-and-healing"
         healing_text = (healing_dir / "SKILL.md").read_text(encoding="utf-8")
@@ -123,18 +124,18 @@ class TestSkillConsolidationParity(unittest.TestCase):
                 self.assertIsNone(re.search(pat, content), f"Dangling ref '{retired}' in {cf.name}")
 
     def test_boundary_lockfile_agents_md_and_collision_guard(self) -> None:
-        """Boundary: 51/51 SHA-256 lockfile parity, AGENTS.md count alignment, 0 collisions."""
+        """Boundary: 52/52 SHA-256 lockfile parity, AGENTS.md count alignment, 0 collisions."""
         ok, msg = validate_lockfile_integrity(str(REPO_ROOT), enforce_content_hash=True)
         self.assertTrue(ok, msg)
-        self.assertIn("51/51 skills verified", msg)
+        self.assertIn("52/52 skills verified", msg)
 
         agents_txt = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("51 Modular Skills", agents_txt)
+        self.assertIn("52 Modular Skills", agents_txt)
         self.assertNotIn("57 Modular Skills", agents_txt)
 
         guard = SkillCollisionGuard(skills_dir=str(REPO_ROOT / "skills"), threshold=0.75, warn_threshold=0.50)
         descs = guard.load_descriptions()
-        self.assertEqual(len(descs), 51)
+        self.assertEqual(len(descs), 52)
         passed, findings = guard.audit()
         self.assertTrue(passed, f"Collision guard failed: {findings}")
         self.assertEqual(findings, [])
@@ -173,24 +174,24 @@ class TestSkillConsolidationParity(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             spec.action = "DELETE"
 
-        ok_res = verify_fn(51, 7, repo_root=str(REPO_ROOT))
+        ok_res = verify_fn(52, 7, repo_root=str(REPO_ROOT))
         self.assertIsInstance(ok_res, result_cls)
-        self.assertEqual(ok_res.domain_skill_count, 51)
+        self.assertEqual(ok_res.domain_skill_count, 52)
         self.assertEqual(ok_res.workflow_skill_count, 7)
         self.assertTrue(ok_res.lockfile_verified)
-        self.assertEqual(ok_res.router_route_count, 58)
+        self.assertEqual(ok_res.router_route_count, 59)
         self.assertEqual(ok_res.broken_doc_links, 0)
         self.assertIsNone(ok_res.error_code)
         with self.assertRaises(FrozenInstanceError):
             ok_res.domain_skill_count = 0
 
-        ok_default = verify_fn(51, 7)
+        ok_default = verify_fn(52, 7)
         self.assertIsNone(ok_default.error_code)
 
         boundary_one = verify_fn(1, 7, repo_root=str(REPO_ROOT))
         self.assertEqual(boundary_one.error_code, "COUNT_MISMATCH")
 
-        mismatch = verify_fn(50, 7, repo_root=str(REPO_ROOT))
+        mismatch = verify_fn(51, 7, repo_root=str(REPO_ROOT))
         self.assertEqual(mismatch.error_code, "COUNT_MISMATCH")
 
         with self.assertRaises(ValueError):

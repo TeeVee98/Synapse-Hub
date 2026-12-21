@@ -541,7 +541,7 @@ def check_project_state_invariants(repo_root: str) -> List[str]:
         render_project_state_markdown = None  # type: ignore[assignment]
 
     project_val = data.get("project")
-    if project_val and is_ephemeral_worktree_project_name and is_ephemeral_worktree_project_name(str(project_val)):
+    if project_val and is_ephemeral_worktree_project_name is not None and is_ephemeral_worktree_project_name(str(project_val)):
         violations.append(
             f"project_state.json contains ephemeral worktree project name '{project_val}'; "
             "restore canonical project name or run 'python tools/core/project_state.py sync'."

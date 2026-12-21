@@ -8,7 +8,7 @@ tools/report/generate_docs_site.py — Deterministic VitePress Docs & Catalog Co
 -------------------------------------------------------------------------------------
 Compiles Single-Source-of-Truth repository artifacts into VitePress Markdown routes,
 navigation sidebars, and JSON catalogs for the Interactive Playground:
-  - 51 Skills from `skills_index.json` + `skills/**/SKILL.md`
+  - 52 Skills from `skills_index.json` + `skills/**/SKILL.md`
   - 14 Core CLI commands + 4 Namespace Gateways from `tools/core/cli_specs.json` & `cli.py`
   - Bilingual guides from `docs/*.md` & `docs/*.en.md`
   - Architecture Decision Records from `docs/adr/ADR-*.md`
@@ -781,7 +781,7 @@ def compile_docs_site(
     output_dir: str,
     check_only: bool = False,
 ) -> DocsBuildManifestDTO:
-    """Compiles 51 skills, 14 Core CLI specs, bilingual docs, and ADRs into VitePress sources + JSON catalogs."""
+    """Compiles 52 skills, 14 Core CLI specs, bilingual docs, and ADRs into VitePress sources + JSON catalogs."""
     root = Path(repo_root).resolve()
     if not root.is_dir():
         raise ValueError(f"Repository root does not exist: {repo_root}")
@@ -853,7 +853,7 @@ def compile_docs_site(
                 vi_guide_sidebar.append({"text": vi_title, "link": f"/vi/guide/{slug}"})
                 docs_pages_count += 1
 
-        # 2. Skills JSON catalog + Overview + 51 detail pages
+        # 2. Skills JSON catalog + Overview + 52 detail pages
         skills_public = [{k: v for k, v in s.items() if k != "body"} for s in skills]
         _write_text(gen_root / "skills-catalog.json", json.dumps(skills_public, indent=2, ensure_ascii=False) + "\n")
 
@@ -1128,7 +1128,7 @@ def compile_docs_site(
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Compile Synapse Hub Docs, 51 Skills & 14 Core CLI for VitePress")
+    parser = argparse.ArgumentParser(description="Compile Synapse Hub Docs, 52 Skills & 14 Core CLI for VitePress")
     parser.add_argument("--repo-root", default=_REPO_ROOT, help="Repository root directory")
     parser.add_argument("--output", default=os.path.join(_REPO_ROOT, "website"), help="Target VitePress directory")
     parser.add_argument("--check", action="store_true", help="Validate compilation and link integrity without writing")

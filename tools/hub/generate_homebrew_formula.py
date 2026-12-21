@@ -147,7 +147,7 @@ def build_homebrew_formula_source(formula_input: HomebrewFormulaInputDTO) -> Tup
 # Project: Synapse-Hub (https://github.com/{slug})
 
 class SynapseHub < Formula
-  desc "Enterprise AI Agent QA Hub: 51 Skills, 11 DoD Quality Gates, SARIF & MCP"
+  desc "Enterprise AI Agent QA Hub: 52 Skills, 11 DoD Quality Gates, SARIF & MCP"
   homepage "{homepage}"
   version "{ver}"
   license "MIT"

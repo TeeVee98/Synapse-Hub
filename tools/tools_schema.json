@@ -4,6 +4,38 @@
   "generated_at": "2026-11-22T15:52:00Z",
   "description": "Authoritative CLI Command Schemas & Standard Arguments for Synapse Hub Tools",
   "tools": {
+    "contract_verifier": {
+      "path": "tools/core/contract_verifier.py",
+      "command": "python3 tools/core/contract_verifier.py",
+      "summary": "Synapse Hub Stdlib Contract Verification Kernel",
+      "args": {
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit machine-readable JSON status"
+        }
+      }
+    },
+    "native_accel": {
+      "path": "tools/context/native_accel.py",
+      "command": "python3 tools/context/native_accel.py",
+      "summary": "Synapse Hub Native Accelerator Seam Probe",
+      "args": {
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit machine-readable capability JSON"
+        },
+        "--force-python": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Force pure-Python stdlib backend"
+        }
+      }
+    },
     "verify_all": {
       "path": "tools/core/verify_all.py",
       "command": "python3 tools/core/verify_all.py",

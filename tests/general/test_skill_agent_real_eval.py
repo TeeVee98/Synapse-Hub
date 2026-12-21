@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-"""4-scenario TDD tests for M11: Real-World 51-Skill & 15-Agent Trajectory Evaluation Arena."""
+"""4-scenario TDD tests for M11: Real-World 52-Skill & 15-Agent Trajectory Evaluation Arena."""
 
 import json
 from tests.helpers.cli_harness import run_cli_inprocess
@@ -20,14 +20,14 @@ sys.path.insert(0, str(REPO_ROOT))
 class TestSkillAgentRealEval(unittest.TestCase):
     """Tests benchmarks/qa_eval/skill_agent_real_eval.py across 4 mandatory scenarios."""
 
-    def test_real_eval_positive_all_51_skills_and_15_agents_score_above_gate(self):
+    def test_real_eval_positive_all_52_skills_and_15_agents_score_above_gate(self):
         from benchmarks.qa_eval.skill_agent_real_eval import run_real_world_skill_agent_eval
 
         report = run_real_world_skill_agent_eval(REPO_ROOT, min_score=9.5, min_top1_pct=95.0)
         self.assertTrue(report.passed_gate, f"Expected gate pass, blocking_defects={report.blocking_defects}")
         self.assertGreaterEqual(report.composite_score_10, 9.5)
-        self.assertEqual(report.skills_total, 51)
-        self.assertEqual(report.skills_portable_count, 51)
+        self.assertEqual(report.skills_total, 52)
+        self.assertEqual(report.skills_portable_count, 52)
         self.assertEqual(report.agents_total, 15)
         self.assertEqual(report.agents_cassette_pass_count, 15)
         self.assertGreaterEqual(report.combined_top1_pct, 95.0)
@@ -139,7 +139,7 @@ class TestSkillAgentRealEval(unittest.TestCase):
         self.assertTrue(payload["passed_gate"])
         self.assertGreaterEqual(payload["composite_score_10"], 9.5)
         self.assertEqual(payload["agents_cassette_pass_count"], 15)
-        self.assertEqual(payload["skills_portable_count"], 51)
+        self.assertEqual(payload["skills_portable_count"], 52)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@
 ## 0. PRECEDENCE & TECH STACK
 - Precedence: System Guardrails > Core Project Rules (`standards/*`, `testing/*`) > Local Skills > Generic Plugins.
 - **Stack:** Python 3.10+ (stdlib-first), Node.js v18+ | Playwright, Katalon, Pytest, Cypress.
-- **Project Map:** `skills/` (51 Modular Skills, `skills_index.json`) | `tools/` (`tools/TOOL_CATALOG.json`) | `tests/` | `templates/`.
+- **Project Map:** `skills/` (52 Modular Skills, `skills_index.json`) | `tools/` (`tools/TOOL_CATALOG.json`) | `tests/` | `templates/`.
 
 ### 0.2 PROMPT CACHING & IMMUTABLE PREFIX ARCHITECTURE
 Sections 0 through 1.1 form an immutable anchor prefix (>= 1,024 tokens) for prompt caching across frontier LLMs. Append dynamic task context after Section 1.1.

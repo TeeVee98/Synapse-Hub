@@ -358,7 +358,7 @@ def generate_claude_md(is_template: bool=False) -> Any:
     project_map = (
         "- **Project Config:** `synapse.config.json` | `PROJECT_AI_GUIDE.md` | Native Test Suites (`tests/`)."
         if is_template
-        else "- **Project Map:** `skills/` (51 Modular Skills, `skills_index.json`) | `tools/` (`tools/TOOL_CATALOG.json`) | `tests/` | `templates/`."
+        else "- **Project Map:** `skills/` (52 Modular Skills, `skills_index.json`) | `tools/` (`tools/TOOL_CATALOG.json`) | `tests/` | `templates/`."
     )
     telemetry_cmd = "npx @teevee98/synapse-hub verify" if is_template else "/synapse-audit, /synapse-review, verify_all.py"
 

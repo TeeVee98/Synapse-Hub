@@ -64,6 +64,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_RUN_ID: ${{ inputs.run_id }}
+          WF_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           WF_RUN_ID: ${{ github.event.workflow_run.id }}
           WF_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           WF_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -80,16 +81,22 @@ jobs:
               .head_repository.full_name == $repo and .conclusion == "failure" and
               .path == ".github/workflows/ci_quality_gates.yml"
             ' <<< "$RUN_JSON" >/dev/null
+            ATTEMPT=$(jq -er '.run_attempt' <<< "$RUN_JSON")
             HEAD_BRANCH=$(jq -er '.head_branch' <<< "$RUN_JSON")
             HEAD_SHA=$(jq -er '.head_sha' <<< "$RUN_JSON")
           else
             RUN_ID="$WF_RUN_ID"
+            ATTEMPT="$WF_ATTEMPT"
             HEAD_BRANCH="$WF_HEAD_BRANCH"
             HEAD_SHA="$WF_HEAD_SHA"
           fi
 
           if ! [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]]; then
             echo "::error::Invalid numeric run_id"
+            exit 1
+          fi
+          if ! [[ "$ATTEMPT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid run attempt"
             exit 1
           fi
           if ! [[ "$HEAD_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$ ]] || [[ "$HEAD_BRANCH" == *".."* ]] || [[ "$HEAD_BRANCH" == */ ]] || [[ "$HEAD_BRANCH" == *.lock ]]; then
@@ -102,6 +109,7 @@ jobs:
           fi
 
           {
+            echo "attempt=$ATTEMPT"
             echo "run_id=${RUN_ID}"
             echo "head_branch=${HEAD_BRANCH}"
             echo "head_sha=${HEAD_SHA}"
@@ -129,10 +137,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_RUN_ID: ${{ steps.target.outputs.run_id }}
+          TARGET_ATTEMPT: ${{ steps.target.outputs.attempt }}
         run: |
           mkdir -p artifacts reports
           gh run download "$TARGET_RUN_ID" --dir artifacts/ || echo "::warning::No downloadable artifacts"
-          gh run view "$TARGET_RUN_ID" --log-failed > artifacts/ci_failed.log
+          gh run view "$TARGET_RUN_ID" --attempt "$TARGET_ATTEMPT" --log-failed > artifacts/ci_failed.log
           test -s artifacts/ci_failed.log || find artifacts -type f -size +0c -print -quit | grep -q .
 
       - name: Run Deterministic CI Auto-Healer & Quality Gate Verification

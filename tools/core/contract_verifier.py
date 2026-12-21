@@ -161,6 +161,18 @@ def _predicate_wants_call_args(predicate: Callable[..., bool]) -> bool:
     return has_varargs or len(positional) > 1
 
 
+def _contract_label(fn: F, contract_name: Optional[str]) -> str:
+    return str(contract_name or getattr(fn, "__qualname__", None) or getattr(fn, "__name__", None) or "anonymous")
+
+
+def _wrapper_attributes(fn: F) -> Tuple[str, ...]:
+    # Callable objects can expose null names that a function cannot inherit.
+    return tuple(
+        attr for attr in functools.WRAPPER_ASSIGNMENTS
+        if attr not in ("__name__", "__qualname__") or isinstance(getattr(fn, attr, None), str)
+    )
+
+
 def requires(
     predicate: Callable[..., bool],
     message: str,
@@ -170,9 +182,9 @@ def requires(
     """Enforce a precondition predicate before invoking the decorated function."""
 
     def _decorator(fn: F) -> F:
-        label = contract_name or getattr(fn, "__qualname__", getattr(fn, "__name__", "anonymous"))
+        label = _contract_label(fn, contract_name)
 
-        @functools.wraps(fn)
+        @functools.wraps(fn, assigned=_wrapper_attributes(fn))
         def _wrapped(*args: object, **kwargs: object) -> object:
             _evaluate_predicate(
                 predicate,
@@ -199,10 +211,10 @@ def ensures(
     """Enforce a postcondition predicate after invoking the decorated function."""
 
     def _decorator(fn: F) -> F:
-        label = contract_name or getattr(fn, "__qualname__", getattr(fn, "__name__", "anonymous"))
+        label = _contract_label(fn, contract_name)
         pass_call_args = _predicate_wants_call_args(predicate)
 
-        @functools.wraps(fn)
+        @functools.wraps(fn, assigned=_wrapper_attributes(fn))
         def _wrapped(*args: object, **kwargs: object) -> object:
             result = fn(*args, **kwargs)
             pred_args = (result, *args) if pass_call_args else (result,)
