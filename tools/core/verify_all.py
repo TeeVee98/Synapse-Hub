@@ -485,6 +485,16 @@ def _apply_tier_override(tier: Optional[str], fast: bool) -> bool:
     return fast
 
 
+def _format_gate_breakdown(strict_passed_cnt: int, heuristic_cnt: int, skipped_cnt: int) -> str:
+    """Format the successful text summary while omitting empty categories."""
+    detail_parts = [f"{strict_passed_cnt} PASS"]
+    if heuristic_cnt > 0:
+        detail_parts.append(f"{heuristic_cnt} HEURISTIC")
+    if skipped_cnt > 0:
+        detail_parts.append(f"{skipped_cnt} SKIPPED")
+    return ", ".join(detail_parts)
+
+
 def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, report_path: Optional[str] = None, sarif_out: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     """Programmatic entrypoint returning (exit_code, result_dict) in memory for all 11 DoD Quality Gates."""
     clear_gate_findings()
@@ -736,12 +746,7 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
                     tier=tier,
                 )
 
-            detail_parts = [f"{strict_passed_cnt} PASS"]
-            if heuristic_cnt > 0:
-                detail_parts.append(f"{heuristic_cnt} HEURISTIC")
-            if skipped_cnt > 0:
-                detail_parts.append(f"{skipped_cnt} SKIPPED")
-            breakdown_str = ", ".join(detail_parts)
+            breakdown_str = _format_gate_breakdown(strict_passed_cnt, heuristic_cnt, skipped_cnt)
             if fast:
                 print(f"[PARTIAL PASS - FAST TIER: {breakdown_str} | Regression Suite Not Run]")
                 print("   Fast static feedback succeeded. Run full 'verify_all.py --mode hub' before CI/CD release.\n" + "=" * 70 + "\n")

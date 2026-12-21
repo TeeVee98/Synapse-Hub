@@ -98,3 +98,15 @@ def test_cli_resilience_merge_base_and_missing_ref(tmp_path, capsys):
 def test_ratchet_cli_check_requires_reference(capsys):
     assert metrics.main(["--check", "--json"]) == 2
     assert "--baseline-ref" in json.loads(capsys.readouterr().err)["error"]
+
+
+def test_core_workflow_budget():
+    """Keep core orchestration within the pre-release function budgets."""
+    root = Path(__file__).resolve().parents[2] / "tools/core"
+    for filename, name, budget in (
+        ("fsm_enforcer.py", "FsmEnforcer.advance_stage", 205),
+        ("verify_all.py", "run_all_gates_detailed", 278),
+    ):
+        module = metrics.measure_source((root / filename).read_text(encoding="utf-8"), filename)
+        lengths = {item["name"]: item["lines"] for item in module["functions"]}
+        assert lengths[name] <= budget

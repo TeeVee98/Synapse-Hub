@@ -284,6 +284,7 @@ def test_sop_stage_evidence_validation_and_transition(temp_fsm_enforcer):
         evidence={"python_version": "3.12.10", "git_branch": "develop"},
     )
     assert res_ok["status"] == "PASS"
+    assert res_ok["workflow_status"] == "IN_PROGRESS"
     assert "proof_token" in res_ok
 
     # 3. Unauthorized actor rejection
@@ -317,3 +318,19 @@ def test_sop_stage_evidence_validation_and_transition(temp_fsm_enforcer):
     assert comp["status"] == "PASS"
     assert comp["compliant"] is True
     assert comp["sop_id"] == "qa_smoke_test_sop"
+
+
+def test_sop_stage_rejects_empty_proof_before_persisting(tmp_path, monkeypatch):
+    from tools.core import fsm_enforcer
+
+    state_file = tmp_path / "state.json"
+    enforcer = FsmEnforcer(state_file=str(state_file))
+    started = enforcer.start_session(sop_file="playbooks/standards/sop/smoke_test_sop.yaml")
+    assert started["status"] == "PASS"
+    before = state_file.read_bytes()
+    monkeypatch.setattr(fsm_enforcer, "compute_proof_token", lambda *args: ("", "digest"))
+    with pytest.raises(fsm_enforcer.ContractViolationError, match="proof_token"):
+        enforcer.advance_stage(
+            "ENV_PRECHECK", "QA_ORCHESTRATOR", {"python_version": "3.12", "git_branch": "main"}
+        )
+    assert state_file.read_bytes() == before

@@ -515,6 +515,38 @@ class FsmEnforcer:
             "next_required_stage": next_stage,
         }
 
+    def _record_sop_stage(
+        self, stage_upper: str, actor: str, evidence: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Record an authorized SOP transition and verify the proof before saving."""
+        now_iso = datetime.now(timezone.utc).isoformat()
+        proof_token, ev_hash = compute_proof_token(self.state["session_id"], stage_upper, actor, evidence, now_iso)
+        prev_history_len = len(self.state["stage_history"])
+        self.state["completed_stages"][stage_upper] = {
+            "actor": actor,
+            "evidence": evidence,
+            "evidence_hash": ev_hash,
+            "proof_token": proof_token,
+            "signed_at": now_iso,
+            "timestamp": now_iso,
+        }
+        self.state["current_stage"] = stage_upper
+        self.state["stage_history"].append(
+            {"stage": stage_upper, "actor": actor, "signed_at": now_iso, "timestamp": now_iso}
+        )
+        if stage_upper == self.state.get("final_stage"):
+            self.state["status"] = FsmSessionStatus.COMPLETED.value
+        sop_result = {
+            "status": "PASS",
+            "stage": stage_upper,
+            "proof_token": proof_token,
+            "sop_id": self.state.get("sop_id"),
+            "workflow_status": self.state["status"]
+        }
+        verify_fsm_stage_postcondition(sop_result, prev_history_len, len(self.state["stage_history"]))
+        self._save_state()
+        return sop_result
+
     def advance_stage(
         self,
         stage: str,
@@ -565,33 +597,7 @@ class FsmEnforcer:
                         "status": "REJECTED",
                         "error": f"SOP stage '{stage_upper}' evidence missing required field: '{rf}'."
                     }
-            now_iso = datetime.now(timezone.utc).isoformat()
-            proof_token, ev_hash = compute_proof_token(self.state["session_id"], stage_upper, actor, evidence, now_iso)
-            prev_history_len = len(self.state["stage_history"])
-            self.state["completed_stages"][stage_upper] = {
-                "actor": actor,
-                "evidence": evidence,
-                "evidence_hash": ev_hash,
-                "proof_token": proof_token,
-                "signed_at": now_iso,
-                "timestamp": now_iso,
-            }
-            self.state["current_stage"] = stage_upper
-            self.state["stage_history"].append(
-                {"stage": stage_upper, "actor": actor, "signed_at": now_iso, "timestamp": now_iso}
-            )
-            if stage_upper == self.state.get("final_stage"):
-                self.state["status"] = FsmSessionStatus.COMPLETED.value
-            sop_result = {
-                "status": "PASS",
-                "stage": stage_upper,
-                "proof_token": proof_token,
-                "sop_id": self.state.get("sop_id"),
-                "workflow_status": self.state["status"]
-            }
-            verify_fsm_stage_postcondition(sop_result, prev_history_len, len(self.state["stage_history"]))
-            self._save_state()
-            return sop_result
+            return self._record_sop_stage(stage_upper, actor, evidence)
 
         if stage_upper not in STAGES_ORDER:
             return {

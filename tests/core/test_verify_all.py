@@ -641,3 +641,13 @@ def test_emit_nonfast_dod_artifacts_skips_project_state_for_impact_and_worktree(
     updated = json.loads(ps_path.read_text(encoding="utf-8"))
     assert updated["project"] == "PrimaryHub"
     assert any("42 passed tests" in t["title"] for t in updated["tasks"])
+
+
+@pytest.mark.parametrize("counts, expected", [
+    ((11, 0, 0), "11 PASS"),
+    ((10, 1, 0), "10 PASS, 1 HEURISTIC"),
+    ((10, 0, 1), "10 PASS, 1 SKIPPED"),
+    ((0, 3, 8), "0 PASS, 3 HEURISTIC, 8 SKIPPED"),
+])
+def test_gate_breakdown(counts, expected):
+    assert verify_all._format_gate_breakdown(*counts) == expected
