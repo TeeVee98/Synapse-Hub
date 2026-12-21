@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.13.0] - 2026-12-21
+
+### Added
+- Set an optional per-skill token ceiling with `--skill-token-cap`. Routing reports show the estimated size of each skill and why it was selected or omitted.
+- Compare CLI and MCP startup across Hub versions with `scripts/benchmark_hub_startup.py`. The benchmark records individual samples, median and P90 latency.
+- Check local and npx configuration transitions for Codex, Claude Code, Cursor, Windsurf and Antigravity.
+
+### Changed
+- Separate workspace detection, candidate selection, budget enforcement and reporting while preserving default routing behavior.
+
 ## [5.12.0] - 2026-12-21
 
 ### Added
