@@ -31,8 +31,8 @@ class TestPackageRelease(unittest.TestCase):
         files = package_release.collect_package_files(REPO_ROOT)
         rel_paths = [rel for _, rel in files]
 
-        self.assertIn(".github/workflows/publish_npm.yml", rel_paths, "Mandatory publish_npm.yml must be included")
-        self.assertIn(".github/workflows/nightly-mutation.yml", rel_paths, "Nightly mutation workflow must be included")
+        self.assertIn(".github/workflows/release.yml", rel_paths, "Mandatory release.yml must be included")
+        self.assertIn(".github/workflows/nightly_evolution.yml", rel_paths, "Nightly mutation workflow must be included")
         self.assertIn("package.json", rel_paths)
         self.assertIn("LICENSE", rel_paths)
 
@@ -53,7 +53,7 @@ class TestPackageRelease(unittest.TestCase):
                 zf.writestr("tools/hub/hub_publisher.py", "# Test")
                 zf.writestr("tools/security/security_scanner.py", "# Test")
                 zf.writestr("tools/report/generate_sbom.py", "# Test")
-                zf.writestr(".github/workflows/publish_npm.yml", "name: Test")
+                zf.writestr(".github/workflows/release.yml", "name: Test")
                 zf.writestr(".github/workflows/security_audit.yml", "name: Test")
 
             valid, missing = package_release.verify_archive_integrity(zip_path)
@@ -67,7 +67,7 @@ class TestPackageRelease(unittest.TestCase):
 
             valid_bad, missing_bad = package_release.verify_archive_integrity(bad_zip_path)
             self.assertFalse(valid_bad)
-            self.assertIn(".github/workflows/publish_npm.yml", missing_bad)
+            self.assertIn(".github/workflows/release.yml", missing_bad)
 
     def test_pyproject_harmonized_metadata(self):
         """Verifies pyproject.toml package name is harmonized to synapse-hub with backward-compatible CLI aliases."""

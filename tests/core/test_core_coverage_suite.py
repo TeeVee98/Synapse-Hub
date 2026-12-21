@@ -1233,7 +1233,7 @@ def test_package_release_archives_and_verification(
         "tools/hub/hub_publisher.py",
         "tools/security/security_scanner.py",
         "tools/report/generate_sbom.py",
-        ".github/workflows/publish_npm.yml",
+        ".github/workflows/release.yml",
         ".github/workflows/security_audit.yml",
     ):
         p = tmp_path / rel

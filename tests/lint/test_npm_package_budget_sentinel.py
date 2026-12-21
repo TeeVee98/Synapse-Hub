@@ -363,7 +363,7 @@ class TestNpmPackageBudgetSentinel:
             zf.writestr("tools/hub/hub_publisher.py", "# H")
             zf.writestr("tools/security/security_scanner.py", "# S")
             zf.writestr("tools/report/generate_sbom.py", "# B")
-            zf.writestr(".github/workflows/publish_npm.yml", "name: pub")
+            zf.writestr(".github/workflows/release.yml", "name: pub")
             zf.writestr(".github/workflows/security_audit.yml", "name: sec")
             zf.writestr("examples/playwright-crm-suite/playwright-report/index.html", "<html/>")
         valid, errors = verify_archive_integrity(str(bad_zip))

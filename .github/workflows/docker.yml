@@ -33,6 +33,7 @@ jobs:
     name: Verify Quality Gates & Unit Tests
     if: inputs.verified_by_release != true
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,7 +62,6 @@ jobs:
           python tools/core/verify_all.py --mode hub --fast
 
       - name: Run Automated Test Suites
-        if: inputs.verified_by_release != true
         env:
           SYNAPSE_API_OFFLINE: "1"
         run: |
@@ -76,8 +76,9 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: always() && (needs.verify.result == 'success' || (needs.verify.result == 'skipped' && inputs.verified_by_release == true))
+    if: "!cancelled() && (needs.verify.result == 'success' || (needs.verify.result == 'skipped' && inputs.verified_by_release == true))"
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,6 +181,7 @@ jobs:
     needs: build-and-push
     if: "!cancelled() && needs.build-and-push.result == 'success' && startsWith(github.ref, 'refs/tags/v')"
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
@@ -195,6 +197,7 @@ jobs:
     needs: [build-and-push, attest-release]
     if: "!cancelled() && needs.attest-release.result == 'success' && github.repository == 'TeeVee98/Synapse-Hub'"
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: read

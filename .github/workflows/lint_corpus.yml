@@ -79,4 +79,5 @@ jobs:
         with:
           name: lint-corpus-${{ github.run_id }}-${{ github.run_attempt }}
           path: reports/*.json
+          retention-days: 14
           if-no-files-found: error

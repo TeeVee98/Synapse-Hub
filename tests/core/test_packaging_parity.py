@@ -94,21 +94,21 @@ def test_workflow_actions_pinned_to_full_commit_shas():
 
 def test_no_indiscriminate_continue_on_error_in_workflows():
     """Verifies that no publish job or step uses indiscriminate continue-on-error: true."""
-    publish_wf = os.path.join(WORKFLOW_DIR, "publish_npm.yml")
+    publish_wf = os.path.join(WORKFLOW_DIR, "release.yml")
     assert os.path.exists(publish_wf), f"Workflow file not found: {publish_wf}"
 
     with open(publish_wf, "r", encoding="utf-8") as f:
         content = f.read()
 
-    # Assert no continue-on-error exists in publish_npm.yml
+    # Assert no continue-on-error exists in release.yml
     assert "continue-on-error: true" not in content, (
-        "publish_npm.yml must not contain indiscriminate continue-on-error: true"
+        "release.yml must not contain indiscriminate continue-on-error: true"
     )
 
     # Verify duplicate version regex catches exact expected patterns
     expected_regex = r"EPUBLISHCONFLICT|previously published|already exists|409 Conflict"
     assert "EPUBLISHCONFLICT|previously published|already exists|409 Conflict" in content, (
-        f"Missing exact duplicate conflict pattern '{expected_regex}' in publish_npm.yml"
+        f"Missing exact duplicate conflict pattern '{expected_regex}' in release.yml"
     )
 
     # Verify all workflows have no continue-on-error: true

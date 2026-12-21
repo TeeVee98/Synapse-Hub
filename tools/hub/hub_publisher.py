@@ -419,13 +419,13 @@ def check_npm_registry_live_version(package_name: Optional[str] = None) -> Optio
 
 @dataclass(frozen=True)
 class ReleaseMonitorTargetDTO:
-    """Typed target descriptor for monitoring unified release.yml with publish_npm.yml fallback."""
+    """Typed target descriptor for monitoring release.yml with an optional legacy fallback."""
 
     owner: str
     repo: str
     version: str
     primary_workflow: str = "release.yml"
-    fallback_workflow: str = "publish_npm.yml"
+    fallback_workflow: str = ""
     wait_timeout_seconds: int = 720
 
 
@@ -434,10 +434,12 @@ def resolve_release_workflow_run(
     tag_name: str,
     target: ReleaseMonitorTargetDTO,
 ) -> Optional[Dict[str, str]]:
-    """Selects the active release workflow run for tag_name, preferring release.yml over publish_npm.yml."""
+    """Select the tag push, ignoring manual verification and recovery on the same ref."""
     for wf_name in (target.primary_workflow, target.fallback_workflow):
+        if not wf_name:
+            continue
         for run in runs_by_workflow.get(wf_name, ()):
-            if run.get("head_branch") == tag_name:
+            if run.get("head_branch") == tag_name and run.get("event", "push") == "push":
                 return dict(run)
     return None
 
@@ -450,7 +452,7 @@ def _fetch_workflow_runs(
 ) -> List[Dict[str, str]]:
     """Queries recent GitHub Actions runs for a single workflow filename."""
     try:
-        runs_url = f"https://api.github.com/repos/{owner}/{repo}/actions/workflows/{wf_name}/runs?per_page=3"
+        runs_url = f"https://api.github.com/repos/{owner}/{repo}/actions/workflows/{wf_name}/runs?event=push&per_page=10"
         req_runs = urllib.request.Request(
             runs_url,
             headers={"Authorization": f"token {token}", "User-Agent": "Synapse-Hub-Publisher"},
@@ -463,6 +465,7 @@ def _fetch_workflow_runs(
                 "status": str(r.get("status", "")),
                 "conclusion": str(r.get("conclusion") or ""),
                 "workflow": wf_name,
+                "event": str(r.get("event", "")),
             }
             for r in runs_data.get("workflow_runs", [])
             if isinstance(r, dict)
@@ -477,10 +480,11 @@ def _poll_release_workflow_status(
     tag_name: str,
     token: str,
 ) -> Optional[str]:
-    """Polls release.yml (with publish_npm.yml fallback) and returns terminal conclusion if completed."""
+    """Polls the release tag push and returns terminal conclusion if completed."""
     runs_by_workflow: Dict[str, Sequence[Dict[str, str]]] = {
         wf_name: _fetch_workflow_runs(monitor_target.owner, monitor_target.repo, wf_name, token)
         for wf_name in (monitor_target.primary_workflow, monitor_target.fallback_workflow)
+        if wf_name
     }
     active_run = resolve_release_workflow_run(runs_by_workflow, tag_name, monitor_target)
     if active_run is None:
@@ -499,7 +503,7 @@ def _poll_release_workflow_status(
 
 
 def step_4_and_5_monitor_packages_and_npm(owner: str, repo: str, version: str, token: Optional[str], wait_timeout: int = 720, dry_run: bool = False) -> bool:
-    """Monitors GitHub Actions CI workflow (release.yml with publish_npm.yml fallback) for package publication."""
+    """Monitors GitHub Actions CI workflow for release tag pushes for package publication."""
     pkg_name = get_current_package_name()
     monitor_target = ReleaseMonitorTargetDTO(
         owner=owner,
@@ -514,7 +518,7 @@ def step_4_and_5_monitor_packages_and_npm(owner: str, repo: str, version: str, t
     print(f"  Target: {pkg_name}@{version} on https://registry.npmjs.org")
 
     if dry_run:
-        print(f"  [DRY-RUN] Would poll GitHub Actions {monitor_target.primary_workflow} (fallback {monitor_target.fallback_workflow}) and verify NPM Registry.")
+        print(f"  [DRY-RUN] Would poll GitHub Actions {monitor_target.primary_workflow} for tag pushes and verify NPM Registry.")
         return True
 
     print(f"\n{BOLD}📡 Listening to GitHub Actions CI/CD pipeline ({owner}/{repo})...{RESET}")

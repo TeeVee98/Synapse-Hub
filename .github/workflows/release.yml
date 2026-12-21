@@ -8,22 +8,195 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Full release, single-channel recovery, or prepare a release PR'
+        type: choice
+        options: [release, npm, pypi, vscode, release-pr]
+        default: release
+        required: true
+      publish:
+        description: 'Publish after verification (release-pr always prepares a PR only)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   verify-release:
+    if: github.event_name == 'push' || inputs.mode == 'release'
     name: Verify Release Once (11 Gates + Sharded Fast/Slow + >=80% Coverage)
     uses: ./.github/workflows/_reusable_verify_suite.yml
     with:
       python_version: "3.12"
-      expected_tag: ${{ github.ref_name }}
+      expected_tag: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
+  # Manual checks never inherit publisher permissions.
+  verify-npm:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'npm'
+    name: Verify Quality Gates & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      PYTHONUNBUFFERED: "1"
+      SYNAPSE_API_OFFLINE: "1"
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+      SYNAPSE_GATE7_TIMEOUT: "900"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.10 (Lowest Supported Version)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Set up Node.js 22 (match reusable verify suite)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
+        run: |
+          pip install --require-hashes -r requirements.lock
+
+      - name: Verify Root NPM Zero-Dependency Policy & Native Node Unit Tests
+        run: |
+          python3 -c "import json, pathlib; pkg=json.loads(pathlib.Path('package.json').read_text(encoding='utf-8')); assert not pkg.get('dependencies') and not pkg.get('devDependencies'), 'Root package.json must remain zero-dependency or add package-lock.json'"
+          node --test tests/test_native_linter_units.mjs
+
+      - name: Verify Tag matches Universal Version Synchronization
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VER="${GITHUB_REF#refs/tags/v}"
+          python3 tools/hub/check_version_sync.py --expected-version "$TAG_VER"
+
+      - name: Verify Universal Version Synchronization
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: |
+          python3 tools/hub/check_version_sync.py
+
+      - name: Run 11 Quality Gates DoD Verification (Static Fast Gates — Single-Pass Suite Below)
+        run: |
+          python tools/core/verify_all.py --mode hub --fast
+
+      - name: Run Automated Test Suites & Code Coverage (Single Pass)
+        run: |
+          python -m pytest tests --ignore=tests/aut_api -q -n auto --dist loadfile --cov=tools
+
+  verify-and-build-sdist-wheel:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'pypi'
+    name: Verify 11 Quality Gates & Build PEP 621 Distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: "1"
+      SYNAPSE_API_OFFLINE: "1"
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Install build & verification dependencies (Hermetic Lockfile with SHA-256 Verification)
+        run: |
+          pip install --require-hashes -r requirements.lock
+
+      - name: Verify Author Attribution & Provenance Guard
+        run: python tools/core/author_integrity.py
+
+      - name: Verify Tag Version Synchronization
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VER="${GITHUB_REF#refs/tags/v}"
+          python tools/hub/check_version_sync.py --expected-version "$TAG_VER"
+
+      - name: Run Full 11 Quality Gates DoD Verification (Fast Static Gates)
+        run: python tools/core/verify_all.py --mode hub --fast
+
+      - name: Run Automated Test Suite with pytest-xdist
+        run: python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q
+
+      - name: Build PEP 621 sdist and wheel
+        run: |
+          python -m build --no-isolation --sdist --wheel --outdir dist/
+          python -m twine check --strict dist/*
+
+      - name: Upload Python distribution artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-package-distributions
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  verify-vscode:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'vscode'
+    name: Verify extension version and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Verify Universal Version Synchronization
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
+            python3 tools/hub/check_version_sync.py --expected-version "$TAG_VER"
+          else
+            python3 tools/hub/check_version_sync.py
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+
+      - name: Install the locked Marketplace publisher
+        run: npm ci --prefix .github/release-tools/vsce --ignore-scripts --no-audit --no-fund
+
+      - name: Build the extension for validation
+        working-directory: editors/vscode
+        run: |
+          "$GITHUB_WORKSPACE"/.github/release-tools/vsce/node_modules/.bin/vsce package --allow-missing-repository --no-dependencies --out "$RUNNER_TEMP/synapse.vsix"
+
+      - name: Upload verified VSIX for publication
+        if: inputs.publish == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-vsix
+          path: ${{ runner.temp }}/synapse.vsix
+          if-no-files-found: error
+          retention-days: 7
+
+  # One verification path is skipped by design. Require success on the selected one.
   publish-github-packages:
     name: Publish to GitHub Packages
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [verify-release]
+    needs: [verify-release, verify-npm]
+    if: >-
+      ${{ !cancelled() && (
+        (needs.verify-release.result == 'success' && startsWith(github.ref, 'refs/tags/v') &&
+          (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'npm' &&
+          inputs.publish == true && needs.verify-npm.result == 'success')
+      ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -63,8 +236,14 @@ jobs:
 
   publish-npm:
     name: Publish to NPM Registry (OIDC Provenance)
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [verify-release]
+    needs: [verify-release, verify-npm]
+    if: >-
+      ${{ !cancelled() && (
+        (needs.verify-release.result == 'success' && startsWith(github.ref, 'refs/tags/v') &&
+          (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'npm' &&
+          inputs.publish == true && needs.verify-npm.result == 'success')
+      ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -95,18 +274,26 @@ jobs:
       - name: Pack, Smoke-Test, and Record Tested Tarball Digest
         id: pack-tarball
         run: |
-          mkdir -p /tmp/npm_dist /tmp/npm_smoke_client
+          python3 tools/lint/npm_package_budget_sentinel.py --check --profile p2 --json
+
+          mkdir -p /tmp/npm_dist /tmp/npm_smoke_client /tmp/npm_smoke_scaffold
           TARBALL_NAME=$(npm pack --pack-destination /tmp/npm_dist | tail -n 1)
           TARBALL_PATH="/tmp/npm_dist/${TARBALL_NAME}"
           TARBALL_SHA256=$(sha256sum "$TARBALL_PATH" | awk '{print $1}')
           echo "tarball_path=$TARBALL_PATH" >> "$GITHUB_OUTPUT"
           echo "tarball_sha256=$TARBALL_SHA256" >> "$GITHUB_OUTPUT"
+          echo "Packed tarball: $TARBALL_PATH (sha256: $TARBALL_SHA256)"
 
           npm install --prefix /tmp/npm_smoke_client --offline --no-audit --no-fund "$TARBALL_PATH"
+          /tmp/npm_smoke_client/node_modules/.bin/agent-qa doctor --engine native-js
           /tmp/npm_smoke_client/node_modules/.bin/agent-qa setup /tmp/npm_smoke_client --ide codex --no-git-hook
           for wf in solo review super-plan; do
             test -f "/tmp/npm_smoke_client/.agents/skills/${wf}/SKILL.md"
           done
+          /tmp/npm_smoke_client/node_modules/.bin/agent-qa new SmokeApp --template playwright --dir /tmp/npm_smoke_scaffold
+          test -f "/tmp/npm_smoke_scaffold/SmokeApp/synapse.config.json"
+          test ! -d "/tmp/npm_smoke_scaffold/SmokeApp/node_modules"
+          test ! -d "/tmp/npm_smoke_scaffold/SmokeApp/playwright-report"
 
       - name: Publish the tested tarball via npm trusted publishing
         env:
@@ -119,8 +306,14 @@ jobs:
 
   publish-pypi:
     name: Publish synapse-hub to PyPI via PEP 740 OIDC
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [verify-release]
+    needs: [verify-release, verify-and-build-sdist-wheel]
+    if: >-
+      ${{ !cancelled() && (
+        (needs.verify-release.result == 'success' && startsWith(github.ref, 'refs/tags/v') &&
+          (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'pypi' &&
+          inputs.publish == true && needs.verify-and-build-sdist-wheel.result == 'success')
+      ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -131,9 +324,11 @@ jobs:
       id-token: write
     steps:
       - name: Checkout repository
+        if: inputs.mode != 'pypi'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python 3.12
+        if: inputs.mode != 'pypi'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -141,13 +336,22 @@ jobs:
           cache-dependency-path: "requirements.lock"
 
       - name: Install Build Dependencies (Hermetic Lockfile)
+        if: inputs.mode != 'pypi'
         run: |
           pip install --require-hashes -r requirements.lock
 
       - name: Build & Validate PEP 621 sdist and wheel
+        if: inputs.mode != 'pypi'
         run: |
           python -m build --no-isolation --sdist --wheel --outdir dist/
           python -m twine check --strict dist/*
+
+      - name: Download built sdist and wheel artifacts
+        if: inputs.mode == 'pypi'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-package-distributions
+          path: dist/
 
       - name: Publish distribution to PyPI via Trusted Publisher
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
@@ -158,8 +362,14 @@ jobs:
 
   publish-vscode:
     name: Publish to VS Code Marketplace (OIDC)
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [verify-release]
+    needs: [verify-release, verify-vscode]
+    if: >-
+      ${{ !cancelled() && (
+        (needs.verify-release.result == 'success' && startsWith(github.ref, 'refs/tags/v') &&
+          (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'vscode' &&
+          inputs.publish == true && needs.verify-vscode.result == 'success')
+      ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -177,12 +387,26 @@ jobs:
       - name: Install the locked Marketplace publisher
         run: npm ci --prefix .github/release-tools/vsce --ignore-scripts --no-audit --no-fund
 
+      - name: Download the verified recovery package
+        if: inputs.mode == 'vscode'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-vsix
+          path: ${{ runner.temp }}
+
       - name: Publish to Visual Studio Marketplace (OIDC)
         working-directory: editors/vscode
+        env:
+          MODE: ${{ inputs.mode }}
         run: |
-          "$GITHUB_WORKSPACE"/.github/release-tools/vsce/node_modules/.bin/vsce publish --oidc --allow-missing-repository --no-dependencies
+          args=(--allow-missing-repository --no-dependencies)
+          if [[ "$MODE" == vscode ]]; then
+            args=(--packagePath "$RUNNER_TEMP/synapse.vsix")
+          fi
+          "$GITHUB_WORKSPACE"/.github/release-tools/vsce/node_modules/.bin/vsce publish --oidc "${args[@]}"
 
   publish-docker:
+    if: github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true)
     name: Build & Push Docker Image (GHCR)
     needs: [verify-release]
     uses: ./.github/workflows/docker.yml
@@ -195,8 +419,9 @@ jobs:
       verified_by_release: true
 
   # Compile cross-platform binary artifacts in parallel with verify-release to overlap macOS runner queue time.
-  # Zero artifacts are published here; create-release and all publish-* jobs remain strictly gated on verify-release.
+  # Public tag releases still require the full verification suite.
   build-binaries:
+    if: github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true)
     name: Build Standalone Cross-Platform Binaries
     uses: ./.github/workflows/build_binaries.yml
     permissions:
@@ -207,7 +432,7 @@ jobs:
   create-release:
     name: Create GitHub Release (SBOM + Archives + Binaries)
     needs: [verify-release, build-binaries, publish-docker]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish == true)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -310,7 +535,7 @@ jobs:
   publish-homebrew:
     name: Publish Homebrew Tap Formula (teevee98/homebrew-tap)
     needs: [verify-release, create-release]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish == true)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -362,3 +587,20 @@ jobs:
             git commit -m "chore(homebrew): update synapse-hub to $RELEASE_VERSION"
             git push origin HEAD
           fi
+
+  release-please:
+    name: Prepare Release PR and Changelog
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'release-pr'
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          # Only release.yml publishes GitHub Releases and their attested assets.
+          skip-github-release: true
+          config-file: .release-please-config.json
+          manifest-file: .release-please-manifest.json

@@ -522,7 +522,7 @@ def test_m4_startup_slo_boundary_exact_ceilings_and_invalid_budgets() -> None:
 @pytest.mark.xdist_group("repo_root_verify")
 def test_m4_startup_slo_resilience_workflow_wiring_and_live_json_schema() -> None:
     """M4 Resilience: CI workflow invokes 15-run startup SLO gate and benchmark_npx_latency exposes startup lanes."""
-    wf_path = REPO_ROOT / ".github" / "workflows" / "npm_footprint_benchmark.yml"
+    wf_path = REPO_ROOT / ".github" / "workflows" / "ci_quality_gates.yml"
     wf_text = wf_path.read_text(encoding="utf-8")
     assert "--check-slo" in wf_text
     assert "--local-p50-ms" in wf_text or "--runs" in wf_text

@@ -8,8 +8,15 @@ on:
   schedule:
     # Runs every Monday at 02:00 UTC (09:00 AM VN)
     - cron: '0 2 * * 1'
+    - cron: '0 4 1 * *'
   workflow_dispatch:
     inputs:
+      task:
+        description: 'Select the task to run'
+        type: choice
+        options: [radar, canary]
+        default: radar
+        required: true
       dry_run:
         description: "Run radar scan and AI editorial council without opening or merging a PR"
         required: false
@@ -25,7 +32,7 @@ on:
         default: level_a
 
 concurrency:
-  group: weekly-qa-radar-${{ github.ref }}
+  group: qa-knowledge-${{ inputs.task || (github.event.schedule == '0 4 1 * *' && 'canary' || 'radar') }}-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -38,6 +45,9 @@ jobs:
   # SkillSpector, schema validator, collision guard, and benchmark ratchet.
   # ==========================================================================
   scan-and-verify:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 2 * * 1') ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'radar')
     name: "QA Radar, AI Editorial Council & Quality Gates (Read-Only)"
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -62,12 +72,12 @@ jobs:
         with:
           python-version: '3.12'
           cache: 'pip'
+          cache-dependency-path: requirements.lock
 
       - name: Install verification dependencies
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip
-          pip install -r requirements.lock || pip install pytest pyyaml
+          python -m pip install --require-hashes -r requirements.lock
 
       - name: Run Zero-Token Global QA Radar
         id: radar
@@ -199,6 +209,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Download Verified Radar Bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -217,8 +229,8 @@ jobs:
           BRANCH="chore/qa-knowledge-radar-weekly"
           git checkout -B "$BRANCH"
           git apply --check /tmp/qa_radar_bundle/skills_update.patch
-          git apply /tmp/qa_radar_bundle/skills_update.patch
-          git add skills/ skills-lock.json docs/qa_radar_state.json
+          git apply --index /tmp/qa_radar_bundle/skills_update.patch
+          git diff --cached --exit-code -- . ':!skills/**' ':!skills-lock.json' ':!docs/qa_radar_state.json' > /dev/null
           git commit -m "chore(knowledge): weekly AI editorial QA skill refresh"
           git push -u origin "$BRANCH" --force-with-lease
           if [ "$BATCH_VERDICT" = "AUTO_MERGE_SAFE" ]; then
@@ -233,7 +245,7 @@ jobs:
               --title "chore(knowledge): weekly AI editorial QA digest [review required]" \
               --body-file /tmp/qa_radar_bundle/pr_body.md \
               --base main \
-              --head "$BRANCH" || echo "Draft PR already exists and updated in place"
+              --head "$BRANCH" || gh pr edit "$BRANCH" --body-file /tmp/qa_radar_bundle/pr_body.md
           fi
 
       - name: Send Telegram Editorial Digest Notification
@@ -251,3 +263,87 @@ jobs:
           else
             echo "Telegram secrets not configured; skipping notification."
           fi
+
+  skill-canary-audit:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 4 1 * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'canary')
+    name: "Monthly Skill Freshness TTL & Canary Verification"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (read-only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Latest Verification Tooling (Canary)
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install --upgrade pytest pyyaml
+
+      - name: Run Freshness TTL, Skill Schema & Anti-Poisoning Canary
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/canary"
+          python tools/lint/validate_skills_schema.py \
+            --skills-dir skills \
+            --check-freshness \
+            --json > "$RUNNER_TEMP/canary/freshness_report.json"
+          python tools/hub/qa_radar.py \
+            --check-stale \
+            --skills-dir skills \
+            --out "$RUNNER_TEMP/canary/stale_skills.json" \
+            --json > /dev/null
+          python tools/hub/skillspector.py \
+            --scan-skills \
+            --format json > "$RUNNER_TEMP/canary/skillspector_report.json"
+
+      - name: Verify Continuous Knowledge Freshness & Runnable Canary Suites
+        run: |
+          set -euo pipefail
+          python -m pytest \
+            tests/lint/test_skill_freshness_schema.py \
+            tests/core/test_qa_radar.py \
+            tests/core/test_knowledge_synthesizer.py \
+            tests/core/test_knowledge_editorial_council.py \
+            tests/mcp/test_mcp_knowledge_resources.py \
+            tests/core/test_knowledge_promoter.py \
+            -q
+
+      - name: Summarize Canary Drift Report
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/canary"
+          python - <<'PY' > "$RUNNER_TEMP/canary/CANARY_SUMMARY.md"
+          import json, os
+          cdir = os.path.join(os.environ["RUNNER_TEMP"], "canary")
+          fresh_path = os.path.join(cdir, "freshness_report.json")
+          print("# Monthly Skill Freshness & Canary Summary\n")
+          if os.path.isfile(fresh_path):
+              data = json.load(open(fresh_path, encoding="utf-8"))
+              f = data.get("freshness", {})
+              print(f"- **Checked skills:** {f.get('checked_skills', 0)}")
+              print(f"- **Fresh:** {f.get('fresh_count', 0)}")
+              print(f"- **Stale (> TTL):** {f.get('stale_count', 0)}")
+              print(f"- **Untracked:** {f.get('untracked_count', 0)}")
+              print(f"- **Invalid metadata:** {f.get('invalid_count', 0)}")
+          PY
+          cat "$RUNNER_TEMP/canary/CANARY_SUMMARY.md"
+
+      - name: Upload Monthly Canary Artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monthly-skill-canary-report
+          path: ${{ runner.temp }}/canary
+          retention-days: 14

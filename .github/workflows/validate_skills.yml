@@ -73,15 +73,10 @@ jobs:
           bandit -r tools/ -ll -q
           pip-audit -r requirements.lock
 
-      - name: Verify 11 DoD Quality Gates
+      - name: Verify 11 DoD Quality Gates (including Gate 4 documentation lint)
         shell: bash
         run: |
           python tools/core/verify_all.py --mode hub --fast
-
-      - name: Verify Documentation & Tool References Integrity
-        shell: bash
-        run: |
-          python tools/lint/lint_ai_docs.py
 
       - name: Verify AI Agent Rules & IDE Bridges Synchronization
         shell: bash
@@ -93,7 +88,7 @@ jobs:
         run: |
           TARBALL_OUTPUT=$(npm pack --dry-run 2>&1)
           echo "$TARBALL_OUTPUT"
-          if echo "$TARBALL_OUTPUT" | grep -qi "\.agents/teamwork"; then
+          if grep -qi "\.agents/teamwork" <<< "$TARBALL_OUTPUT"; then
             echo "[ERROR] Prohibited '.agents/teamwork/' files found in npm tarball!"
             exit 1
           fi
@@ -190,6 +185,7 @@ jobs:
           python -m pip install --require-hashes -r requirements.lock
 
       - name: Run Cross-Platform CLI Tools Smoke Test Matrix
+        if: matrix.shard_index == 1
         run: |
           python tests/core/test_cli_smoke.py
 
@@ -207,7 +203,7 @@ jobs:
           python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadgroup -q --cov=tools --cov-config=/tmp/cov_shard.ini --cov-report=
           python -m pytest tests --ignore=tests/aut_api -m "slow" -n auto --dist loadgroup -q --cov=tools --cov-append --cov-report=term
 
-      - name: Run Full Test Suite (Main/Develop/Dispatch or full-matrix PR, Sharded on Windows)
+      - name: Run Full Test Suite (platform shards)
         if: matrix.primary == false && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix'))
         shell: bash
         env:
@@ -256,8 +252,12 @@ jobs:
 
       - name: Run Fast Cross-Platform Portability & Packaging Suite (PR Secondary Runners)
         if: matrix.primary == false && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-matrix')
-        run: |
-          python -m pytest -n auto --dist loadgroup -q tests/gates/test_gate_02_portability.py tests/design/test_workflow_release_acceptance.py tests/core/test_release_engineering_and_packaging.py tests/core/test_packaging_parity.py tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py tests/contrib/test_tools.py
+        run: >-
+          python -m pytest -n auto --dist loadgroup -q
+          --shard-index ${{ matrix.shard_index }} --shard-total ${{ matrix.shard_total }}
+          tests/gates/test_gate_02_portability.py tests/design/test_workflow_release_acceptance.py
+          tests/core/test_release_engineering_and_packaging.py tests/core/test_packaging_parity.py
+          tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py tests/contrib/test_tools.py
 
   validate-skills:
     if: ${{ always() }}

@@ -3,13 +3,26 @@
 
 name: Enterprise Automated Quality Gates & Multi-Tier Test CI/CD
 
+run-name: >-
+  ${{ ((github.event_name == 'pull_request' && github.base_ref != 'main') ||
+       (inputs.benchmark_only && !inputs.release_candidate)) && 'NPM benchmark only' || '' }}
+
 on:
   push:
     branches: [ main, develop ]
+  # The package benchmark covers PRs to any branch. Quality suites target main.
   pull_request:
-    branches: [ main ]
   workflow_dispatch:
     inputs:
+      benchmark_only:
+        description: "Run only the npm footprint and startup benchmark (release_candidate takes precedence)"
+        type: boolean
+        default: false
+      runs:
+        description: "Number of cold/warm install & CLI startup benchmark iterations"
+        required: false
+        default: "15"
+        type: string
       release_candidate:
         description: "Run explicit live release-candidate evidence lane"
         required: false
@@ -22,13 +35,11 @@ on:
         default: "staging"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.benchmark_only && !inputs.release_candidate && 'benchmark' || 'quality' }}
+  cancel-in-progress: ${{ !inputs.benchmark_only || inputs.release_candidate }}
 
 permissions:
   contents: read
-  checks: write
-  pull-requests: write
 
 jobs:
   scope:
@@ -36,7 +47,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      quality: >-
+        ${{ (github.event_name != 'pull_request' || github.base_ref == 'main') &&
+            (!inputs.benchmark_only || inputs.release_candidate) && 'true' || 'false' }}
       docs_only: ${{ steps.change-scope.outputs.docs_only }}
+      benchmark: ${{ steps.package-scope.outputs.benchmark }}
     steps:
       - name: Checkout Source Code
         if: github.event_name == 'pull_request'
@@ -68,10 +83,29 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check package paths against the PR merge base
+        id: package-scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet --no-renames "$BASE_SHA...$HEAD_SHA" -- \
+              package.json .npmignore bin/ tools/ skills/ templates/ examples/ \
+              scripts/benchmark_npx_latency.py .github/workflows/ci_quality_gates.yml; then
+            echo 'benchmark=false' >> "$GITHUB_OUTPUT"
+          else
+            rc=$?
+            if [ "$rc" -ne 1 ]; then exit "$rc"; fi
+            echo 'benchmark=true' >> "$GITHUB_OUTPUT"
+          fi
+
   pr-lint:
     name: New test findings
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -91,6 +125,9 @@ jobs:
         run: python3 -I tools/core/cli.py lint ../head/tests --repo ../head --base-dir tests
 
   workflow-release-acceptance:
+    if: >-
+      (github.event_name != 'pull_request' || github.base_ref == 'main') &&
+      (!inputs.benchmark_only || inputs.release_candidate)
     name: Seven-workflow acceptance on ${{ matrix.os }}
     runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.MACOS_ARM_XLARGE == 'true' && 'macos-latest-xlarge' || matrix.os }}
     timeout-minutes: 15
@@ -116,9 +153,9 @@ jobs:
         shell: bash
         run: |
           if command -v uv >/dev/null 2>&1; then
-            uv pip install --system -r requirements.lock
+            uv pip install --system --require-hashes -r requirements.lock
           else
-            python -m pip install -r requirements.lock
+            python -m pip install --require-hashes -r requirements.lock
           fi
       - name: Check maintainability and CLI contracts
         shell: bash
@@ -159,6 +196,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
+          retention-days: 14
+          if-no-files-found: error
           name: workflow-release-evidence-${{ github.sha }}-${{ matrix.os }}
           path: |
             reports/workflow-release-*.xml
@@ -168,12 +207,11 @@ jobs:
   # STAGE 1: Static Defect, Coding Standards & Security Sentinel
   # ==========================================================================
   static-gates:
-    name: "Gate 1-7: Static Defect & Security Sentinel"
+    if: needs.scope.outputs.quality == 'true'
+    name: "11 Quality Gates (impact)"
     needs: [scope]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      docs_only: ${{ needs.scope.outputs.docs_only }}
+    timeout-minutes: 20
 
     steps:
       - name: Checkout Source Code
@@ -203,9 +241,9 @@ jobs:
       - name: Install Dependencies (Hermetic Lockfile)
         run: |
           if command -v uv >/dev/null 2>&1; then
-            uv pip install --system -r requirements.lock
+            uv pip install --system --require-hashes -r requirements.lock
           else
-            pip install -r requirements.lock
+            python -m pip install --require-hashes -r requirements.lock
           fi
 
       - name: Author Attribution & Cryptographic Provenance Sentinel
@@ -217,7 +255,7 @@ jobs:
         shell: bash
         run: docker info --format '{{.OSType}}' | grep -Fx linux
 
-      - name: Enterprise Full 11 Quality Gates & Integrity Sentinel
+      - name: Run 11 Quality Gates with affected tests
         env:
           SYNAPSE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           SYNAPSE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -253,7 +291,24 @@ jobs:
             reports/verify_all_report.json
             reports/infer_linter_report.json
           retention-days: 14
-          if-no-files-found: ignore
+          if-no-files-found: error
+
+      - name: Run P0/P1/P2 Ratchet Verification Suites
+        run: |
+          mkdir -p reports
+          pytest -n auto tests/lint/test_cli_schema_sentinel.py tests/core/test_gate_11_all_15_tiers.py tests/core/test_token_estimator.py tests/core/test_task_memory_manager.py tests/core/test_token_engineering_and_benchmark.py tests/general/test_level4_adaptive.py -v --junitxml=reports/ratchet_junit.xml
+          python tools/lint/cli_schema_sentinel.py --check --fail-unregistered --json > reports/cli_schema_drift.json
+
+      - name: Upload Audit Ratchet Artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audit-ratchet-report
+          path: |
+            reports/ratchet_junit.xml
+            reports/cli_schema_drift.json
+          retention-days: 14
+          if-no-files-found: error
 
   # ==========================================================================
   # STAGE 2: REST API Automation Test Matrix (Sprint 1)
@@ -261,7 +316,7 @@ jobs:
   api-suite:
     name: "API Suite: 112 REST TCs (Book & User AUT)"
     needs: [scope]
-    if: github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true'
+    if: needs.scope.outputs.quality == 'true' && needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -286,7 +341,6 @@ jobs:
 
       - name: Run 112 REST API Tests
         env:
-          AUT_TEST_PASSWORD: ${{ secrets.AUT_TEST_PASSWORD || 'CI_Test_Pass_2026!' }}
           SYNAPSE_API_OFFLINE: "1"
         run: |
           mkdir -p reports
@@ -297,6 +351,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-test-report
+          if-no-files-found: error
           path: reports/api_junit.xml
           retention-days: 14
 
@@ -306,7 +361,7 @@ jobs:
   e2e-crm-suite:
     name: "Offline Playwright contracts (Shard ${{ matrix.shard }})"
     needs: [scope]
-    if: github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true'
+    if: needs.scope.outputs.quality == 'true' && needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
@@ -350,12 +405,15 @@ jobs:
         env:
           HOME: /root
           SYNAPSE_WEB_MODE: offline
-        run: npx playwright test ${{ matrix.test_args }}
+        run: |
+          npx playwright test ${{ matrix.test_args }}
+          test -s reports/junit.xml
 
       - name: Upload Playwright Test Reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          if-no-files-found: error
           name: playwright-e2e-report-${{ strategy.job-index }}
           path: |
             examples/playwright-crm-suite/playwright-report/
@@ -366,9 +424,11 @@ jobs:
   # STAGE 4: Backend Performance & SLA Sentinel (Sprint 4)
   # ==========================================================================
   perf-sla-sentinel:
+    env:
+      SYNAPSE_PERF_FRESH: "1"
     name: "Perf Sentinel: Gate 10 SLA & JTL Analysis"
     needs: [scope]
-    if: github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true'
+    if: needs.scope.outputs.quality == 'true' && needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -380,21 +440,9 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: "pip"
-          cache-dependency-path: "requirements.lock"
 
-      - name: Install Perf Dependencies
-        run: |
-          if command -v uv >/dev/null 2>&1; then
-            uv pip install --system requests
-          else
-            pip install requests
-          fi
-
-      - name: Run Headless Performance Benchmark
-        run: |
-          mkdir -p reports/perf
-          python tools/perf/benchmark_perf_runner.py
+      - name: Measure HTTP latency on the runner loopback interface
+        run: python -m scripts.ci_http_benchmark
 
       - name: Enforce Gate 10 SLA Thresholds
         run: |
@@ -406,6 +454,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: performance-sla-report
+          if-no-files-found: error
           path: reports/perf/
           retention-days: 14
 
@@ -415,7 +464,7 @@ jobs:
   mobile-som-suite:
     name: "Mobile SOM: 18 Appium TCs & Resilience"
     needs: [scope]
-    if: github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true'
+    if: needs.scope.outputs.quality == 'true' && needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -450,56 +499,12 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-som-report
+          if-no-files-found: error
           path: reports/mobile_junit.xml
           retention-days: 14
 
   # ==========================================================================
-  # STAGE 5B: Audit Ratchet Enforcement & Schema/Telemetry Verification
-  # ==========================================================================
-  audit-ratchet-verification:
-    name: "Audit Ratchet: P0/P1/P2 Enforcement & Telemetry"
-    needs: [scope]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout Source Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: "pip"
-          cache-dependency-path: "requirements.lock"
-
-      - name: Install Dependencies (Hermetic Lockfile)
-        run: |
-          if command -v uv >/dev/null 2>&1; then
-            uv pip install --system -r requirements.lock
-          else
-            pip install -r requirements.lock
-          fi
-
-      - name: Run P0/P1/P2 Ratchet Verification Suites
-        run: |
-          mkdir -p reports
-          pytest -n auto tests/lint/test_cli_schema_sentinel.py tests/core/test_gate_11_all_15_tiers.py tests/core/test_token_estimator.py tests/core/test_task_memory_manager.py tests/core/test_token_engineering_and_benchmark.py tests/general/test_level4_adaptive.py -v --junitxml=reports/ratchet_junit.xml
-          python tools/lint/cli_schema_sentinel.py --check --fail-unregistered --json > reports/cli_schema_drift.json
-
-      - name: Upload Audit Ratchet Artifacts
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: audit-ratchet-report
-          path: |
-            reports/ratchet_junit.xml
-            reports/cli_schema_drift.json
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ==========================================================================
-  # STAGE 5C: Explicit Release-Candidate Evidence Lane (Opt-In Dispatch)
+  # STAGE 5B: Explicit Release-Candidate Evidence Lane (Opt-In Dispatch)
   # ==========================================================================
   rc-evidence-lane:
     name: "Release Candidate: Live Staging, Browser Matrix, Mobile & k6"
@@ -659,6 +664,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rc-candidate-manifest
+          if-no-files-found: error
           path: |
             reports/candidate_manifest.json
             reports/rc_api_junit.xml
@@ -677,9 +683,11 @@ jobs:
       actions: read
       checks: read
     name: "Final DoD: Quality Gatekeeper Acceptance"
-    needs: [scope, workflow-release-acceptance, static-gates, api-suite, e2e-crm-suite, perf-sla-sentinel, mobile-som-suite, audit-ratchet-verification, rc-evidence-lane]
+    needs: [scope, pr-lint, workflow-release-acceptance, static-gates, api-suite, e2e-crm-suite, perf-sla-sentinel, mobile-som-suite, rc-evidence-lane]
     runs-on: ubuntu-latest
-    if: always()
+    if: >-
+      always() && (github.event_name != 'pull_request' || github.base_ref == 'main') &&
+      (!inputs.benchmark_only || inputs.release_candidate)
     timeout-minutes: 10
 
     steps:
@@ -714,6 +722,7 @@ jobs:
           PYTHON
 
       - name: Download Test Artifacts
+        if: "!(github.event_name == 'pull_request' && needs.scope.outputs.docs_only == 'true')"
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts/
@@ -731,6 +740,12 @@ jobs:
         if: github.event_name == 'pull_request' && needs.scope.outputs.docs_only == 'true'
         run: python tools/report/ci_summary_generator.py --docs-only --platform-result "${{ needs.workflow-release-acceptance.result }}" --output "$GITHUB_STEP_SUMMARY"
 
+      - name: Reject failed or cancelled prerequisites even if reports exist
+        if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+        run: |
+          echo "::error::One or more required jobs failed or were cancelled."
+          exit 1
+
       - name: Send Telegram CI Failure Alert
         if: >-
           always() &&
@@ -744,3 +759,48 @@ jobs:
         run: |
           FAILED_JOBS=$(python -c 'import json, os; d = json.loads(os.environ.get("NEEDS_RESULTS_JSON", "{}")); print(",".join(sorted(k for k, v in d.items() if isinstance(v, dict) and v.get("result") == "failure")))')
           python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Quality Gates CI" --failed-jobs "$FAILED_JOBS"
+
+  npm-footprint-and-latency:
+    needs: scope
+    if: >-
+      needs.scope.outputs.benchmark == 'true' ||
+      (github.event_name == 'workflow_dispatch' && inputs.benchmark_only && !inputs.release_candidate)
+    name: Enforce P2 Size Budget (<=3.5MB/<=12MB/<=800 files) & CLI Startup p50/p90 SLO
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.10"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.x"
+
+      - name: Enforce P2 Package Size & Cleanliness Budget Gate
+        run: |
+          python3 tools/lint/npm_package_budget_sentinel.py --check --profile p2 --json
+
+      - name: Run Cold/Warm Install & CLI Startup p50/p90 SLO Benchmark
+        env:
+          RUNS: ${{ inputs.runs || '15' }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Expected a positive iteration count"; exit 1; }
+          python3 scripts/benchmark_npx_latency.py \
+            --runs "$RUNS" \
+            --cold-p50-slo 2.5 \
+            --cold-p90-slo 3.0 \
+            --warm-p50-slo 1.5 \
+            --local-p50-ms 100.0 \
+            --local-p90-ms 150.0 \
+            --python-p50-ms 350.0 \
+            --warm-npx-p50-ms 450.0 \
+            --warm-npx-p90-ms 600.0 \
+            --check-slo \
+            --markdown | tee -a "$GITHUB_STEP_SUMMARY"

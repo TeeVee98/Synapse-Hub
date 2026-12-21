@@ -7,14 +7,27 @@ on:
   schedule:
     # Runs automatically every midnight UTC (07:00 AM VN)
     - cron: '0 0 * * *'
+    - cron: '0 2 * * *'
   workflow_dispatch:
+    inputs:
+      task:
+        description: 'Select the task to run'
+        type: choice
+        options: [evolution, mutation]
+        default: evolution
+        required: true
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   nightly-evolution:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 0 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'evolution')
+    permissions:
+      contents: write
+      pull-requests: write
     name: "Nightly Evolution Tournament (Algorithm 1 / RSI)"
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -30,11 +43,11 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: requirements.lock
 
       - name: Install Dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.lock || pip install pytest ruff
+          python -m pip install --require-hashes -r requirements.lock
 
       - name: Run Baseline Assessment (The Exam)
         run: python tools/hub/eval_runner.py --tier fast
@@ -61,17 +74,26 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git config --global user.name "synapse-bot[bot]"
-          git config --global user.email "synapse-bot@users.noreply.github.com"
+          set -euo pipefail
+          git config user.name "synapse-bot[bot]"
+          git config user.email "synapse-bot@users.noreply.github.com"
           if [[ -n $(git status -s AGENTS.md reports/DEBT_LEDGER.md) ]]; then
             PR_META=$(python -c 'import json; d=json.load(open("/tmp/debt_pr_payload.json", encoding="utf-8")); open("/tmp/debt_pr_body.md", "w", encoding="utf-8").write(d["pr_body"] + "\n"); print(d["pr_title"])')
             BRANCH="chore/harness-debt-nightly"
             PR_TITLE="${PR_META:-chore(harness): nightly evolution & debt cleanup}"
             git checkout -B "$BRANCH"
-            git add AGENTS.md reports/DEBT_LEDGER.md 2>/dev/null || git add -f reports/DEBT_LEDGER.md
+            git add AGENTS.md
+            if [[ -f reports/DEBT_LEDGER.md ]]; then
+              git add reports/DEBT_LEDGER.md
+            fi
             git commit -m "$PR_TITLE"
             git push -u origin "$BRANCH" --force-with-lease
-            gh pr create --title "$PR_TITLE" --body-file /tmp/debt_pr_body.md --base main --head "$BRANCH" || echo "PR already exists or updated in place"
+            PR_NUMBER=$(gh pr list --base main --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+            if [[ -n "$PR_NUMBER" ]]; then
+              gh pr edit "$PR_NUMBER" --title "$PR_TITLE" --body-file /tmp/debt_pr_body.md
+            else
+              gh pr create --title "$PR_TITLE" --body-file /tmp/debt_pr_body.md --base main --head "$BRANCH"
+            fi
             echo "pr_opened=true" >> "$GITHUB_OUTPUT"
           else
             echo "pr_opened=false" >> "$GITHUB_OUTPUT"
@@ -91,3 +113,40 @@ jobs:
           elif [ "$PR_OPENED" = "true" ]; then
             python tools/hub/telegram_bot.py --ci-notify --ci-status success --notify-policy failures-only --workflow "Nightly Evolution" --has-changes --silent --summary "Đã mở/cập nhật PR dọn nợ kỹ thuật tự động."
           fi
+
+  nightly-mutation:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 2 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'mutation')
+    name: AST Dynamic Mutation Verification (Kill Score >= 80%)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
+        shell: bash
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+
+      - name: Run Dynamic AST Mutation Verification
+        shell: bash
+        run: |
+          python tools/lint/micro_mutator.py tools/security/cvss_calculator.py --test-cmd "python -m pytest tests/security/test_cvss_calculator.py --ignore=tests/aut_api -m 'not slow' --dist loadgroup -q" --min-score 80.0 --baseline reports/mutant_baseline.json
+
+      - name: Upload Mutation Baseline Artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-mutation-baseline
+          path: reports/mutant_baseline.json
+          if-no-files-found: error
+          retention-days: 14

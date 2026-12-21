@@ -11,7 +11,7 @@ Verifies that Gate 7 Hub regression execution:
      `--dist loadfile` when pytest-xdist is installed.
   2. Falls back safely to 900.0s on malformed, non-positive, or non-finite env values
      and reports the active timeout cleanly when subprocess.TimeoutExpired is raised.
-  3. Propagates `--dist loadfile` in impact-tier xdist runs and configures publish_npm.yml
+  3. Propagates `--dist loadfile` in impact-tier xdist runs and configures release.yml
      with >= 30m job timeout, SYNAPSE_GATE7_TIMEOUT, and `--dist loadfile`.
   4. Keeps hub_publisher.py pre-flight verification timeout >= 900s and passes CLI syntax/lint.
 """
@@ -94,7 +94,7 @@ def test_negative_invalid_timeout_env_falls_back_and_timeout_handled(tmp_path: P
 
 
 # ---------------------------------------------------------------------------
-# 3. BOUNDARY: Impact-tier xdist --dist loadfile & publish_npm.yml workflow contract
+# 3. BOUNDARY: Impact-tier xdist --dist loadfile & release.yml workflow contract
 # ---------------------------------------------------------------------------
 
 
@@ -112,7 +112,7 @@ def test_boundary_impact_tier_loadfile_and_publish_npm_workflow(tmp_path: Path) 
     assert "--dist" in cmd
     assert cmd[cmd.index("--dist") + 1] == "loadfile"
 
-    wf_text = (REPO_ROOT / ".github" / "workflows" / "publish_npm.yml").read_text(encoding="utf-8")
+    wf_text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "SYNAPSE_GATE7_TIMEOUT" in wf_text
     assert "--dist loadfile" in wf_text
     assert "timeout-minutes: 35" in wf_text

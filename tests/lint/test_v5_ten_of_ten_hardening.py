@@ -423,8 +423,8 @@ def test_cli_external_repo_benchmark_and_release_hygiene(tmp_path: Path) -> None
     assert bad_proc.returncode != 0
 
     # Verify PyPI OIDC Trusted Publishing workflow exists and enforces 11 Quality Gates
-    pypi_wf = REPO_ROOT / ".github" / "workflows" / "publish_pypi.yml"
-    assert pypi_wf.is_file(), "Missing .github/workflows/publish_pypi.yml"
+    pypi_wf = REPO_ROOT / ".github" / "workflows" / "release.yml"
+    assert pypi_wf.is_file(), "Missing .github/workflows/release.yml"
     wf_text = pypi_wf.read_text(encoding="utf-8")
     assert "id-token: write" in wf_text
     assert "pypa/gh-action-pypi-publish@" in wf_text

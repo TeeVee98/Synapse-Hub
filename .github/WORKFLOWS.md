@@ -1,0 +1,32 @@
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+# GitHub Actions schedules and manual runs
+
+Use **Actions → Run workflow** on the destination workflow. Update external scripts that dispatch a retired filename. Each example below uses the new input names.
+
+| Previous file | Current file | Manual selection | Automatic trigger |
+| --- | --- | --- | --- |
+| `publish_npm.yml` | [release.yml](workflows/release.yml) | `mode=npm` for npm and GitHub Packages | Full release on a `v*` tag push |
+| `publish_pypi.yml` | [release.yml](workflows/release.yml) | `mode=pypi` | Full release on a `v*` tag push |
+| `publish_vscode.yml` | [release.yml](workflows/release.yml) | `mode=vscode` | Full release on a `v*` tag push |
+| `release_please.yml` | [release.yml](workflows/release.yml) | `mode=release-pr` prepares a changelog PR | Manual only |
+| `nightly-mutation.yml` | [nightly_evolution.yml](workflows/nightly_evolution.yml) | `task=mutation` | Daily at 02:00 UTC |
+| `monthly_skill_canary.yml` | [weekly_qa_radar.yml](workflows/weekly_qa_radar.yml) | `task=canary` | First day of each month at 04:00 UTC |
+| `npm_footprint_benchmark.yml` | [ci_quality_gates.yml](workflows/ci_quality_gates.yml) | `benchmark_only=true`, optional `runs=15` | PRs touching package inputs on any base branch |
+| `macos_capacity_recovery.yml` | [ci_auto_heal.yml](workflows/ci_auto_heal.yml) | Automatic inspection only | Failed first push run on the current main commit |
+
+## Release safeguards
+
+- A tag push verifies once and fans out to the original publishers. Keep `release.yml` as the trusted publishing identity for npm, PyPI and Marketplace. Select a ref that contains the new workflow when dispatching manually.
+- Manual `release`, `npm`, `pypi` and `vscode` runs default to verification. Set `publish=true` to publish. With `mode=release` this enables the binary build and GHCR push. The remaining full-release publishers require a `v*` tag. For a standalone binary build use [build_binaries.yml](workflows/build_binaries.yml).
+- With `mode=release-pr`, Release Please may write a PR regardless of the publish checkbox. It skips GitHub Release creation.
+- [release_recovery.yml](workflows/release_recovery.yml) only considers tag pushes. Keep the workflow, job and publish step names aligned with `scripts/release_recovery.py`.
+
+## Scheduled checks and CI
+
+The other defaults are `task=evolution` at midnight UTC and `task=radar` on Monday at 02:00 UTC. Radar retains `dry_run` and `autonomy_mode`. Mutation and canary run with read access.
+
+The quality suites still run on PRs targeting main, pushes to main or develop, and normal manual runs. Other PRs run a scope check to decide whether the benchmark applies. An explicit `release_candidate=true` takes precedence over `benchmark_only`. The required `validate-skills` check stays in [validate_skills.yml](workflows/validate_skills.yml).
+
+The macOS retry remains disabled unless `MACOS_CAPACITY_RECOVERY=true`. Only one eligible ARM job may be retried. The manual auto-heal inputs `run_id` and `dry_run` control the patch workflow separately.

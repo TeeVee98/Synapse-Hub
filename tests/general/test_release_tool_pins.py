@@ -31,38 +31,41 @@ def _script(steps):
 
 def test_npm_publish_uses_bundled_cli_across_registries_and_recovery():
     versions = set()
-    for workflow in ("release.yml", "publish_npm.yml"):
-        for job in ("publish-npm", "publish-github-packages"):
-            steps = _steps(workflow, job)
-            versions.add(_node_version(steps))
-            script = _script(steps)
-            assert "npm publish" in script
-            assert "npx " not in script
-            if job == "publish-npm":
-                assert "NPM_TOKEN" not in str(steps) and "NODE_AUTH_TOKEN" not in str(steps)
-                assert script.count("npm publish") == 1
-                assert 'npm publish "$TARBALL_PATH" --provenance' in script
+    for job in ("publish-npm", "publish-github-packages"):
+        steps = _steps("release.yml", job)
+        versions.add(_node_version(steps))
+        script = _script(steps)
+        assert "npm publish" in script
+        assert "npx " not in script
+        if job == "publish-npm":
+            assert "NPM_TOKEN" not in str(steps) and "NODE_AUTH_TOKEN" not in str(steps)
+            assert script.count("npm publish") == 1
+            assert 'npm publish "$TARBALL_PATH" --provenance' in script
     assert len(versions) == 1
 
 
 def test_marketplace_tool_matches_recovery_and_release_action_is_immutable():
     pairs = set()
-    for file in ("release.yml", "publish_vscode.yml"):
-        steps = _steps(file, "publish-vscode")
+    for job in ("verify-vscode", "publish-vscode"):
+        steps = _steps("release.yml", job)
         version = _node_version(steps)
         assert int(version.split(".")[0]) >= 22
         script = _script(steps)
         assert "npm ci --prefix .github/release-tools/vsce --ignore-scripts" in script
-        assert ".github/release-tools/vsce/node_modules/.bin/vsce publish --oidc" in script
+        if job == "publish-vscode":
+            assert ".github/release-tools/vsce/node_modules/.bin/vsce publish --oidc" in script
+            assert '--packagePath "$RUNNER_TEMP/synapse.vsix"' in script
+        else:
+            assert 'vsce package' in script and '--out "$RUNNER_TEMP/synapse.vsix"' in script
         pairs.add(version)
     assert len(pairs) == 1
-    action, = [s["uses"] for s in _steps("release_please.yml", "release-please") if "uses" in s]
+    action, = [s["uses"] for s in _steps("release.yml", "release-please") if "uses" in s]
     assert re.fullmatch(r"googleapis/release-please-action@[a-f0-9]{40}", action)
 
 
 def test_python_build_tools_are_pinned_in_release_and_recovery():
-    for file, job in (("release.yml", "publish-pypi"), ("publish_pypi.yml", "verify-and-build-sdist-wheel")):
-        script = _script(_steps(file, job))
+    for job in ("publish-pypi", "verify-and-build-sdist-wheel"):
+        script = _script(_steps("release.yml", job))
         assert "pip install --upgrade pip" not in script
         assert "--require-hashes -r requirements.lock" in script
         assert re.search(r"python -m build [^\n]*--no-isolation\b", script)

@@ -350,24 +350,24 @@ def test_negative_reusable_verify_never_runs_oidc_publish_inside_workflow_call()
 
 
 def test_positive_m4_channel_workflows_deduplicated_and_xdist_enabled() -> None:
-    npm_text = (REPO_ROOT / ".github" / "workflows" / "publish_npm.yml").read_text(encoding="utf-8")
-    pypi_text = (REPO_ROOT / ".github" / "workflows" / "publish_pypi.yml").read_text(encoding="utf-8")
-    docker_text = (REPO_ROOT / ".github" / "workflows" / "docker.yml").read_text(encoding="utf-8")
+    import yaml
 
-    # No duplicate push tags trigger in standalone recovery/reusable channel workflows
-    for wf_name, txt in (("publish_npm.yml", npm_text), ("publish_pypi.yml", pypi_text), ("docker.yml", docker_text)):
-        assert "'v*'" not in txt and '"v*"' not in txt, f"{wf_name} must not duplicate v* tag trigger (owned by release.yml)"
-        _assert_all_external_uses_sha_pinned(txt, wf_name)
-
-    # publish_npm.yml eliminates serial double-pytest (uses --fast before single pytest pass)
-    assert "verify_all.py --mode hub --fast" in npm_text
-    assert "verify_all.py --mode hub --parallel" not in npm_text
-
-    # publish_pypi.yml explicitly enables pytest-xdist (--dist loadfile)
-    assert "-n auto --dist loadfile" in pypi_text
-    assert "verify_all.py --mode hub --fast" in pypi_text
-    assert "id-token: write" in pypi_text
-    assert "pypa/gh-action-pypi-publish@" in pypi_text
+    workflows = REPO_ROOT / ".github/workflows"
+    release_text = (workflows / "release.yml").read_text(encoding="utf-8")
+    docker_text = (workflows / "docker.yml").read_text(encoding="utf-8")
+    assert "'v*'" not in docker_text and '"v*"' not in docker_text
+    _assert_all_external_uses_sha_pinned(release_text, "release.yml")
+    _assert_all_external_uses_sha_pinned(docker_text, "docker.yml")
+    jobs = yaml.safe_load(release_text)["jobs"]
+    for channel, job in (("npm", "verify-npm"), ("pypi", "verify-and-build-sdist-wheel")):
+        assert f"inputs.mode == '{channel}'" in jobs[job]["if"]
+        script = "\n".join(step.get("run", "") for step in jobs[job]["steps"])
+        assert "verify_all.py --mode hub --fast" in script
+        assert "verify_all.py --mode hub --parallel" not in script
+        assert script.count("python -m pytest") == 1
+        assert "-n auto --dist loadfile" in script
+    assert jobs["publish-pypi"]["permissions"]["id-token"] == "write"
+    assert "pypa/gh-action-pypi-publish@" in str(jobs["publish-pypi"]["steps"])
 
     # docker.yml supports workflow_call with verified_by_release gate & preserves verify/build-and-push
     assert "workflow_call:" in docker_text
@@ -394,12 +394,12 @@ def test_positive_m5_single_tag_orchestrator_and_windows_sharding() -> None:
     )
 
     bin_text = (workflows_dir / "build_binaries.yml").read_text(encoding="utf-8")
-    vscode_text = (workflows_dir / "publish_vscode.yml").read_text(encoding="utf-8")
+    vscode_text = (workflows_dir / "release.yml").read_text(encoding="utf-8")
     val_text = (workflows_dir / "validate_skills.yml").read_text(encoding="utf-8")
 
     assert "workflow_call:" in bin_text
     assert "workflow_dispatch:" in bin_text
-    assert "workflow_dispatch:" in vscode_text
+    assert "workflow_dispatch:" in vscode_text and "inputs.mode == 'vscode'" in vscode_text
 
     # validate_skills.yml shards windows-latest into 2 legs, uses macos-15-intel to avoid
     # dual-workflow arm64 queue contention with ci_quality_gates.yml, and runs Fast Unit before Slow on primary
@@ -409,7 +409,7 @@ def test_positive_m5_single_tag_orchestrator_and_windows_sharding() -> None:
     assert "--shard-index" in val_text and "--shard-total" in val_text
     assert '-m "not slow"' in val_text and '-m "slow"' in val_text
     _assert_all_external_uses_sha_pinned(bin_text, "build_binaries.yml")
-    _assert_all_external_uses_sha_pinned(vscode_text, "publish_vscode.yml")
+    _assert_all_external_uses_sha_pinned(vscode_text, "release.yml")
     _assert_all_external_uses_sha_pinned(val_text, "validate_skills.yml")
 
 
@@ -496,20 +496,20 @@ def test_positive_m6_playwright_parallel_cache_and_release_observability() -> No
     assert "docs_only" in qg_text
     _assert_all_external_uses_sha_pinned(qg_text, "ci_quality_gates.yml")
 
-    # hub_publisher prefers release.yml and falls back to publish_npm.yml
-    target = hp.ReleaseMonitorTargetDTO(owner="TeeVee98", repo="Synapse-Hub", version="5.5.2")
+    # A caller may opt into a legacy fallback.
+    target = hp.ReleaseMonitorTargetDTO(owner="TeeVee98", repo="Synapse-Hub", version="5.5.2", fallback_workflow="legacy.yml")
     primary_run = {"head_branch": "v5.5.2", "status": "completed", "conclusion": "success", "workflow": "release.yml"}
-    fallback_run = {"head_branch": "v5.5.2", "status": "in_progress", "conclusion": "", "workflow": "publish_npm.yml"}
+    fallback_run = {"head_branch": "v5.5.2", "status": "in_progress", "conclusion": "", "workflow": "legacy.yml"}
 
     picked_primary = hp.resolve_release_workflow_run(
-        {"release.yml": [primary_run], "publish_npm.yml": [fallback_run]},
+        {"release.yml": [primary_run], "legacy.yml": [fallback_run]},
         "v5.5.2",
         target,
     )
     assert picked_primary == primary_run
 
     picked_fallback = hp.resolve_release_workflow_run(
-        {"release.yml": [], "publish_npm.yml": [fallback_run]},
+        {"release.yml": [], "legacy.yml": [fallback_run]},
         "v5.5.2",
         target,
     )
@@ -626,14 +626,14 @@ def test_positive_weighted_lpt_sharding_separates_heavy_files_and_6way_slow_shar
     tier_summary = ptc.classify_tests_directory(REPO_ROOT / "tests")
     assert tier_summary["slow_count"] <= 130, f"Slow tier regressed above 130 files: {tier_summary['slow_count']}"
 
-    # nightly-mutation.yml pins lockfile hashes, excludes aut_api/slow suites, and bounds artifact retention
-    nightly_text = (REPO_ROOT / ".github" / "workflows" / "nightly-mutation.yml").read_text(encoding="utf-8")
+    # nightly_evolution.yml pins lockfile hashes, excludes aut_api/slow suites, and bounds artifact retention
+    nightly_text = (REPO_ROOT / ".github" / "workflows" / "nightly_evolution.yml").read_text(encoding="utf-8")
     assert "--require-hashes -r requirements.lock" in nightly_text
     assert "--ignore=tests/aut_api" in nightly_text
     assert "-m 'not slow'" in nightly_text
     assert "--dist loadgroup" in nightly_text
     assert "retention-days: 14" in nightly_text
-    _assert_all_external_uses_sha_pinned(nightly_text, "nightly-mutation.yml")
+    _assert_all_external_uses_sha_pinned(nightly_text, "nightly_evolution.yml")
 
     # docker.yml skips redundant verify job when verified_by_release == true, uses loadgroup, and fails closed otherwise
     docker_text = (REPO_ROOT / ".github" / "workflows" / "docker.yml").read_text(encoding="utf-8")

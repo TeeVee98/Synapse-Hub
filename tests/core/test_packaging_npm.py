@@ -107,7 +107,7 @@ def test_npm_tarball_upgrade_preserves_user_owned_skill_bytes():
 
 
 def test_npm_manifest_and_publish_workflow_tarball_contract():
-    """Negative & CLI Contract: package.json ships workflow dirs and publish_npm.yml publishes tested tarball."""
+    """Negative & CLI Contract: package.json ships workflow dirs and release.yml publishes tested tarball."""
     with open(os.path.join(REPO_ROOT, "package.json"), "r", encoding="utf-8") as pkg_fp:
         pkg = json.load(pkg_fp)
     files_list = pkg.get("files", [])
@@ -115,11 +115,11 @@ def test_npm_manifest_and_publish_workflow_tarball_contract():
     assert any(p in files_list for p in (".agent", ".agent/skills")), "package.json missing .agent/skills"
     assert any(p in files_list for p in (".claude", ".claude/commands")), "package.json missing .claude/commands"
 
-    with open(os.path.join(WORKFLOW_DIR, "publish_npm.yml"), "r", encoding="utf-8") as wf_fp:
+    with open(os.path.join(WORKFLOW_DIR, "release.yml"), "r", encoding="utf-8") as wf_fp:
         wf_text = wf_fp.read()
-    assert "npm pack" in wf_text, "publish_npm.yml must pack a .tgz tarball before publishing"
-    assert ".tgz" in wf_text or "TARBALL_PATH" in wf_text, "publish_npm.yml must verify and publish packed tarball"
-    assert "sha256" in wf_text.lower(), "publish_npm.yml must record tested tarball digest"
+    assert "npm pack" in wf_text, "release.yml must pack a .tgz tarball before publishing"
+    assert ".tgz" in wf_text or "TARBALL_PATH" in wf_text, "release.yml must verify and publish packed tarball"
+    assert "sha256" in wf_text.lower(), "release.yml must record tested tarball digest"
 
     # Negative check: stripping one workflow from an unpacked package leaves < 3 workflows installed
     with tempfile.TemporaryDirectory() as pkg_copy, tempfile.TemporaryDirectory() as client_dir:
@@ -139,13 +139,13 @@ def test_npm_manifest_and_publish_workflow_tarball_contract():
 
 def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
     """Positive & Resilience: Packed npm tarball enforces P2 10/10 size/hygiene budget, clean `new`, and graceful extras fallback."""
-    with open(os.path.join(WORKFLOW_DIR, "publish_npm.yml"), "r", encoding="utf-8") as wf_fp:
+    with open(os.path.join(WORKFLOW_DIR, "release.yml"), "r", encoding="utf-8") as wf_fp:
         wf_text = wf_fp.read()
     assert "npm_package_budget_sentinel.py --check --profile p2" in wf_text
     assert "agent-qa new SmokeApp --template playwright" in wf_text
 
-    bench_wf = os.path.join(WORKFLOW_DIR, "npm_footprint_benchmark.yml")
-    assert os.path.isfile(bench_wf), "Missing CI latency benchmark workflow npm_footprint_benchmark.yml"
+    bench_wf = os.path.join(WORKFLOW_DIR, "ci_quality_gates.yml")
+    assert os.path.isfile(bench_wf), "Missing CI latency benchmark workflow ci_quality_gates.yml"
     bench_text = Path(bench_wf).read_text(encoding="utf-8")
     assert "npm_package_budget_sentinel.py --check --profile p2" in bench_text
     assert "scripts/benchmark_npx_latency.py" in bench_text

@@ -311,7 +311,7 @@ def test_negative_every_rc_suite_nonzero_exit_fails_candidate_manifest() -> None
 
 
 def test_capacity_recovery_is_opt_in_and_limited_to_one_job():
-    path = REPO_ROOT / ".github/workflows/macos_capacity_recovery.yml"
+    path = REPO_ROOT / ".github/workflows/ci_auto_heal.yml"
     assert path.is_file()
     data = _load_workflow(path)
     jobs = data["jobs"]

@@ -204,7 +204,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lockfile-cve-refresh-bundle
-          path: incoming_bundle/
+          path: ${{ runner.temp }}/incoming_bundle
 
       - name: Verify patch SHA-256 digest and strict 2-file allowlist
         env:
@@ -228,9 +228,9 @@ jobs:
           if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
               sys.exit("Invalid patch SHA-256 format")
 
-          patch_path = "incoming_bundle/lockfile_refresh.patch"
-          meta_path = "incoming_bundle/pr_meta.json"
-          body_path = "incoming_bundle/pr_body.md"
+          patch_path = os.path.join(os.environ["RUNNER_TEMP"], "incoming_bundle/lockfile_refresh.patch")
+          meta_path = os.path.join(os.environ["RUNNER_TEMP"], "incoming_bundle/pr_meta.json")
+          body_path = os.path.join(os.environ["RUNNER_TEMP"], "incoming_bundle/pr_body.md")
           for req_file in (patch_path, meta_path, body_path):
               if not os.path.isfile(req_file):
                   sys.exit(f"Missing bundle artifact: {req_file}")
@@ -279,8 +279,8 @@ jobs:
 
           BRANCH="chore/lockfile-cve-refresh"
           git checkout -B "$BRANCH"
-          git apply --check incoming_bundle/lockfile_refresh.patch
-          git apply --index incoming_bundle/lockfile_refresh.patch
+          git apply --check "$RUNNER_TEMP/incoming_bundle/lockfile_refresh.patch"
+          git apply --index "$RUNNER_TEMP/incoming_bundle/lockfile_refresh.patch"
           if git diff --cached --quiet; then
             echo "No lockfile changes staged after apply."
             exit 0
@@ -299,9 +299,9 @@ jobs:
 
           EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // ""')
           if [ -n "$EXISTING_PR" ]; then
-            gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file incoming_bundle/pr_body.md --add-label "$LABELS" || \
-              gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file incoming_bundle/pr_body.md
+            gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file "$RUNNER_TEMP/incoming_bundle/pr_body.md" --add-label "$LABELS" || \
+              gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file "$RUNNER_TEMP/incoming_bundle/pr_body.md"
           else
-            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file incoming_bundle/pr_body.md --label "$LABELS" || \
-              gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file incoming_bundle/pr_body.md
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/incoming_bundle/pr_body.md" --label "$LABELS" || \
+              gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/incoming_bundle/pr_body.md"
           fi

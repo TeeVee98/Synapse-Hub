@@ -11,7 +11,7 @@ Guarantees that essential dot-directories (.github/workflows, .agents) are prese
 and explicitly included, preventing false-missing workflow findings during external audits.
 
 Features:
-  1. Mandatory inclusion of .github/workflows/ (including publish_npm.yml) and .agents/.
+  1. Mandatory inclusion of .github/workflows/ (including release.yml) and .agents/.
   2. Strict blacklist filtering of build artifacts, temp files, caches, and test dumps.
   3. Pre-flight and post-archive integrity verification (asserts key manifests exist).
   4. Cryptographic SHA-256 checksum generation for software supply-chain provenance.
@@ -140,7 +140,7 @@ MANDATORY_ARCHIVE_ENTRIES = [
     ("tools/hub/hub_publisher.py", "tools/hub_publisher.py"),
     ("tools/security/security_scanner.py", "tools/security_scanner.py"),
     ("tools/report/generate_sbom.py", "tools/generate_sbom.py"),
-    ".github/workflows/publish_npm.yml",
+    ".github/workflows/release.yml",
     ".github/workflows/security_audit.yml",
 ]
 
@@ -252,7 +252,7 @@ def normalize_arcname(n: str) -> str:
 
 def verify_archive_integrity(archive_path: str) -> Tuple[bool, List[str]]:
     """
-    Verifies that the archive contains all mandatory entries (.github/workflows/publish_npm.yml, etc.).
+    Verifies that the archive contains all mandatory entries (.github/workflows/release.yml, etc.).
     """
     missing: List[str] = []
     if not os.path.exists(archive_path):

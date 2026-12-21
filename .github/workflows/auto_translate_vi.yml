@@ -106,12 +106,9 @@ jobs:
             --min-interval "$INPUT_MIN_INTERVAL" \
             --json > "$RUNNER_TEMP/vi_i18n/sync_report.json" || SYNC_EXIT=$?
 
-          if [ -s "$RUNNER_TEMP/vi_i18n/sync_report.json" ]; then
-            cat "$RUNNER_TEMP/vi_i18n/sync_report.json"
-          fi
-
           TRANSLATED=0
           if [ -s "$RUNNER_TEMP/vi_i18n/sync_report.json" ]; then
+            cat "$RUNNER_TEMP/vi_i18n/sync_report.json"
             TRANSLATED=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/vi_i18n/sync_report.json")).get("translated_count", 0))')
           fi
           echo "translated_count=$TRANSLATED" >> "$GITHUB_OUTPUT"
@@ -128,7 +125,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/report/generate_docs_site.py --output website --check --json
-          python3 tools/report/sync_vi_i18n.py --check --json || true
+          # Batches can leave pending translations. Distinguish that case from a failed check.
+          python3 tools/report/sync_vi_i18n.py --check --json > "$RUNNER_TEMP/vi_i18n/remaining.json" || {
+            jq -e '.pending_count > 0 and (.failed_items | length) == 0' "$RUNNER_TEMP/vi_i18n/remaining.json"
+          }
+          cat "$RUNNER_TEMP/vi_i18n/remaining.json"
 
       - name: Build verified website/i18n/ patch bundle & SHA-256 digest
         id: bundle
