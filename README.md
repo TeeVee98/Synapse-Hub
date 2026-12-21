@@ -288,6 +288,10 @@ Kết quả thực tế khi chạy `verify` trên hai tệp mẫu Clean POM theo
 
 Ở chế độ tĩnh, Gate 8 chỉ ước lượng độ nhạy assertion — muốn đo thực nghiệm cần chạy live mutation trên bộ test thật. Xem thêm phạm vi đánh giá tại [benchmarks/qa_eval/README.md](benchmarks/qa_eval/README.md).
 
+### So sánh năng lực AI giữa hai phiên bản
+
+Chạy `python -m tools.report.ai_upgrade baseline.json candidate.json` từ thư mục Hub để xem các lỗi phát hiện được, bỏ sót và cảnh báo sai trên cùng bộ ca kiểm thử. Thêm `--memory-db .synapse/runtime/qa.db` để lưu những lỗi từng bị bỏ sót cho lần sau. [Hướng dẫn so sánh phiên bản](docs/guides/ai-upgrade.md) có dữ liệu mẫu, cách đối chiếu token với số liệu nhà cung cấp và điều kiện để dùng `--gate`.
+
 ### Kiến trúc phối hợp
 
 ```mermaid

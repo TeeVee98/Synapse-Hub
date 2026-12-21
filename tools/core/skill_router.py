@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 import json
 import os
 import re
@@ -116,7 +117,8 @@ class CalibratedUtteranceRouterIndex:
         self.index = BM25Index(k1=1.2, b=0.5)
         self.doc_to_skill: Dict[str, str] = {}
         self.doc_to_utterance: Dict[str, str] = {}
-        self.doc_ngrams: Dict[str, Set[str]] = {}
+        self._gram_ids: Dict[str, int] = {}
+        self._doc_masks: Dict[str, Tuple[int, int]] = {}
 
         for spec in self.specs:
             utterances = spec.utterances_en + spec.utterances_vi
@@ -126,7 +128,11 @@ class CalibratedUtteranceRouterIndex:
                 self.index.add_document(doc_id=doc_id, title=title, content=utt, source=spec.domain)
                 self.doc_to_skill[doc_id] = spec.skill_id
                 self.doc_to_utterance[doc_id] = utt
-                self.doc_ngrams[doc_id] = char_ngrams(strip_vietnamese_diacritics(f"{title} {utt}"))
+                grams = char_ngrams(strip_vietnamese_diacritics(f"{title} {utt}"))
+                mask = 0
+                for gram in grams:
+                    mask |= 1 << self._gram_ids.setdefault(gram, len(self._gram_ids))
+                self._doc_masks[doc_id] = mask, len(grams)
 
         self.index.build()
         # Deterministic Platt probability calibration anchored to bounded BM25+ngram score bands
@@ -136,17 +142,21 @@ class CalibratedUtteranceRouterIndex:
 
     def _score_query_docs(self, q_text: str) -> Dict[str, float]:
         """Scores indexed utterance docs for a single query leg in [0, 1]."""
-        bm25_hits = self.index.score_bounded(q_text)
+        bm25_hits = self.index.score_bounded(q_text, positive_only=True)
         if not bm25_hits:
             return {}
         q_ngrams = char_ngrams(strip_vietnamese_diacritics(q_text))
+        # Unknown grams contribute to the union but never to the intersection.
+        query_mask = 0
+        for gram in q_ngrams:
+            if gram in self._gram_ids:
+                query_mask |= 1 << self._gram_ids[gram]
         doc_scores: Dict[str, float] = {}
         for doc_id, bm25_sc in bm25_hits:
-            if bm25_sc <= 0.0:
-                continue
-            d_ng = self.doc_ngrams.get(doc_id, set())
-            union = len(q_ngrams | d_ng)
-            jaccard = (len(q_ngrams & d_ng) / union) if union else 0.0
+            mask, count = self._doc_masks[doc_id]
+            overlap = (query_mask & mask).bit_count()
+            union = len(q_ngrams) + count - overlap
+            jaccard = (overlap / union) if union else 0.0
             doc_scores[doc_id] = min(max(0.80 * bm25_sc + 0.20 * jaccard, 0.0), 1.0)
         return doc_scores
 
@@ -651,6 +661,39 @@ def _score_curated_entry_affinity(key: str, entry: Dict[str, Any], signal_text: 
     return len(tokens & sig_words)
 
 
+def _checked_skill_rates(repo_root: str) -> Dict[Tuple[str, str], float]:
+    """Read the local telemetry snapshot without locking, repairing or rewriting it."""
+    path = os.path.join(repo_root, "reports", "session_telemetry_ledger.json")
+    try:
+        with open(path, encoding="utf-8") as stream:
+            rows = json.load(stream)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(rows, list):
+        return {}
+    samples: Dict[Tuple[str, str], Dict[str, str]] = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("skill_read") != "observed_true":
+            continue
+        if row.get("output_check_completed") != "observed_true" or row.get("skill_outcome") not in ("PASS", "FAIL"):
+            continue
+        domain, skill, session = row.get("task_type"), row.get("skill_id"), row.get("session_id")
+        if not isinstance(domain, str) or not isinstance(skill, str) or not isinstance(session, str):
+            continue
+        if not domain.strip() or not skill.strip() or not session.strip():
+            continue
+        runs = samples.setdefault((domain, skill), {})
+        outcome = row["skill_outcome"]
+        if runs.setdefault(session, outcome) != outcome:
+            runs[session] = "conflict"
+    rates = {}
+    for key, runs in samples.items():
+        checked = [value for value in runs.values() if value != "conflict"]
+        if len(checked) >= 3:
+            rates[key] = checked.count("PASS") / len(checked)
+    return rates
+
+
 def _collect_curated_items(
     domains: Sequence[str],
     curation_map: Dict[str, Any],
@@ -659,6 +702,7 @@ def _collect_curated_items(
     limit: int,
     fields: Tuple[str, ...],
     signal_text: str = "",
+    rates: Optional[Dict[Tuple[str, str], float]] = None,
 ) -> List[Dict[str, str]]:
     """Collects bounded, domain-balanced, deduplicated skill or tool metadata verified against loaded catalogs."""
     if limit <= 0 or not domains:
@@ -675,6 +719,12 @@ def _collect_curated_items(
             entry = catalog_by_key.get(key)
             if entry is not None:
                 q.append((key, entry))
+        if rates:
+            # Leave unmeasured skills in their original slots and preserve ties.
+            slots = [idx for idx, (key, _) in enumerate(q) if (dom, key) in rates]
+            ranked = sorted((q[idx] for idx in slots), key=lambda pair: rates[dom, pair[0]], reverse=True)
+            for idx, item in zip(slots, ranked):
+                q[idx] = item
         if q:
             domain_queues.append(q)
 
@@ -755,6 +805,7 @@ def resolve_context_skills_and_tools(
                 max(0, int(max_skills)),
                 ("id", "domain", "path", "summary"),
                 signal_text=signal_text,
+                rates=_checked_skill_rates(repo_root),
             )
         ),
         recommended_tools=tuple(
@@ -1035,20 +1086,31 @@ def _build_prompt_word_sets(norm_dto: Any) -> Tuple[Set[str], Set[str]]:
     return prompt_words, expanded
 
 
-def _score_skill_lexical(skill_entry: Dict[str, Any], prompt_words: Set[str], expanded_words: Set[str]) -> int:
+@lru_cache(maxsize=512)
+def _skill_terms(skill_id: str, summary: str) -> Tuple[Tuple[str, ...], frozenset[str]]:
+    """Cache only catalog terms, never user prompts or outcomes."""
+    tokens = tuple(tok for tok in skill_id.lower().split("-") if len(tok) >= 2 and tok not in _GENERIC_SID_TOKENS)
+    return tokens, frozenset(re.findall(r"[a-z0-9]{3,}", summary.lower()))
+
+
+def _prefix_groups(words: Set[str]) -> Dict[str, List[str]]:
+    groups: Dict[str, List[str]] = {}
+    for word in words:
+        if len(word) >= 4:
+            groups.setdefault(word[:2], []).append(word)
+    return groups
+
+
+def _score_skill_lexical(skill_entry: Dict[str, Any], prefixes: Dict[str, List[str]], expanded_words: Set[str]) -> int:
     """Computes lexical stack_triggers + skill-id + summary overlap score (nesting <= 2)."""
     triggers = [t.lower() for t in skill_entry.get("stack_triggers", []) if t]
     score = sum(4 for trig in triggers if trig in expanded_words)
-    sid_tokens = [
-        tok for tok in str(skill_entry.get("id", "")).lower().split("-")
-        if len(tok) >= 2 and tok not in _GENERIC_SID_TOKENS
-    ]
+    sid_tokens, sum_words = _skill_terms(str(skill_entry.get("id", "")), str(skill_entry.get("summary", "")))
     for tok in sid_tokens:
         if tok in expanded_words:
             score += 3
-        elif any(len(w) >= 4 and (tok.startswith(w) or w.startswith(tok)) for w in prompt_words):
+        elif tok[:2] in prefixes and any(tok.startswith(w) or w.startswith(tok) for w in prefixes[tok[:2]]):
             score += 2
-    sum_words = set(re.findall(r"[a-z0-9]{3,}", str(skill_entry.get("summary", "")).lower()))
     return score + len(expanded_words & sum_words)
 
 
@@ -1065,9 +1127,10 @@ def _rank_fileless_candidates(
 
     qualified: List[Tuple[float, int, float, Dict[str, Any], Optional[BoundedRouteMatchDTO]]] = []
     best_unqualified_conf = 0.0
+    prefixes = _prefix_groups(prompt_words)
     for s in all_skills:
         sid = str(s.get("id", ""))
-        lex = _score_skill_lexical(s, prompt_words, expanded_words)
+        lex = _score_skill_lexical(s, prefixes, expanded_words)
         rm = route_by_id.get(sid)
         spec = get_skill_route_spec(sid)
         threshold = spec.confidence_threshold if spec else 0.42
@@ -1107,12 +1170,14 @@ def _rank_file_matched_candidates(
     prompt_words: Set[str],
     expanded_words: Set[str],
     route_by_id: Dict[str, BoundedRouteMatchDTO],
+    rates: Optional[Dict[Tuple[str, str], float]] = None,
 ) -> Tuple[List[Dict[str, Any]], float, float, List[str]]:
     """Ranks domain-matched skills by fusing lexical overlap with calibrated utterance confidence."""
     scored: List[Tuple[float, int, float, Dict[str, Any], Optional[BoundedRouteMatchDTO]]] = []
+    prefixes = _prefix_groups(prompt_words)
     for skill in matched_skills:
         sid = str(skill.get("id", ""))
-        lex = _score_skill_lexical(skill, prompt_words, expanded_words)
+        lex = _score_skill_lexical(skill, prefixes, expanded_words)
         rm = route_by_id.get(sid)
         spec = get_skill_route_spec(sid)
         threshold = spec.confidence_threshold if spec else 0.42
@@ -1122,6 +1187,14 @@ def _rank_file_matched_candidates(
         utt_bonus = (conf * 10.0) if utt_qualified else (conf * 3.0 if rm is not None else 0.0)
         scored.append((float(lex) + utt_bonus, lex, conf, skill, rm))
     scored.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    if rates:
+        # Break only exact relevance ties within the winning domain.
+        domain = str(scored[0][3].get("domain", ""))
+        tied = [i for i, row in enumerate(scored) if row[:3] == scored[0][:3]
+                and row[3].get("domain") == domain and (domain, row[3]["id"]) in rates]
+        ranked = sorted((scored[i] for i in tied), key=lambda row: rates[domain, row[3]["id"]], reverse=True)
+        for idx, item in zip(tied, ranked):
+            scored[idx] = item
     top_fused, top_lex, top_conf, _top_skill, top_rm = scored[0]
     cal_conf = (
         top_rm.calibrated_confidence
@@ -1270,12 +1343,12 @@ def evaluate_skill_first_trigger(
             matched_domains.add(str(matched_skills[0]["domain"]))
     elif matched_skills:
         matched_skills, top_score, calibrated_conf, matched_utts = _rank_file_matched_candidates(
-            matched_skills, prompt_words, expanded_words, route_by_id
+            matched_skills, prompt_words, expanded_words, route_by_id, _checked_skill_rates(repo_root)
         )
 
     recommended_skill = explicit_skill or (matched_skills[0] if matched_skills else None)
     if explicit_skill is not None:
-        top_score = float(max(MIN_FILELESS_CONFIDENCE_SCORE, _score_skill_lexical(explicit_skill, prompt_words, expanded_words)))
+        top_score = float(max(MIN_FILELESS_CONFIDENCE_SCORE, _score_skill_lexical(explicit_skill, _prefix_groups(prompt_words), expanded_words)))
         calibrated_conf = 1.0
         exp_rm = route_by_id.get(str(explicit_skill.get("id", "")))
         if exp_rm is not None:

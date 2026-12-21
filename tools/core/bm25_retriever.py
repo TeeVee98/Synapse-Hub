@@ -182,6 +182,7 @@ class BM25Index:
         self.idf_cache: Dict[str, float] = {}
         self.bilingual_avg_doc_len: float = 0.0
         self.bilingual_doc_freqs: Counter[str] = Counter()
+        self._postings: Dict[str, List[int]] = {}
         self.atire_idf_cache: Dict[str, float] = {}
         self.corpus_term_freqs: Counter[str] = Counter()
         self.total_corpus_tokens: int = 0
@@ -189,6 +190,8 @@ class BM25Index:
     def add_document(self, doc_id: str, title: str, content: str, source: str = "") -> None:
         """Adds a single document to the index."""
         doc = BM25Document(doc_id, title, content, source)
+        for term in doc.bilingual_term_freqs:
+            self._postings.setdefault(term, []).append(len(self.documents))
         self.documents.append(doc)
         self.doc_count = len(self.documents)
 
@@ -380,8 +383,10 @@ class BM25Index:
         total_w = sum(raw_weights.values())
         return {t: w / total_w for t, w in raw_weights.items()} if total_w > 0.0 else {}
 
-    def score_bounded(self, query: str, sif_coeff: float = 1e-4) -> List[Tuple[str, float]]:
-        """Scores all documents strictly in [0, 1] using ATIRE IDF, L1 normalization, and SIF."""
+    def score_bounded(
+        self, query: str, sif_coeff: float = 1e-4, *, positive_only: bool = False
+    ) -> List[Tuple[str, float]]:
+        """Score documents in [0, 1], optionally visiting only candidates with query overlap."""
         if not self.documents or not query or not query.strip():
             return []
         query_tokens = tokenize_bilingual(query)
@@ -391,18 +396,17 @@ class BM25Index:
         norm_weights = self._query_sif_weights(query_tokens, sif_coeff)
         avg_dl = self.bilingual_avg_doc_len if self.bilingual_avg_doc_len > 0.0 else 1.0
         scored: List[Tuple[str, float]] = []
-        for doc in self.documents:
-            if doc.bilingual_length == 0:
-                scored.append((doc.doc_id, 0.0))
-                continue
-            len_norm = 1.0 - self.b + self.b * (doc.bilingual_length / avg_dl)
-            denom_base = self.k1 * len_norm
-            score = sum(
-                q_w * (doc.bilingual_term_freqs[t] / (doc.bilingual_term_freqs[t] + denom_base))
-                for t, q_w in norm_weights.items()
-                if t in doc.bilingual_term_freqs
-            )
-            scored.append((doc.doc_id, round(min(max(score, 0.0), 1.0), 6)))
+        scores: Dict[int, float] = {}
+        for term, weight in norm_weights.items():
+            for pos in self._postings.get(term, []):
+                doc = self.documents[pos]
+                freq = doc.bilingual_term_freqs[term]
+                denom_base = self.k1 * (1.0 - self.b + self.b * (doc.bilingual_length / avg_dl))
+                scores[pos] = scores.get(pos, 0.0) + weight * (freq / (freq + denom_base))
+        for pos in scores if positive_only else range(len(self.documents)):
+            value = round(min(max(scores.get(pos, 0.0), 0.0), 1.0), 6)
+            if value or not positive_only:
+                scored.append((self.documents[pos].doc_id, value))
 
         scored.sort(key=lambda item: (-item[1], item[0]))
         return scored
