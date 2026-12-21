@@ -377,7 +377,8 @@ def _build_layout_summary(
 ) -> Tuple[Optional[str], bool]:
     timed_out = False
     if time.monotonic() >= deadline_monotonic:
-        return "Layout: ... (scan timed out)", True
+        # Keep timeout metadata without injecting a placeholder into an empty session.
+        return None, True
 
     try:
         entries = list(os.scandir(workspace_dir))

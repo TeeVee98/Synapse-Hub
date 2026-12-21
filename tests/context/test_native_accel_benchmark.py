@@ -164,7 +164,11 @@ def test_native_accel_benchmark_cli_and_workflow_contract(tmp_path: Path) -> Non
     job = wf["jobs"]["native-accel-benchmark"]
     commands = "\n".join(step.get("run", "") for step in job["steps"])
     assert "pip install --require-hashes -r requirements.lock" in commands
-    assert "maturin build --release" in commands
+    assert "maturin build --release --locked" in commands
+    lock = (REPO_ROOT / "native/synapse_native/Cargo.lock").read_text(encoding="utf-8")
+    versions = re.findall(r'^name = "pyo3"\nversion = "([^"]+)"$', lock, re.MULTILINE)
+    assert len(versions) == 1
+    assert tuple(map(int, versions[0].split("."))) >= (0, 29, 0)
     assert "pip install --no-deps" in commands
     assert "import _synapse_native" in commands
     assert commands.index("import _synapse_native") < commands.index("python -m pytest")

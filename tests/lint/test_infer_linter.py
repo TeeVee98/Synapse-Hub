@@ -88,6 +88,20 @@ class TestInferLinter8Cases(unittest.TestCase):
             self.assertTrue(len(taut) > 0, f"L3: Tautology '{snippet}' must be detected as CRITICAL")
             self.assertEqual(taut[0]["severity"], "CRITICAL")
 
+    def test_contract_hygiene_rejects_null_bytes_without_crashing(self):
+        from unittest.mock import patch
+
+        defects = []
+        source = "\x00def broken(:"
+        with patch.object(infer_linter.ast, "parse", side_effect=ValueError("source code string cannot contain null bytes")):
+            infer_linter._scan_python_contract_hygiene(source, [source], defects)
+        self.assertEqual([item["type"] for item in defects], ["INVALID_PYTHON_SOURCE"])
+        self.assertEqual(defects[0]["line"], 1)
+        self.assertEqual(defects[0]["severity"], "CRITICAL")
+        result = self._analyze_code("\n" + source, ".py")
+        self.assertEqual([(d["type"], d["line"]) for d in result["defects"]], [("INVALID_PYTHON_SOURCE", 2)])
+        self.assertFalse(result["is_clean"])
+
     def test_contract_hygiene_tautology_and_swallowed_violation(self):
         """Upgrade 3b: flag vacuous @requires/@ensures decorators and silenced ContractViolationError."""
         clean_py = (

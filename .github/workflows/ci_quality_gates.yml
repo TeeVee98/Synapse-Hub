@@ -861,7 +861,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          maturin build --release --interpreter python --out wheels
+          maturin build --release --locked --interpreter python --out wheels
           python -m pip install --no-deps wheels/*.whl
           python -c "import _synapse_native as mod; print(mod.strip_comments_and_strings_fast, mod.sha256_file_digest_fast)"
 

@@ -136,6 +136,20 @@ def test_m2_boundary_home_dir_skips_depth2_and_empty_dir_is_safe(
     assert "Layout (1 level):" in home_snap.snapshot_text
 
 
+def test_m2_boundary_expired_scan_preserves_only_real_context(tmp_path, monkeypatch):
+    from tools.core import session_snapshot
+
+    monkeypatch.setattr(session_snapshot, "_build_git_summary", lambda *_: "")
+    snap = build_workspace_snapshot(str(tmp_path), scan_timeout_ms=0)
+    assert snap is not None and snap.timed_out
+    assert snap.snapshot_text == "" and snap.byte_length == 0
+    (tmp_path / "pyproject.toml").touch()
+    snap = build_workspace_snapshot(str(tmp_path), scan_timeout_ms=0)
+    assert snap is not None and snap.timed_out
+    assert "Scripts: pytest" in snap.snapshot_text
+    assert "Layout:" not in snap.snapshot_text
+
+
 def test_m2_boundary_scan_timeout_fails_open(tmp_path: Path) -> None:
     for idx in range(15):
         (tmp_path / f"dir_{idx}").mkdir()

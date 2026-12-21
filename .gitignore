@@ -71,6 +71,7 @@ repo_map.*.lock
 *.lock
 !/.github/release-tools/pyinstaller.lock
 !/.github/release-tools/uv.lock
+!/native/synapse_native/Cargo.lock
 *.lock.*
 
 # Test reports & artifacts

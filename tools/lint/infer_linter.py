@@ -996,7 +996,15 @@ def _scan_python_contract_hygiene(content: str, raw_lines: List[str], defects: L
     """Flags vacuous @requires/@ensures decorators and silenced ContractViolationError blocks."""
     try:
         tree = ast.parse(content)
-    except SyntaxError:
+    except (SyntaxError, ValueError):
+        # Python 3.10 raises ValueError for NUL bytes, newer versions raise SyntaxError.
+        if "\x00" in content:
+            defects.append({
+                "type": "INVALID_PYTHON_SOURCE",
+                "severity": "CRITICAL",
+                "line": content.count("\n", 0, content.index("\x00")) + 1,
+                "message": "Python source contains a null byte and cannot be parsed.",
+            })
         return
 
     for node in ast.walk(tree):
