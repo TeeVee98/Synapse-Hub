@@ -162,6 +162,12 @@ def test_native_accel_benchmark_cli_and_workflow_contract(tmp_path: Path) -> Non
     assert wf["on"]["workflow_dispatch"]["inputs"]["native_accel"]["default"] == "false"
     assert "native_accel" in wf["jobs"]["scope"]["outputs"]
     job = wf["jobs"]["native-accel-benchmark"]
+    commands = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "pip install --require-hashes -r requirements.lock" in commands
+    assert "maturin build --release" in commands
+    assert "pip install --no-deps" in commands
+    assert "import _synapse_native" in commands
+    assert commands.index("import _synapse_native") < commands.index("python -m pytest")
     assert int(job["timeout-minutes"]) > 0
     for step in job.get("steps", []):
         uses = step.get("uses", "")

@@ -27,9 +27,12 @@ from tools.context.native_accel import (
 )
 
 
-def test_native_accel_positive(tmp_path: Path) -> None:
+def test_native_accel_positive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Positive: fallback probe, lexical stripping, and SHA-256 digest work cleanly."""
-    caps = get_accelerator_capabilities()
+    # Simulate a missing optional extension even on a native build runner.
+    with monkeypatch.context() as fallback:
+        fallback.setitem(sys.modules, "_synapse_native", None)
+        caps = get_accelerator_capabilities()
     assert isinstance(caps, NativeAcceleratorCapabilitiesDTO)
     assert caps.backend == "python_stdlib"
     assert caps.native_available is False

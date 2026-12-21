@@ -851,11 +851,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install maturin and pytest
-        run: python -m pip install maturin pytest
+      - name: Install test dependencies and maturin
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install maturin
 
-      - name: Build optional Rust/PyO3 extension
-        run: maturin develop --release --manifest-path native/synapse_native/Cargo.toml
+      - name: Build and load the Rust/PyO3 wheel
+        working-directory: native/synapse_native
+        shell: bash
+        run: |
+          set -euo pipefail
+          maturin build --release --interpreter python --out wheels
+          python -m pip install --no-deps wheels/*.whl
+          python -c "import _synapse_native as mod; print(mod.strip_comments_and_strings_fast, mod.sha256_file_digest_fast)"
 
       - name: Run native accelerator parity and benchmark tests
         run: python -m pytest -q tests/context/test_native_accel.py tests/context/test_polyglot_anchors.py tests/context/test_native_accel_benchmark.py
