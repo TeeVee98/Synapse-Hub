@@ -46,6 +46,11 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.lock"
 
+      - name: Set up Node.js for CLI and TypeScript tests
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
       - name: Install dependencies (Hermetic Lockfile with SHA-256 & Apt-Pin Verification)
         run: |
           python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json

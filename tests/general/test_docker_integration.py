@@ -215,6 +215,23 @@ class TestDockerIntegration(unittest.TestCase):
         self.assertIn("verify", jobs, "Workflow must contain pre-publish verify job")
         self.assertIn("build-and-push", jobs, "Workflow must contain build-and-push job")
 
+        # Run TypeScript syntax checks under the same Node runtime as release verification.
+        release_path = Path(REPO_ROOT) / ".github/workflows/_reusable_verify_suite.yml"
+        release_jobs = yaml.safe_load(release_path.read_text(encoding="utf-8"))["jobs"]
+        release_versions = {
+            step["with"]["node-version"]
+            for job in release_jobs.values() for step in job["steps"]
+            if step.get("uses", "").startswith("actions/setup-node@")
+        }
+        self.assertEqual(len(release_versions), 1)
+        steps = jobs["verify"]["steps"]
+        tests_index = next(i for i, step in enumerate(steps) if "pytest tests" in step.get("run", ""))
+        self.assertEqual(
+            [step["with"]["node-version"] for step in steps[:tests_index]
+             if step.get("uses", "").startswith("actions/setup-node@")],
+            list(release_versions),
+        )
+
         # Check GHCR registry and image target
         with open(workflow_path, "r", encoding="utf-8") as f:
             raw = f.read()
