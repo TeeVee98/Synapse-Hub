@@ -3,6 +3,7 @@
 """Offline, private observations only. No labels, approvals or pilot promotion."""
 from __future__ import annotations
 
+import base64
 from collections import Counter
 import hashlib
 import hmac
@@ -12,6 +13,7 @@ from pathlib import Path
 import secrets
 import sqlite3
 import stat
+import subprocess
 import sys
 import zipfile
 
@@ -154,6 +156,8 @@ class Store:
                     token, source, origin, self.identity(source, ("run", run)), self.identity(source, ("rev", rev))
                     if rev else None, execution, shard, day, declared, observed, declared - observed))
                 self.db.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?)", data)
+                if self.sealer and execution <= 1 and any(row[4] in ("fail", "error") for row in data):
+                    self.capture(source, origin, handle, pieces)
                 for report in reports:
                     self.db.execute("INSERT INTO report_details VALUES(?,?,?,?,?,?,?)",
                                     (token, report.framework, report.format, *(report.load or (None,) * 4)))
@@ -161,6 +165,48 @@ class Store:
             if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
                 raise Capacity() from exc
             raise
+
+    sealer = None
+
+    def capture(self, source, origin, handle, pieces):
+        """Bind encrypted display text to an existing, exact first failure."""
+        batch = self.identity(0, handle)
+        existing = self.db.execute("""
+            SELECT position, case_id, attempt, outcome, duration, tier
+            FROM observations o JOIN batches b ON b.id=o.batch
+            WHERE b.id=? AND b.source=? AND b.origin=? AND b.execution<=1
+            AND o.attempt<=1 AND o.tier!='stub' AND o.outcome IN ('fail','error')
+        """, (batch, source, origin)).fetchall()
+        if not existing:
+            return 0
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='local_context'").fetchone():
+            seen = {pos for (pos,) in self.db.execute("SELECT position FROM local_context WHERE batch=?", (batch,))}
+        else:
+            seen = set()
+        rows = [row for _, group in pieces for row in group]
+        pending = {}
+        for pos, case, *values in existing:
+            if pos in seen or pos >= len(rows):
+                continue
+            row = rows[pos]
+            if case != self.identity(source, ("case", row[0])) or values != list(row[1:]):
+                continue
+            detail = getattr(row, "detail", None)
+            if detail:
+                pending[f"{batch}.{pos}"] = json.dumps(detail, ensure_ascii=False)
+        if not pending:
+            return 0
+        encrypted = self.sealer(pending)
+        require(isinstance(encrypted, dict) and encrypted.keys() == pending.keys())
+        values = []
+        for key, box in encrypted.items():
+            require(isinstance(box, str) and len(base64.b64decode(box, validate=True)) == len(pending[key].encode()) + 28)
+            values.append((batch, int(key.split(".")[1]), box))
+        self.db.execute("""CREATE TABLE IF NOT EXISTS local_context(
+            batch TEXT, position INTEGER, box TEXT NOT NULL, PRIMARY KEY(batch,position),
+            FOREIGN KEY(batch,position) REFERENCES observations(batch,position)) WITHOUT ROWID""")
+        self.db.executemany("INSERT INTO local_context VALUES (?,?,?)", values)
+        return len(values)
 
     def recent(self, source):
         cursor = self.db.execute("""
@@ -269,10 +315,25 @@ def respond(store, request):
     return {"stored": True}
 
 
+def seal(values):
+    helper = ROOT / "seal-review"
+    for path in (helper, ROOT / "private/review.key"):
+        info = path.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077)
+    try:
+        result = subprocess.run([str(helper)], input=json.dumps(values).encode(), capture_output=True,
+                                timeout=10, check=True, env={"HOME": str(Path.home()), "PATH": "/usr/bin:/bin"})
+    except subprocess.SubprocessError as exc:
+        raise ValueError("Private viewer unavailable") from exc
+    return json.loads(result.stdout)
+
+
 def worker():
     os.umask(0o077)
     request = json.loads(sys.stdin.buffer.readline())
     with Store(ROOT / "private", request.get("limit", 256 * 1024 * 1024)) as store:
+        if (ROOT / "seal-review").is_file():
+            store.sealer = seal
         print(json.dumps(respond(store, request)))
 
 
