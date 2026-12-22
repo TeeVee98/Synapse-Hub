@@ -9,8 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-22
+
 ### Added
-- **v7.0.0 · Intelligent QA automation platform** — Use [the QA workflow](docs/guides/QA_WORKFLOW.en.md) to prioritize pytest and Playwright files by impact and recent outcomes, run them locally, compare results and classify failures. Read the same evidence through the read-only `synapse_qa_review` MCP tool.
+- Use [the QA workflow](docs/guides/QA_WORKFLOW.en.md) to prioritize pytest and Playwright files by change impact and recent outcomes. `qa plan` previews the order and `qa run` runs every selected file locally.
+- Compare results with `qa review` and classify failures with `qa feedback`. Feedback changes future priorities while preserving the original verdict.
+- Read project evidence through the read-only `synapse_qa_review` MCP tool. Missing, inconsistent or incomplete evidence cannot produce a passing verdict.
 
 ## [6.1.0] - 2026-12-22
 
