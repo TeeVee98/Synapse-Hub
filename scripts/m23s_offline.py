@@ -233,6 +233,11 @@ class Store:
         return dict(counts)
 
     def summary(self):
+        if __package__:
+            from scripts.m23s_review import pending_count
+        else:
+            from m23s_review import pending_count
+
         def scalar(sql):
             return self.db.execute(sql).fetchone()[0]
         return {
@@ -240,9 +245,7 @@ class Store:
             "observations": scalar("SELECT count(*) FROM observations"),
             "retried": scalar("SELECT count(*) FROM observations WHERE attempt>1"),
             "count_gaps": scalar("SELECT count(*) FROM batches WHERE delta!=0"),
-            "unreviewed_failures": scalar(
-                "SELECT count(*) FROM observations JOIN batches ON batch=id WHERE outcome IN ('fail','error') "
-                "AND tier!='stub' AND attempt<=1 AND execution<=1"),
+            "unreviewed_failures": pending_count(self.db),
             "archives": scalar("SELECT count(*) FROM batches WHERE origin='ci'"),
         }
 
