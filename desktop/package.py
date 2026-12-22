@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -22,6 +23,7 @@ def package(cli):
     work = HERE / "out"
     work.mkdir(exist_ok=True)
     run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--noupx",
+        *(["--hide-console", "hide-early"] if os.name == "nt" else []),
         "--name", "qa-engine", "--paths", ROOT, "--distpath", work, "--workpath", work / "intermediate",
         "--specpath", work, "--hidden-import", "desktop.jobs", "--hidden-import", "desktop.watch", "--hidden-import", "scripts.m23s_intake",
         "--exclude-module", "pytest", "--exclude-module", "tkinter", "--exclude-module", "unittest",
@@ -34,6 +36,20 @@ def package(cli):
     shutil.copytree(work / "qa-engine", destination, symlinks=True)
     run(cli, "icon", HOST / "app.svg", "--output", HOST / "icons")
     run("cargo", "test", "--release", "--locked", cwd=HOST)
+
+
+def seal_local_mac():
+    target = Path(os.environ.get("CARGO_TARGET_DIR", HOST / "target"))
+    bundle = (HOST / target).resolve() / "release/bundle/macos/Synapse QA Desktop.app"
+    dest = bundle / "Contents/Resources/engine"
+    if dest.resolve() != dest or not (dest / "qa-engine").is_file():
+        raise ValueError("Unexpected worker destination")
+    # Tauri expands the framework links and duplicates the interpreter.
+    with tempfile.TemporaryDirectory(dir=bundle.parent) as temp:
+        dest.rename(Path(temp) / "expanded")
+        shutil.copytree(HOST / "engine", dest, symlinks=True)
+    run("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", bundle)
+    run("/usr/bin/codesign", "--verify", "--strict", "--deep", bundle)
 
 
 def main():
@@ -52,6 +68,8 @@ def main():
                 labels[key] = label
     (HERE / "ui/vi.js").write_text("const VI = " + json.dumps(labels) + ";\n", encoding="utf-8")
     run(cli, "build", "--bundles", args.bundles, "--", "--locked", cwd=HERE)
+    if sys.platform == "darwin" and args.bundles == "app" and not os.environ.get("APPLE_SIGNING_IDENTITY"):
+        seal_local_mac()
 
 
 if __name__ == "__main__":
