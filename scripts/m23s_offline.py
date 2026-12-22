@@ -74,8 +74,9 @@ class Store:
 
     def __init__(self, root, limit_bytes=256 * 1024 * 1024):
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        require(root == root.resolve() and root.stat().st_uid == os.getuid())
-        root.chmod(0o700)
+        require(root == root.resolve() and (os.name == "nt" or root.stat().st_uid == os.getuid()))
+        if os.name != "nt":
+            root.chmod(0o700)
         key, db = root / "key", root / "observations.sqlite3"
         require(not key.is_symlink() and not db.is_symlink())
         if not key.exists():
@@ -85,7 +86,8 @@ class Store:
         self.key = key.read_bytes()
         require(len(self.key) == 32)
         self.db = sqlite3.connect(db)
-        db.chmod(0o600)
+        if os.name != "nt":
+            db.chmod(0o600)
         page = self.db.execute("PRAGMA page_size").fetchone()[0]
         if type(limit_bytes) is not int or limit_bytes < max(db.stat().st_size, page):
             self.db.close()
