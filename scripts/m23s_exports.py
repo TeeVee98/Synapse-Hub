@@ -10,6 +10,11 @@ import zipfile
 
 from tools.core.safe_xml import safe_fromstring
 
+if __package__:
+    from scripts.m23s_excerpt import annotate, xml_row
+else:
+    from m23s_excerpt import annotate, xml_row
+
 LIMIT = 48 * 1024 * 1024
 STATES = {"passed": "pass", "failed": "fail", "skipped": "skip", "broken": "error",
           "unknown": "unknown", "timedOut": "fail", "interrupted": "error"}
@@ -46,7 +51,8 @@ def junit(raw):
                            if case.find(tag) is not None), "pass")
             duration = float(case.attrib["time"])
             require(0 <= duration <= 86400 and case.get("name"))
-            rows.append(((case.get("classname", ""), case.get("name")), 0, status, round(duration * 1000), "unknown"))
+            row = ((case.get("classname", ""), case.get("name")), 0, status, round(duration * 1000), "unknown")
+            rows.append(xml_row(row, case))
         counts = Counter(row[2] for row in rows)
         for attr, state in (("errors", "error"), ("failures", "fail"), ("skipped", "skip")):
             require(int(suite.attrib[attr]) == counts[state])
@@ -71,7 +77,8 @@ def browser(raw):
                 empty += 1
             for i, attempt in enumerate(test["results"]):
                 require(attempt["retry"] == i)
-                rows.append((test["testId"], i + 1, STATES[attempt["status"]], attempt["duration"], "unknown"))
+                row = (test["testId"], i + 1, STATES[attempt["status"]], attempt["duration"], "unknown")
+                rows.append(annotate(row, test.get("title"), attempt.get("errors") or attempt.get("error")))
     if empty and not rows and empty == info["stats"]["total"] == info["stats"]["skipped"]:
         raise NoAttempts(empty)
     require(not empty)
@@ -87,4 +94,5 @@ def allure(raw):
         tier = "stub"
     attempt = next((int(p["value"]) + 1 for p in obj.get("parameters", []) if p["name"].lower() == "retry"), 0)
     row = obj["historyId"], attempt, STATES[obj["status"]], obj["stop"] - obj["start"], tier
+    row = annotate(row, obj.get("name") or obj.get("fullName"), obj.get("statusDetails"))
     return obj["uuid"], [(int(attempt <= 1), [row])]
