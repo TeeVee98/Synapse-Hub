@@ -4,7 +4,9 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 -->
 
-# Spec-Driven Implementation Plan — Synapse Hub QA intelligence, v7.1.0 to v8.0.0
+# Spec-Driven Implementation Plan — Synapse Hub QA intelligence, v7.1.0 to v9.0.0
+
+> **Plan Changelog (v1.3)** • Extends the roadmap after `v8.0.0` (`M54` / `Guide80`) with 24 clean-room recursive harness evolution milestones (`M55–M78`) spanning `v8.1.0` to `v9.0.0` (105 total nodes across 16 version checkpoints), inspired by `google-research/harness2` (`6868817`) under strict MIT clean-room, deterministic-first, and human-gated boundaries. Keep all 81 prior IDs (`M1–M54`, `M5A–M50A`, `M23A–M23S`). `M55` is strictly blocked pending signed `v8.0.0` (`M49–M54` + `M50A`) acceptance evidence. No Apache-2.0 verbatim copying, no `third_party/` vendoring, and no `--dangerously-*` permission or sandbox bypass flags.
 
 > **Plan Changelog (v1.2)** • Reviewing v7.3.0 at `3a6f5c96` and the v7.4.0 work in progress adds M23A–M23S. Keep all 62 prior IDs. The 81 nodes span 12 version checkpoints. v7.5.0 is blocked pending both patches and their acceptance evidence. [Vietnamese roadmap](../roadmaps/qa-intelligence-v7-v8.vi.md)
 
@@ -24,6 +26,7 @@ The v7.0.0 source is the functional baseline. Proposed versions are delivery che
 - **Controlled actions, v7.4–v7.6.** Verify one change on isolated fixtures before scaling out. Resolve correctness findings in v7.4.1 and require representative evidence plus CI closure in v7.4.2 before introducing authenticated run exchange in v7.5. Keep durable team synchronization and conflict resolution for v7.6.
 - **Team operations, v7.7–v7.9.** Read operational evidence first. Enable Jira writes only after deduplication and reconciliation. Generate regression drafts from sanitized incidents with independent expected results.
 - **Release decisions, v8.0.** Start recording candidate SHA, environment, artifact bindings and sign-off earlier. Compare shadow decisions before enforcing a deterministic gate in the existing orchestrator.
+- **Recursive harness evolution, v8.1–v9.0.** Start only after v8.0.0 release-policy acceptance. Formalize an editable harness surface, SHA-256 run identity, centralized env scrubbing and anti-leak tripwires in v8.1; add sandboxed Propose-Probe-Compose with Two-Tier deterministic-first blind selection in v8.2; persist a TTL-bounded non-confounded causal experience library with Gate 9 collision guards in v8.3; and enforce 7-step HarnessSentinel health, human-approved HMAC draft promotion in `/ship`, and anonymized lesson federation in v9.0.
 
 ### Capability trace
 
@@ -41,6 +44,10 @@ The v7.0.0 source is the functional baseline. Proposed versions are delivery che
 | R10 Jira lifecycle | One correlated issue, fix-bound retest, close or reopen under policy | M40–M41 |
 | R11 Case risk | Explain each case score and file scheduling decision without filtering | M1–M5, M11, M23C–M23E, M23M |
 | R12 Build eligibility | One auditable decision consumed by every applicable release destination | M49–M52 |
+| R13 Editable harness surface and anti-leak | Immutable core exclusion, always-on cap, skill-script closure, SHA-256 run identity, cross-OS lock, scrubbed env and grader-verdict tripwire | M55–M60 |
+| R14 Sandboxed Propose-Probe-Compose | Orthogonal INV/DOM edits, `R=4k`/`P=3k` budget identity, sandboxed probes, Two-Tier deterministic-first blind selection retaining `base` | M61–M66 |
+| R15 Causal experience library | Domain prompt packs, causal verdict tagging (`helped`/`hurt`/`no observed effect`/`confounded`), TTL-bounded non-confounded library and Gate 9 collision guard | M67–M72 |
+| R16 Governed promotion and federation | 7-step HarnessSentinel health, human-approved HMAC draft promotion in `/ship`, anonymized lesson federation blocking executable imports, and held-out lift pilot | M73–M78 |
 
 ### Unified Workflow Integration
 
@@ -53,6 +60,7 @@ Start in v7.1.0 with a project-local evidence adapter. QA owns run history, outc
 | v7.3.0 | M16 | M16A `/debug`, M16B `/review` | Confirmed feedback with provenance, read-only QA citations tied to the reviewed diff |
 | v7.5.0 | M27 | M27A `/teamwork` | Same test allocation and verified merge as distributed QA, only on explicit request |
 | v8.0.0 | M50 | M50A `/ship` | Same eligibility decision as CI for identical inputs, independent approvals and no implicit publication |
+| v9.0.0 | M74 | M75 `/ship` + `qa_policy` read-only harness promotion check | Human-approved HMAC draft receipt bound to `candidate_digest` and `policy_hash`, zero auto-promotion to `main` |
 
 For the first implementation increment follow **M1–M5 → M5A → M5B → M5C → M6–M8**. If working from an earlier plan snapshot, reconcile existing receipts against their original scope and verify the new prerequisites separately. Never infer completion of an inserted node from a later receipt.
 
@@ -74,6 +82,10 @@ Proposed targets for pilot calibration, never measured performance claims. The Q
 | **v7.8.0 Defect Lifecycle Automation** | M40–M43 | Replay 100 duplicate and out-of-order events, simulate a lost create response and verify one Jira issue per confirmed occurrence group. Exercise configurable Create, Ready for QA, Verified and Reopened transitions in a permitted sandbox. Missing fix SHA, low confidence, unresolved conflict or partial retest cannot close. Retest a fresh build and link both outcomes. | Pause outbox delivery and reconcile outstanding references manually. |
 | **v7.9.0 Production Learning** | M44–M48 | Replay 20 approved synthetic incidents across supported UI and API shapes. Target at least 15 runnable independent regression proposals. Every accepted proposal fails for the expected reason before the fix, passes on the fix and catches a deliberate regression. Demonstrate no production requests and zero secret or customer canaries in output. Report unsupported reasons and post-merge coverage separately. | Disable intake, quarantine proposals and revoke derived data. |
 | **v8.0.0 Autonomous Quality Engineering** | M49–M54 incl. M50A | Replay at least 30 adjudicated builds including 10 known rejects and run at least 10 consecutive live shadow decisions without a false allow. Include missing evidence, wrong SHA, partial shards, unknown critical failures, policy change and expired exceptions. Require release-owner sign-off on disagreements before enforcement. All publish routes must consume the matching decision. No actual publication during rehearsal. | Block publishers, revert to the previously approved manual workflow under change control. |
+| **v8.1.0 Editable Harness Surface & Anti-Leak** | M55–M60 | Zero LLM tokens. Pass on POSIX and Windows lock fallback. Matrix of 25 secret env vars leaks zero credentials into subprocesses. Reject 100% of candidates touching immutable core paths (`author_integrity.py`, `verify_all.py`, `qa_policy.py`, `AGENTS.md` §0–§1.1), referencing missing scripts, leaving untriggered skills, or containing grader-verdict markers. | Keep `tools/harness/` unused; retain static `v8.0.0` harness unchanged. |
+| **v8.2.0 Sandboxed Propose-Probe-Compose** | M61–M66 | Deterministic local pilot over 20 seeded QA harness regressions satisfies `R=4k` and `P=3k` with zero duplicate labels; every failed or timed-out probe records `None`/failed (never pass); `base` wins whenever a candidate drops `micro_mutator` below 80%. Opt-in live pilot (`>= 10` real QA tasks, `k=1` vs `k=2`) records `k=1` noise floor, USD/tokens, `KEEP_BASE` and `fell_back` rates. | Disable `--evolve` / set `SYNAPSE_HARNESS_EVOLVE=0`; fall back to static `v8.0.0` harness. |
+| **v8.3.0 Causal Experience Library** | M67–M72 | Replay 100 tasks mixing duplicates, multi-component `confounded` edits, and secret canaries. Zero raw canaries persisted, zero `confounded` lessons injected into proposer context, zero Gate 9 skill collisions `>= 0.75` admitted, and 90-day TTL / 2,048-entry cap enforced. Read-only MCP remains strictly read-only. | Run `qa harness library prune` or quarantine `.synapse/runtime/harness_library/`. |
+| **v9.0.0 Governed Promotion & Federation** | M73–M78 | Held-out evaluation across `>= 30` independent QA tasks (`web_pom`, `api_contract`, `flaky_triage`) clears the `k=1` noise floor with zero fake-pass regressions, zero unauthorized edits to core gates, zero executable script/hook imports from external spokes, and zero publish side effects without independent human release-owner approval. | Freeze promotion bridge, revoke bundle under prior `qa_policy` hash, retain audit trail. |
 
 ## 0. Orthogonal Architectural Tournament (Trade-off Matrix)
 
@@ -95,6 +107,7 @@ The initial 25-file route reports deep planning, risk 0.603, direct fan-in 235, 
 4. **Automation reviewer** — [failure_autopsy.classify_failure](../../tools/report/failure_autopsy.py) provides hints. [verify_fail_to_pass_sandbox](../../tools/orchestration/auto_heal_pipeline.py) calls a boolean callback. A timeout must never masquerade as its initial failure. Reuse [ExecutionSandbox](../../tools/heal/reversible_sandbox.py) for reversible changes and [generate_pr_draft](../../tools/heal/heal_pr_automator.py) for content. Enforce [ADR 0079](../../docs/adr/ADR-0079-repair-learning.md) on repair votes.
 5. **Platform operator** — [matrix_sharder.shard_tests_lpt](../../tools/orchestration/matrix_sharder.py), [QATaskScheduler](../../tools/orchestration/qa_task_scheduler.py) and [QaEventStream](../../tools/orchestration/qa_event_stream.py) provide local scheduling and event primitives. A remote lease broker, authenticated evidence transport and team replication still need proof. [FederatedKnowledgeLake](../../tools/hub/federated_knowledge_lake.py), [dashboard](../../tools/dashboard/serve_dashboard.py) and [JiraClient](../../tools/contrib/jira_sync.py) are integration seams.
 6. **Release owner** — Preserve [ADR 0056](../../docs/adr/ADR-0056-unified-cicd-release-fanout-and-test-tiering.md) and [ADR 0063](../../docs/adr/ADR-0063-verified-releases-and-docker-runtime-isolation.md). [release.yml](../../.github/workflows/release.yml) has combined and channel-specific checks. Bind [verify_bundle](../../tools/report/rc_evidence.py) and physical artifact verification to the candidate. [evaluate_pilot_manifest](../../tools/report/release_pilot.py) alone cannot certify artifact bytes.
+7. **Harness evolution architect** — Existing Hub seams include [SelfImproveHarness](../../tools/orchestration/self_improve_harness.py) (currently an offline demo ratchet), [HarnessSentinel](../../tools/hub/harness_sentinel.py) (6-step audit), [skill_vault.py](../../tools/hub/skill_vault.py), [repair_memory.py](../../tools/core/repair_memory.py) (ADR-0079 bounded voting with 90-day TTL and 2,048-event cap), [agent_aut_harness.py](../../tools/ai/agent_aut_harness.py), [skill_collision_guard.py](../../tools/lint/skill_collision_guard.py) (Gate 9), [reversible_sandbox.py](../../tools/heal/reversible_sandbox.py) and [pre_bash_guard.py](../../tools/lint/pre_bash_guard.py). Clean-room architectural patterns inspired by `google-research/harness2` (`6868817`) adopt editable `SurfaceSpec`, anti-leak tripwires, `R=4k`/`P=3k` budget identity, SHA-256 run fingerprinting, causal edit attribution (`helped`/`hurt`/`no observed effect`/`confounded`), stage retry preserving on-surface edits, and `k=1` noise-floor reporting; adapt Propose-Probe-Compose behind Two-Tier deterministic-first selection (keeping `base` eligible) and top-K TTL-bounded library retrieval; and strictly reject `--dangerously-*` bypass flags, open network egress, POSIX-only `fcntl` locking, Apache-2.0 verbatim copying, and `third_party/` vendoring (including Tencent territorial licenses).
 
 ### Workflow integration research
 
@@ -124,15 +137,15 @@ Review the targets below against the current branch before execution. A proposed
 | `[MODIFY]` | `tests/orchestration/test_qa_history.py` (AST: test_positive_schema2_execute_idempotent_ingest_and_rebuild) | Persist evidence and rebuild history • M3, M23J |
 | `[MODIFY]` | `tools/orchestration/qa_stability.py` (AST: Stability) | Detect intermittent outcomes • M4, M23C |
 | `[MODIFY]` | `tests/orchestration/test_qa_stability.py` (AST: test_positive_suspected_flaky_persistent_stable_regression_and_retries) | Detect intermittent outcomes • M4 |
-| `[MODIFY]` | `tools/orchestration/qa_routes.py` (AST: exit_for_status) | Expose case history and baseline risk • M5, M11, M16, M21, M26, M31, M36, M41, M46, M50 |
+| `[MODIFY]` | `tools/orchestration/qa_routes.py` (AST: exit_for_status) | Expose case history and baseline risk • M5, M11, M16, M21, M26, M31, M36, M41, M46, M50, M59, M65, M71 |
 | `[MODIFY]` | `tests/orchestration/test_qa_platform.py` (AST: test_positive_read_only_plan_uses_impact_without_dropping_suites) | Expose case history and baseline risk • M5, M6, M23C |
 | `[MODIFY]` | `tests/orchestration/test_qa_interfaces.py` (AST: test_integration_mcp_review_is_read_only) | Protect legacy clients • M6 |
-| `[MODIFY]` | `tests/core/test_cli_dx_namespaces.py` (AST: test_positive_cli_discovery_and_execution) | Protect legacy clients • M6, M7, M12, M17, M22, M28, M33, M38, M42, M47, M53 |
-| `[MODIFY]` | `tools/core/cli_specs.json` (AST: cmd_qa) | Publish the Test Intelligence CLI contract • M7, M12, M17, M22, M28, M33, M38, M42, M47, M53 |
-| `[MODIFY]` | `tools/tools_schema.json` (AST: qa_platform) | Publish the Test Intelligence CLI contract • M7, M12, M17, M22, M28, M33, M38, M42, M47, M53 |
+| `[MODIFY]` | `tests/core/test_cli_dx_namespaces.py` (AST: test_positive_cli_discovery_and_execution) | Protect legacy clients • M6, M7, M12, M17, M22, M28, M33, M38, M42, M47, M53, M59, M65, M71, M78 |
+| `[MODIFY]` | `tools/core/cli_specs.json` (AST: cmd_qa) | Publish the Test Intelligence CLI contract • M7, M12, M17, M22, M28, M33, M38, M42, M47, M53, M59, M65, M71, M78 |
+| `[MODIFY]` | `tools/tools_schema.json` (AST: qa_platform) | Publish the Test Intelligence CLI contract • M7, M12, M17, M22, M28, M33, M38, M42, M47, M53, M59, M65, M71, M78 |
 | `[MODIFY]` | `docs/guides/QA_WORKFLOW.en.md` (AST: qa) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54 |
 | `[MODIFY]` | `docs/guides/QA_WORKFLOW.vi.md` (AST: qa) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54 |
-| `[MODIFY]` | `tests/report/test_docs_site_generator.py` (AST: test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54 |
+| `[MODIFY]` | `tests/report/test_docs_site_generator.py` (AST: test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54, M60, M66, M72 |
 | `[MODIFY]` | `tools/orchestration/qa_dataset.py` (AST: build_chronological_dataset) | Create chronological training sets • M9, M23B, M23D, M23K |
 | `[MODIFY]` | `tests/orchestration/test_qa_dataset.py` (AST: test_positive_chronological_features_replay_digest_and_forward_splits) | Create chronological training sets • M9, M23B, M23D, M23K |
 | `[MODIFY]` | `tools/orchestration/qa_rank.py` (AST: recall_at_time_budget) | Train and evaluate new weights • M10, M23D, M23E |
@@ -181,7 +194,7 @@ Review the targets below against the current branch before execution. A proposed
 | `[CREATE]` | `tests/orchestration/test_qa_incidents.py` | Sanitize production incidents • M44 |
 | `[CREATE]` | `tools/orchestration/qa_regression.py` | Generate and validate regression tests • M45 |
 | `[CREATE]` | `tests/orchestration/test_qa_regression.py` | Generate and validate regression tests • M45, M46 |
-| `[CREATE]` | `tools/orchestration/qa_policy.py` | Evaluate release policy per artifact • M49 |
+| `[CREATE]` | `tools/orchestration/qa_policy.py` | Evaluate release policy per artifact • M49, M75 |
 | `[CREATE]` | `tests/orchestration/test_qa_policy.py` | Evaluate release policy per artifact • M49 |
 | `[CREATE]` | `tools/orchestration/qa_cycle.py` | Orchestrate the closed loop • M50 |
 | `[CREATE]` | `tests/orchestration/test_qa_cycle.py` | Orchestrate the closed loop • M50 |
@@ -191,7 +204,7 @@ Review the targets below against the current branch before execution. A proposed
 | `[MODIFY]` | `.github/workflows/release.yml` (AST: verify-release) | Enforce the decision before fan-out • M52 |
 | `[MODIFY]` | `tools/orchestration/qa_workflow_bridge.py` (AST: WorkflowEvidence) | Unified Workflow Integration • M5A |
 | `[MODIFY]` | `tests/orchestration/test_qa_workflow_bridge.py` (AST: test_positive_dedup_ingest_exact_reuse_feedback_and_trace_links) | Unified Workflow Integration • M5A |
-| `[MODIFY]` | `tools/orchestration/workflow_cli.py` (AST: run_manual_workflow) | Unified Workflow Integration • M5B, M16A, M27A, M50A, M23O |
+| `[MODIFY]` | `tools/orchestration/workflow_cli.py` (AST: run_manual_workflow) | Unified Workflow Integration • M5B, M16A, M27A, M50A, M23O, M75 |
 | `[MODIFY]` | `tests/orchestration/test_qa_workflow_manual.py` (AST: test_positive_manual_links_two_variants_reverse_lookup_and_independent_verdict) | Unified Workflow Integration • M5B |
 | `[MODIFY]` | `tools/orchestration/solo_phase_certifier.py` (AST: certify_green_phase) | Unified Workflow Integration • M5C, M23N |
 | `[MODIFY]` | `tests/orchestration/test_qa_workflow_solo.py` (AST: test_positive_ingest_pytest_and_playwright_once_and_replay_idempotent) | Unified Workflow Integration • M5C, M23N |
@@ -203,6 +216,44 @@ Review the targets below against the current branch before execution. A proposed
 | `[MODIFY]` | `tests/orchestration/test_qa_workflow_review.py` (AST: test_positive_matching_run_cited_once_and_confirmed_debug_notes_only) | Unified Workflow Integration • M16B |
 | `[CREATE]` | `tests/orchestration/test_qa_workflow_teamwork.py` | Unified Workflow Integration • M27A |
 | `[CREATE]` | `tests/orchestration/test_qa_workflow_ship.py` | Unified Workflow Integration • M50A |
+| `[MODIFY]` | `tools/orchestration/self_improve_harness.py` (AST: SelfImproveHarness) | Wire Two-Tier selection into offline/opt-in ratchet • M64 |
+| `[MODIFY]` | `tools/hub/harness_sentinel.py` (AST: HarnessSentinel) | Add Step 7 recursive harness evolution health check • M73 |
+| `[CREATE]` | `docs/adr/ADR-0085-recursive-harness-evolution-boundaries.md` | Define immutable core exclusions and MIT clean-room rules • M55 |
+| `[CREATE]` | `tools/harness/surface.py` | Editable SurfaceSpec, validation, autotrigger and Jaccard diversity • M55 |
+| `[CREATE]` | `tests/harness/test_surface.py` | Verify SurfaceSpec caps, closure and immutable guards • M55 |
+| `[CREATE]` | `tools/harness/runmark.py` | SHA-256 harness/input/policy fingerprint and cross-OS file lock • M56 |
+| `[CREATE]` | `tests/harness/test_runmark.py` | Verify atomic runmark reuse and POSIX/Windows lock fallback • M56 |
+| `[CREATE]` | `tools/harness/env_scrubber.py` | Centralized credential scrubbing and short-path worker sandbox • M57 |
+| `[CREATE]` | `tests/harness/test_env_scrubber.py` | Verify 25-var secret scrub matrix and worker isolation • M57 |
+| `[CREATE]` | `tools/harness/leak_tripwire.py` | Grader-verdict marker scan, canary block and prompt-pack word lint • M58 |
+| `[CREATE]` | `tests/harness/test_leak_tripwire.py` | Verify anti-leak tripwire and forbidden measurement terms • M58 |
+| `[CREATE]` | `docs/guides/HARNESS_EVOLUTION.en.md` | Document v8.1-v8.3 harness evolution CLI and safety • M60, M66, M72 |
+| `[CREATE]` | `docs/guides/HARNESS_EVOLUTION.vi.md` | Vietnamese guide for v8.1-v8.3 harness evolution CLI • M60, M66, M72 |
+| `[CREATE]` | `tools/harness/evidence_tree.py` | Filesystem-as-context builder with names-only and redaction modes • M61, M70 |
+| `[CREATE]` | `tests/harness/test_evidence_tree.py` | Verify redacted evidence layout and names-only mode • M61 |
+| `[CREATE]` | `tools/harness/budget_ledger.py` | Enforce `R=4k`, `P=3k`, duplicate-label guard, USD/token/KV caps • M62 |
+| `[CREATE]` | `tests/harness/test_budget_ledger.py` | Verify budget identity, early-stop and duplicate rejection • M62 |
+| `[CREATE]` | `tools/harness/loop.py` | Clean-room INV/DOM Propose-Probe-Compose engine (`agg`/`seq`) • M63, M70 |
+| `[CREATE]` | `tools/harness/adapter_qa.py` | Deterministic QA adapter binding pytest, verify_all and micro_mutator • M63 |
+| `[CREATE]` | `tests/harness/test_loop.py` | Verify parallel/sequential modes and retry edit preservation • M63 |
+| `[CREATE]` | `tools/harness/selection.py` | Two-Tier deterministic gate plus blind shuffled tie-break with `base` • M64 |
+| `[CREATE]` | `tests/harness/test_selection.py` | Verify `base` retention, mutation veto and seeded anonymization • M64 |
+| `[CREATE]` | `tools/harness/prompt_packs.py` | Typed QA domain prompt packs with measurement-word enforcement • M67 |
+| `[CREATE]` | `tests/harness/test_prompt_packs.py` | Verify 5 QA domain prompt packs and schema bans • M67 |
+| `[CREATE]` | `tools/harness/causal_reflector.py` | Extract causal edit rows (`helped`/`hurt`/`no observed effect`/`confounded`) • M68 |
+| `[CREATE]` | `tests/harness/test_causal_reflector.py` | Verify causal classification and confounded suppression • M68 |
+| `[CREATE]` | `tools/harness/experience_library.py` | Top-K TTL-bounded causal library with Gate 9 collision guard • M69 |
+| `[CREATE]` | `tests/harness/test_experience_library.py` | Verify anti-poisoning, TTL 90d, cap 2048 and prefix retention • M69 |
+| `[CREATE]` | `tests/harness/test_loop_library_replay.py` | Verify prefix-safe replay without future leakage • M70 |
+| `[CREATE]` | `docs/adr/ADR-0086-harness-governance-and-federation.md` | Define governed harness promotion and anonymized federation policy • M73 |
+| `[CREATE]` | `tests/harness/test_harness_sentinel_step7.py` | Verify Step 7 evolution health telemetry and noise floor • M73 |
+| `[CREATE]` | `tools/harness/promotion_bridge.py` | Emit HMAC-signed draft PR/shadow promotion bundles • M74 |
+| `[CREATE]` | `tests/harness/test_promotion_bridge.py` | Verify draft-only emission, HMAC binding and stale refusal • M74 |
+| `[CREATE]` | `tests/harness/test_harness_ship_gate.py` | Verify read-only `/ship` and `qa_policy` promotion gating • M75 |
+| `[CREATE]` | `tools/harness/federation.py` | Anonymized cross-spoke lesson exchange blocking executable imports • M76 |
+| `[CREATE]` | `tests/harness/test_federation.py` | Verify canary scrub and script/hook import refusal • M76 |
+| `[CREATE]` | `tools/report/harness_pilot.py` | Held-out QA harness lift evaluator vs `k=1` noise floor • M77 |
+| `[CREATE]` | `tests/report/test_harness_pilot.py` | Verify noise-floor threshold and missing-data abstention • M77 |
 
 ### Blast Radius & Downstream Dependencies
 
@@ -221,6 +272,8 @@ Review the targets below against the current branch before execution. A proposed
 **Learning** — Statistical model fits only trusted, reviewed prior events. Run modes are disabled, shadow and active for ranking. Estimate the rules baseline probability from the training partition only. Compute time-budget recall against confirmed eligible failures, group by build and deduplicate retries. Monitor exposure and abstention by project. Keep a separate deterministic policy for publishing.
 
 **Trust and actions** — Local SQLite is a disposable index. Use a single authorized service writer for the first team pilot, never a shared SQLite file over a network. Use a project-scoped transport with established authentication, encrypted connections, separate read and action rights, key rotation and auditable revocation. Design retention, deletion of derived data and backup recovery with the data owner. External writes default to preview. Explicit per-project authority may enable draft creation, issue transitions and retests. No model output is executable input.
+
+**Harness evolution** — After `v8.0.0` acceptance, recursive harness adaptation operates strictly on an explicit `SurfaceSpec` whitelist while hard-excluding immutable core files (`tools/core/author_integrity.py`, `tools/core/verify_all.py`, `tools/orchestration/qa_policy.py`, and `AGENTS.md` §0–§1.1). Every probe executes inside sandboxed worktrees with centralized credential scrubbing (`env_scrubber`), short-path temp isolation, `pre_bash_guard`, and zero `--dangerously-*` bypass flags. Candidate selection is Two-Tier: Tier 1 enforces deterministic `verify_all`, `pytest`, and `micro_mutator >= 80%` hard gates; Tier 2 applies seeded blind anonymized tie-breaking with `base` always retained in the pool. Only verifier-backed, non-`confounded` lessons enter the active domain library (90-day TTL, 2,048-entry cap, Gate 9 collision `< 0.75`). Promotion to `main` or CI gates emits HMAC-signed draft bundles only and requires independent human release-owner approval through `qa_policy` and `/ship`.
 
 ### Unified Workflow Integration contract
 
@@ -251,6 +304,10 @@ Use an internal adapter over the M3 history, without a second database or a new 
 | 7.8 | `qa defects sync` | External reference, transition ledger and targeted retest receipt |
 | 7.9 | `qa incident` | Sanitized record, red and green proofs, regression draft |
 | 8.0 | `qa cycle`, `qa gate` | Restartable state machine and deterministic ALLOW, DENY or HOLD receipt |
+| 8.1 | `qa harness inspect`, `qa harness validate` | Read-only surface census, immutable guard check, run identity digest and leak scan |
+| 8.2 | `qa harness evolve` (`--dry-run` default, `--k 1`) | Sandboxed Propose-Probe-Compose run, budget ledger and Two-Tier selection receipt |
+| 8.3 | `qa harness library`, `qa harness report` | Prefix-safe top-K causal lesson lookup, prune, TTL status and `k=1` noise-floor summary |
+| 9.0 | `qa harness promote`, `qa harness federate` | HMAC-signed draft PR bundle (human approval required) and anonymized lesson exchange |
 
 In M5 register a small subcommand dispatcher from the current main function. Each later CLI slice owns its adapter and tests before the registry refresh. Keep the new route module limited to parser and dispatch. Recheck the registry, help examples, generated schema and package inventory separately. Additional write paths require a new scoped node.
 
@@ -770,6 +827,165 @@ class ShipEligibility:
 def score_case(key: CaseKey, prior: Stability, model: ModelCard | None) -> RiskOrder: ...
 def diagnose(signal: FailureSignal, prior: Stability) -> Diagnosis: ...
 def decide(bundle: RunBundle, policy_hash: str, unresolved: tuple[IssueLink, ...]) -> Decision: ...
+
+@dataclass(frozen=True)
+class HarnessSurface:
+    name: str
+    always_on_max: int
+    immutable_paths: tuple[str, ...]
+    mean_line_jaccard: float
+
+@dataclass(frozen=True)
+class RunIdentity:
+    run_id: str
+    harness_sha256: str
+    inputs_sha256: str
+    policy_hash: str
+
+@dataclass(frozen=True)
+class ScrubbedEnv:
+    kept_keys: tuple[str, ...]
+    removed_count: int
+    sandbox_tmpdir: str
+
+@dataclass(frozen=True)
+class LeakVerdict:
+    clean: bool
+    hits: tuple[str, ...]
+    mode: str
+
+@dataclass(frozen=True)
+class Cli81:
+    version: str
+    schema_ok: bool
+
+@dataclass(frozen=True)
+class Guide81:
+    version: str
+    examples: int
+
+@dataclass(frozen=True)
+class EvidencePack:
+    task_id: str
+    root_path: str
+    deliverables_mode: str
+    redacted: bool
+
+@dataclass(frozen=True)
+class BudgetLedger:
+    mode: str
+    k: int
+    rollouts: int
+    sessions: int
+    cost_usd: float
+    kv_cache_hit_pct: float
+
+@dataclass(frozen=True)
+class EvolutionRun:
+    mode: str
+    k: int
+    finals: tuple[str, ...]
+    fell_back: tuple[str, ...]
+    diversity_jaccard: float
+
+@dataclass(frozen=True)
+class SelectionVerdict:
+    chosen_label: str
+    chosen_is_base: bool
+    tier1_passed: bool
+    mutation_score: float
+
+@dataclass(frozen=True)
+class Cli82:
+    version: str
+    schema_ok: bool
+
+@dataclass(frozen=True)
+class Guide82:
+    version: str
+    examples: int
+
+@dataclass(frozen=True)
+class PromptPack:
+    domain: str
+    prompt_pack_id: str
+    measurement_terms_clean: bool
+
+@dataclass(frozen=True)
+class CausalLesson:
+    task_id: str
+    verdict: str
+    cue: str
+    lesson: str
+    evidence: str
+
+@dataclass(frozen=True)
+class LibraryAdmission:
+    entry_id: str
+    admitted: bool
+    reason: str
+    collision_score: float
+
+@dataclass(frozen=True)
+class ReplayBound:
+    prefix_size: int
+    leaked_future: int
+    deterministic: bool
+
+@dataclass(frozen=True)
+class Cli83:
+    version: str
+    schema_ok: bool
+
+@dataclass(frozen=True)
+class Guide83:
+    version: str
+    examples: int
+
+@dataclass(frozen=True)
+class SentinelHealth:
+    step_count: int
+    keep_base_rate: float
+    fallback_rate: float
+    noise_floor_pt: float
+
+@dataclass(frozen=True)
+class PromotionDraft:
+    draft_id: str
+    candidate_digest: str
+    policy_hash: str
+    receipt_hmac: str
+
+@dataclass(frozen=True)
+class GovernedShip:
+    decision_id: str
+    allowed: bool
+    human_approved: bool
+    reasons: tuple[str, ...]
+
+@dataclass(frozen=True)
+class FederationBundle:
+    bundle_id: str
+    lesson_count: int
+    executables_rejected: int
+    digest_sha256: str
+
+@dataclass(frozen=True)
+class HarnessPilotReport:
+    tasks_evaluated: int
+    lift_above_noise: float
+    fake_pass_regressions: int
+    verdict: str
+
+@dataclass(frozen=True)
+class Cli90:
+    version: str
+    schema_ok: bool
+
+def validate_surface(surface: HarnessSurface, tree: dict[str, str]) -> dict[str, int]: ...
+def propose_probe_compose(pack: EvidencePack, ledger: BudgetLedger, surface: HarnessSurface) -> EvolutionRun: ...
+def admit_lesson(lesson: CausalLesson, surface: HarnessSurface, leak: LeakVerdict) -> LibraryAdmission: ...
+def evaluate_promotion(draft: PromotionDraft, eligibility: ShipEligibility) -> GovernedShip: ...
 ```
 
 ## 3. Atomic Milestones (Execution DAG)
@@ -1921,6 +2137,342 @@ For each implementation node persist pass, negative, empty or boundary, and inte
 - **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M54 -- docs/guides/QA_WORKFLOW.en.md docs/guides/QA_WORKFLOW.vi.md tests/report/test_docs_site_generator.py`
 - **Pass Gate:** `python -m pytest -q tests/report/test_docs_site_generator.py tests/core/test_cli_dx_namespaces.py`
 
+### Milestone 55: v8.1.0 — Define editable harness surface and immutable boundaries
+- **Node ID:** `M55` | **depends_on:** `[M54]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `docs/adr/ADR-0085-recursive-harness-evolution-boundaries.md`, `tools/harness/surface.py`, `tests/harness/test_surface.py`
+- **Write Set:** `['docs/adr/ADR-0085-recursive-harness-evolution-boundaries.md','tools/harness/surface.py','tests/harness/test_surface.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Guide80"}]`
+  - **produces:** `[{"contract":"HarnessSurface","fields":{"name":"str","always_on_max":"int","immutable_paths":"tuple[str, ...]","mean_line_jaccard":"float"}}]`
+  - **invariants:** `["immutable_core_guard","mit_clean_room","project_scope"]`
+- **Goal:** Record ADR-0085 codifying MIT clean-room rules and immutable exclusions (`author_integrity.py`, `verify_all.py`, `qa_policy.py`, `AGENTS.md` §0–§1.1). Implement `SurfaceSpec` with omitted-is-inherited read/write, always-on character cap, skill frontmatter and verbatim trigger checks (`autotrigger`), script reference closure, path-traversal rejection, and pairwise line-Jaccard `diversity()`. Prove oversized always-on text, untriggered skills, missing scripts, traversal paths and edits to immutable files are rejected.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M55 -- docs/adr/ADR-0085-recursive-harness-evolution-boundaries.md tools/harness/surface.py tests/harness/test_surface.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_surface.py`
+
+### Milestone 56: v8.1.0 — Add SHA-256 run identity and cross-platform file locking
+- **Node ID:** `M56` | **depends_on:** `[M55]`
+- **Compute Tier:** `[Model: Flash | Thinking: Medium]`
+- **Files Modified (Max 3):** `tools/harness/runmark.py`, `tests/harness/test_runmark.py`
+- **Write Set:** `['tools/harness/runmark.py','tests/harness/test_runmark.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"HarnessSurface"}]`
+  - **produces:** `[{"contract":"RunIdentity","fields":{"run_id":"str","harness_sha256":"str","inputs_sha256":"str","policy_hash":"str"}}]`
+  - **invariants:** `["cross_platform_lock","sha256_integrity","replay_safe"]`
+- **Goal:** Upgrade content fingerprinting to full SHA-256 covering harness tree bytes, task prompt/inputs and active policy hash, writing atomic completion markers with cache-reuse mismatch explanations. Replace POSIX-only `fcntl` with a portable lock helper supporting `fcntl` on POSIX and `msvcrt` fallback on Windows. Prove stale harness, changed inputs, changed policy hash and corrupt marker all invalidate reuse cleanly.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M56 -- tools/harness/runmark.py tests/harness/test_runmark.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_runmark.py`
+
+### Milestone 57: v8.1.0 — Centralize credential scrubbing and short-path worker isolation
+- **Node ID:** `M57` | **depends_on:** `[M56]`
+- **Compute Tier:** `[Model: Flash | Thinking: Medium]`
+- **Files Modified (Max 3):** `tools/harness/env_scrubber.py`, `tests/harness/test_env_scrubber.py`
+- **Write Set:** `['tools/harness/env_scrubber.py','tests/harness/test_env_scrubber.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"RunIdentity"}]`
+  - **produces:** `[{"contract":"ScrubbedEnv","fields":{"kept_keys":"tuple[str, ...]","removed_count":"int","sandbox_tmpdir":"str"}}]`
+  - **invariants:** `["zero_secret_leak","worker_isolation","no_dangerous_flags"]`
+- **Goal:** Implement centralized `scrub_env()` and explicit `provider_keys()` allowlists stripping 25 host, runner, cloud, GitHub, Jira and Slack credentials from subprocesses by default. Provision short-path per-rollout sandbox directories holding isolated npm prefix, Python user base and temp dir (respecting the 107-byte AF_UNIX socket ceiling) without altering credential discovery paths. Prove concurrent probes cannot read sibling temp files or inherit unrelated API keys.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M57 -- tools/harness/env_scrubber.py tests/harness/test_env_scrubber.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_env_scrubber.py`
+
+### Milestone 58: v8.1.0 — Enforce grader-verdict tripwire and prompt-pack word bans
+- **Node ID:** `M58` | **depends_on:** `[M55, M57]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/harness/leak_tripwire.py`, `tests/harness/test_leak_tripwire.py`
+- **Write Set:** `['tools/harness/leak_tripwire.py','tests/harness/test_leak_tripwire.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"HarnessSurface"},{"contract":"ScrubbedEnv"}]`
+  - **produces:** `[{"contract":"LeakVerdict","fields":{"clean":"bool","hits":"tuple[str, ...]","mode":"str"}}]`
+  - **invariants:** `["anti_leakage","privacy_redaction","fail_closed"]`
+- **Goal:** Scan both filenames and text contents of proposer contexts and candidate harness trees against answer-key globs, grader-verdict markers and ADR-0084 canary patterns. Reject prohibited measurement terms (`benchmark`, `evaluation`, `grader`, `rubric`, `score`) in proposer-visible prompt fields. Support `names`-only withholding when deliverables share directories with verifier output. Prove every leak vector fails closed with actionable offset diagnostics.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M58 -- tools/harness/leak_tripwire.py tests/harness/test_leak_tripwire.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_leak_tripwire.py`
+
+### Milestone 59: v8.1.0 — Publish harness foundation CLI contract
+- **Node ID:** `M59` | **depends_on:** `[M58]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/qa_routes.py`, `tools/core/cli_specs.json`, `tools/tools_schema.json`
+- **Write Set:** `['tools/orchestration/qa_routes.py','tools/core/cli_specs.json','tools/tools_schema.json']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"LeakVerdict"}]`
+  - **produces:** `[{"contract":"Cli81","fields":{"version":"str","schema_ok":"bool"}}]`
+  - **invariants:** `["read_only_default","schema_parity","backward_compat"]`
+- **Goal:** Register read-only `qa harness inspect` and `qa harness validate` routes in `qa_routes.py`, update `cli_specs.json` and `tools_schema.json` additively, and preserve all existing core and `v8.0.0` routes. Verify JSON output, invalid-argument handling and exact flag parity with zero token spend.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M59 -- tools/orchestration/qa_routes.py tools/core/cli_specs.json tools/tools_schema.json`
+- **Pass Gate:** `python -m pytest -q tests/core/test_cli_dx_namespaces.py tests/orchestration/test_qa_interfaces.py`
+
+### Milestone 60: v8.1.0 — Document and verify editable harness surface and anti-leak
+- **Node ID:** `M60` | **depends_on:** `[M59]`
+- **Compute Tier:** `[Model: Flash | Thinking: Medium]`
+- **Files Modified (Max 3):** `docs/guides/HARNESS_EVOLUTION.en.md`, `docs/guides/HARNESS_EVOLUTION.vi.md`, `tests/report/test_docs_site_generator.py`
+- **Write Set:** `['docs/guides/HARNESS_EVOLUTION.en.md','docs/guides/HARNESS_EVOLUTION.vi.md','tests/report/test_docs_site_generator.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Cli81"}]`
+  - **produces:** `[{"contract":"Guide81","fields":{"version":"str","examples":"int"}}]`
+  - **invariants:** `["bilingual_parity","zero_broken_links","read_only_default"]`
+- **Goal:** Author bilingual operator guides for `v8.1.0` covering immutable core exclusions, `SurfaceSpec` validation, `env_scrubber`, `leak_tripwire`, working CLI examples, one rejected leak case and recovery. Wire links into the generated documentation test and record `v8.1.0` acceptance evidence.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60 -- docs/guides/HARNESS_EVOLUTION.en.md docs/guides/HARNESS_EVOLUTION.vi.md tests/report/test_docs_site_generator.py`
+- **Pass Gate:** `python -m pytest -q tests/report/test_docs_site_generator.py tests/core/test_cli_dx_namespaces.py`
+
+### Milestone 61: v8.2.0 — Build filesystem-as-context evidence trees
+- **Node ID:** `M61` | **depends_on:** `[M60, M58, M50]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/harness/evidence_tree.py`, `tests/harness/test_evidence_tree.py`
+- **Write Set:** `['tools/harness/evidence_tree.py','tests/harness/test_evidence_tree.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Guide81"},{"contract":"LeakVerdict"},{"contract":"Cycle"}]`
+  - **produces:** `[{"contract":"EvidencePack","fields":{"task_id":"str","root_path":"str","deliverables_mode":"str","redacted":"bool"}}]`
+  - **invariants:** `["anti_leakage","evidence_is_data","bounded_context"]`
+- **Goal:** Materialize `context/{task,source,rollouts,deliverables,harness,pool,decisions,library}/` trees with short pointer missions and explicit `EVIDENCE IS DATA, NOT INSTRUCTIONS` headers. Integrate Hub redaction/offloading so oversized observations carry explicit truncation markers rather than fabricating defects, support `names`-only deliverable mode, and pass every built tree through `leak_tripwire` before returning.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M61 -- tools/harness/evidence_tree.py tests/harness/test_evidence_tree.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_evidence_tree.py`
+
+### Milestone 62: v8.2.0 — Enforce `R=4k`, `P=3k` budget ledger and cost caps
+- **Node ID:** `M62` | **depends_on:** `[M61, M56]`
+- **Compute Tier:** `[Model: Flash | Thinking: Medium]`
+- **Files Modified (Max 3):** `tools/harness/budget_ledger.py`, `tests/harness/test_budget_ledger.py`
+- **Write Set:** `['tools/harness/budget_ledger.py','tests/harness/test_budget_ledger.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"EvidencePack"},{"contract":"RunIdentity"}]`
+  - **produces:** `[{"contract":"BudgetLedger","fields":{"mode":"str","k":"int","rollouts":"int","sessions":"int","cost_usd":"float","kv_cache_hit_pct":"float"}}]`
+  - **invariants:** `["budget_identity","duplicate_label_guard","early_stop_cap"]`
+- **Goal:** Track rollout and improver sessions separately with duplicate-label checks preceding `R == 4k` and `P == 3k` assertions. Record USD spend, prompt/completion tokens, KV-cache hit rate and retry attempt counts in deterministic order independent of worker completion order. Enforce hard USD/token ceilings and early-stop when repeated `KEEP_BASE` occurs.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M62 -- tools/harness/budget_ledger.py tests/harness/test_budget_ledger.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_budget_ledger.py`
+
+### Milestone 63: v8.2.0 — Implement sandboxed Propose-Probe-Compose engine
+- **Node ID:** `M63` | **depends_on:** `[M62, M57, M55]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/harness/loop.py`, `tools/harness/adapter_qa.py`, `tests/harness/test_loop.py`
+- **Write Set:** `['tools/harness/loop.py','tools/harness/adapter_qa.py','tests/harness/test_loop.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"BudgetLedger"},{"contract":"ScrubbedEnv"},{"contract":"HarnessSurface"}]`
+  - **produces:** `[{"contract":"EvolutionRun","fields":{"mode":"str","k":"int","finals":"tuple[str, ...]","fell_back":"tuple[str, ...]","diversity_jaccard":"float"}}]`
+  - **invariants:** `["sandboxed_probes","no_dangerous_flags","retry_preserves_edits"]`
+- **Goal:** Build orthogonal `INV`/`DOM` proposers supporting parallel (`agg`) and sequential (`seq`) modes with `k=1` default, writing back valid on-surface edits during single retries so proposals are never silently reset to base. Bind `adapter_qa.py` to Hub runners (`pytest`, `verify_all`, `micro_mutator`, `agent_aut_harness`) inside `worktree_manager` / `reversible_sandbox` with `env_scrubber`, `pre_bash_guard` and `safety_firewall`. Include deterministic fake-proposer demo mode for zero-token CI verification.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M63 -- tools/harness/loop.py tools/harness/adapter_qa.py tests/harness/test_loop.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_loop.py`
+
+### Milestone 64: v8.2.0 — Add Two-Tier deterministic-first blind selection
+- **Node ID:** `M64` | **depends_on:** `[M63, M49]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/harness/selection.py`, `tools/orchestration/self_improve_harness.py`, `tests/harness/test_selection.py`
+- **Write Set:** `['tools/harness/selection.py','tools/orchestration/self_improve_harness.py','tests/harness/test_selection.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"EvolutionRun"},{"contract":"Decision"}]`
+  - **produces:** `[{"contract":"SelectionVerdict","fields":{"chosen_label":"str","chosen_is_base":"bool","tier1_passed":"bool","mutation_score":"float"}}]`
+  - **invariants:** `["truth_anchor","base_always_eligible","backward_compat"]`
+- **Goal:** Implement Two-Tier selection keeping `base` inside the candidate pool: Tier 1 rejects any candidate failing `verify_all`, `pytest`, or `micro_mutator >= 80%`, treating judge errors/timeouts as `None` (never pass or zero); Tier 2 runs seeded anonymized ID shuffling (`A..Z`) for tie-breaking among passing candidates. Wire into `SelfImproveHarness` while preserving existing `--demo` behavior and tests.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M64 -- tools/harness/selection.py tools/orchestration/self_improve_harness.py tests/harness/test_selection.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_selection.py tests/core/test_self_improve_and_memory_compaction.py`
+
+### Milestone 65: v8.2.0 — Publish Propose-Probe-Compose CLI contract
+- **Node ID:** `M65` | **depends_on:** `[M64]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/qa_routes.py`, `tools/core/cli_specs.json`, `tools/tools_schema.json`
+- **Write Set:** `['tools/orchestration/qa_routes.py','tools/core/cli_specs.json','tools/tools_schema.json']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"SelectionVerdict"}]`
+  - **produces:** `[{"contract":"Cli82","fields":{"version":"str","schema_ok":"bool"}}]`
+  - **invariants:** `["opt_in_live_evolution","dry_run_default","schema_parity"]`
+- **Goal:** Register `qa harness evolve` defaulting to `--dry-run` / deterministic local mode and requiring explicit opt-in (`--live` and `SYNAPSE_HARNESS_EVOLVE=1`) for model-backed runs. Refresh `cli_specs.json` and `tools_schema.json`, check exact flag parity and preserve all prior routes.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M65 -- tools/orchestration/qa_routes.py tools/core/cli_specs.json tools/tools_schema.json`
+- **Pass Gate:** `python -m pytest -q tests/core/test_cli_dx_namespaces.py tests/orchestration/test_qa_interfaces.py`
+
+### Milestone 66: v8.2.0 — Document and verify Propose-Probe-Compose
+- **Node ID:** `M66` | **depends_on:** `[M65]`
+- **Compute Tier:** `[Model: Flash | Thinking: Medium]`
+- **Files Modified (Max 3):** `docs/guides/HARNESS_EVOLUTION.en.md`, `docs/guides/HARNESS_EVOLUTION.vi.md`, `tests/report/test_docs_site_generator.py`
+- **Write Set:** `['docs/guides/HARNESS_EVOLUTION.en.md','docs/guides/HARNESS_EVOLUTION.vi.md','tests/report/test_docs_site_generator.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Cli82"}]`
+  - **produces:** `[{"contract":"Guide82","fields":{"version":"str","examples":"int"}}]`
+  - **invariants:** `["bilingual_parity","zero_broken_links","opt_in_live_evolution"]`
+- **Goal:** Extend both guides with `qa harness evolve` dry-run and opt-in live examples, budget cap guidance, Two-Tier selection interpretation, one mutation-vetoed case and rollback instructions (`SYNAPSE_HARNESS_EVOLVE=0`). Verify links and record `v8.2.0` pilot evidence.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M66 -- docs/guides/HARNESS_EVOLUTION.en.md docs/guides/HARNESS_EVOLUTION.vi.md tests/report/test_docs_site_generator.py`
+- **Pass Gate:** `python -m pytest -q tests/report/test_docs_site_generator.py tests/core/test_cli_dx_namespaces.py`
+
+### Milestone 67: v8.3.0 — Define typed QA domain prompt packs
+- **Node ID:** `M67` | **depends_on:** `[M66, M58]`
+- **Compute Tier:** `[Model: Flash | Thinking: Medium]`
+- **Files Modified (Max 3):** `tools/harness/prompt_packs.py`, `tests/harness/test_prompt_packs.py`
+- **Write Set:** `['tools/harness/prompt_packs.py','tests/harness/test_prompt_packs.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Guide82"},{"contract":"LeakVerdict"}]`
+  - **produces:** `[{"contract":"PromptPack","fields":{"domain":"str","prompt_pack_id":"str","measurement_terms_clean":"bool"}}]`
+  - **invariants:** `["anti_leakage","english_only_prompts","domain_isolation"]`
+- **Goal:** Author typed, frozen prompt packs for five QA domains (`web_pom`, `api_contract`, `flaky_triage`, `manual_rbt`, `security_dast`) separating practitioner guidance from measurement language. Validate every field at construction through `leak_tripwire` forbidding benchmark/evaluation/grader/rubric/score leakage and preserving `AGENTS.md` §0–§1.1 cache-prefix stability.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M67 -- tools/harness/prompt_packs.py tests/harness/test_prompt_packs.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_prompt_packs.py`
+
+### Milestone 68: v8.3.0 — Extract causal edit reflections and confounded tags
+- **Node ID:** `M68` | **depends_on:** `[M67, M64]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/harness/causal_reflector.py`, `tests/harness/test_causal_reflector.py`
+- **Write Set:** `['tools/harness/causal_reflector.py','tests/harness/test_causal_reflector.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"PromptPack"},{"contract":"SelectionVerdict"}]`
+  - **produces:** `[{"contract":"CausalLesson","fields":{"task_id":"str","verdict":"str","cue":"str","lesson":"str","evidence":"str"}}]`
+  - **invariants:** `["causal_honesty","adoption_not_proof","anti_poisoning"]`
+- **Goal:** Diff every candidate against base and classify each component edit as `helped`, `hurt`, `no observed effect`, or `confounded`. Force `confounded` whenever multiple components change without isolated execution proof, and treat rejected candidates as valid contrast evidence. Emit `NO_ENTRY` rather than speculating when no reproducible contrast exists.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M68 -- tools/harness/causal_reflector.py tests/harness/test_causal_reflector.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_causal_reflector.py`
+
+### Milestone 69: v8.3.0 — Persist TTL-bounded causal experience library
+- **Node ID:** `M69` | **depends_on:** `[M68, M55, M58]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/harness/experience_library.py`, `tests/harness/test_experience_library.py`
+- **Write Set:** `['tools/harness/experience_library.py','tests/harness/test_experience_library.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"CausalLesson"},{"contract":"HarnessSurface"},{"contract":"LeakVerdict"}]`
+  - **produces:** `[{"contract":"LibraryAdmission","fields":{"entry_id":"str","admitted":"bool","reason":"str","collision_score":"float"}}]`
+  - **invariants:** `["ttl_90d_cap_2048","gate9_collision_guard","non_confounded_only"]`
+- **Goal:** Store admitted domain harnesses as `INDEX.md`, `EXPERIENCE.md` and component trees aligned with `repair_memory.py` (ADR-0079: 90-day TTL, 2,048-entry cap, secret/size bounds), `skill_vault.py` and `qa_instinct_vault.py`. Admit only verifier-backed non-`confounded` lessons passing `leak_tripwire` and Gate 9 `skill_collision_guard` (`< 0.75`); archive `confounded` records separately as telemetry only. Implement top-K cue retrieval instead of bulk directory copying.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M69 -- tools/harness/experience_library.py tests/harness/test_experience_library.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_experience_library.py`
+
+### Milestone 70: v8.3.0 — Integrate prefix-safe library replay into evolution loop
+- **Node ID:** `M70` | **depends_on:** `[M69, M63]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/harness/loop.py`, `tools/harness/evidence_tree.py`, `tests/harness/test_loop_library_replay.py`
+- **Write Set:** `['tools/harness/loop.py','tools/harness/evidence_tree.py','tests/harness/test_loop_library_replay.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"LibraryAdmission"},{"contract":"EvolutionRun"}]`
+  - **produces:** `[{"contract":"ReplayBound","fields":{"prefix_size":"int","leaked_future":"int","deterministic":"bool"}}]`
+  - **invariants:** `["prefix_only_retrieval","no_future_leakage","replay_safe"]`
+- **Goal:** Wire `retain()` prefix scoping and top-K domain retrieval into `loop.py` and `evidence_tree.py` so each task in a stream reads strictly earlier admitted entries and never future tasks or cross-domain entries. Keep `agg` and `seq` libraries isolated. Prove replay twice produces identical `INDEX.md`, retrieval sets and zero future-task leakage.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M70 -- tools/harness/loop.py tools/harness/evidence_tree.py tests/harness/test_loop_library_replay.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_loop_library_replay.py tests/harness/test_loop.py`
+
+### Milestone 71: v8.3.0 — Publish causal library and report CLI contract
+- **Node ID:** `M71` | **depends_on:** `[M70]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/qa_routes.py`, `tools/core/cli_specs.json`, `tools/tools_schema.json`
+- **Write Set:** `['tools/orchestration/qa_routes.py','tools/core/cli_specs.json','tools/tools_schema.json']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"ReplayBound"}]`
+  - **produces:** `[{"contract":"Cli83","fields":{"version":"str","schema_ok":"bool"}}]`
+  - **invariants:** `["read_only_mcp","schema_parity","backward_compat"]`
+- **Goal:** Register `qa harness library` (`list`, `prune`, `replay`) and `qa harness report` (`k=1` noise floor, `fell_back`, `KEEP_BASE`, unscored `None` counts, mixed-unit warnings). Refresh `cli_specs.json` and `tools_schema.json` while keeping MCP review strictly read-only.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M71 -- tools/orchestration/qa_routes.py tools/core/cli_specs.json tools/tools_schema.json`
+- **Pass Gate:** `python -m pytest -q tests/core/test_cli_dx_namespaces.py tests/orchestration/test_qa_interfaces.py`
+
+### Milestone 72: v8.3.0 — Document and verify causal experience library
+- **Node ID:** `M72` | **depends_on:** `[M71]`
+- **Compute Tier:** `[Model: Flash | Thinking: Medium]`
+- **Files Modified (Max 3):** `docs/guides/HARNESS_EVOLUTION.en.md`, `docs/guides/HARNESS_EVOLUTION.vi.md`, `tests/report/test_docs_site_generator.py`
+- **Write Set:** `['docs/guides/HARNESS_EVOLUTION.en.md','docs/guides/HARNESS_EVOLUTION.vi.md','tests/report/test_docs_site_generator.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Cli83"}]`
+  - **produces:** `[{"contract":"Guide83","fields":{"version":"str","examples":"int"}}]`
+  - **invariants:** `["bilingual_parity","zero_broken_links","anti_poisoning"]`
+- **Goal:** Update bilingual guides with causal attribution examples, `confounded` exclusion rules, Gate 9 collision diagnostics, `prune`/quarantine recovery and `k=1` noise-floor interpretation. Verify generated doc links and record `v8.3.0` acceptance evidence.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M72 -- docs/guides/HARNESS_EVOLUTION.en.md docs/guides/HARNESS_EVOLUTION.vi.md tests/report/test_docs_site_generator.py`
+- **Pass Gate:** `python -m pytest -q tests/report/test_docs_site_generator.py tests/core/test_cli_dx_namespaces.py`
+
+### Milestone 73: v9.0.0 — Add Step 7 recursive evolution health to HarnessSentinel
+- **Node ID:** `M73` | **depends_on:** `[M72, M62]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `docs/adr/ADR-0086-harness-governance-and-federation.md`, `tools/hub/harness_sentinel.py`, `tests/harness/test_harness_sentinel_step7.py`
+- **Write Set:** `['docs/adr/ADR-0086-harness-governance-and-federation.md','tools/hub/harness_sentinel.py','tests/harness/test_harness_sentinel_step7.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Guide83"},{"contract":"BudgetLedger"}]`
+  - **produces:** `[{"contract":"SentinelHealth","fields":{"step_count":"int","keep_base_rate":"float","fallback_rate":"float","noise_floor_pt":"float"}}]`
+  - **invariants:** `["observability_read_only","noise_floor_disclosure","backward_compat"]`
+- **Goal:** Record ADR-0086 defining human-gated promotion and anonymized federation rules. Extend `HarnessSentinel` from 6 steps to 7 by adding Step 7 (Recursive Harness Evolution Health) reporting `KEEP_BASE` rate, stage fallback rate, `mean_line_jaccard` diversity, `confounded` archive ratio, USD/token drift and `k=1` noise floor without mutating project state. Keep existing 6-step JSON keys backward compatible.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M73 -- docs/adr/ADR-0086-harness-governance-and-federation.md tools/hub/harness_sentinel.py tests/harness/test_harness_sentinel_step7.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_harness_sentinel_step7.py`
+
+### Milestone 74: v9.0.0 — Emit HMAC-signed draft promotion bundles
+- **Node ID:** `M74` | **depends_on:** `[M73, M49, M50A]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/harness/promotion_bridge.py`, `tests/harness/test_promotion_bridge.py`
+- **Write Set:** `['tools/harness/promotion_bridge.py','tests/harness/test_promotion_bridge.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"SentinelHealth"},{"contract":"Decision"},{"contract":"ShipEligibility"}]`
+  - **produces:** `[{"contract":"PromotionDraft","fields":{"draft_id":"str","candidate_digest":"str","policy_hash":"str","receipt_hmac":"str"}}]`
+  - **invariants:** `["draft_only_no_auto_merge","hmac_bound_candidate","immutable_core_guard"]`
+- **Goal:** Package winning harness diffs (never hooks/plugins auto-enabled) into HMAC-signed draft PR/shadow promotion bundles bound to `candidate_digest`, `policy_hash` and `solo_runner` verification receipts. Reuse `heal_pr_automator` draft formatting with strict stale-source refusal and idempotent deduplication. Forbid direct writes to `main`, CI workflows or immutable core files.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M74 -- tools/harness/promotion_bridge.py tests/harness/test_promotion_bridge.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_promotion_bridge.py`
+
+### Milestone 75: v9.0.0 — Gate harness promotion inside `qa_policy` and `/ship`
+- **Node ID:** `M75` | **depends_on:** `[M74, M50A]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/qa_policy.py`, `tools/orchestration/workflow_cli.py`, `tests/harness/test_harness_ship_gate.py`
+- **Write Set:** `['tools/orchestration/qa_policy.py','tools/orchestration/workflow_cli.py','tests/harness/test_harness_ship_gate.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"PromotionDraft"},{"contract":"ShipEligibility"}]`
+  - **produces:** `[{"contract":"GovernedShip","fields":{"decision_id":"str","allowed":"bool","human_approved":"bool","reasons":"tuple[str, ...]"}}]`
+  - **invariants:** `["human_release_approval","no_implicit_publish","read_only_check"]`
+- **Goal:** Consume `PromotionDraft` read-only inside `qa_policy` and `/ship` (`workflow_cli.py`), blocking eligibility on tampered HMAC, stale `candidate_digest`, unreviewed plugin/hook drafts, or missing human release-owner approval. Preserve all existing `v8.0.0` `ALLOW`/`DENY`/`HOLD` semantics and verify zero publishing or cleanup side effects when blocked.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M75 -- tools/orchestration/qa_policy.py tools/orchestration/workflow_cli.py tests/harness/test_harness_ship_gate.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_harness_ship_gate.py tests/orchestration/test_workflow_cli_commands.py`
+
+### Milestone 76: v9.0.0 — Exchange anonymized lessons across spokes safely
+- **Node ID:** `M76` | **depends_on:** `[M75, M69]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/harness/federation.py`, `tests/harness/test_federation.py`
+- **Write Set:** `['tools/harness/federation.py','tests/harness/test_federation.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"GovernedShip"},{"contract":"LibraryAdmission"}]`
+  - **produces:** `[{"contract":"FederationBundle","fields":{"bundle_id":"str","lesson_count":"int","executables_rejected":"int","digest_sha256":"str"}}]`
+  - **invariants:** `["zero_executable_import","adr0084_anonymization","project_scope"]`
+- **Goal:** Export/import opt-in anonymized causal lessons via `federated_knowledge_lake` after scrubbing absolute paths, secret patterns and ADR-0084 HMAC canary tokens. Strictly reject any imported executable scripts, `.ts` plugins, or `.codex/hooks.json` entries from external spokes; quarantine imported lessons as `unverified` until re-verified locally by Tier-1 gates.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M76 -- tools/harness/federation.py tests/harness/test_federation.py`
+- **Pass Gate:** `python -m pytest -q tests/harness/test_federation.py`
+
+### Milestone 77: v9.0.0 — Evaluate held-out QA harness lift vs `k=1` noise floor
+- **Node ID:** `M77` | **depends_on:** `[M76, M73]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/report/harness_pilot.py`, `tests/report/test_harness_pilot.py`
+- **Write Set:** `['tools/report/harness_pilot.py','tests/report/test_harness_pilot.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"FederationBundle"},{"contract":"SentinelHealth"}]`
+  - **produces:** `[{"contract":"HarnessPilotReport","fields":{"tasks_evaluated":"int","lift_above_noise":"float","fake_pass_regressions":"int","verdict":"str"}}]`
+  - **invariants:** `["noise_floor_gate","unscored_none_excluded","truth_anchor"]`
+- **Goal:** Validate held-out manifests spanning `>= 30` independent QA tasks across `web_pom`, `api_contract` and `flaky_triage`, computing `k=1` noise floor, lift margin, unscored `None` counts, `fake_pass_regressions` and total USD/token cost. Hold default enablement whenever lift fails to exceed the `k=1` noise floor, sample size is insufficient, or any fake-pass regression appears.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M77 -- tools/report/harness_pilot.py tests/report/test_harness_pilot.py`
+- **Pass Gate:** `python -m pytest -q tests/report/test_harness_pilot.py`
+
+### Milestone 78: v9.0.0 — Publish governed harness evolution CLI contract
+- **Node ID:** `M78` | **depends_on:** `[M77]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/core/cli_specs.json`, `tools/tools_schema.json`, `tests/core/test_cli_dx_namespaces.py`
+- **Write Set:** `['tools/core/cli_specs.json','tools/tools_schema.json','tests/core/test_cli_dx_namespaces.py']`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"HarnessPilotReport"}]`
+  - **produces:** `[{"contract":"Cli90","fields":{"version":"str","schema_ok":"bool"}}]`
+  - **invariants:** `["schema_parity","backward_compat","no_implicit_publish"]`
+- **Goal:** Refresh `cli_specs.json` and `tools_schema.json` for `v9.0.0` harness governance commands (`promote`, `federate`, pilot report), verify Node CLI entry-point parity, invalid-arg handling, package inclusion and zero regressions across all `v7.1–v8.3` commands.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M78 -- tools/core/cli_specs.json tools/tools_schema.json tests/core/test_cli_dx_namespaces.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_cli_dx_namespaces.py tests/orchestration/test_qa_interfaces.py`
+
 ## 4. Verification Matrix ("Define the Exam in the Plan")
 
 These commands are for the target version. A missing suite, skipped required job or empty collection cannot satisfy a release criterion.
@@ -1962,6 +2514,14 @@ These commands are for the target version. A missing suite, skipped required job
 | **TC-33** | M23Q · Measure independent failure analysis | Hold out at least 100 real independent product incidents and 100 automation incidents. Include abstentions and replayed incidents. | Require precision of at least 90% for each group, combined coverage at least 70% and pairwise cluster F1 at least 0.85. A synthetic 260/260 cannot qualify. | `python -m pytest -q tests/report/test_qa_diagnosis_pilot.py` |
 | **TC-34** | M23R · Verify repairs in real browsers | Per runner preselect 20 recoverable changes and at least 20 negative cases including product defects, ambiguous elements, stale source and wrong failure causes. | At least 16 of 20 verified per runner and zero incorrect approvals across all negatives. No skipped runner or pooled results. Keep every original failed verdict. | `python -m pytest -q tests/report/test_qa_healing_pilot.py` |
 | **TC-35** | M23S · Decide whether distributed work may start | Try missing, duplicate, expired, contradictory or wrong-revision receipts, skipped jobs, open findings, a dirty checkout and an unapproved pilot. Repeat with one complete manifest. | Every adverse input blocks M24. Only complete evidence yields READY for the exact candidate. Rechecking is deterministic and cannot trigger publishing. | `python -m pytest -q tests/report/test_qa_readiness.py` |
+| **TC-36** | M55 · Editable surface and immutable boundaries | Oversized always-on text, untriggered skill, missing script ref, path traversal, edit to `verify_all.py`/`author_integrity.py`/`qa_policy.py` | 100% rejected with actionable diagnostics; valid surface passes with Jaccard diversity score | `python -m pytest -q tests/harness/test_surface.py` |
+| **TC-37** | M56 · SHA-256 runmark and cross-OS lock | Changed harness byte, changed task input, changed policy hash, corrupt marker, simulated Windows lock backend | Reuse invalidated on any mismatch; atomic markers and portable lock pass cleanly | `python -m pytest -q tests/harness/test_runmark.py` |
+| **TC-38** | M57–M58 · Env scrubber and leak tripwire | 25 secret env vars, sibling temp file probe, `RUBRICS.json` path, `pass_rate` body marker, banned word `grader` in prompt pack | Zero secret leak, isolated short TMPDIR, fail-closed leak rejection and clean `names`-only mode | `python -m pytest -q tests/harness/test_env_scrubber.py tests/harness/test_leak_tripwire.py` |
+| **TC-39** | M61–M64 · Propose-Probe-Compose and Two-Tier selection | Deterministic demo `k=1` and `k=2` in `agg`/`seq`, duplicate label, retry with off-surface file, candidate dropping mutation `< 80%`, judge returning `None` | Exact `R=4k`/`P=3k`, retry preserves valid edits, mutation veto blocks weak candidate, `base` eligible and wins, `None` stays unscored | `python -m pytest -q tests/harness/test_evidence_tree.py tests/harness/test_budget_ledger.py tests/harness/test_loop.py tests/harness/test_selection.py` |
+| **TC-40** | M67–M70 · Causal library anti-poisoning and prefix replay | 100-task replay with duplicates, multi-component `confounded` edits, canary secret, Gate 9 collision `>= 0.75`, future-task injection | Zero canaries stored, zero `confounded` lessons injected into proposer, zero collisions admitted, zero future leakage, TTL 90d / cap 2048 enforced | `python -m pytest -q tests/harness/test_prompt_packs.py tests/harness/test_causal_reflector.py tests/harness/test_experience_library.py tests/harness/test_loop_library_replay.py` |
+| **TC-41** | M73 · Step 7 HarnessSentinel evolution health | Healthy and degraded telemetry fixtures (`KEEP_BASE`, `fell_back`, `confounded` ratio, `k=1` noise floor) | Read-only 7-step audit reports accurate health signals while preserving legacy 6-step keys | `python -m pytest -q tests/harness/test_harness_sentinel_step7.py` |
+| **TC-42** | M74–M75 · Human-gated `/ship` harness promotion | Tampered HMAC, stale `candidate_digest`, unreviewed plugin draft, missing owner sign-off, valid human-approved draft | Every adverse draft denied/held with zero publish or cleanup; approved draft emits eligibility receipt only | `python -m pytest -q tests/harness/test_promotion_bridge.py tests/harness/test_harness_ship_gate.py` |
+| **TC-43** | M76–M78 · Anonymized federation and held-out lift pilot | External bundle containing canary path and `.ts` plugin/hook, plus held-out 30-task pilot below and above `k=1` noise floor | Executables rejected, canaries scrubbed, imported lessons stay `unverified`, lift below noise floor holds promotion | `python -m pytest -q tests/harness/test_federation.py tests/report/test_harness_pilot.py tests/core/test_cli_dx_namespaces.py` |
 
 ### Mandatory evidence before M24
 
@@ -1991,6 +2551,7 @@ Evaluate denial before incompleteness. A missing approval, exception expiry, cha
 1. **Biased evidence.** Short-circuit retries, renamed parameters and labels assigned after prediction can manufacture a model win. Freeze time, pin all attempts to one partition, hold out incidents and account for abstentions. On sparse data keep rules and collect outcomes.
 2. **False recovery.** A broad selector, wrong element or partial worker result can manufacture green. Require unique semantic identity, unchanged assertions, a deliberate negative control and manifest closure. Preserve failing evidence in a separate immutable run.
 3. **External duplication and privacy.** An acknowledged action can be lost in transit. Reconcile durable idempotency keys and read back external state before retry. Keep tenants isolated, redact before persistence and prove revocation through dashboard, outbox, backups and learned projections.
+4. **Harness supply-chain and attribution poisoning.** A prompt-injected trajectory can ask the proposer to emit malicious hooks, scripts, or `--dangerously-*` invocations, while multi-component edits masquerade as single-cause wins. Forbid permission/sandbox bypass flags, hard-exclude immutable core gates, block auto-enabling hooks/plugins and external executables, force `confounded` tagging on multi-edit ambiguities, keep `base` eligible in Two-Tier selection, and require lift above the `k=1` noise floor before enabling evolution by default.
 
 ## 6. Rollback & State-Migration Matrix
 
@@ -2002,6 +2563,8 @@ Evaluate denial before incompleteness. A missing approval, exception expiry, cha
 | v7.4–v7.6 actions and replicas | Exercise disposable projects, lease expiry, key revocation and restore drill | Freeze dispatch, preserve original evidence, reconcile effects and start a new run |
 | v7.7–v7.9 team workflows | Validate project access, retention and sandbox mappings, pilot with synthetic incidents | Stop outbound writes, reconcile live issues with owners, expire projections and retain audit references under policy |
 | v8.0 release | Record shadow decisions and compare against signed judgments without publishing | Hold publishing on error. Restore the last approved policy or authorized manual process. Never republish an existing tag automatically |
+| v8.1–v8.2 harness evolution | Validate surface, scrubber, tripwire and deterministic dry-run loop at zero token cost before any opt-in live trial | Set `SYNAPSE_HARNESS_EVOLVE=0`, drop draft worktrees and revert to the static `v8.0.0` harness |
+| v8.3–v9.0 causal library and federation | Verify prefix-safe replay, Gate 9 collision limits, Step 7 health and human-gated promotion in shadow | Quarantine `.synapse/runtime/harness_library/`, freeze promotion bridge and revoke bundle under prior `qa_policy` hash |
 
 ### Decisions before activation
 
@@ -2020,7 +2583,7 @@ Evaluate denial before incompleteness. A missing approval, exception expiry, cha
 
 Source checkout equivalent — `node bin/agent-qa.js solo --from-plan .synapse/plans/qa-intelligence-roadmap-v7-1-to-v8-0-for-pytest.md --json`. Run the verification handoff only in the appropriate execution phase with implemented targets. This command does not write the proposed features.
 
-At each version boundary check `python tools/lint/cli_schema_sentinel.py --check --json`, `python -m pytest -q tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py`, `python tools/core/verify_all.py --mode hub` and relevant real-world pilot evidence. Attach new or changed documentation and release metadata using the release workflow separately. Capture deviations, ADRs, contract changes and release-specific receipts. Harvest only after the accepted work has passed verification. Keep this plan until the twelve checkpoints are reviewed.
+At each version boundary check `python tools/lint/cli_schema_sentinel.py --check --json`, `python -m pytest -q tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py`, `python tools/core/verify_all.py --mode hub` and relevant real-world pilot evidence. Attach new or changed documentation and release metadata using the release workflow separately. Capture deviations, ADRs, contract changes and release-specific receipts. Harvest only after the accepted work has passed verification. Keep this plan until all sixteen checkpoints (`v7.1.0` through `v9.0.0`) are reviewed. Do not start `M55` until `v8.0.0` (`M49–M54` + `M50A`) acceptance is signed off.
 
 ## 8. Execution Progress Register (v7.4.0–v7.4.2 Local Implementation)
 
