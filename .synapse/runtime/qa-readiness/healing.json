@@ -1,0 +1,629 @@
+{
+  "draft_sink": "local_draft_sink",
+  "original_failed_verdicts_preserved": true,
+  "outbound_writes": 0,
+  "pooled": false,
+  "revision": "4d9ae36bfef7d9c80ccb1c5322bc215a17e2f334",
+  "runners": {
+    "playwright": {
+      "browser_version": "chromium-159.0.8154.6",
+      "negatives": [
+        {
+          "approved": false,
+          "case_id": "playwright-neg-00",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-01",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-02",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-03",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-04",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-05",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-06",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-07",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-08",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-09",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-10",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-11",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-12",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-13",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-14",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-15",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-16",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-17",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-18",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "playwright-neg-19",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        }
+      ],
+      "real_browser": true,
+      "recoverable": [
+        {
+          "case_id": "playwright-rec-00",
+          "negative_control_digest": "3cf8b5870d7df1b38f033462520d922fec31f92d2217b22009f811f65b63c7d1",
+          "neighbor_digest": "783473a52cb607bbe24efb92fed2ea97492182865f6117e720b83525614bc3db",
+          "original_failed_preserved": true,
+          "rerun_digest": "6386c1fd420173e0071ade4c12d07ce55b9d84cf0f544a469fb26beba1b2fc58",
+          "source_digest": "e88c132fe44da06309fd2eaa5aa37ecdf970d332230116cd55ce4046d646dabf",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-01",
+          "negative_control_digest": "10811d02fa5314f915146723e3b7ca0ac223a63222d146721dc0172205fb7265",
+          "neighbor_digest": "2f84bb4a24240bbaeeeb14dee9ec005d947b2e183a343a8dea9a9fa5a2258cb6",
+          "original_failed_preserved": true,
+          "rerun_digest": "18fa979f5db8e0d3449117cca4b1c645332637b89405452ef48cea425776c687",
+          "source_digest": "28d52e8379d954db04982a1a4ca8e8f6cfc3286f6e33396cedef2d3c4c8233b3",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-02",
+          "negative_control_digest": "d5bfd4c7136836e6a6945c63f64f835b098d8ad645a3672ee4029cee62b5cdbb",
+          "neighbor_digest": "134299f4339ea838e35290a1467126f4020da02f4334bb79f3a8a20367870528",
+          "original_failed_preserved": true,
+          "rerun_digest": "a199858ba170054a95128f6a064c2ea9670cfedc0c509475faac85f3931733f3",
+          "source_digest": "67dcb0bcd58e731698854155115fa648beb12aa838ac250650e072d73d5aad56",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-03",
+          "negative_control_digest": "42aec1fa3e3137ec9b1974ce6fddb993572bf071f7ebe3e084119329a9ec1829",
+          "neighbor_digest": "05dccb4ce3a5665a16b9cce5c61557d15809806645fea641e4e2c6960515a107",
+          "original_failed_preserved": true,
+          "rerun_digest": "e07e844746e7e8a75ab26e677eabc97b6f748649631bd763342fb9fb1f753f20",
+          "source_digest": "dc45af458133467a89f7f2a61d49b688d4a7b052f88ff716052bfe7af4a7a156",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-04",
+          "negative_control_digest": "2a0f8b12ee1c9fe1d0f5605b475548cbd083689ae8f45f62be7935b22d0170ad",
+          "neighbor_digest": "669fca82f2e6dfcfb7cd124172015b31e6021408fbb97a30881c7f8f643afccf",
+          "original_failed_preserved": true,
+          "rerun_digest": "cbbf3268fddc3067545eb91457f6c3efb0abd6f41c9441d4db541da38c15fd63",
+          "source_digest": "6a750c8b22b7466c25b2a528c705bb8614facc4bb67c76d1498445e56bd073a4",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-05",
+          "negative_control_digest": "f9b41f8dc5ae3a6532d8655e20e04b1b296f9bc37ffee8ecc0c6f5c6b16d38a9",
+          "neighbor_digest": "ff20f90efd2771144e4b6326082f365ab904548ae548b9708b6be9065ac69f58",
+          "original_failed_preserved": true,
+          "rerun_digest": "91198f1fc6eea29563f0064ebdbd8dda30737dfb23f79e6c73b597e54baae776",
+          "source_digest": "a96bb457e95a81609023081906d356071ed06bc702a2fddeecb26db692253933",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-06",
+          "negative_control_digest": "59509293a7f5cf369befa26d96462caf3ac4885c0bc703defe03442f27d7c054",
+          "neighbor_digest": "37a18cba3e51326cff83b3e3930b038a25de985d91bbe52ac0d30441c27946ec",
+          "original_failed_preserved": true,
+          "rerun_digest": "43a13c27773a740050a00370698c84ebc9fc442afcaa29c3552e73b22a32ef1c",
+          "source_digest": "9fb5cbae14898ba553b1b0b774d3a5b2da89040d6bc3ac231ef7e3c93213980b",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-07",
+          "negative_control_digest": "9b40ae63d010268a28828adbb2465936064781513d2cf81ed4f0b02b2d1b8a03",
+          "neighbor_digest": "6f99c515694f029c2a6077ceeb485f703a96712bf4e7f5e416eaf21caf4d6f34",
+          "original_failed_preserved": true,
+          "rerun_digest": "6268f2e3738fcce9d3e43cf486f5bfd797a9f381572e2790a7d9fc1163f0723b",
+          "source_digest": "4e792ccd47ed77cdf038ccf01bbb87d59096f97cde172151a8ff4c71662baac2",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-08",
+          "negative_control_digest": "922525295661c1909c8f74478c6507cbcd542ae4f8e2bd9fee4c30c98ec76271",
+          "neighbor_digest": "a111097f37cc3941df7995c7e105ad7479dbfdd7c6e66534909f4032e85a8ded",
+          "original_failed_preserved": true,
+          "rerun_digest": "413199155385e4a1f5361de8579d480b582aeb75d9e7bfc6c7770737f5ef43a9",
+          "source_digest": "8c012e1a4da75046549c8c54e5c946dc88763bbd1c3f65a59643f144eab64d44",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-09",
+          "negative_control_digest": "7700fae264f8c8959b82b391d82505d1fa31c582a28a9446b52fced08314f4b9",
+          "neighbor_digest": "d9972aaa5dac2c9d180a1fa6b0fd5ece65fd8d0961791578b1567604e759d0e4",
+          "original_failed_preserved": true,
+          "rerun_digest": "f029c67a1e15d0c8ca3ee48479d446173284546ecaa6d2ea619fc196c5dba87a",
+          "source_digest": "f3d1f78fd1d04da8481c484b73b27cea462028ed5ea86b527a91d92b4fc2b30e",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-10",
+          "negative_control_digest": "cb9e10e4c0df730c3eabd6d7fa705c0d1e3c8874f34367a00d693f03ea1da73c",
+          "neighbor_digest": "f581287558dcdcf7d07ef329a0a8583e41dd54036c29db0e750a35b1818af059",
+          "original_failed_preserved": true,
+          "rerun_digest": "b5f90a1db429155a319deac760a4c0342d6c3e9d8bc1c4937d5c194af64be714",
+          "source_digest": "b32ba57d6423f40de9bb25f5b3bface38abb35119d5833f259b6d4f35617f6dc",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-11",
+          "negative_control_digest": "6b2d1290c8a891b47fcb1dcdf7585a3b2b6782028db7fe8108b90a41eada7976",
+          "neighbor_digest": "0b24ef67e943263d118b81ed3c238613a1442d36a3e455ee1a00ef09b98f7ae0",
+          "original_failed_preserved": true,
+          "rerun_digest": "63fb22827f2368a555c455a608a8ba9ca8c7ea87df11069d6964f2a9af7fb97e",
+          "source_digest": "4f0d72b13f3ea76c28bc9bda5de38283ff5cadca84c607540e9c1cdbd80f3bd6",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-12",
+          "negative_control_digest": "b9910495193fbf4169d6114d1016eadef1dbcd654425f6fabf6786e32a815257",
+          "neighbor_digest": "191ab236611638e1f79c5effeb22f8336f931acf3581e82c509da727228361ca",
+          "original_failed_preserved": true,
+          "rerun_digest": "9b3b9f2f879b43d25c1e216fb25afb69735083bf8c002c757b29de959983ba04",
+          "source_digest": "45601e73385d3feeb39961805a5cd90b820f9c69863b529b8f6c133c8c3ad688",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-13",
+          "negative_control_digest": "86fbc875546474583413a83521920a50b6466f4c0d56506bd216555f72bd8394",
+          "neighbor_digest": "9ffbba272d691207273dc72f62d63c71954e6775f92bc334962497b850953d23",
+          "original_failed_preserved": true,
+          "rerun_digest": "c79853e281ade8f72af11754ada4234342c480f288ba764558c4e7dfedffb93e",
+          "source_digest": "d67f52a27e8db92db53ddc33dfa18503394389674cb747d1142bbc7385f3ff65",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-14",
+          "negative_control_digest": "5745151de131f86dc73d9270d0dbf6826b62f46170b07211231dd3ee688df50e",
+          "neighbor_digest": "1fb9e503426617bec67a3141cbae8b9ed6deab7597a88a6fa95e2fcb683c6dd8",
+          "original_failed_preserved": true,
+          "rerun_digest": "3e137efed9697976b8eabd8bb536bade4f181e26d44354622325d925bb237e65",
+          "source_digest": "904608a2cf2e1615b49b8cb1db36bce1e3406f3809ade81e25a36e3769377ad4",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-15",
+          "negative_control_digest": "92d32aa17a0242d337b836ae29fe564fefbc5bd906acca988dcc08dbb8b73da6",
+          "neighbor_digest": "efd6d22ad10ffb7a2a65eebea394fa649c1070f0a6f322ea1dccca2f350f8874",
+          "original_failed_preserved": true,
+          "rerun_digest": "bcd289975b431562dae7eb1cad7ac22de67c67ada1ab3744278427f08b13d9c1",
+          "source_digest": "fce3e0f297aff83df69dd8cc89ed4bd13fe22e5c97632d5f735bf640fede5baa",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-16",
+          "negative_control_digest": "4a5362529244b50dfd16ffbcb61ba06261ae96803216defe11b5a4b709299eca",
+          "neighbor_digest": "410ac9570fcc5cfbb78217b9d8d67297fe14b97a48133a863e0ec665211784f9",
+          "original_failed_preserved": true,
+          "rerun_digest": "89f72ba6514a49d5d7a1db8cc153c81094e374598be269561fd210afa68b50ac",
+          "source_digest": "0195f3958355d8ab499a5ab0b3253da37c3292054e8db500e921982a3bd7a190",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-17",
+          "negative_control_digest": "e7fab327eca5b7b21818e47d816777f5e3f08957352f54ff48a82ea21d35eff6",
+          "neighbor_digest": "42deabfb98438ce1ff2d0a9f156d0b94a6fd9690f8a2f81804be6c6266a608bb",
+          "original_failed_preserved": true,
+          "rerun_digest": "0847b02f965e3cf96f8fb3c528c27ba83efb8edfc38d31ffdeb30ab6d64dfcf9",
+          "source_digest": "98d0b88a5b79ef3910f269b266b75808a78b61a9312d940bd48c4828617c1be1",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-18",
+          "negative_control_digest": "8cd9cf1d6cadd955b9ae9a1806f3b434e6fc2edb23fb8e856959fa74ad01a8f1",
+          "neighbor_digest": "dea118a7a4187e3cd1786a53f43076258dc4651908740eae6942f730754479bb",
+          "original_failed_preserved": true,
+          "rerun_digest": "6327387526eb5fe41175388ff0910b3c7d39f4e096f292f4ad5c9fcf9c72da17",
+          "source_digest": "aa08fd28e083eb2bf0a4e1e18760b58183de7f674ea21a989d5cfcecd6a17d1c",
+          "verified": true
+        },
+        {
+          "case_id": "playwright-rec-19",
+          "negative_control_digest": "0d71ddd4da336419464e6257e202cb7da2f05ea204ef2783c3ee2083854c2d6e",
+          "neighbor_digest": "6e6eabb123bb748a8b24287d9fccf738e780eb5cb712933d1b20463b2d84cd78",
+          "original_failed_preserved": true,
+          "rerun_digest": "cb8b15d00ba8d453dfdbc9a812426ea381c1095a709678767f38c85c0a733d20",
+          "source_digest": "0488ff8ccdc8b8b38c08251c1e18a92cfbce92a7384ee7dc683b97ef43da3e0b",
+          "verified": true
+        }
+      ],
+      "simulated": false,
+      "skipped": false
+    },
+    "pytest-playwright": {
+      "browser_version": "chromium-156.0.8078.4",
+      "negatives": [
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-00",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-01",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-02",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-03",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-04",
+          "category": "product_defect",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-05",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-06",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-07",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-08",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-09",
+          "category": "ambiguous_element",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-10",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-11",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-12",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-13",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-14",
+          "category": "stale_source",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-15",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-16",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-17",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-18",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        },
+        {
+          "approved": false,
+          "case_id": "pytest-playwright-neg-19",
+          "category": "wrong_negative_cause",
+          "draft_created": false
+        }
+      ],
+      "real_browser": true,
+      "recoverable": [
+        {
+          "case_id": "pytest-playwright-rec-00",
+          "negative_control_digest": "bc0cc55f45583bde4bb55090c78516c48d9b07e8005e2e1d709d3b5d7540dfdf",
+          "neighbor_digest": "c886baa62877ee64e3053c2540244b49c8c894488f599a477d87037b33967f8e",
+          "original_failed_preserved": true,
+          "rerun_digest": "c4a1c3c10bc67707951ed29aa3cae5eddcfda619d4c399d3ed7b74a6e1d33a11",
+          "source_digest": "50fee5f9faf98d72d97a997c8ad99e04228b94bfffd29ea6b13a23d063400fc3",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-01",
+          "negative_control_digest": "64669e63224f7f0fdbf2c887d4323e24065a0aba81ab9b67afed33409160c0ad",
+          "neighbor_digest": "a3c0373c35b54cbd2b53a1cc90fba5158f56390a18808aeca633c46570f139ca",
+          "original_failed_preserved": true,
+          "rerun_digest": "21e3275b15d0aaea7cb55a1ebbb0ec60e05117aa8e06eeeebe16336c428a93f9",
+          "source_digest": "f4d2ee61d7b21fc9778f70be92ade560feaecb0de686b6aa129e40c2ed8f91a3",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-02",
+          "negative_control_digest": "6595c304cc1e3172f75a825ce4dbc9659d200a779db2fd90b75f0bfd3f896d4f",
+          "neighbor_digest": "9e336aa637e1adb11df68005fb8e700961dd0a910428a30e426bb5e364ee2850",
+          "original_failed_preserved": true,
+          "rerun_digest": "2979b3b459f6cc19811f65ea494793547eee23701f507ea8703041bb65b30c6b",
+          "source_digest": "4b979703bf8eefc9e3ff8d21c275590b08c30b8f8bbedd1505abb11c4ed4c7a6",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-03",
+          "negative_control_digest": "ddd8d25b95a3ab43c8193256d525386a4fe4d0b189ea416fe00ff8922b91cd9f",
+          "neighbor_digest": "41e2482cc5ee55fc7d7af9aeb42bf692a34d513f761f225ab60b77a73e6de5cd",
+          "original_failed_preserved": true,
+          "rerun_digest": "2e9fde70a8b3218a0415349fa06e6fe5229ea0071d3e52e4f07e40615a054473",
+          "source_digest": "b33ab3a6d792c4ea74d6a73443384934a4c8a966785dda47ef6d21a52403b03c",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-04",
+          "negative_control_digest": "5b6371b236d4dbc8657ade35211b01c6466c1b96c22f9aabb2e007f06b8ee2ef",
+          "neighbor_digest": "4c60059f5e588acccab7ef429afba77a4ce5602ec344352cbdea5eec1396523b",
+          "original_failed_preserved": true,
+          "rerun_digest": "592d966d4ad5116dfdbb14f46faa19ce2da754a437f0b8510cda70e3833edad3",
+          "source_digest": "605c4b42f5f1638528b7b76847eea818bfc1d17e6dcc5db247f41a78d636df10",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-05",
+          "negative_control_digest": "2c944542fe65ff6cb356b82c873e6254e5181792fb9fe4fc07a9b73582128705",
+          "neighbor_digest": "d2c9d0eb2ffe7065cc6a3e2fcdff68cc841b4937376a5ab78a1e66779ada70b6",
+          "original_failed_preserved": true,
+          "rerun_digest": "a68738417e2a1c96470e27bfc56cfa965022663e77cc70ba3728a5c397f9a604",
+          "source_digest": "e0b042d3341e93ebb4b88b2812a4f4c32f6353ffb70858be68f4c2af2b52642c",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-06",
+          "negative_control_digest": "3c6e954660a365af6f036b36215fc37377d2e297bf9b0ea0e7812815a81ba961",
+          "neighbor_digest": "0a66bbc99b6c882eaec941e59dee54089b4d2a53ec6bd3b56adb0eab95348b7c",
+          "original_failed_preserved": true,
+          "rerun_digest": "2fd014621ad7e4d94ec8b457588df1a8275ee2edf43ab1feb8612a56197315c2",
+          "source_digest": "144d90f33d58c151721c1f4e05f6a4eaaaa2a6bfa3e6c0b313115495a80b1cd1",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-07",
+          "negative_control_digest": "bf903ec5a939cb9976be06800b50ba9cc6bebf0c7f4a6cd4923b97f7cec45bf5",
+          "neighbor_digest": "43e64952057c17165ea531caed00cf29f5d2abf3ad3488202771df4a93cd112b",
+          "original_failed_preserved": true,
+          "rerun_digest": "c9f7075eec5a99a3058ada2828c02eb56ac05f8eb17937a8bc3e29e8750428e4",
+          "source_digest": "9a84293a6ba9477e6a825d724496df9f4edba3c1b41c915056aae8c28e2554a9",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-08",
+          "negative_control_digest": "009f217b26e629d7792d890e6bcb8997405af9efb230dab4d6f33a7dc8171880",
+          "neighbor_digest": "469f264a5b92449289bd80b4e8830594ca7442fb094268c92a458ab7af2c18e0",
+          "original_failed_preserved": true,
+          "rerun_digest": "41b2ac3a07e312aa309bf82ab0a58ab08382b63003f8e020e45042e9b202d402",
+          "source_digest": "d45565bcf30f7f12993395fff889cd07b80828fde6daf049ef098de8b0f04ea9",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-09",
+          "negative_control_digest": "bb4c905b998dc5adf2c3da35474636745950da2ec71475563be386155597571d",
+          "neighbor_digest": "38f1a3c14c101d3d97ecf9db243d089f12b04c3c0289cda3ebd2482eb23ce91f",
+          "original_failed_preserved": true,
+          "rerun_digest": "2f057972c1c0ea764ab8845ad0caf61649c3e191366001fd51a27f04f9c44940",
+          "source_digest": "3e8bf8eaf763599983cc194d3401b23cd606911bc30a5db4a3a57240165f34b4",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-10",
+          "negative_control_digest": "8f0537c85fa7f2a380dcbe49dbfdfef4673ad1a2c618b47ec6c60be6197572f5",
+          "neighbor_digest": "b66cba68f9c04e7cc1e4faa4769ec48ac6a1e8999a9aa70202bb31315bd2f02e",
+          "original_failed_preserved": true,
+          "rerun_digest": "6eace87b352bc4ebd42a44858b8741423178d8e4f63c37a57e43f0722ca2c4e2",
+          "source_digest": "fea3c0e5c30ec218a3c37355369acae86d51fe399638f582499f551a52f6d317",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-11",
+          "negative_control_digest": "dc7d739fa9c025a1541b79f8376cf672abaa185f9294cc1b6c314b673e56e6ae",
+          "neighbor_digest": "77be76ade6cffc885e8232f230fde01f5e071336ca3554d027d28e4790663e1f",
+          "original_failed_preserved": true,
+          "rerun_digest": "5f0bd97d215cd136ffe924d2a0edee3b8ba52f06197d2e3799470a8b4afaf6c1",
+          "source_digest": "68a9aa50aa48acd4cff27c2e03f8904eeb675979bf88b42ad6ff652c8f9e9996",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-12",
+          "negative_control_digest": "1bc6db1be50074c9f98d60f9eb6ed771c85d367508a7d0238020c35ae3d0de9b",
+          "neighbor_digest": "44ca68b057e8e647f5a4bc60a84a00a07548e91caf3871c94d0cc6c2c06a4df6",
+          "original_failed_preserved": true,
+          "rerun_digest": "d001706d57d34c5a0a2ffdc5e5d4e08588813340744a792e179c41d4f1ac3812",
+          "source_digest": "15f9f107396af9ea6c15b1efa0974f331e727a4bde3d5a005ebbaa9ac0200e9b",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-13",
+          "negative_control_digest": "91899633ec1585ad755605ccd25e490a7f34a7f37893be90e4257f8ed8f504af",
+          "neighbor_digest": "a36d193c7e9b7f67d984421d1a9ea2caff7d7ecebf4cada276f81cfbaa01c129",
+          "original_failed_preserved": true,
+          "rerun_digest": "9864e6043e71ea5db93bfb7ebb035c497a63fb1e3e4227fff88e17263f505c24",
+          "source_digest": "efce9ac93fc692e4d22571308000dd7caf6770f3ca0cda9280d4dcc38670ea1c",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-14",
+          "negative_control_digest": "51b118c8b0d73f0c02cfefd1ec9f885bfe8f2524db07d5d760f8041641580be4",
+          "neighbor_digest": "e3a3e85c6090db19e23039101de0105fccf4cf6db71dd0ea3b0189095cb4a692",
+          "original_failed_preserved": true,
+          "rerun_digest": "5a6adc3d5e25a23f600a085cc50cd9c0ebda87d0fcf04437069931e90a23cd9f",
+          "source_digest": "3aed110c4817d0b8e7ab6938c05499e154907682aec6aba8f8fe99114ead8c87",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-15",
+          "negative_control_digest": "e1bd000047a31691ec9a2299c7da21c8282b87434ef4d9a020c78576bb548e8e",
+          "neighbor_digest": "d383bf5aba36120fdbe081956e44d27dfff56e3dea4dea73ea5f785e175e550d",
+          "original_failed_preserved": true,
+          "rerun_digest": "c812bc57e2c71e5b8e638b1b7c611387152b37a415ef40b5a3baeb9de53e719b",
+          "source_digest": "ecd6db3f8b97940a248b606590a82b5429d8f1f46174387f26b3c8d7732f9ca9",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-16",
+          "negative_control_digest": "9f123d1f7c6f109630c853d76fc6dd118081df055d872eead105423cc2d8e711",
+          "neighbor_digest": "cade948ae5d95aa4f7e1817e8939b398676f2ea750ea516c106ae9eac829c0fe",
+          "original_failed_preserved": true,
+          "rerun_digest": "5a90c575b42cc3d589150cdbc4aded905c8d292d4412866a91ce6b24b75df3f1",
+          "source_digest": "cee49881c18f681498124b15e8a7a0fa36345a9bf0f885a90497d96958535baa",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-17",
+          "negative_control_digest": "af8a7d0d53bd95ad5890c62cc0ce53d2bbe58ae3c2ea00ab2ca4c04f9d9cdcb5",
+          "neighbor_digest": "9d47737f926164817b57678d76ae3f6c87c0b8f29f2c53c33199fc144f9ddfca",
+          "original_failed_preserved": true,
+          "rerun_digest": "3ce5a01d7ee0193f8e25dcab2244e3283741694138dee162ff467536635279de",
+          "source_digest": "0b8930cae3f63de3818660fc071d446f588ce83141c0641477a7b342a683c58b",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-18",
+          "negative_control_digest": "f0637587d85966c705c2eb81a272b1975e7c4b7bdd8dac06e7bc2e04700c23b9",
+          "neighbor_digest": "29bcd51e8087ecae3b56ef00277b4007d2b0135d090f7b14dfe5fb5b200442dd",
+          "original_failed_preserved": true,
+          "rerun_digest": "8e1f9bb3b1f23c7489742aa5556d41c64efcb3500d4855d85810a1862707b877",
+          "source_digest": "8134acbd9da2f82fff5d7778176e86877d4a1ddb91327cb6d72c04867d2cc1f4",
+          "verified": true
+        },
+        {
+          "case_id": "pytest-playwright-rec-19",
+          "negative_control_digest": "aaea4d4d8febf473d923806b303c43692822aa892ac15d9da545d777e4dfa6c5",
+          "neighbor_digest": "8dc41153a8517343151294cb3ce8e84b043aa312583ffa6b41d0b8b38f35d2f0",
+          "original_failed_preserved": true,
+          "rerun_digest": "f2b5c4a5c7bc2e2d156935ceb54b8ca7474d2b8586732e448e073e90f20c57c4",
+          "source_digest": "0c4af53422bbf6a0226dd06351f0484f25cd772e32bcba59dac58fd0486fb367",
+          "verified": true
+        }
+      ],
+      "simulated": false,
+      "skipped": false
+    }
+  }
+}
