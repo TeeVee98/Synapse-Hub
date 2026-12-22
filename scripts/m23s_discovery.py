@@ -38,7 +38,9 @@ def candidate(name):
 def stamp(path):
     if path.is_absolute() and path.resolve() == path and path.is_dir():
         info = path.stat()
-        if info.st_uid == os.getuid() and not getattr(info, "st_flags", 0) & 0x40000000:
+        if ((os.name == "nt" or info.st_uid == os.getuid())
+                and not getattr(info, "st_file_attributes", 0) & 0x441400
+                and not getattr(info, "st_flags", 0) & 0x40000000):
             return [info.st_dev, info.st_ino]
     return None
 
