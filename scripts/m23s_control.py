@@ -198,6 +198,8 @@ def alert(state, previous):
 
 
 def event(cfg, key, history):
+    if history.get("level") == "full":
+        return 0
     now = time.time_ns()
     seen = history.get(key, {})
     entry = cfg["sources"].get(key)
@@ -226,6 +228,8 @@ def configure(cfg, request, history):
     edit(updated, request)
     if request["op"] == "limit":
         check(updated["limit"] >= size())
+        if history.get("level") == "full":
+            check(updated["limit"] > cfg["limit"])
     if request["op"] == "resume":
         for entry in updated["sources"].values():
             if "folder" in entry:
@@ -240,7 +244,9 @@ def configure(cfg, request, history):
     if request["op"] == "remove":
         history.pop(request["id"], None)
     if request["op"] == "limit":
-        history["level"] = level(size(), updated["limit"])
+        state = level(size(), updated["limit"])
+        alert(state, history.get("level"))
+        history["level"] = state
     save(STATE, history)
     return updated
 

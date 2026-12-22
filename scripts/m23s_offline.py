@@ -305,24 +305,27 @@ class Store:
         }
 
 
+def respond(store, request):
+    if "changed" in request:
+        source, folder, kind, since = request["changed"]
+        return store.changed(source, Path(folder), kind, since)
+    if "view" in request:
+        return dict(store.summary(), recent=store.recent(int(request["view"])))
+    if "roots" in request:
+        result = store.scan({int(k): Path(v) for k, v in request["roots"].items()})
+        result.update(store.summary())
+        return result
+    if "handles" in request:
+        return store.known(request["handles"])
+    store.archive(*request["archive"], sys.stdin.buffer.read(LIMIT + 1), request["day"], request.get("kind"))
+    return {"stored": True}
+
+
 def worker():
     os.umask(0o077)
     request = json.loads(sys.stdin.buffer.readline())
     with Store(ROOT / "private", request.get("limit", 256 * 1024 * 1024)) as store:
-        if "changed" in request:
-            source, folder, kind, since = request["changed"]
-            result = store.changed(source, Path(folder), kind, since)
-        elif "view" in request:
-            result = dict(store.summary(), recent=store.recent(int(request["view"])))
-        elif "roots" in request:
-            result = store.scan({int(k): Path(v) for k, v in request["roots"].items()})
-            result.update(store.summary())
-        elif "handles" in request:
-            result = store.known(request["handles"])
-        else:
-            store.archive(*request["archive"], sys.stdin.buffer.read(LIMIT + 1), request["day"], request.get("kind"))
-            result = {"stored": True}
-        print(json.dumps(result))
+        print(json.dumps(respond(store, request)))
 
 
 if __name__ == "__main__":
