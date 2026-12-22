@@ -19,9 +19,7 @@ def run(*args, cwd=HERE):
     subprocess.run([str(arg) for arg in args], cwd=cwd, check=True)
 
 
-def package(cli):
-    work = HERE / "out"
-    work.mkdir(exist_ok=True)
+def package(cli, work):
     run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--noupx",
         *(["--hide-console", "hide-early"] if os.name == "nt" else []),
         "--name", "qa-engine", "--paths", ROOT, "--distpath", work, "--workpath", work / "intermediate",
@@ -29,11 +27,7 @@ def package(cli):
         "--exclude-module", "pytest", "--exclude-module", "tkinter", "--exclude-module", "unittest",
         HERE / "service.py", cwd=ROOT)
     destination = HOST / "engine"
-    if destination.exists():
-        if destination.is_symlink() or destination.resolve().parent != HOST:
-            raise ValueError("Unsafe build path")
-        shutil.rmtree(destination)
-    shutil.copytree(work / "qa-engine", destination, symlinks=True)
+    shutil.copytree(work / "qa-engine", destination, symlinks=True, dirs_exist_ok=True)
     shutil.copyfile(ROOT / "LICENSE", destination / "LICENSE")
     run(cli, "icon", HOST / "app.svg", "--output", HOST / "icons")
     run("cargo", "test", "--release", "--locked", cwd=HOST)
@@ -55,12 +49,9 @@ def seal_local_mac():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--frontend-only", action="store_true")
     parser.add_argument("--bundles", default={"darwin": "app", "win32": "nsis"}.get(sys.platform, "deb,rpm"))
     args = parser.parse_args()
     cli = os.environ.get("TAURI_CLI") or str(HERE / "node_modules/.bin" / ("tauri.cmd" if os.name == "nt" else "tauri"))
-    if not args.frontend_only:
-        package(cli)
     labels = {}
     for row in (HERE / "strings.vi.md").read_text(encoding="utf-8").splitlines():
         if row.startswith("| "):
@@ -68,6 +59,20 @@ def main():
             if key.isidentifier():
                 labels[key] = label
     (HERE / "ui/vi.js").write_text("const VI = " + json.dumps(labels) + ";\n", encoding="utf-8")
+    engine = HOST / "engine"
+    if engine.is_symlink() or engine.exists():
+        raise ValueError("Worker staging directory is in use")
+    with tempfile.TemporaryDirectory(prefix="synapse-qa-") as work:
+        engine.mkdir()
+        try:
+            package(cli, Path(work))
+            bundle_app(cli, args)
+        finally:
+            if engine.is_dir() and not engine.is_symlink():
+                shutil.rmtree(engine)
+
+
+def bundle_app(cli, args):
     run(cli, "build", "--bundles", args.bundles, "--", "--locked", cwd=HERE)
     if sys.platform == "darwin" and args.bundles == "app" and not os.environ.get("APPLE_SIGNING_IDENTITY"):
         seal_local_mac()

@@ -44,6 +44,9 @@ def observe(root, child, clock):
                 signals.put_nowait(True)
 
     class Handler(FileSystemEventHandler):
+        def __init__(self, routes):
+            self.routes = routes
+
         def on_any_event(self, event):
             if event.is_directory or event.event_type not in ("created", "modified", "moved"):
                 return
@@ -51,7 +54,7 @@ def observe(root, child, clock):
             if path == root / "sources.json":
                 notify({"reload"})
             elif discovery.candidate(path.name):
-                notify(paths.get(path.parent, set()))
+                notify(self.routes.get(path.parent, set()))
 
     while True:
         cfg = json.loads((root / "sources.json").read_bytes())
@@ -60,7 +63,7 @@ def observe(root, child, clock):
         paths = folders(cfg)
         ci = any(entry.get("repo") for entry in cfg["sources"].values())
         observer = Observer()
-        handler = Handler()
+        handler = Handler(paths)
         for path in [root, *paths]:
             observer.schedule(handler, str(path), recursive=False)
         observer.start()
