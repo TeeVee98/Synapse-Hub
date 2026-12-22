@@ -34,6 +34,7 @@ def package(cli):
             raise ValueError("Unsafe build path")
         shutil.rmtree(destination)
     shutil.copytree(work / "qa-engine", destination, symlinks=True)
+    shutil.copyfile(ROOT / "LICENSE", destination / "LICENSE")
     run(cli, "icon", HOST / "app.svg", "--output", HOST / "icons")
     run("cargo", "test", "--release", "--locked", cwd=HOST)
 
