@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-22
+
+### Added
+- Add case-level Test Intelligence (`qa history`, `qa history --rebuild`) backed by a single disposable SQLite index (`.synapse/runtime/qa/history.sqlite3`), secret-hashed parameter tokens (`qa_case.py`), Wilson 95% stability intervals (`qa_stability.py`), and baseline case risk ordering in `qa plan`.
+- Add the shared Unified Workflow Integration bridge (`qa_workflow_bridge.py`) with explicit rights, bidirectional `/manual` requirement-to-case traceability, and zero-duplicate `/solo` Green evidence ingestion that excludes Red, Mutation, and diagnostic runs.
+- Update bilingual `QA_WORKFLOW` guides (`docs/guides/QA_WORKFLOW.en.md`, `docs/guides/QA_WORKFLOW.vi.md`), add [ADR-0084](docs/adr/ADR-0084-case-evidence-and-release-decisions.md) with Vietnamese translation sync, and publish `synapse-hub qa history --json` in CLI specs and schema.
+
+### Fixed
+- Enforce LF line endings when synchronizing `tools/tools_schema.json` on Windows in `cli_schema_sentinel.py`.
+
 ## [7.0.0] - 2026-12-22
 
 ### Added
