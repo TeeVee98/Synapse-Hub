@@ -113,7 +113,6 @@ def test_negative_excluded_phases_and_corrupt_or_missing_artifacts(tmp_path: Pat
 
 def test_boundary_certify_green_records_once_and_handles_missing_junit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _require_m5c()
-    import subprocess
 
     app_file = tmp_path / "calc.py"
     app_file.write_text("def add(a: int, b: int) -> int:\n    return 0\n", encoding="utf-8")
@@ -123,12 +122,18 @@ def test_boundary_certify_green_records_once_and_handles_missing_junit(tmp_path:
         "import calc\n\ndef test_demo() -> None:\n    assert calc.add(2, 3) == 5\n",
         encoding="utf-8",
     )
-    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.email", "qa@example.com"], cwd=tmp_path, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "QA"], cwd=tmp_path, check=True, capture_output=True)
-    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+    monkeypatch.setattr(spc, "_resolve_git_head", lambda _wd: "a" * 40)
 
+    real_adapter = spc.resolve_test_adapter("python -m pytest -q tests/test_demo.py")
+
+    class FakeRedAdapter:
+        name = "pytest"
+        def execute(self, cmd: str, cwd: str | None = None, timeout: float = 120.0) -> tuple[int, str]:
+            return 1, "FAILED tests/test_demo.py::test_demo - AssertionError: assert 0 == 5"
+        def check_tautology(self, output: str, test_cmd: str = "") -> tuple[bool, str]:
+            return real_adapter.check_tautology(output, test_cmd=test_cmd)
+
+    monkeypatch.setattr(spc, "resolve_test_adapter", lambda *a, **kw: FakeRedAdapter())
     receipt_file = tmp_path / "reports/solo_receipts/M1_red.json"
     red_res = spc.certify_red_phase(
         test_cmd="python -m pytest -q tests/test_demo.py",
