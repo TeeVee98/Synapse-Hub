@@ -65,3 +65,9 @@ def test_boundary_redact_limit_and_never_follow_links():
     assert m.clean("hello", 5) == "hello"
     assert m.clean("world!", 5) == "worl…"
 
+
+def test_negative_redact_display_title_and_handle_unstructured_errors():
+    m = excerpt()
+    entry = m.annotate(("k", 1, "error", 2, "live"), "Check demo@example.invalid\nitem",
+                       [None, {"message": "Missing item", "trace": "unrelated"}])
+    assert entry.detail == {"title": "Check [redacted] item", "message": "Missing item"}
