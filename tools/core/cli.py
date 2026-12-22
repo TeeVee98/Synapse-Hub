@@ -505,49 +505,9 @@ def resolve_namespace_commands(
     search_term: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """Filters canonical CLI commands from cli_specs.json by namespace, domain_group, and tokenized keyword search."""
-    cli_bundle = _get_cli_bundle()
-    ns_norm = namespace.strip().lower() if isinstance(namespace, str) and namespace.strip() else None
-    dom_norm = domain_group.strip().lower() if isinstance(domain_group, str) and domain_group.strip() else None
-    term_norm = search_term.strip().lower() if isinstance(search_term, str) and search_term.strip() else None
-    tokens = [tok for tok in term_norm.split() if tok] if term_norm else []
+    from tools.core.cli_discovery import find
 
-    scored: list[tuple[int, dict[str, Any]]] = []
-    for spec in cli_bundle.get("commands", []):
-        if not isinstance(spec, dict) or not spec.get("name"):
-            continue
-        spec_name = str(spec["name"]).lower()
-        spec_ns = str(spec.get("namespace", "lab")).lower()
-        spec_dom = str(spec.get("domain_group", spec_ns)).lower()
-        spec_tier = str(spec.get("tier", "specialist")).lower()
-        if ns_norm is not None:
-            if spec_ns != ns_norm or spec_tier == "namespace":
-                continue
-        if dom_norm is not None and spec_dom != dom_norm and spec_ns != dom_norm:
-            continue
-        rank = 0
-        if term_norm is not None:
-            aliases_lower = [str(a).lower() for a in spec.get("aliases") or []]
-            haystack = " ".join([
-                spec_name,
-                " ".join(aliases_lower),
-                str(spec.get("summary_en", "")),
-                str(spec.get("summary_vi", "")),
-                spec_ns,
-                spec_dom,
-            ]).lower()
-            if term_norm == spec_name:
-                rank = 0
-            elif term_norm in aliases_lower:
-                rank = 1
-            elif term_norm in haystack:
-                rank = 2
-            elif len(tokens) > 1 and all(tok in haystack for tok in tokens):
-                rank = 3
-            else:
-                continue
-        scored.append((rank, spec))
-    scored.sort(key=lambda pair: (pair[0], str(pair[1].get("namespace", "")), str(pair[1].get("domain_group", "")), str(pair[1].get("name", ""))))
-    return [spec for _, spec in scored]
+    return find(_get_cli_bundle(), namespace, domain_group, search_term)
 
 
 def _emit_legacy_alias_hint_if_needed(
@@ -893,6 +853,12 @@ def cmd_help(args: Any) -> None:
     show_legacy = bool(getattr(args, "show_legacy", False))
     as_json = bool(getattr(args, "json_output", False))
 
+    if (getattr(args, "show_start", False) or getattr(args, "topic", None)
+            or search_term is not None or group_filter is not None):
+        from tools.core.cli_discovery import discover
+
+        sys.exit(discover(_get_cli_bundle(), args, lang))
+
     if show_legacy:
         commands = get_registered_commands(parser, lang)
         alias_entries = []
@@ -910,37 +876,6 @@ def cmd_help(args: Any) -> None:
         print(f"\n{BOLD}{CYAN}Synapse Hub Legacy & Convenience Aliases ({len(alias_entries)} active, 1:1 mapped){RESET}\n")
         for item in alias_entries:
             print(f"  {YELLOW}{item['alias']:<24}{RESET} -> {GREEN}{item['canonical']:<22}{RESET} [{item['namespace']} / {item['alias_policy']}]")
-        print()
-        sys.exit(0)
-
-    if search_term or group_filter:
-        matched_specs = resolve_namespace_commands(
-            namespace=None,
-            domain_group=group_filter,
-            search_term=search_term,
-        )
-        results = [
-            {
-                "name": s["name"],
-                "namespace": s.get("namespace", "lab"),
-                "domain_group": s.get("domain_group", "test"),
-                "aliases": s.get("aliases", []),
-                "help": s.get("summary_vi") if lang == "vi" else s.get("summary_en", ""),
-                "examples": s.get("examples", []),
-            }
-            for s in matched_specs
-        ]
-        if as_json:
-            print(json.dumps(results, indent=2, ensure_ascii=False))
-            sys.exit(0)
-        label = f"search='{search_term or '*'}', group='{group_filter or '*'}'"
-        print(f"\n{BOLD}{CYAN}Synapse Hub Command Discovery ({len(results)} matched; {label}){RESET}\n")
-        if not results:
-            print("  No matching commands found. Try `synapse-hub --help` or `synapse-hub lab --list`.\n")
-            sys.exit(0)
-        for item in results:
-            ns_tag = f"[{item['namespace']}/{item['domain_group']}]"
-            print(f"  {BOLD}{GREEN}{item['name']:<22}{RESET} {CYAN}{ns_tag:<20}{RESET} {item['help']}")
         print()
         sys.exit(0)
 
@@ -1464,6 +1399,8 @@ def main() -> Any:
     active_lang = resolve_language(cli_lang)
     parser = build_parser(active_lang)
     args, unknown = parser.parse_known_args()
+    if args.subcommand == "help" and unknown:
+        parser.error(f"unrecognized arguments: {' '.join(unknown)}")
     if args.subcommand == "update" and (unknown or sum((args.status, args.auto, args.check)) > 1):
         parser.error("Choose one supported update action")
     machine_output = any(flag in ("--json", "--sarif", "--format") or flag.startswith("--format=")

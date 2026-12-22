@@ -298,7 +298,8 @@
     "ADR-0078-operational-stability": "ADR-0078 | Ổn định vận hành",
     "ADR-0079-repair-learning": "ADR-0079 | Học từ kết quả sửa lỗi",
     "ADR-0080-codex-instructions-and-skill-ownership": "ADR-0080 | Hướng dẫn Codex và quyền quản lý tệp của skill",
-    "ADR-0081-rattle-inspired-contracts-native-accel-and-formal-skill": "ADR-0081 | Hợp đồng lấy cảm hứng từ Rattle, lớp tăng tốc native tùy chọn và kỹ năng kiểm chứng hình thức"
+    "ADR-0081-rattle-inspired-contracts-native-accel-and-formal-skill": "ADR-0081 | Hợp đồng lấy cảm hứng từ Rattle, lớp tăng tốc native tùy chọn và kỹ năng kiểm chứng hình thức",
+    "ADR-0082-command-discovery": "ADR-0082 | Tra cứu lệnh bằng tiếng Việt và tiếng Anh"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",

@@ -359,6 +359,7 @@ function runHelp() {
   console.log('  lab <cmd>      Domain-grouped QA specialist tools');
   console.log('');
   console.log('Discovery:');
+  console.log('  synapse-hub help --start | synapse-hub help verify | synapse-hub help lab heal');
   console.log('  synapse-hub help --search <term> | --group <group> | --all | --legacy');
   return 0;
 }
@@ -383,6 +384,7 @@ function dispatchNative(subcommand, args = [], context = {}) {
     case '--help':
     case undefined:
     case '':
+      if (args.length) return require('./lib/command-discovery').run(args, runHelp);
       return runHelp();
     default:
       return 1;

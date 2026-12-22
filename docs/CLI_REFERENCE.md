@@ -177,7 +177,7 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `interview-story` | `qa` | `python` | Phỏng vấn xoáy sâu phát hiện mơ hồ trong user story và tiêu chí chấp nhận | `synapse-hub lab interview-story --story "As a user, I want fast login" --json` |
 | `lookup-tc` | `qa` | `python` | Tra cứu ca kiểm thử theo mã ID, nhãn tag, độ ưu tiên hoặc luồng nghiệp vụ | `synapse-hub lab lookup-tc login` |
 | `lookup-xpath` | `qa` | `python` | Tra cứu bộ định vị phần tử XPath và AOM bền vững đã ghi nhớ | `synapse-hub lab lookup-xpath submit` |
-| `manual` | `qa` | `python` | Chạy quy trình Manual QA /manual (kiểm tra BRD, checklist 25 trường, RTM & đột biến đặc tả) | `synapse-hub lab manual --checklist --fields email` |
+| `manual` | `qa` | `python` | Chạy quy trình Manual QA /manual (kiểm tra BRD, checklist 25 trường, RTM & đột biến đặc tả) | `synapse-hub lab manual --fields email` |
 | `pairwise` | `qa` | `python` | Sinh ma trận ca kiểm thử tổ hợp pairwise (All-Pairs) | `synapse-hub lab pairwise --params '{"browser":["chrome","firefox"],"os":["win","mac"]}' --json` |
 | `review-spec` | `qa` | `python` | Đánh giá chất lượng tài liệu đặc tả & user story theo mô hình Elephant-Goldfish | `synapse-hub lab review-spec docs/SPEC.md --json` |
 | `tot-test` | `qa` | `python` | Sinh giả thuyết và kế hoạch kiểm thử khám phá Tree-of-Thoughts (offline heuristic) | `synapse-hub lab tot-test expand-story --story-file docs/STORY.md` |

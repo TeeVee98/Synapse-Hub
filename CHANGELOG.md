@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- **v6.1.0 · User experience** — Preview three onboarding paths with `help --start`. Look up a command or alias with `help <command>` and search for tasks in English or Vietnamese with or without accents. Python and native Node.js can both display examples without running them.
+
+### Planned
+- **v7.0.0 · Intelligent QA automation platform** — The next major milestone is reserved for a unified workflow spanning test planning, automated execution, evidence review and feedback. This milestone is separate from the v6.1.0 CLI changes.
+
 ## [6.0.1] - 2026-12-21
 
 ### Fixed

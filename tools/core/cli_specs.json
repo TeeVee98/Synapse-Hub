@@ -823,6 +823,30 @@
       "group": "core_and_setup",
       "args": [
         {
+          "flags": ["topic"],
+          "nargs": "*",
+          "metavar": "COMMAND",
+          "help": {
+            "$en": "Show a command or alias, optionally preceded by its namespace",
+            "$vi": "Xem cách dùng lệnh hoặc bí danh, có thể kèm tên nhóm phía trước"
+          }
+        },
+        {
+          "flags": ["--lang", "-l"],
+          "choices": ["en", "vi"],
+          "dest": "help_lang",
+          "help": {"$t": "opt_lang"}
+        },
+        {
+          "flags": ["--start"],
+          "action": "store_true",
+          "dest": "show_start",
+          "help": {
+            "$en": "Preview three quick-start paths without running any commands",
+            "$vi": "Xem ba lộ trình bắt đầu mà không thực thi lệnh"
+          }
+        },
+        {
           "flags": [
             "--all",
             "-a"
@@ -3959,7 +3983,8 @@
       "summary_vi": "Xuất test cases Markdown sang file Excel (.xlsx) chuẩn doanh nghiệp",
       "examples": [
         "synapse-hub export-excel",
-        "synapse-hub export-excel docs/TEST_CASES.md -o reports/test_cases.xlsx"
+        "synapse-hub export-excel docs/TEST_CASES.md -o reports/test_cases.xlsx",
+        "synapse-hub export-excel -o cases.xlsx"
       ],
       "engine": "python"
     },
@@ -7316,7 +7341,7 @@
       "summary_en": "Run /manual BRD audit, 25-field checklist query, RTM check & bilingual spec mutation",
       "summary_vi": "Chạy quy trình Manual QA /manual (kiểm tra BRD, checklist 25 trường, RTM & đột biến đặc tả)",
       "examples": [
-        "synapse-hub lab manual --checklist --fields email"
+        "synapse-hub lab manual --fields email"
       ],
       "engine": "python"
     },
@@ -8136,6 +8161,60 @@
     "welcome",
     "worktree"
   ],
+  "discovery": {
+    "tracks": [
+      {
+        "id": "automation",
+        "en": "Test automation and CI",
+        "vi": "Kiểm thử tự động và CI",
+        "steps": [["doctor", 0], ["lint", 0], ["verify", 1]]
+      },
+      {
+        "id": "assistant",
+        "en": "Connect an AI assistant",
+        "vi": "Kết nối trợ lý AI",
+        "steps": [["skills", 0], ["setup", 0]]
+      },
+      {
+        "id": "manual",
+        "en": "Manual QA and Excel",
+        "vi": "Kiểm thử thủ công và Excel",
+        "steps": [["manual", 0], ["export-excel", 2]]
+      }
+    ],
+    "tasks": {
+      "setup": ["cai dat du an", "thiet lap du an", "set up project"],
+      "doctor": ["kiem tra moi truong", "check project health", "check environment"],
+      "verify": ["kiem tra du an", "check project", "quality gates"],
+      "lint": ["tim loi kiem thu", "find test issues"],
+      "fix": ["sua loi tu dong", "auto fix"],
+      "distill": ["tom tat log", "summarize ci logs"],
+      "export-excel": ["xuat excel", "export excel", "export test cases"],
+      "sync-rules": ["dong bo quy tac", "sync rules"],
+      "heal": ["tra cuu loi", "repair history"],
+      "mcp-serve": ["khoi dong mcp", "start mcp"]
+    },
+    "en": {
+      "title": "Matching commands",
+      "preview": "Preview only. Replace sample paths before running a command.",
+      "examples": "Examples",
+      "aliases": "Aliases",
+      "hint": "View details",
+      "empty": "No matching commands. Try synapse-hub help --search flaky.",
+      "invalid": "Use a command name or a non-empty search or group.",
+      "groups": "Available groups"
+    },
+    "vi": {
+      "title": "Lệnh phù hợp",
+      "preview": "Chỉ xem hướng dẫn. Hãy thay đường dẫn mẫu trước khi chạy lệnh.",
+      "examples": "Ví dụ",
+      "aliases": "Bí danh",
+      "hint": "Xem chi tiết",
+      "empty": "Không tìm thấy lệnh phù hợp. Thử synapse-hub help --search flaky.",
+      "invalid": "Nhập tên lệnh, từ khóa hoặc tên nhóm. Không để trống.",
+      "groups": "Các nhóm hiện có"
+    }
+  },
   "docs_i18n": {
     "en": {
       "title": "# Synapse Hub CLI Reference & Cookbook",
@@ -8184,7 +8263,7 @@
       "inventory_title": "Command Inventory",
       "workflows_title": "I want to... (Quick Workflows):",
       "opt_legacy": "Show legacy/compatibility aliases mapped 1:1 to canonical commands",
-      "tip_discover": "Discover commands by task/domain: synapse-hub help --search <term> | synapse-hub help --group <group>",
+      "tip_discover": "Discover commands by task/domain: synapse-hub help --start | synapse-hub help verify | synapse-hub help --search <term> | synapse-hub help --group <group>",
       "also_accepted": "Also accepted",
       "cmds_unit": "cmds",
       "alias_isolated_note": "Compatibility aliases ({count}) are isolated from canonical --all output.",
@@ -8313,7 +8392,7 @@
       "inventory_title": "Danh Mục Lệnh",
       "workflows_title": "Tôi muốn... (Luồng Thao Tác Nhanh):",
       "opt_legacy": "Hiển thị danh sách bí danh tương thích ánh xạ 1:1 tới lệnh chuẩn",
-      "tip_discover": "Tìm lệnh theo tác vụ/lĩnh vực: synapse-hub help --search <từ_khóa> | synapse-hub help --group <nhóm>",
+      "tip_discover": "Tìm lệnh theo tác vụ/lĩnh vực: synapse-hub help --start | synapse-hub help verify | synapse-hub help --search <từ_khóa> | synapse-hub help --group <nhóm>",
       "also_accepted": "Bí danh cũng được chấp nhận",
       "cmds_unit": "lệnh",
       "alias_isolated_note": "Đã tách {count} bí danh tương thích khỏi danh sách lệnh chuẩn --all để giảm nhiễu.",

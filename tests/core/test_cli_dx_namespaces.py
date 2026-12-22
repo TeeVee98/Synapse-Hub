@@ -186,6 +186,85 @@ def test_docs_parity_metadata_sentinel_and_node_fast_help_resilience() -> None:
     assert "Update Available" not in sub_help.stdout
 
 
+def test_help_start_is_read_only_and_localized(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    engines = [[sys.executable, str(CLI_PY)]]
+    if node:
+        engines.append([node, str(AGENT_QA_JS), "--engine", "native-js"])
+    catalog = {s["name"]: s for s in json.loads(CLI_SPECS_JSON.read_text(encoding="utf-8"))["commands"]}
+    for engine in engines:
+        for lang in ("vi", "en"):
+            proc = subprocess.run(
+                [*engine, "help", "--start", "--lang", lang, "--json"], cwd=tmp_path, capture_output=True,
+                text=True, encoding="utf-8", timeout=15, env=dict(os.environ, SYNAPSE_API_OFFLINE="1"),
+            )
+            assert proc.returncode == 0, proc.stderr
+            tracks = json.loads(proc.stdout)
+            assert [t["id"] for t in tracks] == ["automation", "assistant", "manual"]
+            assert tracks[0]["title"] == ("Ki\u1ec3m th\u1eed t\u1ef1 \u0111\u1ed9ng v\u00e0 CI" if lang == "vi" else "Test automation and CI")
+            assert any("--dry-run" in s["example"] for s in tracks[1]["steps"])
+            assert any("export-excel" in s["example"] for s in tracks[2]["steps"])
+            for track in tracks:
+                assert len(track["steps"]) >= 2
+                for step in track["steps"]:
+                    assert step["example"] in catalog[step["name"]]["examples"]
+                    assert step["help"] == catalog[step["name"]]["summary_" + lang]
+            assert not (tmp_path / ".synapse").exists()
+            assert not (tmp_path / "reports").exists()
+
+
+def test_manual_quick_start_example_uses_supported_flags(tmp_path: Path) -> None:
+    import shlex
+
+    preview = _run_py_cli(["help", "--start", "--json"])
+    assert preview.returncode == 0, preview.stderr
+    tracks = json.loads(preview.stdout)
+    manual = next(t for t in tracks if t["id"] == "manual")
+    example = next(s["example"] for s in manual["steps"] if s["name"] == "manual")
+    tokens = shlex.split(example)
+    assert tokens[:3] == ["synapse-hub", "lab", "manual"]
+    result = subprocess.run(
+        [sys.executable, str(CLI_PY), *tokens[1:], "--json"],
+        env=dict(os.environ, SYNAPSE_API_OFFLINE="1", HOME=str(tmp_path), USERPROFILE=str(tmp_path)),
+        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=20,
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "CHECKLIST_LOOKUP_ONLY"
+    assert payload["checklist_fields"]["email"]["code"] == "email"
+
+
+def test_command_help_discovery_engine_parity() -> None:
+    query = ["help", "--lang", "vi", "--search", "xuat excel", "--json"]
+    primary = _run_py_cli(query)
+    assert primary.returncode == 0, primary.stderr
+    data = json.loads(primary.stdout)
+    assert data[0]["name"] == "export-excel" and "Xu\u1ea5t" in data[0]["help"]
+    node = shutil.which("node")
+    if node:
+        def native(*args: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [node, str(AGENT_QA_JS), "--engine", "native-js", *args],
+                cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=15,
+                env=dict(os.environ, SYNAPSE_LANG="en", NO_COLOR="1"),
+            )
+
+        offline = native(*query)
+        assert offline.returncode == 0 and json.loads(offline.stdout) == data
+        for topic in (["jira"], ["lab", "heal"], ["verify"], ["--group", "security"],
+                      ["--search", "flaky"], ["--search", "unknown_task_zzz"], ["--search", "dong bo quy tac"]):
+            args = ["help", *topic, "--json"]
+            py_result, js_result = _run_py_cli(args), native(*args)
+            assert py_result.returncode == js_result.returncode == 0
+            assert json.loads(py_result.stdout) == json.loads(js_result.stdout)
+        assert "synapse-hub lab heal stats" in native("help", "lab", "heal").stdout
+        assert "synapse-hub help verify" in native("help", "verfiy").stdout
+        for args in (["admin", "heal"], ["--search", " "], ["verfiy"], ["verify", "extra", "bad"],
+                     ["--start", "--legacy"], ["--start", "verify"]):
+            failed = native("help", *args, "--json")
+            assert failed.returncode == 2 and json.loads(failed.stdout) == []
+
+
 def test_p4_usability_20_task_discoverability_benchmark_ge_95pct() -> None:
     """P4 Usability Gate: >= 95% of 20 real EN/VI user tasks resolve the exact canonical command in <= 2 steps."""
     from tools.core import cli

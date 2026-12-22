@@ -121,6 +121,15 @@ npx @teevee98/synapse-hub verify . --config .synapse.json
 
 ## 🚀 Quick Start (3 Core Tracks)
 
+**Preview command discovery in the v6.1.0 development checkout.** Run `node bin/agent-qa.js help --start --lang en` from the Hub root to preview the three tracks below. This only prints instructions. With a build that includes this feature installed, run `synapse-hub help --start --lang en` from any directory.
+
+| Goal | Command |
+| :--- | :--- |
+| Search for a task | `synapse-hub help --search "export excel" --lang en` |
+| See examples and runtime requirements | `synapse-hub help lab heal --lang en` |
+| Resolve an alias to its canonical name | `synapse-hub help jira --lang en` |
+| Read the result from a script | `synapse-hub help verify --json` |
+
 Choose the track that fits your workflow — review [installation prerequisites](#install) first and see [FAQ & recovery](#help) if you need help.
 
 | Track | Best when you want to... | Key commands |

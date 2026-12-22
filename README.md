@@ -121,6 +121,15 @@ npx @teevee98/synapse-hub verify . --config .synapse.json
 
 ## 🚀 Bắt đầu nhanh (3 lộ trình chính)
 
+**Tra cứu từ mã nguồn v6.1.0 đang phát triển.** Chạy `node bin/agent-qa.js help --start --lang vi` tại thư mục Hub để xem ba lộ trình dưới đây. Lệnh chỉ hiển thị hướng dẫn. Nếu đã cài bản có tính năng này, dùng `synapse-hub help --start --lang vi` tại thư mục bất kỳ.
+
+| Bạn muốn làm gì? | Lệnh |
+| :--- | :--- |
+| Tìm lệnh bằng tiếng Việt không dấu | `synapse-hub help --search "xuat excel" --lang vi` |
+| Xem ví dụ và yêu cầu môi trường | `synapse-hub help lab heal --lang vi` |
+| Tra cứu tên chuẩn từ bí danh | `synapse-hub help jira --lang vi` |
+| Lấy kết quả cho công cụ tự động | `synapse-hub help verify --json` |
+
 Chọn đúng lộ trình theo nhu cầu của bạn — xem [điều kiện cài đặt](#install) trước khi chạy và [câu hỏi thường gặp](#help) khi cần gỡ rối.
 
 | Lộ trình | Dành cho bạn khi muốn... | Lệnh trọng tâm |

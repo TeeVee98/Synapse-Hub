@@ -177,7 +177,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `interview-story` | `qa` | `python` | Detect ambiguity in user stories and acceptance criteria via Pocock Grilling | `synapse-hub lab interview-story --story "As a user, I want fast login" --json` |
 | `lookup-tc` | `qa` | `python` | Search test cases by ID, tag, priority, or flow | `synapse-hub lab lookup-tc login` |
 | `lookup-xpath` | `qa` | `python` | Query cached resilient XPath & AOM locators | `synapse-hub lab lookup-xpath submit` |
-| `manual` | `qa` | `python` | Run /manual BRD audit, 25-field checklist query, RTM check & bilingual spec mutation | `synapse-hub lab manual --checklist --fields email` |
+| `manual` | `qa` | `python` | Run /manual BRD audit, 25-field checklist query, RTM check & bilingual spec mutation | `synapse-hub lab manual --fields email` |
 | `pairwise` | `qa` | `python` | Generate combinatorial pairwise (All-Pairs) test matrices | `synapse-hub lab pairwise --params '{"browser":["chrome","firefox"],"os":["win","mac"]}' --json` |
 | `review-spec` | `qa` | `python` | Stress-test specifications and user stories with zero-context checks | `synapse-hub lab review-spec docs/SPEC.md --json` |
 | `tot-test` | `qa` | `python` | Generate Tree-of-Thoughts exploratory test charters (offline heuristic) | `synapse-hub lab tot-test expand-story --story-file docs/STORY.md` |
