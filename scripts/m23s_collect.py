@@ -19,8 +19,28 @@ HANDLED = (ValueError, TypeError, KeyError, OSError, RuntimeError, subprocess.Ti
 execute = subprocess.run
 
 
-def eligible(source, repo, x):
-    if source not in (1, 2) or not isinstance(x, dict) or x.get("expired") is not False:
+class Full(Exception):
+    """The worker refused a transaction that would exceed its storage limit."""
+
+
+def names_for(source, repo, profile):
+    if type(source) is not int or source < 1:
+        return []
+    if profile is None:
+        return {1: [f"mac-timings-{i}-{j}" for i in (1, 2) for j in (1, 2)],
+                2: ["playwright-report"]}.get(source, [])
+    if profile.get("repo") != repo or profile.get("kind") not in ("junit", "mac", "playwright"):
+        return []
+    names = profile.get("artifacts")
+    if not isinstance(names, list) or not 1 <= len(names) <= 8:
+        return []
+    if any(not isinstance(n, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", n) for n in names):
+        return []
+    return names
+
+
+def eligible(source, repo, x, profile=None):
+    if not isinstance(x, dict) or x.get("expired") is not False:
         return False
     run = x.get("workflow_run")
     if not isinstance(run, dict) or run.get("repository_id") != repo or run.get("head_repository_id") != repo:
@@ -31,12 +51,11 @@ def eligible(source, repo, x):
         return False
     if not re.fullmatch(r"[a-f0-9]{40}", str(run.get("head_sha"))):
         return False
-    pattern = r"mac-timings-[12]-[1-9][0-9]*" if source == 1 else "playwright-report"
-    return bool(re.fullmatch(pattern, str(x.get("name"))))
+    return x.get("name") in names_for(source, repo, profile)
 
 
 def github(route):
-    if not re.fullmatch(r"repositories/[0-9]+/actions/artifacts(?:/[0-9]+/zip|\?per_page=100&page=[0-9]+&name=[a-z0-9-]+)", route):
+    if not re.fullmatch(r"repositories/[0-9]+/actions/artifacts(?:/[0-9]+/zip|\?per_page=100&page=[0-9]+&name=[a-zA-Z0-9._-]+)", route):
         raise ValueError("not a report route")
     result = execute(["/opt/homebrew/bin/gh", "api", "--hostname", "github.com", "--method", "GET", route],
                      capture_output=True, timeout=100)
@@ -56,18 +75,17 @@ def isolated(request, data=b""):
     return json.loads(result.stdout)
 
 
-def listing(source, repo):
-    if source not in (1, 2) or type(repo) is not int or repo <= 0:
+def listing(source, repo, profile=None):
+    names = names_for(source, repo, profile)
+    if not names or type(repo) is not int or repo <= 0:
         raise ValueError("invalid source")
-    names = ["playwright-report"] if source == 2 else [
-        f"mac-timings-{shard}-{attempt}" for shard in (1, 2) for attempt in (1, 2)]
     items = {}
     for name in names:
         for page in range(1, 51):
             query = urlencode({"per_page": 100, "page": page, "name": name})
             batch = json.loads(github(f"repositories/{repo}/actions/artifacts?{query}"))
             for obj in batch["artifacts"]:
-                if eligible(source, repo, obj):
+                if eligible(source, repo, obj, profile):
                     items[obj["id"]] = obj
             if page * 100 >= batch["total_count"]:
                 break
@@ -76,22 +94,24 @@ def listing(source, repo):
     return sorted(items.values(), key=lambda x: x["created_at"])
 
 
-def deliver(source, repo, obj, handle, fetch, process):
+def deliver(source, repo, obj, handle, fetch, process, profile=None):
     raw = fetch(f"repositories/{repo}/actions/artifacts/{obj['id']}/zip")
     if len(raw) != obj["size_in_bytes"] or "sha256:" + hashlib.sha256(raw).hexdigest() != obj["digest"]:
         raise ValueError("archive integrity failure")
     run = obj["workflow_run"]
-    shard, execution = (map(int, obj["name"].split("-")[-2:]) if source == 1 else (0, 0))
+    kind = profile["kind"] if profile else ("mac" if source == 1 else "playwright")
+    shard, execution = (map(int, obj["name"].split("-")[-2:]) if kind == "mac" else (0, 0))
     created = datetime.fromisoformat(obj["created_at"].replace("Z", "+00:00"))
     request = {"archive": [source, run["id"], run["head_sha"], execution, shard, handle],
                "day": int(created.timestamp() // 86400)}
+    request["kind"] = "junit" if kind == "mac" else kind
     if process(request, raw).get("stored") is not True:
         raise RuntimeError("missing acknowledgement")
 
 
-def transfer(source, repo, items, fetch, process):
+def transfer(source, repo, items, fetch, process, profile=None):
     stats = {"failed": 0, "known": 0, "added": 0}
-    items = [x for x in items if eligible(source, repo, x)]
+    items = [x for x in items if eligible(source, repo, x, profile)]
     if not items:
         return stats
     handles = [[source, x["id"], x["digest"]] for x in items]
@@ -101,10 +121,42 @@ def transfer(source, repo, items, fetch, process):
             stats["known"] += 1
             continue
         try:
-            deliver(source, repo, obj, handle, fetch, process)
+            deliver(source, repo, obj, handle, fetch, process, profile)
             stats["added"] += 1
         except HANDLED:
             stats["failed"] += 1
+    return stats
+
+
+def daily(config):
+    """Only the explicit CI job reaches the network."""
+    stats = {"failed": 0, "known": 0, "added": 0, "sources": {}}
+    if config.get("enabled") is not True:
+        return stats
+
+    def process(request, data=b""):
+        answer = isolated(dict(request, limit=config["limit"]), data)
+        if isinstance(answer, dict) and answer.get("full"):
+            raise Full()
+        return answer
+
+    for key, entry in config["sources"].items():
+        repo = entry.get("repo")
+        if not repo:
+            continue
+        try:
+            source = int(key)
+            items = listing(source, repo, entry)
+            counts = transfer(source, repo, items, github, process, entry)
+            stats["sources"][key] = counts
+            for name, amount in counts.items():
+                stats[name] += amount
+        except Full:
+            stats["full"] = True
+            break
+        except HANDLED:
+            stats["failed"] += 1
+            stats["sources"][key] = {"failed": 1}
     return stats
 
 
@@ -121,7 +173,7 @@ def cycle(config):
             stats["failed"] += 1
             stats["sources"][key] = {"failed": 1}
     try:
-        stats.update(isolated({"roots": config["roots"]}))
+        stats.update(isolated({"view": 0}))
     except HANDLED:
         stats["failed"] += 1
         stats["local_error"] = True
@@ -130,17 +182,3 @@ def cycle(config):
     temp.write_text(json.dumps(stats, indent=2) + "\n", encoding="ascii")
     temp.replace(ROOT / "status.json")
     return stats
-
-
-def main():
-    import fcntl
-
-    os.umask(0o077)
-    with (ROOT / "cycle.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        result = cycle(json.loads((ROOT / "settings.json").read_bytes()))
-        return int(bool(result["failed"] or result.get("invalid") or result.get("missing_roots")))
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
