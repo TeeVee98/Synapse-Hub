@@ -1,4 +1,4 @@
--r ../.github/release-tools/pyinstaller.lock
+# Runtime dependencies. The desktop build guide installs the packaging lock separately.
 cryptography==51.0.1 \
     --hash=sha256:0555f595f0c11827b2560d7f426cb8e7f149647fea4c51c459145864aca46d4c \
     --hash=sha256:0cef2293d42372bff229bf460f4f54901f57bc5cfdd3ad22db5eae905e28fd1b \

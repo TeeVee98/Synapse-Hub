@@ -31,7 +31,7 @@ python -m venv .venv
 . .venv/bin/activate
 # Windows PowerShell instead
 # .\.venv\Scripts\Activate.ps1
-python -m pip install --require-hashes --only-binary=:all: -r desktop/requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r .github/release-tools/pyinstaller.lock -r desktop/requirements.txt
 npm ci --prefix desktop
 python desktop/package.py
 ```

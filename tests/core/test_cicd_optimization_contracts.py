@@ -714,3 +714,16 @@ def test_desktop_impact_job_installs_the_shared_watcher_before_collection() -> N
     assert f"-r {pin}" in (REPO_ROOT / "desktop/requirements.txt").read_text(encoding="utf-8").splitlines()
     lock = (REPO_ROOT / "desktop" / pin).read_text(encoding="utf-8")
     assert lock.startswith("watchdog==") and "--hash=sha256:" in lock
+
+
+def test_desktop_lock_references_stay_local_for_dependency_scanning() -> None:
+    desktop = REPO_ROOT / "desktop"
+    requirements = (desktop / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    for line in requirements:
+        if line.startswith("-r "):
+            include = (desktop / line[3:].strip()).resolve()
+            assert include.parent == desktop.resolve() and include.is_file()
+    build_lock = ".github/release-tools/pyinstaller.lock"
+    assert (REPO_ROOT / build_lock).is_file()
+    guide = (desktop / "README.vi.md").read_text(encoding="utf-8")
+    assert f"-r {build_lock} -r desktop/requirements.txt" in guide
