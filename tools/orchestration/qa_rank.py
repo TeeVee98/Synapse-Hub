@@ -109,10 +109,10 @@ def recall_at_time_budget(
     positives = sum(1 for _, label, _, _ in scored if int(label) == 1)
     if positives == 0:
         return None
-    known_durs = sorted(int(d) for _, _, d, _ in scored if _is_finite_num(d) and int(d) > 0)
+    known_durs = sorted(int(d) for _, _, d, _ in scored if d is not None and _is_finite_num(d) and int(d) > 0)
     fallback_dur = known_durs[len(known_durs) // 2] if known_durs else 1
     normalized = [
-        (float(score), int(label), max(1, int(d)) if (_is_finite_num(d) and int(d) > 0) else fallback_dur, str(cid))
+        (float(score), int(label), max(1, int(d)) if (d is not None and _is_finite_num(d) and int(d) > 0) else fallback_dur, str(cid))
         for score, label, d, cid in scored
     ]
     total_time = sum(item[2] for item in normalized)

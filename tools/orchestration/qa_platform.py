@@ -24,23 +24,24 @@ if __name__ == "__main__" and not __package__:
 
 from tools.orchestration.qa_case import canonical_project_id, project_secret
 from tools.orchestration.qa_execution import confined, digest, engine, run_file
-from tools.orchestration import qa_dataset, qa_diagnosis, qa_evidence, qa_history, qa_rank, qa_routes, qa_stability
+from tools.orchestration import qa_dataset, qa_history, qa_rank, qa_routes, qa_stability
+from tools.orchestration.qa_diagnosis import (
+    Triage,
+    _TO_LEGACY_LABEL,
+    _active_triage_heads,
+    _append_triage_entry,
+    _apply_triage_overrides_to_maps,
+    _build_diagnoses_for_report,
+    _evaluate_triage_quality,
+    _resolve_triage_target,
+    load_triage_ledger,
+)
 
 Record = dict[str, Any]
 _RUN = re.compile(r"[0-9]{19}-[a-f0-9]{20}")
 _ENV_RE = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
 _LABELS = ("defect", "flaky", "environment")
 _TRIAGE_LABELS = ("defect", "flaky", "environment", "product", "automation", "data", "unknown")
-_TRIAGE_LEDGER_REL = ".synapse/runtime/qa/triage_ledger.jsonl"
-_TO_QUALITY_CAT = {
-    "defect": "product",
-    "product": "product",
-    "automation": "automation",
-    "environment": "environment",
-    "data": "data",
-    "unknown": "unknown",
-}
-_TO_LEGACY_LABEL = {"defect": "defect", "product": "defect", "flaky": "flaky", "environment": "environment"}
 _LABEL_WEIGHT = {"defect": 100, "flaky": 20, "environment": 10}
 _STATE_WEIGHT = {"failed": 40, "blocked": 15}
 _IGNORE = {".git", ".synapse", ".venv", "node_modules", "__pycache__", "venv"}
@@ -64,16 +65,6 @@ class RiskOrder:
     probability: float | None
     model_id: str
     reason: str
-
-
-@dataclass(frozen=True)
-class Triage:
-    """Immutable append-only reviewer classification with optional correction lineage."""
-
-    cluster_id: str
-    label: str
-    reviewer: str
-    supersedes: str | None = None
 
 
 def _validate_env(env: str | None) -> str | None:
@@ -176,127 +167,6 @@ def _summary(results: list[Record]) -> tuple[str, dict[str, int]]:
     return status, counts
 
 
-def _triage_ledger_path(root: Path) -> Path:
-    return confined(root, _TRIAGE_LEDGER_REL)
-
-
-def load_triage_ledger(root: Path, run_id: str | None = None) -> list[Record]:
-    """Read append-only triage ledger records without creating files."""
-    path = _triage_ledger_path(Path(root).resolve())
-    if not path.is_file() or path.is_symlink():
-        return []
-    entries: list[Record] = []
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        item = json.loads(line)
-        if not isinstance(item, dict):
-            continue
-        if run_id is not None and item.get("run_id") != run_id:
-            continue
-        entries.append(item)
-    return entries
-
-
-def _build_diagnoses_for_report(data: Record) -> list[Record]:
-    entries: list[Record] = []
-    build = str(data.get("revision") or "unknown")
-    env = str(data.get("env") or "unknown")
-    for row in data.get("results") or []:
-        row_signals = row.get("signals")
-        if isinstance(row_signals, list) and row_signals:
-            for sig in row_signals:
-                entries.append({"signal": sig, "build": build, "prior": None})
-            continue
-        for att in row.get("attempts") or []:
-            if att.get("outcome") != "failed":
-                continue
-            sig_obj = qa_evidence.extract_failure_signal(
-                case_id=str(att.get("case_id") or ""),
-                file_path=str(row.get("path") or ""),
-                env=env,
-                error_type=str(att.get("error_kind") or ""),
-            )
-            entries.append({"signal": sig_obj, "build": build, "prior": None})
-    clusters = qa_diagnosis.cluster_failures(entries)
-    return [asdict(clu) for clu in clusters]
-
-
-def _active_triage_heads(entries: list[Record], *, trusted_only: bool = True) -> list[Record]:
-    filtered = [e for e in entries if (not trusted_only or bool(e.get("trusted", False)))]
-    superseded_ids = {str(e["supersedes"]) for e in filtered if e.get("supersedes")}
-    return [e for e in filtered if str(e.get("triage_id") or "") not in superseded_ids]
-
-
-def _evaluate_triage_quality(diagnoses: list[Record], ledger: list[Record]) -> Record:
-    heads = _active_triage_heads(ledger, trusted_only=True)
-    truth: list[str] = []
-    pred: list[str] = []
-    for entry in heads:
-        raw_label = str(entry.get("label") or "")
-        if raw_label not in _TO_QUALITY_CAT:
-            continue
-        pred_cat = str(entry.get("predicted_category") or "unknown")
-        if pred_cat not in qa_diagnosis.DIAGNOSIS_CATEGORIES:
-            pred_cat = "unknown"
-        truth.append(_TO_QUALITY_CAT[raw_label])
-        pred.append(pred_cat)
-    return qa_diagnosis.evaluate_diagnosis_quality(truth, pred)
-
-
-def _apply_one_triage_override(
-    entry: Record,
-    cluster_cases: dict[str, list[str]],
-    case_to_path: dict[str, str],
-    feedback_map: dict[str, str],
-    case_feedback_map: dict[str, str],
-) -> None:
-    mapped = _TO_LEGACY_LABEL.get(str(entry.get("label") or ""))
-    t_kind = str(entry.get("target_type") or "")
-    t_id = str(entry.get("target_id") or "")
-    if t_kind == "cluster":
-        for cid in cluster_cases.get(t_id, ()):
-            if mapped:
-                case_feedback_map[cid] = mapped
-            else:
-                case_feedback_map.pop(cid, None)
-                fp = case_to_path.get(cid)
-                if fp:
-                    feedback_map.pop(fp, None)
-        return
-    target_map = case_feedback_map if t_kind == "case" else (feedback_map if t_kind == "file" else None)
-    if target_map is None:
-        return
-    if mapped:
-        target_map[t_id] = mapped
-    else:
-        target_map.pop(t_id, None)
-
-
-def _apply_triage_overrides_to_maps(
-    data: Record,
-    ledger: list[Record],
-    feedback_map: dict[str, str],
-    case_feedback_map: dict[str, str],
-) -> None:
-    if not ledger:
-        return
-    case_to_path: dict[str, str] = {}
-    for row in data.get("results") or []:
-        fpath = str(row.get("path") or "")
-        for att in row.get("attempts") or []:
-            cid = str(att.get("case_id") or "")
-            if cid:
-                case_to_path[cid] = fpath
-    cluster_cases = {
-        str(c.get("cluster_id") or ""): list(c.get("case_ids") or ())
-        for c in (data.get("diagnoses") or [])
-    }
-    for entry in _active_triage_heads(ledger, trusted_only=True):
-        _apply_one_triage_override(entry, cluster_cases, case_to_path, feedback_map, case_feedback_map)
-
-
 def review(root: Path, run_id: str | None = None) -> Record:
     """Read a run without executing its contents or creating project files."""
     key = next(iter(_history(root)), "") if run_id is None else run_id
@@ -352,47 +222,6 @@ def _write_label_once(target: Path, label: str) -> None:
     except FileExistsError as exc:
         if target.read_text(encoding="utf-8") != label:
             raise ValueError("This result was already classified") from exc
-
-
-def _resolve_triage_target(
-    data: Record,
-    *,
-    test: str | None,
-    case_id: str | None,
-    cluster_id: str | None,
-) -> tuple[str, str, str, str, float]:
-    """Return (target_type, target_id, resolved_cluster_id, predicted_category, predicted_confidence)."""
-    diagnoses = data.get("diagnoses") or []
-    by_cluster = {str(d["cluster_id"]): d for d in diagnoses}
-    if cluster_id is not None:
-        if cluster_id not in by_cluster:
-            raise ValueError(f"Unknown failure cluster ID: {cluster_id}")
-        clu = by_cluster[cluster_id]
-        dx = clu.get("diagnosis") or {}
-        return "cluster", cluster_id, cluster_id, str(dx.get("category") or "unknown"), float(dx.get("confidence") or 0.0)
-    if test is None:
-        raise ValueError("Choose a failed or blocked --test file or a valid --cluster ID")
-    row = next((r for r in data["results"] if r["path"] == test), None)
-    if row is None or row["status"] == "passed":
-        raise ValueError("Choose a failed or blocked test file and a valid label")
-    if case_id is not None:
-        matching = [a for a in (row.get("attempts") or []) if a.get("case_id") == case_id]
-        if not matching or all(a.get("outcome") == "passed" for a in matching):
-            raise ValueError("Choose a recorded failed or skipped case ID from the report")
-        clu = next((d for d in diagnoses if case_id in (d.get("case_ids") or ())), None)
-        dx = (clu or {}).get("diagnosis") or {}
-        return "case", case_id, str((clu or {}).get("cluster_id") or ""), str(dx.get("category") or "unknown"), float(dx.get("confidence") or 0.0)
-    row_cases = {str(a.get("case_id") or "") for a in (row.get("attempts") or [])}
-    clu = next((d for d in diagnoses if row_cases.intersection(d.get("case_ids") or ())), None)
-    dx = (clu or {}).get("diagnosis") or {}
-    return "file", test, str((clu or {}).get("cluster_id") or ""), str(dx.get("category") or "unknown"), float(dx.get("confidence") or 0.0)
-
-
-def _append_triage_entry(root: Path, entry: Record) -> None:
-    ledger_path = _triage_ledger_path(root)
-    ledger_path.parent.mkdir(parents=True, exist_ok=True)
-    with ledger_path.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps(entry, sort_keys=True, ensure_ascii=True) + "\n")
 
 
 def record_triage(
@@ -740,7 +569,7 @@ def plan(root: Path, paths: list[str], changed: list[str], *, env: str | None = 
             name = row["path"]
             prior.setdefault(name, (row["status"], previous["feedback"].get(name, ""), key))
     prior_cases, stab_map = _collect_case_prior_and_stability(root, set(selected), env=eff_env)
-    items = []
+    items: list[Record] = []
     for name in selected:
         path = confined(root, name)
         state, label, previous_key = prior.get(name, ("", "", ""))
