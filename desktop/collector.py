@@ -51,6 +51,13 @@ def edit(root, cfg, cmd):
     if op == "github":
         ctl.check(cmd.get("allow") is True)
     ctl.edit(cfg, cmd)
+    if op == "github" and cmd.get("token"):
+        token = cmd["token"]
+        ctl.check(isinstance(token, str) and token.isascii() and token.isprintable() and len(token) <= 512)
+        key = (root / "private/review.key").read_bytes()
+        name = f'repo:{cmd["repo"]}'
+        box = service.encrypt(key, {name: json.dumps(token)})[name]
+        cfg["sources"][str(cfg["next"] - 1)]["credential"] = box
 
 
 def configure(root, cfg, history, cmd):
