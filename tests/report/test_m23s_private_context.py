@@ -3,6 +3,8 @@
 """Only ciphertext bound to the exact stored observation may persist."""
 import base64
 import json
+import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -108,12 +110,29 @@ def test_negative_helper_permissions_and_network_free_stdin(tmp_path, monkeypatc
         return off.subprocess.CompletedProcess(args, 0, stdout=b'{"id": "output"}')
 
     monkeypatch.setattr(off.subprocess, "run", run)
+    with monkeypatch.context() as simulated:
+        simulated.setattr(off, "os", SimpleNamespace())
+        with pytest.raises(ValueError):
+            off.seal({})
+        assert not captured
+
+    # The standalone helper uses POSIX mode bits. Exercise them even on Windows.
+    modes = {key: 0o600, helper: 0o700}
+    if os.name == "nt":
+        monkeypatch.setattr(off, "os", SimpleNamespace(getuid=lambda: 123))
+
+        def posix_lstat(path):
+            return SimpleNamespace(st_uid=123, st_mode=0o100000 | modes[path])
+
+        monkeypatch.setattr(type(key), "lstat", posix_lstat)
     assert off.seal({"id": "detail"}) == {"id": "output"}
     assert captured == [[str(helper)]]
     for file in (helper, key):
+        modes[file] = 0o644
         file.chmod(0o644)
         with pytest.raises(ValueError):
             off.seal({})
+        modes[file] = 0o600
         file.chmod(0o600)
     assert len(captured) == 1
 

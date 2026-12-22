@@ -326,6 +326,8 @@ def respond(store, request):
 
 
 def seal(values):
+    # The standalone macOS helper must never run without POSIX ownership checks.
+    require(getattr(os, "getuid", None) is not None)
     helper = ROOT / "seal-review"
     for path in (helper, ROOT / "private/review.key"):
         info = path.lstat()
