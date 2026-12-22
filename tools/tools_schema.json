@@ -4731,6 +4731,125 @@
         "python3 tools/report/release_pilot.py --manifest reports/pilot/manifest.json --json"
       ]
     },
+    "qa_learning_pilot": {
+      "path": "tools/report/qa_learning_pilot.py",
+      "command": "python3 tools/report/qa_learning_pilot.py",
+      "summary": "Validate M23P real-history adaptive learning pilot manifest",
+      "args": {
+        "--manifest": {
+          "type": "string",
+          "required": true,
+          "help": "Path to learning pilot JSON manifest."
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON output."
+        },
+        "--require-accepted": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Exit nonzero if not accepted."
+        }
+      },
+      "examples": [
+        "python3 tools/report/qa_learning_pilot.py --manifest .synapse/runtime/qa-readiness/learning.json --json"
+      ]
+    },
+    "qa_diagnosis_pilot": {
+      "path": "tools/report/qa_diagnosis_pilot.py",
+      "command": "python3 tools/report/qa_diagnosis_pilot.py",
+      "summary": "Validate M23Q independent failure analysis pilot manifest",
+      "args": {
+        "--manifest": {
+          "type": "string",
+          "required": true,
+          "help": "Path to diagnosis pilot JSON manifest."
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON output."
+        },
+        "--require-accepted": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Exit nonzero if not accepted."
+        }
+      },
+      "examples": [
+        "python3 tools/report/qa_diagnosis_pilot.py --manifest .synapse/runtime/qa-readiness/diagnosis.json --json"
+      ]
+    },
+    "qa_healing_pilot": {
+      "path": "tools/report/qa_healing_pilot.py",
+      "command": "python3 tools/report/qa_healing_pilot.py",
+      "summary": "Validate M23R dual-runner real-browser healing pilot manifest",
+      "args": {
+        "--manifest": {
+          "type": "string",
+          "required": false,
+          "help": "Path to healing pilot JSON manifest."
+        },
+        "--probe-chromium": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Run local headless Chromium locator probe."
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON output."
+        },
+        "--require-accepted": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Exit nonzero if not accepted."
+        }
+      },
+      "examples": [
+        "python3 tools/report/qa_healing_pilot.py --manifest .synapse/runtime/qa-readiness/healing.json --json"
+      ]
+    },
+    "qa_readiness": {
+      "path": "tools/report/qa_readiness.py",
+      "command": "python3 tools/report/qa_readiness.py",
+      "summary": "Evaluate M23S read-only readiness gate before v7.5.0 (M24)",
+      "args": {
+        "--evidence": {
+          "type": "string",
+          "required": true,
+          "help": "Path to readiness manifest JSON."
+        },
+        "--repo-root": {
+          "type": "string",
+          "required": false,
+          "help": "Optional git checkout root for live HEAD/clean check."
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON output."
+        },
+        "--require-ready": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Exit nonzero unless decision is READY."
+        }
+      },
+      "examples": [
+        "python3 tools/report/qa_readiness.py --evidence .synapse/runtime/qa-readiness/manifest.json --require-ready --json"
+      ]
+    },
     "model_registry": {
       "path": "tools/core/model_registry.py",
       "command": "python3 tools/core/model_registry.py",
