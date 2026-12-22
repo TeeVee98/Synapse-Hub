@@ -1487,6 +1487,89 @@ def _check_disjoint_parallel_write_sets(
     return len(overlaps) == 0, overlaps
 
 
+@dataclass(frozen=True)
+class HostProof:
+    """Projection of a verified CI handoff, independent of local worker names."""
+
+    plan_id: str
+    distinct_hosts: int
+    parity: bool
+
+
+@dataclass(frozen=True)
+class TeamEvidence:
+    manifest_id: str
+    build_sha: str
+    distinct_workers: int
+    complete: bool
+
+    def matches(self, proof: HostProof) -> bool:
+        """Compare evidence only. Neither worker count nor parity authorizes integration."""
+        return (self.complete and self.manifest_id == proof.plan_id and proof.parity
+                and 2 <= proof.distinct_hosts <= self.distinct_workers)
+
+
+def _team_shadow(root: str, request: Dict[str, Any], budget: int,
+                 payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Only explicit teamwork requests can prepare or ingest isolated shadow runs."""
+    from pathlib import Path
+    from tools.orchestration import qa_platform, qa_routes
+
+    action = request["action"]
+    fields = {"kind", "project", "run_id", "action"}
+    if action == "plan":
+        fields.add("tests")
+    if set(request) != fields or action not in ("plan", "merge"):
+        raise ValueError("Invalid shadow request")
+    args = argparse.Namespace(distributed=request["run_id"], project=request["project"],
+                              workers=budget, heal="off", heal_authority="none", action="run")
+    checkout = Path(root).resolve()
+    if action == "plan":
+        targets = request["tests"]
+        if not isinstance(targets, list) or not targets:
+            raise ValueError("Empty shadow selection")
+        if len(set(targets)) != len(targets):
+            raise ValueError("Duplicate shadow targets")
+        items = qa_platform.plan(checkout, targets, [])
+        result, code = qa_routes.start_shadow(args, checkout, items, qa_platform.review)
+        return dict(payload, shadow=result, dispatch_status="SHADOW_PLANNED",
+                    integration_ready=False, passed=code == 0)
+
+    result, code = qa_routes.resume_shadow(args, checkout)
+    complete = result["missing"] == 0
+    evidence = TeamEvidence(result["manifest_id"], result["revision"], len(result["workers"]), complete)
+    return dict(payload, team_evidence=asdict(evidence), shadow=result, integration_ready=False,
+                worker_completion_verified=complete, passed=code == 0)
+
+
+def _validate_team_plan(plan_path: str, abs_root: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    plan_abs = _resolve_repo_path(plan_path, abs_root)
+    if not os.path.isfile(plan_abs):
+        return {
+            **payload,
+            "passed": False,
+            "error": f"Teamwork plan not found: {plan_abs}",
+        }
+    try:
+        with open(plan_abs, "r", encoding="utf-8", errors="strict") as fh:
+            plan_text = fh.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        return {
+            **payload,
+            "passed": False,
+            "error": f"Teamwork plan unreadable: {exc}",
+        }
+    plan_digest = hashlib.sha256(plan_text.encode('utf-8')).hexdigest()
+    disjoint_ok, overlaps = _check_disjoint_parallel_write_sets(plan_text, repo_root=abs_root)
+    payload["dag_partition"] = {"disjoint": disjoint_ok, "overlaps": overlaps}
+    if not disjoint_ok:
+        payload["passed"] = False
+        payload["error"] = f"Teamwork dispatch blocked before side effects: overlapping or invalid write sets ({overlaps})."
+        return payload
+
+    return {"passed": True, "plan_digest": plan_digest}
+
+
 def run_teamwork_workflow(
     repo_root: str = ".",
     plan_path: Optional[str] = None,
@@ -1526,29 +1609,10 @@ def run_teamwork_workflow(
         return {**payload, **status, "integration_ready": review_ok, "passed": review_ok}
 
     if plan_path:
-        plan_abs = _resolve_repo_path(plan_path, abs_root)
-        if not os.path.isfile(plan_abs):
-            return {
-                **payload,
-                "passed": False,
-                "error": f"Teamwork plan not found: {plan_abs}",
-            }
-        try:
-            with open(plan_abs, "r", encoding="utf-8", errors="strict") as fh:
-                plan_text = fh.read()
-        except (OSError, UnicodeDecodeError) as exc:
-            return {
-                **payload,
-                "passed": False,
-                "error": f"Teamwork plan unreadable: {exc}",
-            }
-        plan_digest = hashlib.sha256(plan_text.encode('utf-8')).hexdigest()
-        disjoint_ok, overlaps = _check_disjoint_parallel_write_sets(plan_text, repo_root=abs_root)
-        payload["dag_partition"] = {"disjoint": disjoint_ok, "overlaps": overlaps}
-        if not disjoint_ok:
-            payload["passed"] = False
-            payload["error"] = f"Teamwork dispatch blocked before side effects: overlapping or invalid write sets ({overlaps})."
-            return payload
+        validation = _validate_team_plan(plan_path, abs_root, payload)
+        if not validation.get("passed"):
+            return validation
+        plan_digest = validation["plan_digest"]
 
     man_abs = _resolve_repo_path(manifest_path, abs_root) if manifest_path else None
     items = None
@@ -1556,8 +1620,14 @@ def run_teamwork_workflow(
         if not os.path.isfile(man_abs):
             return {**payload, "passed": False, "error": f"Shard manifest not found: {man_abs}"}
         try:
+            with open(man_abs, encoding="utf-8") as stream:
+                request = json.load(stream)
+            if isinstance(request, dict) and request.get("kind") == "qa-shadow-v1":
+                if any((worktree_branch, task, target_files, check_health)) or shard_count < 1:
+                    raise ValueError("Shadow work requires a separate checkout and positive budget")
+                return _team_shadow(abs_root, request, shard_count, payload)
             items = read_shard_manifest(man_abs)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             return {**payload, "passed": False, "error": f"Invalid shard manifest: {exc}"}
 
     if task.strip():
