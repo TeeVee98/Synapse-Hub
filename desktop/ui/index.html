@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Synapse Hub by Thế Vị (@TeeVee98) | MIT -->
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synapse QA Desktop</title>
+<link rel="stylesheet" href="app.css">
+<script defer src="vi.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span data-icon="logo"></span>Synapse <b>QA</b></div>
+  <nav role="tablist" aria-label="Synapse QA"></nav>
+  <div class="actions">
+    <span class="private"><span data-icon="shield"></span><span data-t="local"></span></span>
+    <button class="icon" id="refresh" data-tip="refresh" data-icon="refresh"></button>
+    <button class="icon" id="settings" data-tip="settings" data-icon="settings"></button>
+  </div>
+</header>
+<div id="notice" role="status" hidden></div>
+<div id="boot" role="status"><span class="spinner"></span><span data-t="loading"></span></div>
+<main hidden>
+  <section id="review" hidden>
+    <div class="toolbar">
+      <select id="filter" data-tip="status"></select>
+      <select id="scope" data-tip="project"></select>
+      <label class="search"><span data-icon="search"></span><input type="search" id="query" autocomplete="off"></label>
+      <div class="meter"><span data-t="reviewed"></span><strong id="counter"></strong><progress id="progress" value="0" max="1"></progress></div>
+    </div>
+    <div class="split">
+      <aside class="card">
+        <div class="line listhead"><b id="listTitle"></b><span id="matches" class="count"></span></div>
+        <div id="queue" class="scroll"></div>
+        <div class="line pager">
+          <button class="icon" id="prev" data-tip="prev" data-icon="left"></button>
+          <span id="range"></span>
+          <button class="icon" id="next" data-tip="next" data-icon="right"></button>
+        </div>
+      </aside>
+      <article class="card" id="detail"></article>
+    </div>
+  </section>
+  <section id="results" hidden></section>
+  <section id="reports" hidden></section>
+  <section id="sources" hidden></section>
+</main>
+<footer>
+  <span id="activity"></span>
+  <span id="storage"></span>
+  <span class="spacer"></span>
+  <span data-icon="lock"></span><span data-t="privacy"></span>
+</footer>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+</body>
+</html>
