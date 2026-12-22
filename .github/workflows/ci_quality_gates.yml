@@ -771,7 +771,7 @@ jobs:
 
       - name: Send Telegram CI Failure Alert
         if: >-
-          always() &&
+          github.event_name != 'workflow_dispatch' && always() &&
           contains(needs.*.result, 'failure') &&
           !(github.event_name == 'pull_request' && needs.scope.outputs.docs_only == 'true') &&
           !(github.event_name == 'pull_request' && endsWith(github.actor, '[bot]'))
