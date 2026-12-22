@@ -6,9 +6,9 @@
 
 **Turn requirements into evidence-backed tests.**
 
-Standardized QA skills for AI coding assistants paired with 11 deterministic quality gates in your terminal and CI —<br>
-catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Excel.<br>
-*All local checks run standalone — zero AI subscription or API key required.*
+Standardized QA skills for AI coding assistants, paired with 11 deterministic quality gates in your terminal and CI.<br>
+Catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Excel.<br>
+*All local checks run standalone, with no AI subscription or API key required.*
 
 [![CI](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
 [![npm](https://img.shields.io/npm/v/%40teevee98%2Fsynapse-hub)](https://www.npmjs.com/package/@teevee98/synapse-hub)
@@ -30,7 +30,7 @@ catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 
 ![Animated walkthrough of finding and fixing a test](https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/docs/diagrams/synapse-demo.webp)
 
-*Animated workflow from pull request to VS Code — [Open full-size on GitHub](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/diagrams/synapse-demo.webp)*
+*Animated workflow from pull request to VS Code ([open full size on GitHub](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/diagrams/synapse-demo.webp))*
 
 </div>
 
@@ -38,9 +38,9 @@ catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 
 <a name="demo"></a>
 
-## ⚡ See It in 60 Seconds: Bug → Catch → Clean POM Fix
+## ⚡ See It in 60 Seconds: Catch a Fake-Pass Test & Fix It with Clean POM
 
-### Step 1 · A fake-pass test that checks nothing
+### Step 1: A fake-pass test that checks nothing
 
 Save this as `tests/login.spec.ts` in an empty scratch folder. It sleeps for 5 seconds and passes even if the dashboard never loads:
 
@@ -51,7 +51,7 @@ test('dashboard', async ({ page }) => {
 });
 ```
 
-### Step 2 · Catch it with one CLI command
+### Step 2: Catch it with one CLI command
 
 From the folder containing `tests/` (Node.js 18+ required), run:
 
@@ -69,7 +69,7 @@ Observed terminal output (exit code `1`):
 
 <a name="pom"></a>
 
-### Step 3 · Refactor to Clean POM and verify with both `lint` and `verify`
+### Step 3: Refactor to Clean POM and verify with both `lint` and `verify`
 
 Move locators and assertions into `pages/DashboardPage.ts` and keep `tests/login.spec.ts` declarative (uses in-memory HTML so it runs standalone; in a real app, replace `setContent` with page navigation):
 
@@ -121,7 +121,18 @@ npx @teevee98/synapse-hub verify . --config .synapse.json
 
 ## 🚀 Quick Start (3 Core Tracks)
 
-**Preview command discovery in the v6.1.0 development checkout.** Run `node bin/agent-qa.js help --start --lang en` from the Hub root to preview the three tracks below. This only prints instructions. With a build that includes this feature installed, run `synapse-hub help --start --lang en` from any directory.
+Pick the track that fits what you need. Review [installation prerequisites](#install) first, and check [FAQ & uninstall](#help) if you hit any issues.
+
+| Track | Best when you want to... | Key commands |
+| :--- | :--- | :--- |
+| **[1. Test Automation & CI](#track-1)** | Audit an existing suite, scaffold Playwright, or enforce CI gates | `lint`, `new`, `init`, `verify` |
+| **[2. Connect Your AI Assistant](#track-2)** | Wire 52 QA skills & 7 workflows into Codex, Claude, Cursor, Windsurf... | `setup --target .` |
+| **[3. Manual QA/QC & Quick Lookup](#track-3)** | Export a 12-column Excel workbook or browse skills / test linter online | `export-excel` · [Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground) |
+
+<details>
+<summary><b>Look up commands directly in your terminal (<code>help</code>)</b></summary>
+
+Run `synapse-hub help --start --lang en` (or `node bin/agent-qa.js help --start --lang en` from the Hub checkout) to view these guides in your terminal:
 
 | Goal | Command |
 | :--- | :--- |
@@ -130,13 +141,7 @@ npx @teevee98/synapse-hub verify . --config .synapse.json
 | Resolve an alias to its canonical name | `synapse-hub help jira --lang en` |
 | Read the result from a script | `synapse-hub help verify --json` |
 
-Choose the track that fits your workflow — review [installation prerequisites](#install) first and see [FAQ & recovery](#help) if you need help.
-
-| Track | Best when you want to... | Key commands |
-| :--- | :--- | :--- |
-| **[1. Test Automation & CI](#track-1)** | Audit an existing suite, scaffold Playwright, or enforce CI gates | `lint`, `new`, `init`, `verify` |
-| **[2. Connect Your AI Assistant](#track-2)** | Wire 52 QA skills & 7 workflows into Codex, Claude, Cursor, Windsurf... | `setup --target .` |
-| **[3. Manual QA/QC & Quick Lookup](#track-3)** | Export a 12-column Excel workbook or browse skills / test linter online | `export-excel` · [Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground) |
+</details>
 
 <a name="track-1"></a>
 
@@ -215,10 +220,10 @@ This creates a ready-to-use 12-column workbook (starting at 0 cases) designed to
 
 | Channel | Command / Source | Requirements & Notes |
 | :--- | :--- | :--- |
-| ⚡ **npx** | `npx @teevee98/synapse-hub <command>` | Node.js 18+ and npm. Basic JS/TS linting runs directly in Node; full workflows also need Python 3.10+ on `PATH` and Git. |
-| 📦 **npm** | `npm install -D @teevee98/synapse-hub`<br>`npm install -g @teevee98/synapse-hub` | Install locally as a devDependency (`-D`) or globally (`-g`). Separate from `setup` for AI IDEs. |
-| 🐍 **Python CLI** | `python -m pip install git+https://github.com/TeeVee98/Synapse-Hub.git` | Runs standalone without Node (`agent-qa --version`, `agent-qa doctor`, `agent-qa lint ./tests`). See [PyPI](https://pypi.org/project/synapse-hub/); install `openpyxl` for Excel export. |
-| 🧩 **VS Code** | [VS Code Marketplace extension](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode) | Editor UI controls for running lint checks and viewing gate results. |
+| **npx** | `npx @teevee98/synapse-hub <command>` | Node.js 18+ and npm. Basic JS/TS linting runs directly in Node; full workflows also need Python 3.10+ on `PATH` and Git. |
+| **npm** | `npm install -D @teevee98/synapse-hub`<br>`npm install -g @teevee98/synapse-hub` | Install locally as a devDependency (`-D`) or globally (`-g`). Separate from `setup` for AI IDEs. |
+| **Python CLI** | `python -m pip install git+https://github.com/TeeVee98/Synapse-Hub.git` | Runs standalone without Node (`agent-qa --version`, `agent-qa doctor`, `agent-qa lint ./tests`). See [PyPI](https://pypi.org/project/synapse-hub/); install `openpyxl` for Excel export. |
+| **VS Code** | [VS Code Marketplace extension](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode) | Editor UI controls for running lint checks and viewing gate results. |
 
 ---
 
@@ -230,19 +235,19 @@ Per the [support matrix](docs/CLIENT_SUPPORT_MATRIX.md), all six hosts are integ
 
 | AI Assistant | Project files deployed | Quick check in a fresh session |
 | :--- | :--- | :--- |
-| 🔷 **OpenAI Codex** | `AGENTS.md`, `.agents/skills/`, `.codex/config.toml` | Look for `clean-pom-crafter` in the skills list (`core` profile); verify MCP separately. |
-| 🟠 **Claude Code** | `CLAUDE.md`, `.claude/commands/` | Inspect `CLAUDE.md` and look for `review` under `.claude/commands/`. |
-| ⚡ **Cursor** | `.cursor/rules/synapse-qa.mdc` | Check project rules and ask the assistant where selectors belong. |
-| 🌊 **Windsurf** | `.windsurfrules`, `.windsurf/workflows/` | Inspect `.windsurfrules` and look for `debug` under `.windsurf/workflows/`. |
-| 🐙 **GitHub Copilot** | `.github/copilot-instructions.md` | Check chat instruction sources and state the target task explicitly. |
-| 🪐 **Antigravity** | `PROJECT_AI_GUIDE.md` | Load as project context (`setup --global` also supports registering a plugin under `~/.gemini/config/plugins`). |
+| **OpenAI Codex** | `AGENTS.md`, `.agents/skills/`, `.codex/config.toml` | Look for `clean-pom-crafter` in the skills list (`core` profile); verify MCP separately. |
+| **Claude Code** | `CLAUDE.md`, `.claude/commands/` | Inspect `CLAUDE.md` and look for `review` under `.claude/commands/`. |
+| **Cursor** | `.cursor/rules/synapse-qa.mdc` | Check project rules and ask the assistant where selectors belong. |
+| **Windsurf** | `.windsurfrules`, `.windsurf/workflows/` | Inspect `.windsurfrules` and look for `debug` under `.windsurf/workflows/`. |
+| **GitHub Copilot** | `.github/copilot-instructions.md` | Check chat instruction sources and state the target task explicitly. |
+| **Antigravity** | `PROJECT_AI_GUIDE.md` | Load as project context (`setup --global` also supports registering a plugin under `~/.gemini/config/plugins`). |
 
 > [!NOTE]
 > **MCP Server (stdio):** Serves `tools/list` and direct tool calls such as `synapse_lint` via the npm package or Python's `agent-qa mcp-serve`. See the [MCP guide](docs/guides/MCP_SETUP.en.md) for full client setup.
 
 <a name="flows"></a>
 
-### 💬 Eight Prompts to Try
+### 8 Prompts to Try
 
 Copy and adapt these prompts to your repository (use the workflow name as a slash shortcut where supported):
 
@@ -291,26 +296,11 @@ Observed `verify` outcomes on the two Clean POM sample files above across each `
 
 | Profile | Sample result | Gates executed | Best fit |
 | :--- | :--- | :--- | :--- |
-| 🟢 `starter` | `3 PASS, 8 SKIPPED` | Gates 1, 6, 7 | Getting started quickly (Clean POM check off). |
-| 🔵 `standard` | `6 PASS, 5 SKIPPED` | Gates 1, 2, 3, 5, 6, 7 | Automation teams enforcing Clean POM, path portability, and hygiene. |
-| 🟣 `enterprise` | All 11 gates enabled | Gates 1 → 11 | Full policy enforcement (requires mutable expressions for Gate 8 and real load data like `reports/perf/k6_summary.json` for Gate 10). |
+| `starter` | `3 PASS, 8 SKIPPED` | Gates 1, 6, 7 | Getting started quickly (Clean POM check off). |
+| `standard` | `6 PASS, 5 SKIPPED` | Gates 1, 2, 3, 5, 6, 7 | Automation teams enforcing Clean POM, path portability, and hygiene. |
+| `enterprise` | All 11 gates enabled | Gates 1 → 11 | Full policy enforcement (requires mutable expressions for Gate 8 and real load data like `reports/perf/k6_summary.json` for Gate 10). |
 
-In static mode, Gate 8 estimates assertion sensitivity — live mutation testing requires rerunning your suite against mutated code. See evaluation scope and boundaries in [benchmarks/qa_eval/README.md](benchmarks/qa_eval/README.md).
-
-### Compare AI-assisted QA across Hub versions
-
-Run `python -m tools.report.ai_upgrade baseline.json candidate.json` from the Hub root to compare detections, missed defects and false alarms on the same test cases. Add `--memory-db .synapse/runtime/qa.db` to retain missed defects for future runs. The [upgrade comparison guide](docs/guides/ai-upgrade.md) includes sample data, instructions for comparing token estimates with provider records and the criteria for `--gate`.
-
-### Learn from repair outcomes
-
-Report the result after testing a repair. Hub can suggest it when the failure recurs in the same project and module.
-
-```bash
-synapse-hub lab heal feedback --error "ReceiptGridError after 3s" --module Grid --patch "readTotal()" --outcome pass --run-id ci-184
-synapse-hub lab heal query --error "ReceiptGridError after 1s" --module Grid --json
-```
-
-If the next run fails, report `--outcome fail` with a new run ID to stop suggesting that repair. [See ranking, retention and opt-out settings](docs/adr/ADR-0079-repair-learning.md).
+In static mode, Gate 8 estimates assertion sensitivity; live mutation testing requires rerunning your suite against mutated code. See evaluation scope and boundaries in [benchmarks/qa_eval/README.md](benchmarks/qa_eval/README.md).
 
 ### How the Pieces Fit
 
@@ -331,19 +321,34 @@ flowchart LR
   G --> H[Human review]
 ```
 
-A prompt states the goal → skills supply reusable methods → workflows order execution → CLI checks enforce rules on files and emit evidence. On failure, inspect the evidence, fix the root cause, and rerun — humans always own the business decision.
+The AI assistant reads your request and applies QA skills and workflows to write or update tests, then the CLI checks the files and reports evidence. On failure, you inspect the output, fix the root cause, and rerun; humans keep the final release call.
+
+### Compare AI-assisted QA across Hub versions
+
+Run `python -m tools.report.ai_upgrade baseline.json candidate.json` from the Hub root to compare detections, missed defects, and false alarms on the same test cases. Add `--memory-db .synapse/runtime/qa.db` to retain missed defects for future runs. The [upgrade comparison guide](docs/guides/ai-upgrade.md) includes sample data, instructions for comparing token estimates with provider records, and the criteria for `--gate`.
+
+### Learn from repair outcomes
+
+After testing a fix, you can record the outcome so Hub suggests it again if a similar failure recurs in the same project and module:
+
+```bash
+synapse-hub lab heal feedback --error "ReceiptGridError after 3s" --module Grid --patch "readTotal()" --outcome pass --run-id ci-184
+synapse-hub lab heal query --error "ReceiptGridError after 1s" --module Grid --json
+```
+
+If a later run fails, report `--outcome fail` with a new run ID so Hub stops suggesting that fix ([ranking, retention, and opt-out settings](docs/adr/ADR-0079-repair-learning.md)).
 
 ---
 
 <a name="help"></a>
 
-## ❓ FAQ & Recovery
+## ❓ FAQ & Uninstall
 
 <details>
 <summary><b>Cost, API keys, and offline use</b></summary>
 
 - The CLI is open source under MIT; local checks require no API key or AI subscription.
-- Once dependencies are installed, `lint` works offline. AI hosts and CI providers follow their own billing and data policies — always redact secrets before sharing logs.
+- Once dependencies are installed, `lint` works offline. AI hosts and CI providers follow their own billing and data policies; always redact secrets before sharing logs.
 
 </details>
 
