@@ -1,0 +1,7 @@
+src-tauri/icons/
+src-tauri/engine/
+src-tauri/gen/
+src-tauri/target/
+node_modules/
+out/
+.venv/
