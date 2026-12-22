@@ -54,6 +54,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
         pass
 
 from tools.heal.agentless_patcher import AgentlessPatcher
+from tools.heal.gate7_report import gate7_findings
 from tools.lint.auto_fixer import apply_file_fix, generate_fixes_for_code
 from tools.report.pinpoint_failure import parse_failures
 
@@ -192,6 +193,18 @@ def _parse_log_failures(log_path: str, repo_root: str) -> List[Dict[str, Any]]:
     patcher = AgentlessPatcher(repo_root=repo_root)
     failures: List[Dict[str, Any]] = []
     seen = set()
+    # Gate 7 prints file, line and rule on separate lines. Only accept known
+    # rule IDs, never infer a repair from arbitrary text in a JSON message.
+    reported = set()
+    for target, number, rule in gate7_findings(content, repo_root):
+        if not any(re.fullmatch(pattern, rule) for pattern in _LINT_SIGNAL_PATTERNS):
+            continue
+        location = (target, str(number), rule)
+        if location not in reported:
+            reported.add(location)
+            failures.append({"tc": os.path.basename(target), "reason": rule, "file": target,
+                             "line": str(number), "trace": rule, "source": log_path})
+
     non_passing_lines = [
         line.strip()
         for line in content.splitlines()
@@ -214,6 +227,11 @@ def _parse_log_failures(log_path: str, repo_root: str) -> List[Dict[str, Any]]:
             if m:
                 parsed = {"file": m.group(1), "line": int(m.group(2)), "method": "unknown_method"}
         if parsed:
+            if reported:
+                absolute = os.path.realpath(os.path.join(repo_root, parsed["file"]))
+                if any(absolute == path and str(parsed["line"]) == line and rule in stripped
+                       for path, line, rule in reported):
+                    continue
             key = (parsed["file"], str(parsed["line"]), stripped[:120])
             if key not in seen:
                 seen.add(key)

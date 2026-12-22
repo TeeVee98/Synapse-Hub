@@ -105,10 +105,11 @@ jobs:
           TARGET_RUN_ID: ${{ needs.resolve.outputs.run_id }}
           TARGET_ATTEMPT: ${{ needs.resolve.outputs.attempt }}
         run: |
-          mkdir -p artifacts reports
-          gh run download "$TARGET_RUN_ID" --dir artifacts/ || echo "::warning::No downloadable artifacts"
-          gh run view "$TARGET_RUN_ID" --attempt "$TARGET_ATTEMPT" --log-failed > artifacts/ci_failed.log
-          test -s artifacts/ci_failed.log || find artifacts -type f -size +0c -print -quit | grep -q .
+          # Gate 2 scans the checkout. Keep original runner paths in external evidence.
+          mkdir -p "$RUNNER_TEMP/ci-failure" reports
+          gh run download "$TARGET_RUN_ID" --dir "$RUNNER_TEMP/ci-failure" || echo "::warning::No downloadable artifacts"
+          gh run view "$TARGET_RUN_ID" --attempt "$TARGET_ATTEMPT" --log-failed > "$RUNNER_TEMP/ci-failure/ci_failed.log"
+          test -s "$RUNNER_TEMP/ci-failure/ci_failed.log" || find "$RUNNER_TEMP/ci-failure" -type f -size +0c -print -quit | grep -q .
 
       - name: Run Deterministic CI Auto-Healer & Quality Gate Verification
         id: heal
@@ -123,7 +124,7 @@ jobs:
           fi
           python tools/heal/ci_auto_healer.py \
             --repo-root . \
-            --artifacts-dir artifacts/ \
+            --artifacts-dir "$RUNNER_TEMP/ci-failure" \
             --run-id "$TARGET_RUN_ID" \
             "$EXTRA_FLAG" \
             --verify-cmd "python tools/core/verify_all.py --mode hub --tier impact" \
