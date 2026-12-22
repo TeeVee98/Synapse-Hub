@@ -86,6 +86,34 @@ synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label automation --reviewe
 5. **`/debug` and `/review` integration.** `workflow_cli.submit_debug_qa_feedback` (and optional `qa_*` arguments on `run_debug_workflow`) writes only explicitly confirmed causes under the `annotate` right while keeping unconfirmed hypotheses as proposals and explicit reproductions excluded (`exclude_from_product_stats: true`). `senior_code_review.collect_qa_review_attachment` (and `evaluate_review(..., attach_qa_evidence=True)`) reads the exact `synapse_qa_review` path read-only (`runner_invocations: 0`, zero `.synapse/` writes), cites matching runs once, reports stale/foreign/missing/blocked gaps, and never turns a failing code review into `APPROVED`.
 6. **Rollback.** To disable suggestions without losing manual triage or history, ignore `diagnoses` / `diagnosis_quality` projections (or stop passing `attach_qa_evidence=True`) and continue classifying manually with `qa feedback --test ... --label defect|flaky|environment`.
 
+## Autonomous Test Healing (v7.4.0)
+
+```sh
+synapse-hub qa run tests --heal local --heal-authority local-only --json
+synapse-hub qa run tests --heal draft-pr --heal-authority none --json
+```
+
+1. **Constrained locator candidates (`qa_locator.py`).** Healing is restricted to reviewed Playwright (`playwright`) and pytest-Playwright (`pytest-playwright`) page objects with an `automation` diagnosis and masked DOM nodes from a trusted reproduction. Only a single locator literal line may change; business assertions must remain identical. Ambiguous targets, hidden or disabled elements, shared `BasePage` files, test spec files, arbitrary diffs, forced clicks, sleeps, brittle positional XPaths, unmasked HTML/credentials and unsupported drivers are rejected.
+2. **Isolated 5-phase verification (`qa_repair.py`).** Each trial copies the trusted fixture into a disposable directory managed by `ExecutionSandbox` (WAL-backed cleanup) with separate per-trial data directories: reproduce the exact failure signature, apply the patch inside the copy, pass two clean runs, pass affected neighbors, and confirm an intentional wrong business state still fails. Timeouts and infrastructure errors return `INFRA_ERROR`, never masquerade as failures, and record zero ADR-0079 repair votes.
+3. **Opt-in proposals and draft PRs (`qa_proposal.py`).** `qa run` defaults to `--heal off` and `--heal-authority none`, leaving saved `<run_id>.json` reports and original failed verdicts immutable. When explicitly opted in, verified trials reuse `heal_pr_automator.generate_pr_draft` to produce a deterministic scoped branch (`qa-heal/<sha>/<patch>`) and local patch under `.synapse/runtime/qa/proposals/`. Draft PR creation requires explicit project-scoped `HealAuthority` and a configured remote (`draft=True` only; auto-merge is prohibited).
+4. **Denied cases.** Passing `--heal auto-merge` or `--heal-authority admin` exits `2`. Requesting `--heal draft-pr` with denied authority, a foreign project, or no remote degrades safely to `local_patch_only` with zero remote calls. Unverified trials and non-`automation` diagnoses write zero patches and open zero PRs.
+5. **Rollback.** Leave `--heal off` (the default), delete local drafts under `.synapse/runtime/qa/proposals/`, close any draft PR, and preserve the immutable original failed run report. Recover interrupted trials with `qa_repair.recover_crashed_trials(wal_path)`.
+
+## Correctness, Repair Safety and v7.5.0 Readiness (v7.4.1–v7.4.2)
+
+1. **Correctness and repair safety (`M23A–M23I`).** Triage resolution enforces a single effective decision per item without resurrecting superseded labels (`qa_diagnosis.py`, `qa_dataset.py`). Flakiness detection requires comparable project/env/revision/trust cohorts (`qa_stability.py`). Forward evaluation windows separate builds and revisions without future label leakage (`qa_dataset.py`). Time-budget recall measures defects strictly at observed completion times in file dispatch order (`qa_rank.py`). Private case names are HMAC-redacted before export (`qa_case.py`). Browser locator checks enforce exact uniqueness, frame and component scoping (`qa_locator.py`). Proposals bind patches to base revision, file digest and changed span (`qa_proposal.py`). Negative controls must fail for the intended business assertion; wrong causes, modified assertions and stale source digests record zero ADR-0079 votes (`qa_repair.py`).
+2. **Security and maintainability (`M23J–M23O`).** `qa_history.py` uses static parameterized SQL queries (Bandit `B608` clean with zero `# nosec` suppressions). Seven oversized functions across `qa_dataset.py`, `qa_evidence.py`, `super_plan_routing.py`, `solo_phase_certifier.py`, `workflow_cli.py`, `qa_repair.py` and `qa_proposal.py` were decomposed into focused helpers within the 100-line limit while preserving behavior.
+3. **Field validation pilots and readiness gate (`M23P–M23S`).** Run these read-only validators before entering v7.5.0 (`M24`):
+
+```sh
+python tools/report/qa_learning_pilot.py --manifest .synapse/runtime/qa-readiness/learning.json --json
+python tools/report/qa_diagnosis_pilot.py --manifest .synapse/runtime/qa-readiness/diagnosis.json --json
+python tools/report/qa_healing_pilot.py --manifest .synapse/runtime/qa-readiness/healing.json --json
+python tools/report/qa_readiness.py --evidence .synapse/runtime/qa-readiness/manifest.json --require-ready --json
+```
+
+`qa_readiness.py` returns `0` only on `READY`, `1` on `HOLD` (missing, incomplete, synthetic, expired, dirty or unapproved evidence), `3` on `DENY` (confirmed failures, skipped jobs, open findings, wrong revisions or violations) and `2` on invalid manifests.
+
 ## Recovery, CI and AI tools
 
 If `.synapse/runtime/qa/history.sqlite3` is deleted or corrupted, rebuild it atomically from verified JSON reports, `.label` files and `trace_links.json`:
