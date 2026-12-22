@@ -44,3 +44,108 @@ def route_contract() -> dict[str, dict[str, bool]]:
         name: {"registered": True, "read_only": name in read_only, "opt_in_heal": name == "run"}
         for name in registered_routes()
     }
+
+
+def _shadow_scope(root: Path, project: str) -> dict[str, Any]:
+    import os
+    from tools.orchestration.qa_workers import checkout
+    from tools.orchestration.qa_shards import label
+
+    label(project)
+    key = bytes.fromhex(os.environ.get("SYNAPSE_QA_KEY", ""))
+    if len(key) < 32:
+        raise ValueError("Set SYNAPSE_QA_KEY to at least 32 random bytes in hex")
+    revision, tree = checkout(root)
+    return dict(project=project, revision=revision, source_digest=tree, key=key)
+
+
+def _publish(path: Path, data: bytes) -> None:
+    """Publish once. Never replace a prior delivery with different bytes."""
+    import os
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        pending = Path(tmp) / "pending"
+        pending.write_bytes(data)
+        try:
+            os.link(pending, path)
+        except FileExistsError:
+            if path.is_symlink() or path.read_bytes() != data:
+                raise ValueError("Delivery conflict") from None
+
+
+def _host() -> str:
+    import platform
+    return {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}[platform.system()]
+
+
+def start_shadow(args: Any, root: Path, items: list[dict[str, Any]],
+                 review: Callable[..., dict[str, Any]]) -> tuple[dict[str, Any], int]:
+    import json
+    import time
+    from datetime import datetime, timezone
+    from tools.orchestration.qa_execution import confined
+    from tools.orchestration.qa_shards import Work, label, plan_shards
+    from tools.orchestration.qa_workers import Coordinator
+
+    if args.heal != "off" or args.heal_authority != "none":
+        raise ValueError("Shadow execution cannot heal")
+    scope = _shadow_scope(root, args.project)
+    run_id = label(args.distributed)
+    folder = confined(root, f".synapse/runtime/distributed/{run_id}")
+    durations: dict[str, dict[str, int]] = {}
+    work = []
+    for item in items:
+        previous = item["previous_run"]
+        if previous and previous not in durations:
+            durations[previous] = {r["path"]: r.get("duration_ms", 0) for r in review(root, previous)["results"]}
+        duration = durations.get(previous, {}).get(item["path"], 1)
+        work.append(Work(item["path"], item["sha256"], duration, item["priority"], _host(), item["engine"]))
+    now = time.time()
+    end = datetime.fromtimestamp(now + 3600, timezone.utc).isoformat()
+    plan = plan_shards(work, run_id=run_id, expires_at=end, budget=args.workers, **scope)
+    coordinator = Coordinator(plan, now=now, ttl=3600, **scope)
+    for index in range(len(plan.lanes)):
+        job = coordinator.pull(f"worker-{index + 1}", profile=(_host(), "pytest", "default"), now=now, **scope)
+        if not job:
+            raise ValueError("Shadow mode requires pytest files on a matching host")
+    folder.mkdir(parents=True)
+    _publish(folder / "state.json", json.dumps(coordinator.snapshot()).encode())
+    return dict(shadow=True, manifest_id=plan.plan_id, slots=len(plan.lanes), expires_at=end), 0
+
+
+def resume_shadow(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    import json
+    import time
+    from dataclasses import asdict
+    from tools.orchestration.qa_execution import confined
+    from tools.orchestration.qa_merge import delivery, merge
+    from tools.orchestration.qa_shards import label
+    from tools.orchestration.qa_workers import Coordinator, run_lease
+
+    scope = _shadow_scope(root, args.project)
+    run_id = label(args.distributed)
+    base = f".synapse/runtime/distributed/{run_id}"
+    state = confined(root, base + "/state.json")
+    now = time.time()
+    coordinator = Coordinator.restore(json.loads(state.read_bytes()), now=now, **scope)
+    plan = coordinator.plan
+    if plan.run_id != run_id or coordinator.cancelled:
+        raise ValueError("Unexpected run")
+    if args.action == "worker":
+        if not 1 <= args.slot <= len(plan.lanes):
+            raise ValueError("Invalid slot")
+        name = f"worker-{args.slot}"
+        job = coordinator.pull(name, profile=(_host(), "pytest", "default"), now=now, **scope)
+        if not job or job != coordinator.active[plan.lanes[args.slot - 1][0]]:
+            raise ValueError("No compatible assignment")
+        rows = run_lease(root, plan, job, now=now, project=args.project, key=scope["key"], timeout=args.timeout)
+        raw = delivery(plan, job, rows, scope["key"])
+        coordinator.complete(job, raw, key=scope["key"], now=time.time())
+        _publish(confined(root, f"{base}/{name}.json"), raw)
+        return dict(shadow=True, worker=name, manifest_id=plan.plan_id, delivered=len(rows)), 0
+    paths = [confined(root, f"{base}/{job.worker}.json") for job in coordinator.active.values()]
+    bundle = merge(coordinator, (p.read_bytes() for p in paths if p.exists()), now=now, **scope)
+    result = dict(asdict(bundle), shadow=True, status=bundle.verdict, revision=plan.revision,
+                  source_digest=plan.source_digest)
+    return result, exit_for_status(result)

@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import os
 from pathlib import Path
+import site
 import subprocess
 import sys
 import tempfile
@@ -176,6 +177,7 @@ def _pytest(root: Path, item: Work, data: Path, worker: str, project: str,
     report = data / "result.xml"
     env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "LANG", "VIRTUAL_ENV") if k in os.environ}
     env.update(SYNAPSE_QA_DATA=str(data), SYNAPSE_QA_WORKER=worker, HOME=str(data),
+               PYTHONUSERBASE=site.getuserbase(),
                USERPROFILE=str(data), TMPDIR=str(data), TEMP=str(data), TMP=str(data))
     args = [sys.executable, "-m", "pytest", "-q", f"--junitxml={report}", "--", str(test)]
     try:
