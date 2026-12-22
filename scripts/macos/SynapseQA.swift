@@ -9,6 +9,7 @@ private func tr(_ key: String) -> String {
 
 struct Source: Decodable, Identifiable {
     let id, name, kind: String
+    let scope: Int?
     let issue: Bool
     let at: Int
 }
@@ -38,6 +39,16 @@ struct Snapshot: Decodable {
     let level: String
     let entries: [Source]
     let recent: [Sample]
+    let projects: [String: String]?
+
+    func project(_ source: Int) -> String {
+        projects?[String(source)] ?? "\(tr("Source")) #\(source)"
+    }
+
+    func title(_ entry: Source) -> String {
+        if let scope = entry.scope, let name = projects?[String(scope)] { return name }
+        return entry.name
+    }
 }
 
 final class Dashboard: ObservableObject {
@@ -258,7 +269,11 @@ struct Home: View {
                     HStack {
                         Image(systemName: entry.name.hasPrefix("/") ? "folder" : "cloud")
                         VStack(alignment: .leading) {
-                            Text(entry.name).lineLimit(1).truncationMode(.middle).help(entry.name)
+                            Text(data.title(entry)).bold().lineLimit(1).truncationMode(.middle).help(entry.name)
+                            if data.title(entry) != entry.name {
+                                Text(entry.name).font(.caption).foregroundStyle(.secondary)
+                                    .lineLimit(1).truncationMode(.middle).help(entry.name)
+                            }
                             HStack {
                                 Text(entry.kind.uppercased())
                                 if entry.issue { Text(tr("Check source")).foregroundStyle(.orange) }
@@ -285,13 +300,14 @@ struct Home: View {
                 Button(tr("All sources")) { model.send() }
             }
             if let source = data.entries.first(where: { $0.id == model.selected }) {
-                Text(source.name).lineLimit(1).truncationMode(.middle)
+                Text(data.title(source)).lineLimit(1).truncationMode(.middle).help(source.name)
             }
             ScrollView {
                 LazyVStack {
                     ForEach(Array(data.recent.enumerated()), id: \.offset) { _, row in
                         HStack {
                             Text(row.token).font(.body.monospaced())
+                            Text(data.project(row.source)).lineLimit(1).truncationMode(.middle).help(data.project(row.source))
                             Text(row.origin.uppercased()).foregroundStyle(.secondary)
                             Text(row.outcome.uppercased()).bold()
                                 .foregroundStyle(row.outcome == "pass" ? Color.green : Color.orange)
@@ -314,7 +330,7 @@ struct Home: View {
                 Button(tr("All sources")) { model.send() }
             }
             if let source = data.entries.first(where: { $0.id == model.selected }) {
-                Text(source.name).lineLimit(1).truncationMode(.middle)
+                Text(data.title(source)).lineLimit(1).truncationMode(.middle).help(source.name)
             }
             ScrollView {
                 LazyVStack(alignment: .leading) {
@@ -324,7 +340,8 @@ struct Home: View {
                             Text(row.framework == "Unknown" ? tr("Framework unknown") : row.framework).bold()
                             Text(row.format).foregroundStyle(.secondary)
                             Spacer()
-                            Text("#\(row.source) · \(row.origin.uppercased())").font(.caption)
+                            Text("\(data.project(row.source)) · \(row.origin.uppercased())")
+                                .font(.caption).lineLimit(1).truncationMode(.middle).help(data.project(row.source))
                             Text(Date(timeIntervalSince1970: Double(row.day) * 86400 + 43200), format: .dateTime.day().month().year())
                         }
                         if let count = row.requests, let failures = row.failures, let mean = row.avg {
@@ -392,7 +409,7 @@ struct Home: View {
                     }.pickerStyle(.segmented).frame(width: 374)
                 }
                 Group {
-                    if page == 3 { ReviewPane(queue: queue) }
+                    if page == 3 { ReviewPane(queue: queue, dashboard: d) }
                     else if page == 2 { reports(d) }
                     else if page == 0 { sourceList(d) } else { samples(d) }
                 }.background(.background, in: RoundedRectangle(cornerRadius: 12))
@@ -540,6 +557,7 @@ private final class ReviewQueue: ObservableObject {
 
 private struct ReviewPane: View {
     @ObservedObject var queue: ReviewQueue
+    let dashboard: Snapshot
     private let kinds = ["product", "automation", "environment", "data"]
     private let names = ["product": "Product", "automation": "Automation", "environment": "Environment",
                          "data": "Data", "pending": "Awaiting review", "reviewed": "Reviewed", "all": "All failures"]
@@ -575,10 +593,10 @@ private struct ReviewPane: View {
             Picker(tr("Status"), selection: Binding(get: { queue.filter }, set: { queue.filter = $0; queue.load() })) {
                 ForEach(["pending", "reviewed", "all"] + kinds, id: \.self) { key in Text(name(key)).tag(key) }
             }.labelsHidden().frame(width: 160)
-            Picker(tr("Source"), selection: Binding(get: { queue.source }, set: { queue.source = $0; queue.load() })) {
-                Text(tr("All sources")).tag(0)
-                ForEach(page.sources, id: \.self) { n in Text("\(tr("Source")) #\(n)").tag(n) }
-            }.labelsHidden().frame(width: 152)
+            Picker(tr("Project"), selection: Binding(get: { queue.source }, set: { queue.source = $0; queue.load() })) {
+                Text(tr("All projects")).tag(0)
+                ForEach(page.sources, id: \.self) { n in Text(dashboard.project(n)).tag(n) }
+            }.labelsHidden().frame(width: 218)
             Spacer()
             if !queue.notice.isEmpty {
                 Label(queue.notice, systemImage: "checkmark.circle.fill").foregroundStyle(.teal)
@@ -600,6 +618,8 @@ private struct ReviewPane: View {
                                         Spacer()
                                         Text(name(row.label)).font(.caption).foregroundStyle(.secondary)
                                     }
+                                    Text(dashboard.project(row.source)).font(.callout.weight(.medium))
+                                        .lineLimit(1).truncationMode(.middle).help(dashboard.project(row.source))
                                     Text(row.reference).font(.caption).foregroundStyle(.secondary)
                                 }.padding(9).contentShape(Rectangle())
                                     .background(queue.current == row.id ? Color.accentColor.opacity(0.16) : .clear,
@@ -625,7 +645,9 @@ private struct ReviewPane: View {
     private func details(_ row: Failure, _ page: ReviewPage) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(row.token).font(.title3.monospaced().bold()).textSelection(.enabled)
+                Text(dashboard.project(row.source)).font(.title3.bold()).lineLimit(1)
+                    .truncationMode(.middle).help(dashboard.project(row.source))
+                Text(row.token).font(.callout.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
                 Spacer()
                 Text(name(row.label)).font(.headline).foregroundStyle(.teal)
             }

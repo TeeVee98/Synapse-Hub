@@ -3,6 +3,7 @@
 """Private macOS scheduler. No listener, polling service, or dependency on a checkout."""
 from __future__ import annotations
 
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -269,6 +270,29 @@ def configure(cfg, request, history):
     return updated
 
 
+def project_names(entries):
+    """Derive display names from active local grants, without touching the projects."""
+    names = {}
+    suffixes = sorted(discovery.FOLDERS, key=len, reverse=True)
+    for slot, item in entries.items():
+        folder = item.get("folder")
+        if not folder:
+            continue
+        path = Path(folder)
+        if not any(child != folder for child in item.get("folders", {})):
+            for suffix in suffixes:
+                if path.match(suffix):
+                    path = path.parents[len(Path(suffix).parts) - 1]
+                    break
+        name = path.name
+        if name.strip() and name.isprintable() and path != Path.home():
+            scope = str(item.get("scope", slot))
+            names.setdefault(scope, set()).add(name)
+    unique = {scope: next(iter(values)) for scope, values in names.items() if len(values) == 1}
+    counts = Counter(unique.values())
+    return {scope: name if counts[name] == 1 else f"{name} #{scope}" for scope, name in unique.items()}
+
+
 def view(cfg, history, key):
     used = size()
     selected = cfg["sources"].get(key, {})
@@ -281,9 +305,11 @@ def view(cfg, history, key):
     for slot, item in cfg["sources"].items():
         event_info = history.get("daily" if item.get("repo") else slot, {})
         title = str(item["repo"]) + " / " + ", ".join(item["artifacts"]) if item.get("repo") else item["folder"]
-        entries.append({"id": slot, "name": title, "kind": item["kind"], "at": event_info.get("at", 0),
+        entries.append({"id": slot, "scope": item.get("scope", int(slot)), "name": title,
+                        "kind": item["kind"], "at": event_info.get("at", 0),
                         "issue": bool(event_info.get("failed") or event_info.get("missing") or event_info.get("invalid"))})
-    return dict(data, enabled=cfg["enabled"], used=used, limit=cfg["limit"], level=status, entries=entries)
+    return dict(data, enabled=cfg["enabled"], used=used, limit=cfg["limit"], level=status,
+                entries=entries, projects=project_names(cfg["sources"]))
 
 
 def main():
