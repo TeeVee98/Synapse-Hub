@@ -759,6 +759,8 @@ def execute(
 
 
 def _render(data: Record) -> str:
+    if data.get("shadow"):
+        return json.dumps(data, indent=2, ensure_ascii=False)
     if "plan" in data:
         return "\n".join(f"{row['priority']:>3}  {row['path']}  ({', '.join(row['reasons']) or 'baseline'})"
                          for row in data["plan"])
@@ -805,6 +807,17 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--heal", choices=_HEAL_POLICIES, default="off", help="Opt-in isolated locator healing mode")
     run.add_argument("--heal-authority", choices=_HEAL_AUTHORITIES, default="none", help="Explicit healing proposal authority")
     run.add_argument("--json", action="store_true", help="Print JSON")
+    run.add_argument("--distributed", help="Create or merge a named shadow run")
+    run.add_argument("--project", help="Allowed project for shadow evidence")
+    run.add_argument("--workers", type=int, help="Shadow worker budget (default 2)")
+    run.add_argument("--merge", action="store_true", help="Verify delivered shadow evidence")
+
+    worker = commands.add_parser("worker", help="Pull one signed pytest shadow assignment")
+    worker.add_argument("--distributed", required=True, help="Shadow run identifier")
+    worker.add_argument("--project", required=True, help="Allowed project for shadow evidence")
+    worker.add_argument("--slot", type=int, required=True, help="One-based worker slot")
+    worker.add_argument("--timeout", type=int, default=120, help="Seconds per test file")
+    worker.add_argument("--json", action="store_true", help="Print JSON")
 
     inspect = commands.add_parser("review", help="Read a saved report")
     inspect.add_argument("run_id", nargs="?", help="Defaults to the latest local run")
@@ -855,6 +868,16 @@ def _register_default_routes() -> None:
         env = getattr(args, "env", None)
         heal = getattr(args, "heal", "off")
         authority = getattr(args, "heal_authority", "none")
+        if getattr(args, "distributed", None) is not None:
+            if args.merge:
+                if heal != "off" or authority != "none" or args.workers is not None or args.changed:
+                    raise ValueError("Merge accepts no scheduling or healing options")
+                return qa_routes.resume_shadow(args, root)
+            if args.workers is None:
+                args.workers = 2
+            return qa_routes.start_shadow(args, root, plan(root, args.paths, args.changed, env=env), review)
+        if any(getattr(args, k, None) is not None for k in ("project", "workers")) or getattr(args, "merge", False):
+            raise ValueError("Shadow options require --distributed")
         data = execute(root, plan(root, args.paths, args.changed, env=env), args.timeout, env=env)
         if heal != "off":
             from tools.orchestration import qa_proposal
@@ -902,6 +925,7 @@ def _register_default_routes() -> None:
     for name, fn in (
         ("plan", _route_plan),
         ("run", _route_run),
+        ("worker", qa_routes.resume_shadow),
         ("review", _route_review),
         ("feedback", _route_feedback),
         ("history", _route_history),

@@ -6548,7 +6548,8 @@
         "review",
         "feedback",
         "history",
-        "learn"
+        "learn",
+        "worker"
       ],
       "outputs": [
         "QA plan, normalized report or classification"
@@ -6630,6 +6631,27 @@
               "default": false,
               "required": false,
               "help": "Print JSON"
+            },
+            "--distributed": {
+              "type": "string",
+              "required": false,
+              "help": "Create or merge a named shadow run"
+            },
+            "--project": {
+              "type": "string",
+              "required": false,
+              "help": "Allowed project for shadow evidence"
+            },
+            "--workers": {
+              "type": "integer",
+              "required": false,
+              "help": "Shadow worker budget (default 2)"
+            },
+            "--merge": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Verify delivered shadow evidence"
             }
           }
         },
@@ -6779,6 +6801,37 @@
               "default": false,
               "required": false,
               "help": "Roll back to previous valid model or rules baseline"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "worker": {
+          "args": {
+            "--distributed": {
+              "type": "string",
+              "required": true,
+              "help": "Shadow run identifier"
+            },
+            "--project": {
+              "type": "string",
+              "required": true,
+              "help": "Allowed project for shadow evidence"
+            },
+            "--slot": {
+              "type": "integer",
+              "required": true,
+              "help": "One-based worker slot"
+            },
+            "--timeout": {
+              "type": "integer",
+              "default": 120,
+              "required": false,
+              "help": "Seconds per test file"
             },
             "--json": {
               "type": "boolean",
