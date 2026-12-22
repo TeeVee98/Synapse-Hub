@@ -74,7 +74,7 @@ def isolated(request, data=b""):
     return json.loads(result.stdout)
 
 
-def listing(source, repo, profile=None):
+def listing(source, repo, profile=None, fetch=None):
     names = names_for(source, repo, profile)
     if not names or type(repo) is not int or repo <= 0:
         raise ValueError("invalid source")
@@ -82,7 +82,7 @@ def listing(source, repo, profile=None):
     for name in names:
         for page in range(1, 51):
             query = urlencode({"per_page": 100, "page": page, "name": name})
-            batch = json.loads(github(f"repositories/{repo}/actions/artifacts?{query}"))
+            batch = json.loads((fetch or github)(f"repositories/{repo}/actions/artifacts?{query}"))
             for obj in batch["artifacts"]:
                 if eligible(source, repo, obj, profile):
                     items[obj["id"]] = obj

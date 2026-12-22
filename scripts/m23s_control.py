@@ -165,9 +165,10 @@ def launch(*args, required=True):
     return p.returncode == 0
 
 
-def apply(old, new):
+def apply(old, new, planner=None):
     domain = f"gui/{os.getuid()}"
-    previous, desired = jobs(old), jobs(new)
+    build = planner or jobs
+    previous, desired = build(old), build(new)
     for key in previous.keys() | desired.keys():
         label = PREFIX + key
         dest = AGENTS / (label + ".plist")
