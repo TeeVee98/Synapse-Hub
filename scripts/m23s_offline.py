@@ -70,6 +70,14 @@ def is_storage_full(exc):
     return code == getattr(sqlite3, "SQLITE_FULL", 13)
 
 
+def key_write_flags():
+    """Keep all 32 random bytes intact when the Windows CRT defaults to text mode."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if os.name == "nt":
+        flags |= os.O_BINARY
+    return flags
+
+
 class Capacity(Exception):
     """A transaction exceeded the private database budget."""
 
@@ -89,7 +97,7 @@ class Store:
         require(not key.is_symlink() and not db.is_symlink())
         if not key.exists():
             require(not db.exists())
-            with os.fdopen(os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+            with os.fdopen(os.open(key, key_write_flags(), 0o600), "wb") as f:
                 f.write(secrets.token_bytes(32))
         self.key = key.read_bytes()
         require(len(self.key) == 32)
@@ -253,11 +261,10 @@ class Store:
         return dict(counts)
 
     def local_file(self, source, f):
-        with os.fdopen(os.open(f, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
-            info = os.fstat(stream.fileno())
-            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= LIMIT)
-            raw = stream.read(LIMIT + 1)
-            require(len(raw) == info.st_size and info.st_mtime_ns == os.fstat(stream.fileno()).st_mtime_ns)
+        reader = intake()
+        info = f.lstat()
+        with reader.open_folder(f.parent, reader.discovery.stamp(f.parent)) as folder:
+            raw = reader.stable_read(folder, f.name, info, limit=LIMIT)
         uid = hashlib.sha256(raw).hexdigest()
         if f.suffix == ".json":
             uid, pieces = allure(raw)

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path, PurePosixPath
@@ -27,18 +28,58 @@ def validate(source, entry):
         raise ValueError("approval no longer matches")
 
 
-def readable(info):
-    return (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= formats.LIMIT
-            and not getattr(info, "st_flags", 0) & 0x40000000)
+PORTABLE = os.name == "nt"
 
 
-def stable_read(fd, name, before):
-    descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+@contextmanager
+def open_folder(path, stamp, portable=PORTABLE):
+    """Use a held directory descriptor where supported, otherwise recheck identity on access."""
+    if not stamp or discovery.stamp(path) != stamp:
+        raise ValueError("directory changed")
+    if portable:
+        yield path, stamp
+        return
+    fd = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if [info.st_dev, info.st_ino] != stamp:
+            raise ValueError("directory changed")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def child(folder, name):
+    path, stamp = folder
+    if Path(name).name != name or discovery.stamp(path) != stamp:
+        raise ValueError("invalid report path")
+    return path / name
+
+
+def readable(info, limit):
+    return (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= limit
+            and not getattr(info, "st_flags", 0) & 0x40000000
+            and not getattr(info, "st_file_attributes", 0) & 0x441400)
+
+
+def stable_read(fd, name, before, *, limit=None):
+    if limit is None:
+        limit = formats.LIMIT
+    if isinstance(fd, tuple):
+        path = child(fd, name)
+        if path.resolve() != path or not readable(path.lstat(), limit):
+            raise ValueError("unsafe report")
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        descriptor = os.open(path, flags)
+    else:
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
     with os.fdopen(descriptor, "rb") as stream:
         opened = os.fstat(descriptor)
-        if not readable(opened) or not os.path.samestat(before, opened):
+        if not readable(opened, limit) or not os.path.samestat(before, opened):
             raise ValueError("file changed")
-        raw = stream.read(formats.LIMIT + 1)
+        if isinstance(fd, tuple) and not os.path.samestat(child(fd, name).lstat(), opened):
+            raise ValueError("report replaced")
+        raw = stream.read(limit + 1)
         after = os.fstat(descriptor)
         if len(raw) != opened.st_size or before.st_mtime_ns != after.st_mtime_ns:
             raise ValueError("report changed during import")
@@ -46,10 +87,10 @@ def stable_read(fd, name, before):
 
 
 def consume(store, source, fd, name, entry):
-    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    info = child(fd, name).lstat() if isinstance(fd, tuple) else os.stat(name, dir_fd=fd, follow_symlinks=False)
     if info.st_mtime_ns <= entry["since"]:
         return "older"
-    if not readable(info):
+    if not readable(info, formats.LIMIT):
         return "excluded"
     raw = stable_read(fd, name, info)
     hints = entry["hints"]
@@ -67,19 +108,13 @@ def ingest(store, source, entry):
     validate(source, entry)
     counts = Counter(read=0, invalid=0, excluded=0)
     for path, stamp in entry["folders"].items():
-        fd = os.open(Path(path), os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
-        try:
-            info = os.fstat(fd)
-            if [info.st_dev, info.st_ino] != stamp:
-                raise ValueError("directory changed")
+        with open_folder(Path(path), stamp, PORTABLE) as fd:
             scan(store, source, entry, fd, counts)
-        finally:
-            os.close(fd)
     return dict(counts)
 
 
 def scan(store, source, entry, fd, counts):
-    with os.scandir(fd) as files:
+    with os.scandir(fd[0] if isinstance(fd, tuple) else fd) as files:
         for file in files:
             if not discovery.candidate(file.name):
                 continue
