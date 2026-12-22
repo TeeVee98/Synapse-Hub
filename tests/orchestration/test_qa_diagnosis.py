@@ -610,8 +610,8 @@ def test_m16_cli_routes_and_feedback_backward_compatibility(tmp_path: Any, monke
                 assert "qa_platform" not in alias.name
     assert hasattr(qa_routes, "route_contract")
     contract = qa_routes.route_contract()
-    assert contract["review"] == {"registered": True, "read_only": True}
-    assert contract["feedback"] == {"registered": True, "read_only": False}
+    assert contract["review"] == {"registered": True, "read_only": True, "opt_in_heal": False}
+    assert contract["feedback"] == {"registered": True, "read_only": False, "opt_in_heal": False}
     with pytest.raises(ValueError):
         qa_routes.register_route("   ", lambda a, r: ({}, 0))
 
@@ -658,4 +658,83 @@ def test_m16_cli_routes_and_feedback_backward_compatibility(tmp_path: Any, monke
     seeded2 = _seed_schema2_failing_run(t2)
     leg = qa_platform_ref.feedback(t2, seeded2["run_id"], seeded2["test_path"], "defect")
     assert leg["feedback"] == {seeded2["test_path"]: "defect"}
+
+
+def test_tc17_m23a_resolve_one_effective_human_decision(tmp_path: Any) -> None:
+    """TC-17 (M23A): Deduplicate votes, follow supersession, reject stale/untrusted overrides, abstain on conflict/cycle."""
+    from tools.orchestration import qa_platform as qp
+    from tools.orchestration.qa_diagnosis import EffectiveTriage, resolve_effective_triage
+
+    seeded = _seed_schema2_failing_run(tmp_path)
+    run_id = seeded["run_id"]
+    rev0 = qp.review(tmp_path, run_id)
+    cid = rev0["diagnoses"][0]["cluster_id"]
+
+    # Confirm product twice => single effective decision (deduplicated)
+    _, r1 = qp.record_triage(tmp_path, run_id, cluster_id=cid, label="product", reviewer="lead-a")
+    _, r2 = qp.record_triage(tmp_path, run_id, cluster_id=cid, label="product", reviewer="lead-a")
+    assert r2["duplicate"] is True
+    tid_prod = r1["triage_id"]
+
+    # Correct product -> environment
+    _, r3 = qp.record_triage(tmp_path, run_id, cluster_id=cid, label="environment", reviewer="lead-b", supersedes=tid_prod)
+    tid_env = r3["triage_id"]
+
+    # Untrusted override cannot supersede trusted decision
+    with pytest.raises(ValueError, match="Untrusted override"):
+        qp.record_triage(
+            tmp_path, run_id, cluster_id=cid, label="product", reviewer="bot", supersedes=tid_env, trusted=False
+        )
+
+    # Re-superseding the already-superseded product decision is rejected
+    with pytest.raises(ValueError, match="already-superseded"):
+        qp.record_triage(
+            tmp_path, run_id, cluster_id=cid, label="product", reviewer="lead-c", supersedes=tid_prod
+        )
+
+    ledger = qp.load_triage_ledger(tmp_path, run_id)
+    eff = resolve_effective_triage(ledger, project=rev0["project"], run_id=run_id, target_type="cluster", target_id=cid, revision=rev0["revision"])
+    assert isinstance(eff, EffectiveTriage)
+    assert eff.accepted is True and eff.label == "environment" and eff.decision_id == tid_env
+
+    # Competing heads abstain to unknown
+    competing = [
+        {"triage_id": "a1", "project": "p1", "run_id": "r1", "target_type": "cluster", "target_id": "c1", "label": "product", "trusted": True, "supersedes": None, "recorded_at": "2026-01-01T00:00:00Z"},
+        {"triage_id": "a2", "project": "p1", "run_id": "r1", "target_type": "cluster", "target_id": "c1", "label": "environment", "trusted": True, "supersedes": None, "recorded_at": "2026-01-01T00:01:00Z"},
+    ]
+    eff_comp = resolve_effective_triage(competing, project="p1", run_id="r1", target_type="cluster", target_id="c1")
+    assert eff_comp.accepted is False and eff_comp.label == "unknown" and eff_comp.reason == "competing_heads"
+
+    # Supersession cycle abstains to unknown
+    cyclic = [
+        {"triage_id": "x1", "project": "p1", "run_id": "r1", "target_type": "case", "target_id": "k1", "label": "product", "trusted": True, "supersedes": "x2", "recorded_at": "2026-01-01T00:00:00Z"},
+        {"triage_id": "x2", "project": "p1", "run_id": "r1", "target_type": "case", "target_id": "k1", "label": "automation", "trusted": True, "supersedes": "x1", "recorded_at": "2026-01-01T00:01:00Z"},
+    ]
+    eff_cyc = resolve_effective_triage(cyclic, project="p1", run_id="r1", target_type="case", target_id="k1")
+    assert eff_cyc.accepted is False and eff_cyc.label == "unknown" and eff_cyc.reason == "supersession_cycle"
+
+    # Foreign project entry is ignored
+    eff_for = resolve_effective_triage(competing[:1], project="other-proj", run_id="r1", target_type="cluster", target_id="c1")
+    assert eff_for.accepted is False and eff_for.reason == "no_trusted_decision"
+
+    # Original failed run status stays immutable and review exposes resolved environment override (quality total == 1)
+    rev_after = qp.review(tmp_path, run_id)
+    assert rev_after["status"] == "failed"
+    assert rev_after["diagnosis_quality"]["total"] == 1
+    assert rev_after["diagnosis_quality"]["per_class"]["environment"]["true_count"] == 1
+    assert rev_after["diagnosis_quality"]["per_class"]["product"]["true_count"] == 0
+
+    # Direct contract assertions for EffectiveTriage, _parse_iso_ns and scoping guards
+    from dataclasses import FrozenInstanceError
+    from tools.orchestration.qa_diagnosis import _parse_iso_ns
+
+    with pytest.raises(FrozenInstanceError):
+        eff.accepted = False  # type: ignore[misc]
+    assert _parse_iso_ns(123) is None
+    assert _parse_iso_ns("   ") is None
+    assert _parse_iso_ns("2026-01-01T00:00:00Z") == 1767225600_000_000_000
+    assert _parse_iso_ns("2026-01-01T00:00:00") == 1767225600_000_000_000
+    untrusted = [{**competing[0], "trusted": False}]
+    assert resolve_effective_triage(untrusted, project="p1", run_id="r1").accepted is False
+    assert resolve_effective_triage(competing[:1], project="p1", run_id="other-run").accepted is False
 

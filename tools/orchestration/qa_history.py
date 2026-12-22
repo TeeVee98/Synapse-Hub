@@ -283,23 +283,16 @@ def query_trace_links_db(
     case_id: str | None = None,
     requirement_id: str | None = None,
 ) -> list[dict[str, str]]:
-    """Query trace links bidirectionally from the shared SQLite index."""
-    clauses: list[str] = []
-    params: list[str] = []
-    for col, val in (
-        ("project", project),
-        ("manual_case_id", manual_case_id),
-        ("case_id", case_id),
-        ("requirement_id", requirement_id),
-    ):
-        if val is not None:
-            clauses.append(f"{col}=?")
-            params.append(val)
-    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    """Query trace links bidirectionally from the shared SQLite index using static SQL."""
     rows = db.execute(
-        f"SELECT project, manual_case_id, case_id, requirement_id, revision FROM trace_links{where} "
+        "SELECT project, manual_case_id, case_id, requirement_id, revision "
+        "FROM trace_links "
+        "WHERE (? IS NULL OR project = ?) "
+        "AND (? IS NULL OR manual_case_id = ?) "
+        "AND (? IS NULL OR case_id = ?) "
+        "AND (? IS NULL OR requirement_id = ?) "
         "ORDER BY project, requirement_id, manual_case_id, case_id",
-        params,
+        (project, project, manual_case_id, manual_case_id, case_id, case_id, requirement_id, requirement_id),
     ).fetchall()
     cols = ("project", "manual_case_id", "case_id", "requirement_id", "revision")
     return [dict(zip(cols, row)) for row in rows]
@@ -351,10 +344,47 @@ def _read_feedback_maps(store_dir: Path, run_id: str, data: dict[str, Any]) -> t
     return file_fb, case_fb
 
 
+def _apply_ledger_to_feedback_maps(
+    root: Path,
+    run_id: str,
+    data: dict[str, Any],
+    file_fb: dict[str, str],
+    case_fb: dict[str, str],
+) -> None:
+    if data.get("schema") != 2:
+        return
+    from tools.orchestration import qa_diagnosis
+
+    ledger = qa_diagnosis.load_triage_ledger(root, run_id)
+    if not ledger:
+        return
+    cluster_cases = {
+        str(c.get("cluster_id") or ""): list(c.get("case_ids") or ())
+        for c in qa_diagnosis._build_diagnoses_for_report(data)
+    }
+    def _assign(target_map: dict[str, str], target_key: str, mapped_val: str | None) -> None:
+        if mapped_val:
+            target_map[target_key] = mapped_val
+        else:
+            target_map.pop(target_key, None)
+
+    project = str(data.get("project") or "") or None
+    for eff in qa_diagnosis.resolve_effective_ledger_heads(ledger, project=project, revision=str(data.get("revision") or "")):
+        mapped = qa_diagnosis._TO_LEGACY_LABEL.get(eff.label) if eff.accepted else None
+        if eff.target_type == "cluster":
+            for cid in cluster_cases.get(eff.target_id, ()):
+                _assign(case_fb, cid, mapped)
+        elif eff.target_type == "case":
+            _assign(case_fb, eff.target_id, mapped)
+        elif eff.target_type == "file":
+            _assign(file_fb, eff.target_id, mapped)
+
+
 def _ingest_report_path(db: sqlite3.Connection, store_dir: Path, path: Path) -> HistoryBatch:
     run_id = path.stem
     data, sha256 = _verify_report_file(path, run_id)
     file_fb, case_fb = _read_feedback_maps(store_dir, run_id, data)
+    _apply_ledger_to_feedback_maps(store_dir.parents[2], run_id, data, file_fb, case_fb)
     return ingest_report(db, data, run_id, sha256, feedback_map=file_fb, case_feedback_map=case_fb)
 
 
@@ -494,22 +524,20 @@ def load_attempts(
             include_excluded=include_excluded,
         )
         return rows
-    clauses: list[str] = []
-    params: list[Any] = []
-    if not include_excluded:
-        clauses.append("r.exclude_from_product_stats=0")
-    for col, val in (("a.case_id", case_id), ("a.env", env), ("a.revision", revision), ("r.trust", trust)):
-        if val is not None:
-            clauses.append(f"{col}=?")
-            params.append(val)
-    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    inc_flag = 1 if include_excluded else 0
     sql = (
         "SELECT a.project, a.revision, a.run_id, r.started_ns, r.started_utc, a.env, r.trust, "
         "r.producer, r.phase, r.exclude_from_product_stats, a.file_path, a.case_id, a.suite, "
         "a.name, a.param_token, a.attempt, a.outcome, a.duration_ms, a.ordinal, a.error_kind "
-        "FROM attempts a JOIN runs r ON r.run_id = a.run_id"
-        f"{where} ORDER BY r.started_ns, a.run_id, a.attempt, a.ordinal"
+        "FROM attempts a JOIN runs r ON r.run_id = a.run_id "
+        "WHERE (? = 1 OR r.exclude_from_product_stats = 0) "
+        "AND (? IS NULL OR a.case_id = ?) "
+        "AND (? IS NULL OR a.env = ?) "
+        "AND (? IS NULL OR a.revision = ?) "
+        "AND (? IS NULL OR r.trust = ?) "
+        "ORDER BY r.started_ns, a.run_id, a.attempt, a.ordinal"
     )
+    params = (inc_flag, case_id, case_id, env, env, revision, revision, trust, trust)
     try:
         with closing(_connect(db_path)) as db:
             return [
@@ -546,24 +574,18 @@ def list_runs(
             resolved, env=env, trust=trust, include_excluded=include_excluded
         )
         return runs[:limit]
-    clauses: list[str] = []
-    params: list[Any] = []
-    if not include_excluded:
-        clauses.append("exclude_from_product_stats=0")
-    if env is not None:
-        clauses.append("env=?")
-        params.append(env)
-    if trust is not None:
-        clauses.append("trust=?")
-        params.append(trust)
-    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-    params.append(limit)
+    inc_flag = 1 if include_excluded else 0
+    params = (inc_flag, env, env, trust, trust, limit)
     try:
         with closing(_connect(db_path)) as db:
             return [
                 dict(row)
                 for row in db.execute(
-                    f"SELECT * FROM runs{where} ORDER BY started_ns DESC, run_id DESC LIMIT ?",
+                    "SELECT * FROM runs "
+                    "WHERE (? = 1 OR exclude_from_product_stats = 0) "
+                    "AND (? IS NULL OR env = ?) "
+                    "AND (? IS NULL OR trust = ?) "
+                    "ORDER BY started_ns DESC, run_id DESC LIMIT ?",
                     params,
                 ).fetchall()
             ]

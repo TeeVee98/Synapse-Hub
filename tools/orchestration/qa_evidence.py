@@ -15,7 +15,12 @@ from typing import Any
 from xml.etree.ElementTree import Element
 
 from tools.core.safe_xml import ParseError, safe_fromstring
-from tools.orchestration.qa_case import parse_playwright_case, parse_pytest_node_id, split_test_name
+from tools.orchestration.qa_case import (
+    parse_playwright_case,
+    parse_pytest_node_id,
+    sanitize_display_name,
+    split_test_name,
+)
 
 MAX_XML_BYTES = 8 * 1024 * 1024
 _MAX_DURATION_MS = 86_400_000
@@ -168,7 +173,7 @@ def _case(node: Element) -> dict[str, str]:
         status = "failed"
     else:
         status = "skipped" if node.find("skipped") is not None else "passed"
-    return {"name": name[:180], "status": status}
+    return {"name": sanitize_display_name(name, kind="case"), "status": status}
 
 
 def summarize(xml: bytes, code: int) -> dict[str, Any]:
@@ -505,6 +510,124 @@ def _node_failure_signal(
     return asdict(sig)
 
 
+def _append_retry_entries(
+    retry_nodes: list[Element],
+    *,
+    identity: Any,
+    attempt_num: int,
+    ordinal: int,
+    file_path: str,
+    env: str,
+    code: int,
+    secret: bytes,
+    attempts: list[dict[str, Any]],
+    signals: list[dict[str, Any]],
+) -> tuple[int, int]:
+    for retry_el in retry_nodes:
+        ordinal += 1
+        attempts.append({
+            "case_id": identity.case_id,
+            "name": identity.title,
+            "suite": identity.suite,
+            "param_token": identity.param_token,
+            "attempt": attempt_num,
+            "outcome": "failed",
+            "duration_ms": None,
+            "ordinal": ordinal,
+            "error_kind": _sanitize_error_kind(retry_el),
+        })
+        signals.append(
+            _node_failure_signal(
+                retry_el, case_id=identity.case_id, file_path=file_path,
+                env=env, exit_code=code, secret=secret,
+            )
+        )
+        attempt_num += 1
+    return attempt_num, ordinal
+
+
+def _process_suite_case(
+    suite_chain: tuple[str, ...],
+    node: Element,
+    *,
+    project: str,
+    engine: str,
+    file_path: str,
+    env: str,
+    code: int,
+    secret: bytes,
+    aliases: dict[str, str] | None,
+    prior_by_case: dict[str, dict[str, Any]],
+    cases: list[dict[str, str]],
+    attempts: list[dict[str, Any]],
+    signals: list[dict[str, Any]],
+    ordinal: int,
+) -> int:
+    identity = _build_identity(
+        project=project, engine=engine, file_path=file_path,
+        suite_chain=suite_chain, node=node, secret=secret, aliases=aliases,
+    )
+    duration_ms = _parse_duration_ms(node.get("time"))
+    retry_nodes = [child for child in node if child.tag in _RETRY_CHILD_TAGS]
+    has_retry_prop = _has_retry_property(node)
+    outcome, error_kind = _node_outcome(node)
+    prev = prior_by_case.get(identity.case_id)
+    if prev is not None:
+        allow_retry = prev["outcome"] == "failed" or prev["has_retry"] or has_retry_prop or bool(retry_nodes)
+        if not allow_retry:
+            raise _DuplicateCaseError(f"Indistinguishable duplicate test case: {identity.case_id}")
+        attempt_num = prev["attempt"] + 1
+    else:
+        attempt_num = 1
+    attempt_num, ordinal = _append_retry_entries(
+        retry_nodes, identity=identity, attempt_num=attempt_num, ordinal=ordinal,
+        file_path=file_path, env=env, code=code, secret=secret,
+        attempts=attempts, signals=signals,
+    )
+    ordinal += 1
+    attempts.append({
+        "case_id": identity.case_id, "name": identity.title, "suite": identity.suite,
+        "param_token": identity.param_token, "attempt": attempt_num, "outcome": outcome,
+        "duration_ms": duration_ms, "ordinal": ordinal, "error_kind": error_kind,
+    })
+    if outcome == "failed":
+        primary_el = node.find("failure")
+        if primary_el is None:
+            primary_el = node.find("error")
+        if primary_el is not None:
+            signals.append(
+                _node_failure_signal(
+                    primary_el, case_id=identity.case_id, file_path=file_path,
+                    env=env, exit_code=code, secret=secret,
+                )
+            )
+    prior_by_case[identity.case_id] = {
+        "attempt": attempt_num, "outcome": outcome, "has_retry": has_retry_prop or bool(retry_nodes),
+    }
+    cases.append({"name": identity.title, "status": "failed" if retry_nodes else outcome})
+    return ordinal
+
+
+def _finalize_attempt_result(
+    code: int,
+    consistent: bool,
+    cases: list[dict[str, str]],
+    attempts: list[dict[str, Any]],
+    signals: list[dict[str, Any]],
+) -> dict[str, Any]:
+    states = {row["outcome"] for row in attempts}
+    if "failed" in states:
+        status = "failed"
+    elif code == 0 and consistent and states == {"passed"}:
+        status = "passed"
+    else:
+        status = "blocked"
+    result: dict[str, Any] = {"status": status, "cases": cases, "attempts": attempts, "signals": signals}
+    if status == "blocked":
+        result["reason"] = "skipped_tests" if "skipped" in states else "incomplete_evidence"
+    return result
+
+
 def extract_attempts(
     xml: bytes,
     code: int,
@@ -519,115 +642,26 @@ def extract_attempts(
     """Extract per-case attempts, durations, safe error kinds and redacted failure signals."""
     if len(xml) > MAX_XML_BYTES:
         return {"status": "blocked", "reason": "oversized_report", "cases": [], "attempts": [], "signals": []}
+    cases: list[dict[str, str]] = []
+    attempts: list[dict[str, Any]] = []
+    signals: list[dict[str, Any]] = []
+    prior_by_case: dict[str, dict[str, Any]] = {}
+    ordinal = 0
     try:
         root = safe_fromstring(xml)
         _validate_structure(root, allow_retry_tags=True)
         consistent = all(_consistent(node) for node in root.iter() if node.tag in ("testsuite", "testsuites"))
-        suite_cases = _iter_suite_cases(root)
-        cases: list[dict[str, str]] = []
-        attempts: list[dict[str, Any]] = []
-        signals: list[dict[str, Any]] = []
-        prior_by_case: dict[str, dict[str, Any]] = {}
-        ordinal = 0
-        for suite_chain, node in suite_cases:
-            identity = _build_identity(
-                project=project,
-                engine=engine,
-                file_path=file_path,
-                suite_chain=suite_chain,
-                node=node,
-                secret=secret,
-                aliases=aliases,
+        for suite_chain, node in _iter_suite_cases(root):
+            ordinal = _process_suite_case(
+                suite_chain, node, project=project, engine=engine, file_path=file_path,
+                env=env, code=code, secret=secret, aliases=aliases, prior_by_case=prior_by_case,
+                cases=cases, attempts=attempts, signals=signals, ordinal=ordinal,
             )
-            duration_ms = _parse_duration_ms(node.get("time"))
-            retry_nodes = [child for child in node if child.tag in _RETRY_CHILD_TAGS]
-            has_retry_prop = _has_retry_property(node)
-            outcome, error_kind = _node_outcome(node)
-
-            prev = prior_by_case.get(identity.case_id)
-            if prev is not None:
-                allow_retry = prev["outcome"] == "failed" or prev["has_retry"] or has_retry_prop or bool(retry_nodes)
-                if not allow_retry:
-                    raise _DuplicateCaseError(f"Indistinguishable duplicate test case: {identity.case_id}")
-                attempt_num = prev["attempt"] + 1
-            else:
-                attempt_num = 1
-
-            for retry_el in retry_nodes:
-                ordinal += 1
-                attempts.append({
-                    "case_id": identity.case_id,
-                    "name": identity.title,
-                    "suite": identity.suite,
-                    "param_token": identity.param_token,
-                    "attempt": attempt_num,
-                    "outcome": "failed",
-                    "duration_ms": None,
-                    "ordinal": ordinal,
-                    "error_kind": _sanitize_error_kind(retry_el),
-                })
-                signals.append(
-                    _node_failure_signal(
-                        retry_el,
-                        case_id=identity.case_id,
-                        file_path=file_path,
-                        env=env,
-                        exit_code=code,
-                        secret=secret,
-                    )
-                )
-                attempt_num += 1
-
-            ordinal += 1
-            attempts.append({
-                "case_id": identity.case_id,
-                "name": identity.title,
-                "suite": identity.suite,
-                "param_token": identity.param_token,
-                "attempt": attempt_num,
-                "outcome": outcome,
-                "duration_ms": duration_ms,
-                "ordinal": ordinal,
-                "error_kind": error_kind,
-            })
-            if outcome == "failed":
-                primary_el = node.find("failure")
-                if primary_el is None:
-                    primary_el = node.find("error")
-                if primary_el is not None:
-                    signals.append(
-                        _node_failure_signal(
-                            primary_el,
-                            case_id=identity.case_id,
-                            file_path=file_path,
-                            env=env,
-                            exit_code=code,
-                            secret=secret,
-                        )
-                    )
-            prior_by_case[identity.case_id] = {
-                "attempt": attempt_num,
-                "outcome": outcome,
-                "has_retry": has_retry_prop or bool(retry_nodes),
-            }
-            case_status = "failed" if retry_nodes else outcome
-            cases.append({"name": identity.title, "status": case_status})
     except _DuplicateCaseError:
         return {"status": "blocked", "reason": "duplicate_case_identity", "cases": [], "attempts": [], "signals": []}
     except (ValueError, ParseError, LookupError):
         return {"status": "blocked", "reason": "incomplete_evidence", "cases": [], "attempts": [], "signals": []}
-
-    states = {row["outcome"] for row in attempts}
-    if "failed" in states:
-        status = "failed"
-    elif code == 0 and consistent and states == {"passed"}:
-        status = "passed"
-    else:
-        status = "blocked"
-    result: dict[str, Any] = {"status": status, "cases": cases, "attempts": attempts, "signals": signals}
-    if status == "blocked":
-        result["reason"] = "skipped_tests" if "skipped" in states else "incomplete_evidence"
-    return result
+    return _finalize_attempt_result(code, consistent, cases, attempts, signals)
 
 
 def to_case_attempts(rows: list[dict[str, Any]]) -> list[CaseAttempt]:

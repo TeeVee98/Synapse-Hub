@@ -1952,7 +1952,8 @@
         "synapse-hub qa feedback RUN_ID --test tests/test_cart.py --label defect",
         "synapse-hub qa history --json",
         "synapse-hub qa learn --json",
-        "synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label product --reviewer qa-lead --json"
+        "synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label product --reviewer qa-lead --json",
+        "synapse-hub qa run tests --heal local --json"
       ],
       "engine": "python"
     },

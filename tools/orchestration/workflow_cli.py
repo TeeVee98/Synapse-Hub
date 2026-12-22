@@ -184,6 +184,39 @@ def _resolve_debug_proposal(rev: Dict[str, Any], cluster_id: Optional[str], case
     return dict(dx), str(clu.get("cluster_id") or ""), str(dx.get("flakiness_state") or "insufficient")
 
 
+def _build_debug_fb_result(
+    *,
+    run_id: str,
+    case_id: Optional[str],
+    evidence_digest: str,
+    label: str,
+    reviewer: str,
+    status: str,
+    flakiness_state: str = "insufficient",
+    proposal: Optional[Dict[str, Any]] = None,
+    repro_id: Optional[str] = None,
+    triage_id: str = "",
+    supersedes: Optional[str] = None,
+    persisted: bool = False,
+    runner_invocations: int = 0,
+) -> DiagnosticFeedback:
+    return DiagnosticFeedback(
+        run_id=str(run_id or ""),
+        case_id=str(case_id or ""),
+        evidence_digest=evidence_digest,
+        label=label,
+        reviewer=str(reviewer or ""),
+        triage_id=triage_id,
+        supersedes=supersedes,
+        persisted=persisted,
+        status=status,
+        flakiness_state=flakiness_state,
+        proposal=proposal,
+        reproduction_run_id=repro_id,
+        runner_invocations=runner_invocations,
+    )
+
+
 def submit_debug_qa_feedback(
     target_dir: str = ".",
     *,
@@ -205,106 +238,51 @@ def submit_debug_qa_feedback(
 
     root = Path(target_dir or ".").resolve()
     eff_principal = principal or bridge.WorkflowPrincipal(workflow="debug", rights=frozenset({"read"}))
-    if confirmed:
-        bridge.check_right(eff_principal, "annotate")
-    else:
-        bridge.check_right(eff_principal, "read")
-
+    bridge.check_right(eff_principal, "annotate" if confirmed else "read")
     try:
         rev = qp.review(root, run_id)
     except (ValueError, OSError):
-        return DiagnosticFeedback(
-            run_id=str(run_id or ""),
-            case_id=str(case_id or ""),
-            evidence_digest="",
-            label=str(label or ""),
-            reviewer=str(reviewer or ""),
-            status="missing_evidence",
-            runner_invocations=bridge.get_runner_invocations(),
+        return _build_debug_fb_result(
+            run_id=run_id, case_id=case_id, evidence_digest="", label=str(label or ""),
+            reviewer=reviewer, status="missing_evidence", runner_invocations=bridge.get_runner_invocations(),
         )
-
     evidence_digest = str(rev.get("payload_digest") or "")
     proposal, resolved_cluster, flakiness_state = _resolve_debug_proposal(rev, cluster_id, case_id)
-    repro_id: Optional[str] = None
-    if reproduce_results:
-        repro_id = _record_debug_reproduction(
-            root,
-            env=str(rev.get("env") or "local"),
-            revision=str(rev.get("revision") or "unknown"),
-            principal=eff_principal,
-            repro_results=reproduce_results,
-        )
-
+    repro_id = _record_debug_reproduction(
+        root, env=str(rev.get("env") or "local"), revision=str(rev.get("revision") or "unknown"),
+        principal=eff_principal, repro_results=reproduce_results,
+    ) if reproduce_results else None
+    inv = bridge.get_runner_invocations()
     if cluster_id is not None and not resolved_cluster:
-        return DiagnosticFeedback(
-            run_id=run_id,
-            case_id=str(case_id or ""),
-            evidence_digest=evidence_digest,
-            label=str(label or ""),
-            reviewer=str(reviewer or ""),
-            status="missing_evidence",
-            flakiness_state=flakiness_state,
-            reproduction_run_id=repro_id,
-            runner_invocations=bridge.get_runner_invocations(),
+        return _build_debug_fb_result(
+            run_id=run_id, case_id=case_id, evidence_digest=evidence_digest, label=str(label or ""),
+            reviewer=reviewer, status="missing_evidence", flakiness_state=flakiness_state,
+            repro_id=repro_id, runner_invocations=inv,
         )
-
     if not confirmed or not label:
-        return DiagnosticFeedback(
-            run_id=run_id,
-            case_id=str(case_id or ""),
-            evidence_digest=evidence_digest,
+        return _build_debug_fb_result(
+            run_id=run_id, case_id=case_id, evidence_digest=evidence_digest,
             label=str(label or (proposal or {}).get("category") or "unknown"),
-            reviewer=str(reviewer or ""),
-            persisted=False,
-            status="proposal_only",
-            flakiness_state=flakiness_state,
-            proposal=proposal,
-            reproduction_run_id=repro_id,
-            runner_invocations=bridge.get_runner_invocations(),
+            reviewer=reviewer, status="proposal_only", flakiness_state=flakiness_state,
+            proposal=proposal, repro_id=repro_id, runner_invocations=inv,
         )
-
     if label not in ("defect", "flaky", "environment", "product", "automation", "data"):
-        return DiagnosticFeedback(
-            run_id=run_id,
-            case_id=str(case_id or ""),
-            evidence_digest=evidence_digest,
-            label=label,
-            reviewer=str(reviewer or ""),
-            persisted=False,
-            status="unsupported_or_unknown",
-            flakiness_state=flakiness_state,
-            proposal=proposal,
-            reproduction_run_id=repro_id,
-            runner_invocations=bridge.get_runner_invocations(),
+        return _build_debug_fb_result(
+            run_id=run_id, case_id=case_id, evidence_digest=evidence_digest, label=label,
+            reviewer=reviewer, status="unsupported_or_unknown", flakiness_state=flakiness_state,
+            proposal=proposal, repro_id=repro_id, runner_invocations=inv,
         )
-
     triage_obj, rec = qp.record_triage(
-        root,
-        run_id,
-        test=test_path if not resolved_cluster else None,
+        root, run_id, test=test_path if not resolved_cluster else None,
         case_id=case_id if not resolved_cluster else None,
-        cluster_id=resolved_cluster or cluster_id,
-        label=label,
-        reviewer=reviewer,
-        supersedes=supersedes,
-        trusted=True,
-        source="debug_workflow",
-        evidence_digest=evidence_digest,
+        cluster_id=resolved_cluster or cluster_id, label=label, reviewer=reviewer,
+        supersedes=supersedes, trusted=True, source="debug_workflow", evidence_digest=evidence_digest,
     )
-    return DiagnosticFeedback(
-        run_id=run_id,
-        case_id=str(case_id or ""),
-        evidence_digest=evidence_digest,
-        label=triage_obj.label,
-        reviewer=triage_obj.reviewer,
-        triage_id=str(rec.get("triage_id") or ""),
-        supersedes=triage_obj.supersedes,
-        persisted=True,
-        status="confirmed",
-        flakiness_state=flakiness_state,
-        proposal=proposal,
-        reproduction_run_id=repro_id,
-        runner_invocations=bridge.get_runner_invocations(),
+    return _build_debug_fb_result(
+        run_id=run_id, case_id=case_id, evidence_digest=evidence_digest, label=triage_obj.label,
+        reviewer=triage_obj.reviewer, triage_id=str(rec.get("triage_id") or ""),
+        supersedes=triage_obj.supersedes, persisted=True, status="confirmed",
+        flakiness_state=flakiness_state, proposal=proposal, repro_id=repro_id, runner_invocations=inv,
     )
 
 
@@ -340,6 +318,55 @@ def _attach_debug_qa_feedback(
     out_payload["qa_feedback"] = asdict(fb_dto)
 
 
+def _parse_debug_junit(
+    junit_xml: Optional[str],
+    xml_path: Optional[str],
+    abs_dir: str,
+    raw_sig: str,
+) -> Tuple[List[Dict[str, Any]], Optional[str], Optional[Dict[str, Any]]]:
+    import xml.etree.ElementTree as ET
+    from tools.core.safe_xml import safe_parse
+    from tools.report.pinpoint_failure import parse_failures
+
+    xml_failures: List[Dict[str, Any]] = []
+    junit_parse_error: Optional[str] = None
+    if junit_xml and xml_path and not os.path.isfile(xml_path):
+        err_msg = f"JUnit XML file not found: {xml_path}"
+        return [], err_msg, {
+            "workflow": "debug", "passed": False, "status": "INVALID_JUNIT_XML",
+            "target_dir": abs_dir, "junit_parse_error": err_msg, "error": err_msg,
+        }
+    if xml_path and os.path.isfile(xml_path):
+        try:
+            safe_parse(xml_path)
+        except (ET.ParseError, OSError) as exc:
+            junit_parse_error = f"Malformed JUnit XML ({xml_path}): {exc}"
+        if junit_parse_error is None:
+            with redirect_stdout(io.StringIO()):
+                parsed = parse_failures(xml_path)
+                xml_failures = list(parsed) if isinstance(parsed, list) else []
+    if junit_parse_error and not raw_sig:
+        return [], junit_parse_error, {
+            "workflow": "debug", "passed": False, "status": "INVALID_JUNIT_XML",
+            "target_dir": abs_dir, "junit_parse_error": junit_parse_error,
+            "junit_failures_count": 0, "error": junit_parse_error,
+        }
+    return xml_failures, junit_parse_error, None
+
+
+def _lookup_debug_cache(raw_sig: str, fingerprint: str, query_cache: bool) -> Dict[str, Any]:
+    from tools.core.cache_resolver import get_failed_fixes, query_solution
+
+    lookup: Dict[str, Any] = {"enabled": bool(query_cache), "solution": None, "known_failed_fixes": []}
+    if query_cache and raw_sig:
+        with redirect_stdout(io.StringIO()):
+            sol = query_solution(raw_sig)
+            failed_fixes = get_failed_fixes(fingerprint)
+        lookup["solution"] = sol
+        lookup["known_failed_fixes"] = list(failed_fixes) if failed_fixes else []
+    return lookup
+
+
 def run_debug_workflow(
     target_dir: str = ".",
     error_signature: str = "",
@@ -359,79 +386,25 @@ def run_debug_workflow(
     qa_reproduce_results: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Runs root-cause triage across pinpoint_failure, cache_resolver, flaky_detector, and auto_heal."""
-    import xml.etree.ElementTree as ET
-    from tools.core.safe_xml import safe_parse
-    from tools.core.cache_resolver import (
-        compute_error_fingerprint,
-        get_failed_fixes,
-        query_solution,
-    )
+    from tools.core.cache_resolver import compute_error_fingerprint
     from tools.heal.auto_heal import diagnose_and_plan_heal
-    from tools.report.pinpoint_failure import (
-        extract_failed_locations,
-        find_latest_report,
-        parse_failures,
-    )
+    from tools.report.pinpoint_failure import extract_failed_locations, find_latest_report
 
     abs_dir = os.path.abspath(target_dir) if target_dir else os.path.abspath(".")
     raw_sig = error_signature.strip() if error_signature else ""
     xml_path = _resolve_repo_path(junit_xml, abs_dir) if junit_xml else find_latest_report(abs_dir)
-    xml_failures: List[Dict[str, Any]] = []
-    junit_parse_error: Optional[str] = None
-    if junit_xml and xml_path and not os.path.isfile(xml_path):
-        return {
-            "workflow": "debug",
-            "passed": False,
-            "status": "INVALID_JUNIT_XML",
-            "target_dir": abs_dir,
-            "junit_parse_error": f"JUnit XML file not found: {xml_path}",
-            "error": f"JUnit XML file not found: {xml_path}",
-        }
-    if xml_path and os.path.isfile(xml_path):
-        try:
-            safe_parse(xml_path)
-        except (ET.ParseError, OSError) as exc:
-            junit_parse_error = f"Malformed JUnit XML ({xml_path}): {exc}"
-        if junit_parse_error is None:
-            with redirect_stdout(io.StringIO()):
-                parsed = parse_failures(xml_path)
-                xml_failures = list(parsed) if isinstance(parsed, list) else []
-
-    if junit_parse_error and not raw_sig:
-        return {
-            "workflow": "debug",
-            "passed": False,
-            "status": "INVALID_JUNIT_XML",
-            "target_dir": abs_dir,
-            "junit_parse_error": junit_parse_error,
-            "junit_failures_count": 0,
-            "error": junit_parse_error,
-        }
-
+    xml_failures, junit_parse_error, early_err = _parse_debug_junit(junit_xml, xml_path, abs_dir, raw_sig)
+    if early_err is not None:
+        return early_err
     if not raw_sig and xml_failures:
         first_fail = xml_failures[0]
-        raw_sig = next(
-            (str(first_fail[k]) for k in ("message", "error", "test_name") if first_fail.get(k)),
-            "",
-        )
+        raw_sig = next((str(first_fail[k]) for k in ("message", "error", "test_name") if first_fail.get(k)), "")
 
     failed_locations = extract_failed_locations(raw_sig) if raw_sig else []
     anchor = failed_locations[0] if failed_locations else ""
     err_type = raw_sig.split(":", 1)[0].strip() if ":" in raw_sig else "RuntimeFailure"
     fingerprint = compute_error_fingerprint(err_type, raw_sig, anchor) if raw_sig else ""
-
-    cache_lookup: Dict[str, Any] = {
-        "enabled": bool(query_cache),
-        "solution": None,
-        "known_failed_fixes": [],
-    }
-    if query_cache and raw_sig:
-        with redirect_stdout(io.StringIO()):
-            sol = query_solution(raw_sig)
-            failed_fixes = get_failed_fixes(fingerprint)
-        cache_lookup["solution"] = sol
-        cache_lookup["known_failed_fixes"] = list(failed_fixes) if failed_fixes else []
-
+    cache_lookup = _lookup_debug_cache(raw_sig, fingerprint, query_cache)
     xml_test_ids = tuple(
         str(item.get("test_name") or item.get("name") or "")
         for item in xml_failures
@@ -443,28 +416,19 @@ def run_debug_workflow(
             "workflow": "debug", "passed": False, "status": "REPEAT_RUN_ERROR",
             "target_dir": abs_dir, "error": flaky_triage["error"], "flaky_triage": flaky_triage,
         }
-
     failure_info = (
         {"error_signature": raw_sig, "error_fingerprint": fingerprint, "locations": failed_locations}
-        if raw_sig
-        else None
+        if raw_sig else None
     )
     with redirect_stdout(io.StringIO()):
         heal_diag = diagnose_and_plan_heal(
-            target_dir=abs_dir,
-            junit_xml_path=None if junit_parse_error else xml_path,
-            failure_info=failure_info,
+            target_dir=abs_dir, junit_xml_path=None if junit_parse_error else xml_path, failure_info=failure_info,
         )
-
     out_payload: Dict[str, Any] = {
-        "workflow": "debug",
-        "passed": junit_parse_error is None,
+        "workflow": "debug", "passed": junit_parse_error is None,
         "status": "TRIAGED" if (raw_sig or xml_failures) else "CLEAN_NO_FAILURES",
-        "target_dir": abs_dir,
-        "error_fingerprint": fingerprint,
-        "failed_locations": failed_locations,
-        "junit_failures_count": len(xml_failures),
-        "cache_lookup": cache_lookup,
+        "target_dir": abs_dir, "error_fingerprint": fingerprint, "failed_locations": failed_locations,
+        "junit_failures_count": len(xml_failures), "cache_lookup": cache_lookup,
         "flaky_triage": flaky_triage,
         "auto_heal_diagnosis": heal_diag if isinstance(heal_diag, dict) else {"status": "UNKNOWN"},
     }

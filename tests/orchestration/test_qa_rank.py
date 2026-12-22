@@ -245,6 +245,30 @@ def test_boundary_cold_start_imbalance_empty_denom_and_invalid_args(tmp_path: Pa
     with pytest.raises(ValueError):
         rk.recall_at_time_budget([(0.5, 1, 10, "c1")], budget_fraction=0.0)
 
+    from dataclasses import FrozenInstanceError
+    br_def = rk.BudgetRecall(revision="r", order_digest="d", accepted=True)
+    assert br_def.recall is None and br_def.total_time_ms == 0 and br_def.budget_ms == 0.0
+    with pytest.raises(FrozenInstanceError):
+        br_def.accepted = False  # type: ignore[misc]
+    with pytest.raises(ValueError):
+        rk.file_dispatch_recall_at_budget([], [], budget_fraction=0.0)
+    with pytest.raises(ValueError):
+        rk.file_dispatch_recall_at_budget([], [], budget_fraction=1.5)
+    with pytest.raises(ValueError):
+        rk.file_dispatch_recall_at_budget([], [], budget_fraction=float("nan"))
+    empty_br = rk.file_dispatch_recall_at_budget([], [])
+    assert empty_br.accepted is False and empty_br.reason == "empty_denominator"
+    from tools.orchestration.qa_dataset import DatasetSample
+    s_non_ascii = DatasetSample(
+        project="p", run_id="r1", revision="rev1", env="linux", case_id="c1",
+        file_path="tests/test_caf\u00e9.py", started_ns=1, started_utc="2026-01-01T00:00:00Z",
+        trust="local", features={}, label=1, label_source="confirmed_defect",
+        adjudicated_at_ns=2, duration_ms=10, rules_score=1.0,
+    )
+    br_ascii = rk.file_dispatch_recall_at_budget([s_non_ascii], [1.0], budget_fraction=1.0, revision="rev1")
+    assert br_ascii.accepted is True
+    assert br_ascii.order_digest == hashlib.sha256(b'["tests/test_caf\\u00e9.py"]').hexdigest()[:24]
+
 
 def test_resilience_rollback_restores_previous_valid_model_or_disabled(tmp_path: Path) -> None:
     rk = _require_m10()
@@ -496,4 +520,40 @@ def test_m11_shadow_active_fallback_and_learn_cli(tmp_path: Path, monkeypatch: p
     ep = qp.plan(empty_dir, ["test_only.py"], [])
     assert len(ep) == 1 and ep[0]["ranking_mode"] == "rules"
     assert not (empty_dir / ".synapse").exists()
+
+
+def test_tc21_m23e_budget_recall_strict_completion_boundaries() -> None:
+    """TC-21 (M23E): Only defects finishing at <= 20% time earn credit; 90ms/100ms=0.0, 20ms=1.0, 21ms=0.0."""
+    rk = _require_m10()
+    assert rk.recall_at_time_budget([(0.95, 1, 90, "c_fail"), (0.05, 0, 10, "c_pass")], budget_fraction=0.20) == 0.0
+    assert rk.recall_at_time_budget([(0.95, 1, 20, "c_fail"), (0.05, 0, 80, "c_pass")], budget_fraction=0.20) == 1.0
+    assert rk.recall_at_time_budget([(0.95, 1, 21, "c_fail"), (0.05, 0, 79, "c_pass")], budget_fraction=0.20) == 0.0
+
+    def _s(fp: str, cid: str, dur: int | None, label: int) -> ds.DatasetSample:
+        return ds.DatasetSample(
+            project="p", run_id="r", revision="rev", env="linux", case_id=cid, file_path=fp,
+            started_ns=1, started_utc="2026-01-01T00:00:00Z", trust="local",
+            features={k: 0.0 for k in ds.FEATURE_NAMES}, label=label,
+            label_source="confirmed_defect" if label else "verified_pass",
+            adjudicated_at_ns=None, duration_ms=dur, rules_score=0.0,
+        )
+
+    # Achievable file dispatch order: file A runs first because max score is 0.9; failing case finishes at 21ms -> 0.0
+    samples_21 = [_s("tests/test_a.py", "c1", 21, 1), _s("tests/test_b.py", "c2", 79, 0)]
+    res_21 = rk.file_dispatch_recall_at_budget(samples_21, [0.9, 0.1], budget_fraction=0.20, revision="rev")
+    assert isinstance(res_21, rk.BudgetRecall) and res_21.accepted is True and res_21.recall == 0.0
+
+    samples_20 = [_s("tests/test_a.py", "c1", 20, 1), _s("tests/test_b.py", "c2", 80, 0)]
+    res_20 = rk.file_dispatch_recall_at_budget(samples_20, [0.9, 0.1], budget_fraction=0.20, revision="rev")
+    assert res_20.accepted is True and res_20.recall == 1.0 and res_20.order_digest == res_21.order_digest
+
+    # File with two cases: fast pass (10ms) + slow fail (15ms) in same file finishes fail at 25ms > 20ms -> 0.0
+    same_file = [_s("tests/test_a.py", "a_fast", 10, 0), _s("tests/test_a.py", "b_fail", 15, 1), _s("tests/test_b.py", "c_ok", 75, 0)]
+    assert rk.file_dispatch_recall_at_budget(same_file, [0.1, 0.99, 0.2], budget_fraction=0.20).recall == 0.0
+
+    # Missing timing or empty denominator holds
+    res_miss = rk.file_dispatch_recall_at_budget([_s("tests/test_a.py", "c1", None, 1)], [0.9])
+    assert res_miss.accepted is False and res_miss.recall is None and res_miss.reason == "missing_timing"
+    res_empty = rk.file_dispatch_recall_at_budget([_s("tests/test_a.py", "c1", 10, 0)], [0.9])
+    assert res_empty.accepted is False and res_empty.recall is None and res_empty.reason == "empty_denominator"
 

@@ -401,53 +401,7 @@ def _compute_manual_req_boost(files: List[str], repo_root: str, profile: str) ->
     return boost
 
 
-def calculate_risk_routing(
-    task: str,
-    target_files: Optional[List[str]] = None,
-    repo_root: str = _REPO_ROOT,
-    profile: str = "code",
-    host: Optional[str] = None,
-) -> Tuple[PlanningTier, RiskMetricDTO]:
-    """Calculates deterministic RiskScore (0 LLM token) and routes to optimal planning tier."""
-    if profile not in ("code", "manual"):
-        raise ValueError(f"Unsupported profile '{profile}'; expected 'code' or 'manual'.")
-    files = target_files or []
-    cfg = _get_planning_config(repo_root)
-    hard_paths = set(cfg.get("hard_critical_paths", HARD_CRITICAL_PATHS))
-    soft_paths = set(cfg.get("soft_critical_paths", SOFT_CRITICAL_PATHS))
-    fan_cap = int(cfg.get("fan_cap", 32))
-
-    task_tokens = tokenize_text(task)
-    file_tokens: Set[str] = set()
-    for f in files:
-        file_tokens.update(tokenize_text(f))
-    all_tokens = task_tokens | file_tokens
-
-    # 1. CrossBoundary detection: touches Public API, DB schema, Auth, or Shared Standards
-    cross_boundary_keywords = {
-        "api", "endpoint", "schema", "migration", "auth", "token", "jwt",
-        "credential", "permission", "shared", "public", "protocol", "standard"
-    }
-    cross_boundary = bool(all_tokens & cross_boundary_keywords)
-    for f in files:
-        f_lower = f.lower().replace("\\", "/")
-        if any(kw in f_lower for kw in ("api", "schema", "auth", "standards/", "models/", "routes/")):
-            cross_boundary = True
-            break
-
-    # 2. StateMutation detection: concurrency, lock, db write, payments, cache flush
-    state_mutation_keywords = {
-        "concurrency", "async", "thread", "mutex", "lock", "race", "state",
-        "mutate", "database", "db", "migration", "ledger", "payment", "transaction", "queue"
-    }
-    state_mutation = bool(all_tokens & state_mutation_keywords)
-
-    # 3. Critical Path detection via whole-word token matching
-    hard_critical = bool(all_tokens & hard_paths)
-    soft_critical = bool(all_tokens & soft_paths)
-    critical_path = hard_critical or soft_critical
-
-    # 4. HistoryDrift & CouplingMemory from project_state.json
+def _load_coupling_and_drift(repo_root: str, files: List[str]) -> Tuple[float, float, int]:
     history_drift = 0.1
     coupling_memory_raw: Dict[str, float] = {}
     state_path = os.path.join(repo_root, "project_state.json")
@@ -466,7 +420,6 @@ def calculate_risk_routing(
         except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
             history_drift = 0.1
             coupling_memory_raw = {}
-
     coupling_memory_penalty = 0.0
     coupling_boost = 0
     if coupling_memory_raw and files:
@@ -480,8 +433,10 @@ def calculate_risk_routing(
                 coupling_memory_penalty += weight
                 coupling_boost += math.ceil(weight * 3)
         coupling_memory_penalty = round(coupling_memory_penalty, 3)
+    return history_drift, coupling_memory_penalty, coupling_boost
 
-    # 5. FanIn & 2-hop Transitive Blast Radius calculation: indexed graph of callers/references
+
+def _compute_fan_in_metrics(files: List[str], repo_root: str) -> Tuple[int, int, bool]:
     fan_in = 0
     transitive_fan_in = 0
     graph_unknown = False
@@ -500,54 +455,76 @@ def calculate_risk_routing(
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         graph_unknown = bool(files)
         fan_in = _estimate_fallback_fan_in(files, repo_root)
+    return fan_in, transitive_fan_in, graph_unknown
 
-    transitive_boost = int(round(0.5 * transitive_fan_in))
-    manual_req_boost = _compute_manual_req_boost(files, repo_root, profile)
-    blast_radius = fan_in + transitive_boost + coupling_boost + manual_req_boost + (5 if critical_path else 0)
 
-    provisional_metric = RiskMetricDTO(
-        fan_in=fan_in,
-        cross_boundary=cross_boundary,
-        state_mutation=state_mutation,
-        history_drift=history_drift,
-        critical_path=critical_path,
-        blast_radius=blast_radius,
-        fan_cap=fan_cap,
-        hard_critical=hard_critical,
-        graph_unknown=graph_unknown,
-        transitive_fan_in=transitive_fan_in,
-        coupling_memory_penalty=coupling_memory_penalty,
+def _select_planning_tier(score: float, critical_path: bool, blast_radius: int, files_count: int) -> PlanningTier:
+    if score < 0.35 and not critical_path and blast_radius < 5 and files_count <= 2:
+        return PlanningTier.TIER_0_FAST
+    if score < 0.70 and blast_radius < 10:
+        return PlanningTier.TIER_1_STANDARD
+    return PlanningTier.TIER_2_DEEP
+
+
+def calculate_risk_routing(
+    task: str,
+    target_files: Optional[List[str]] = None,
+    repo_root: str = _REPO_ROOT,
+    profile: str = "code",
+    host: Optional[str] = None,
+) -> Tuple[PlanningTier, RiskMetricDTO]:
+    """Calculates deterministic RiskScore (0 LLM token) and routes to optimal planning tier."""
+    if profile not in ("code", "manual"):
+        raise ValueError(f"Unsupported profile '{profile}'; expected 'code' or 'manual'.")
+    files = target_files or []
+    cfg = _get_planning_config(repo_root)
+    hard_paths = set(cfg.get("hard_critical_paths", HARD_CRITICAL_PATHS))
+    soft_paths = set(cfg.get("soft_critical_paths", SOFT_CRITICAL_PATHS))
+    fan_cap = int(cfg.get("fan_cap", 32))
+
+    all_tokens = tokenize_text(task)
+    for f in files:
+        all_tokens.update(tokenize_text(f))
+
+    cross_boundary_keywords = {
+        "api", "endpoint", "schema", "migration", "auth", "token", "jwt",
+        "credential", "permission", "shared", "public", "protocol", "standard",
+    }
+    cross_boundary = bool(all_tokens & cross_boundary_keywords) or any(
+        any(kw in f.lower().replace("\\", "/") for kw in ("api", "schema", "auth", "standards/", "models/", "routes/"))
+        for f in files
     )
+    state_mutation_keywords = {
+        "concurrency", "async", "thread", "mutex", "lock", "race", "state",
+        "mutate", "database", "db", "migration", "ledger", "payment", "transaction", "queue",
+    }
+    state_mutation = bool(all_tokens & state_mutation_keywords)
+    hard_critical = bool(all_tokens & hard_paths)
+    critical_path = hard_critical or bool(all_tokens & soft_paths)
 
-    score = provisional_metric.risk_score
-    if score < 0.35 and not critical_path and blast_radius < 5 and len(files) <= 2:
-        tier = PlanningTier.TIER_0_FAST
-    elif score < 0.70 and blast_radius < 10:
-        tier = PlanningTier.TIER_1_STANDARD
-    else:
-        tier = PlanningTier.TIER_2_DEEP
-
+    history_drift, coupling_memory_penalty, coupling_boost = _load_coupling_and_drift(repo_root, files)
+    fan_in, transitive_fan_in, graph_unknown = _compute_fan_in_metrics(files, repo_root)
+    blast_radius = (
+        fan_in + int(round(0.5 * transitive_fan_in)) + coupling_boost
+        + _compute_manual_req_boost(files, repo_root, profile) + (5 if critical_path else 0)
+    )
+    provisional_metric = RiskMetricDTO(
+        fan_in=fan_in, cross_boundary=cross_boundary, state_mutation=state_mutation,
+        history_drift=history_drift, critical_path=critical_path, blast_radius=blast_radius,
+        fan_cap=fan_cap, hard_critical=hard_critical, graph_unknown=graph_unknown,
+        transitive_fan_in=transitive_fan_in, coupling_memory_penalty=coupling_memory_penalty,
+    )
+    tier = _select_planning_tier(provisional_metric.risk_score, critical_path, blast_radius, len(files))
     resolved_host = detect_active_host(repo_root=repo_root, host=host)
     rec_model, _ = _recommend_execution_profile(tier, host=resolved_host)
     qa_risk = consult_qa_planning_risk(files, repo_root=repo_root)
-    metric = RiskMetricDTO(
-        fan_in=fan_in,
-        cross_boundary=cross_boundary,
-        state_mutation=state_mutation,
-        history_drift=history_drift,
-        critical_path=critical_path,
-        blast_radius=blast_radius,
-        fan_cap=fan_cap,
-        hard_critical=hard_critical,
-        graph_unknown=graph_unknown,
-        transitive_fan_in=transitive_fan_in,
-        coupling_memory_penalty=coupling_memory_penalty,
-        recommended_model=rec_model,
-        detected_host=resolved_host,
-        qa_planning_risk=qa_risk,
+    return tier, RiskMetricDTO(
+        fan_in=fan_in, cross_boundary=cross_boundary, state_mutation=state_mutation,
+        history_drift=history_drift, critical_path=critical_path, blast_radius=blast_radius,
+        fan_cap=fan_cap, hard_critical=hard_critical, graph_unknown=graph_unknown,
+        transitive_fan_in=transitive_fan_in, coupling_memory_penalty=coupling_memory_penalty,
+        recommended_model=rec_model, detected_host=resolved_host, qa_planning_risk=qa_risk,
     )
-
-    return tier, metric
 
 
 AMBIGUITY_DEFINITIONS = [

@@ -15,7 +15,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-from tools.orchestration import qa_history
+from tools.orchestration import qa_diagnosis, qa_history
 from tools.orchestration.qa_case import canonical_project_id
 
 FEATURE_SCHEMA_VERSION = "v1"
@@ -31,8 +31,11 @@ FEATURE_NAMES: tuple[str, ...] = (
 TRUSTED_SOURCES: frozenset[str] = frozenset({"local", "trusted_ci"})
 _RECENCY_HALF_LIFE_DAYS = 14.0
 _DAY_NS = 86400 * 1_000_000_000
-_VALID_LABELS = frozenset({"defect", "flaky", "environment"})
-_LABEL_WEIGHT = {"defect": 100.0, "flaky": 20.0, "environment": 10.0}
+_VALID_LABELS = frozenset({"defect", "flaky", "environment", "product", "automation", "data", "unknown"})
+_DEFECT_LABELS = frozenset({"defect", "product"})
+_NON_DEFECT_LABELS = frozenset({"flaky", "environment", "automation", "data"})
+_UNBOUND_REVISIONS = frozenset({"", "unknown", "unbound"})
+_LABEL_WEIGHT = {"defect": 100.0, "product": 100.0, "flaky": 20.0, "environment": 10.0}
 _STATE_WEIGHT = {"failed": 40.0, "blocked": 15.0}
 
 
@@ -82,6 +85,31 @@ class DatasetSnapshot:
 
 
 @dataclass(frozen=True)
+class ReconciledLabels:
+    """Effective reconciled feedback snapshot overriding stale sidecars with ledger decisions."""
+
+    revision: str
+    snapshot_id: str
+    accepted: bool
+    case_labels: dict[tuple[str, str], tuple[str, int]]
+    file_labels: dict[tuple[str, str], tuple[str, int]]
+    suppressed_cases: frozenset[tuple[str, str]]
+    suppressed_files: frozenset[tuple[str, str]]
+    source_digest: str
+
+
+@dataclass(frozen=True)
+class ForwardWindows:
+    """Typed wrapper certifying revision-disjoint, provenance-verified forward splits."""
+
+    revision: str
+    split_digest: str
+    accepted: bool
+    splits: tuple["ForwardWindowSplit", ...]
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class ForwardWindowSplit:
     """Build-grouped forward-only train/validation split."""
 
@@ -91,6 +119,8 @@ class ForwardWindowSplit:
     train_builds: tuple[str, ...]
     val_builds: tuple[str, ...]
     val_positives: int
+    train_end_ns: int = 0
+    verifiable: bool = True
 
 
 def parse_utc_ns(ts: str) -> int:
@@ -162,6 +192,115 @@ def load_feedback_records(root: Path) -> list[dict[str, Any]]:
         return _scan_label_files_readonly(resolved)
 
 
+def _load_cluster_cases_for_runs(resolved: Path) -> dict[tuple[str, str], list[str]]:
+    store = resolved / ".synapse/runtime/qa"
+    mapping: dict[tuple[str, str], list[str]] = {}
+    if not store.is_dir():
+        return mapping
+    for path in sorted(store.glob("*.json")):
+        run_id = path.stem
+        if not qa_history._RUN_RE.fullmatch(run_id):
+            continue
+        try:
+            data, _ = qa_history._verify_report_file(path, run_id)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if data.get("schema") != 2:
+            continue
+        for clu in qa_diagnosis._build_diagnoses_for_report(data):
+            cid_list = [str(c) for c in (clu.get("case_ids") or ()) if c]
+            mapping[(run_id, str(clu.get("cluster_id") or ""))] = cid_list
+    return mapping
+
+
+def _apply_ledger_decision(
+    eff: qa_diagnosis.EffectiveTriage,
+    cluster_cases: dict[tuple[str, str], list[str]],
+    case_labels: dict[tuple[str, str], tuple[str, int]],
+    file_labels: dict[tuple[str, str], tuple[str, int]],
+    suppressed_cases: set[tuple[str, str]],
+    suppressed_files: set[tuple[str, str]],
+    *,
+    cutoff_ns: int | None,
+) -> None:
+    if not eff.target_id or not eff.run_id:
+        return
+    rec_ns = parse_utc_ns(str(eff.entry.get("recorded_at") or "")) if (eff.entry and eff.entry.get("recorded_at")) else (cutoff_ns or 0)
+    if eff.accepted and eff.label in _VALID_LABELS and eff.label != "unknown":
+        if eff.target_type == "cluster":
+            for cid in cluster_cases.get((eff.run_id, eff.target_id), ()):
+                case_labels[(eff.run_id, cid)] = (eff.label, rec_ns)
+                suppressed_cases.discard((eff.run_id, cid))
+        elif eff.target_type == "case":
+            case_labels[(eff.run_id, eff.target_id)] = (eff.label, rec_ns)
+            suppressed_cases.discard((eff.run_id, eff.target_id))
+        elif eff.target_type == "file":
+            file_labels[(eff.run_id, eff.target_id)] = (eff.label, rec_ns)
+            suppressed_files.discard((eff.run_id, eff.target_id))
+        return
+    # Unknown or conflicted decision suppresses stale sidecars for that target
+    if eff.target_type == "cluster":
+        for cid in cluster_cases.get((eff.run_id, eff.target_id), ()):
+            case_labels.pop((eff.run_id, cid), None)
+            suppressed_cases.add((eff.run_id, cid))
+    elif eff.target_type == "case":
+        case_labels.pop((eff.run_id, eff.target_id), None)
+        suppressed_cases.add((eff.run_id, eff.target_id))
+    elif eff.target_type == "file":
+        file_labels.pop((eff.run_id, eff.target_id), None)
+        suppressed_files.add((eff.run_id, eff.target_id))
+
+
+def reconcile_effective_labels(
+    root: Path,
+    *,
+    cutoff_ns: int | None = None,
+    revision: str = "",
+) -> ReconciledLabels:
+    """Reconcile SQLite/sidecar labels with effective triage ledger decisions."""
+    resolved = Path(root).resolve()
+    project = canonical_project_id(resolved)
+    base_records = load_feedback_records(resolved)
+    case_labels, file_labels = _index_feedback(base_records)
+    suppressed_cases: set[tuple[str, str]] = set()
+    suppressed_files: set[tuple[str, str]] = set()
+
+    ledger = qa_diagnosis.load_triage_ledger(resolved)
+    if ledger:
+        cluster_cases = _load_cluster_cases_for_runs(resolved)
+        heads = qa_diagnosis.resolve_effective_ledger_heads(
+            ledger,
+            project=project,
+            as_of_ns=cutoff_ns,
+            revision=revision,
+        )
+        for eff in heads:
+            _apply_ledger_decision(
+                eff, cluster_cases, case_labels, file_labels, suppressed_cases, suppressed_files, cutoff_ns=cutoff_ns
+            )
+    digest_payload = {
+        "project": project,
+        "cases": sorted([r, c, lbl, ns] for (r, c), (lbl, ns) in case_labels.items()),
+        "files": sorted([r, f, lbl, ns] for (r, f), (lbl, ns) in file_labels.items()),
+        "sup_cases": sorted(suppressed_cases),
+        "sup_files": sorted(suppressed_files),
+        "ledger_len": len(ledger),
+    }
+    source_digest = hashlib.sha256(
+        json.dumps(digest_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+    return ReconciledLabels(
+        revision=revision,
+        snapshot_id=f"lbl-{source_digest[:16]}",
+        accepted=True,
+        case_labels=case_labels,
+        file_labels=file_labels,
+        suppressed_cases=frozenset(suppressed_cases),
+        suppressed_files=frozenset(suppressed_files),
+        source_digest=source_digest,
+    )
+
+
 def _index_feedback(
     records: list[dict[str, Any]],
 ) -> tuple[dict[tuple[str, str], tuple[str, int]], dict[tuple[str, str], tuple[str, int]]]:
@@ -201,7 +340,7 @@ def _compute_causal_features(
             prior_flips += 1
     defects = sum(
         1 for h in history
-        if h["label"] == "defect" and h["adj_ns"] is not None and h["adj_ns"] < cur_ns
+        if h["label"] in _DEFECT_LABELS and h["adj_ns"] is not None and h["adj_ns"] < cur_ns
     )
     durs = [int(h["duration_ms"]) for h in history if isinstance(h["duration_ms"], (int, float)) and not isinstance(h["duration_ms"], bool) and h["duration_ms"] >= 0]
     mean_dur = (sum(durs) / len(durs)) if durs else 0.0
@@ -234,22 +373,31 @@ def _resolve_attempt_label(
     case_fb: dict[tuple[str, str], tuple[str, int]],
     file_fb: dict[tuple[str, str], tuple[str, int]],
     cutoff_ns: int,
+    *,
+    suppressed_cases: frozenset[tuple[str, str]] = frozenset(),
+    suppressed_files: frozenset[tuple[str, str]] = frozenset(),
 ) -> tuple[int | None, str, int | None, int]:
     """Return (label, label_source, adjudicated_at_ns, excluded_future_count)."""
     if outcome == "passed":
         return 0, "verified_pass", None, 0
-    fb = case_fb.get((run_id, case_id)) or file_fb.get((run_id, file_path))
+    if (run_id, case_id) in suppressed_cases:
+        return None, "unlabeled", None, 0
+    fb = case_fb.get((run_id, case_id))
+    if fb is None and (run_id, file_path) not in suppressed_files:
+        fb = file_fb.get((run_id, file_path))
     if fb is None:
         return None, "unlabeled", None, 0
     fb_label, fb_ns = fb
     if fb_ns > cutoff_ns:
         return None, "unlabeled", None, 1
-    if fb_label == "defect":
+    if fb_label in _DEFECT_LABELS:
         return 1, "confirmed_defect", fb_ns, 0
-    return 0, "adjudicated_non_defect", fb_ns, 0
+    if fb_label in _NON_DEFECT_LABELS:
+        return 0, "adjudicated_non_defect", fb_ns, 0
+    return None, "unlabeled", None, 0
 
 
-def _digest_samples(samples: list[DatasetSample], cutoff_utc: str, project: str) -> str:
+def _digest_samples(samples: list[DatasetSample], cutoff_utc: str, project: str, source_digest: str = "") -> str:
     payload = [
         {
             "run_id": s.run_id,
@@ -264,12 +412,110 @@ def _digest_samples(samples: list[DatasetSample], cutoff_utc: str, project: str)
         for s in samples
     ]
     raw = json.dumps(
-        {"project": project, "schema": FEATURE_SCHEMA_VERSION, "cutoff": cutoff_utc, "rows": payload},
+        {
+            "project": project,
+            "schema": FEATURE_SCHEMA_VERSION,
+            "cutoff": cutoff_utc,
+            "source_digest": source_digest,
+            "rows": payload,
+        },
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=True,
     ).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def _resolve_cutoff(cutoff_utc: str | None, cutoff_ns: int | None) -> tuple[int, str]:
+    if cutoff_utc is not None:
+        eff_ns = parse_utc_ns(cutoff_utc)
+        return eff_ns, _ns_to_utc(eff_ns)
+    if cutoff_ns is not None:
+        eff_ns = int(cutoff_ns)
+        return eff_ns, _ns_to_utc(eff_ns)
+    eff_ns = int(datetime.now(timezone.utc).timestamp() * 1_000_000_000)
+    return eff_ns, _ns_to_utc(eff_ns)
+
+
+def _filter_eligible_rows(
+    rows: list[dict[str, Any]],
+    *,
+    project: str,
+    eff_cutoff_ns: int,
+    allowed_trusts: frozenset[str],
+) -> tuple[list[dict[str, Any]], int]:
+    eligible: list[dict[str, Any]] = []
+    rejected_untrusted = 0
+    untrusted_runs: set[str] = set()
+    for row in rows:
+        if row.get("project") != project or int(row.get("attempt", 0)) != 1:
+            continue
+        if row.get("outcome") not in ("passed", "failed") or int(row.get("started_ns", 0)) > eff_cutoff_ns:
+            continue
+        if str(row.get("trust") or "") not in allowed_trusts:
+            run_id = str(row.get("run_id") or "")
+            if run_id not in untrusted_runs:
+                untrusted_runs.add(run_id)
+                rejected_untrusted += 1
+            continue
+        eligible.append(row)
+    eligible.sort(key=lambda r: (int(r["started_ns"]), str(r["run_id"]), str(r["case_id"])))
+    return eligible, rejected_untrusted
+
+
+def _build_batch_samples(
+    batch: list[dict[str, Any]],
+    *,
+    project: str,
+    case_hist: dict[tuple[str, str], list[dict[str, Any]]],
+    reconciled: ReconciledLabels,
+    eff_cutoff_ns: int,
+) -> tuple[list[DatasetSample], list[DatasetSample], int]:
+    labeled_out: list[DatasetSample] = []
+    unlabeled_out: list[DatasetSample] = []
+    fut_excl_total = 0
+    pending: list[tuple[tuple[str, str], dict[str, Any]]] = []
+    for row in batch:
+        run_id = str(row["run_id"])
+        case_id = str(row["case_id"])
+        file_path = str(row["file_path"])
+        row_env = str(row["env"])
+        started_ns = int(row["started_ns"])
+        outcome = str(row["outcome"])
+        dur_raw = row.get("duration_ms")
+        duration_ms = int(dur_raw) if isinstance(dur_raw, (int, float)) and not isinstance(dur_raw, bool) and dur_raw >= 0 else None
+        hkey = (case_id, row_env)
+        features, rules_score = _compute_causal_features(case_hist.get(hkey, []), cur_ns=started_ns)
+        label, label_source, adj_ns, fut_excl = _resolve_attempt_label(
+            outcome, run_id, case_id, file_path,
+            reconciled.case_labels, reconciled.file_labels, eff_cutoff_ns,
+            suppressed_cases=reconciled.suppressed_cases,
+            suppressed_files=reconciled.suppressed_files,
+        )
+        fut_excl_total += fut_excl
+        sample = DatasetSample(
+            project=project, run_id=run_id, revision=str(row["revision"]), env=row_env,
+            case_id=case_id, file_path=file_path, started_ns=started_ns,
+            started_utc=str(row.get("started_utc") or _ns_to_utc(started_ns)),
+            trust=str(row.get("trust") or "local"), features=features,
+            label=label, label_source=label_source, adjudicated_at_ns=adj_ns,
+            duration_ms=duration_ms, rules_score=rules_score,
+        )
+        (unlabeled_out if label is None else labeled_out).append(sample)
+        sup_case = (run_id, case_id) in reconciled.suppressed_cases
+        fb_pair = None if sup_case else (
+            reconciled.case_labels.get((run_id, case_id))
+            or (None if (run_id, file_path) in reconciled.suppressed_files else reconciled.file_labels.get((run_id, file_path)))
+        )
+        fb_valid = fb_pair is not None and fb_pair[1] <= eff_cutoff_ns
+        pending.append((hkey, {
+            "started_ns": started_ns, "outcome": outcome, "duration_ms": duration_ms,
+            "label": fb_pair[0] if (fb_valid and fb_pair is not None) else "",
+            "adj_ns": fb_pair[1] if (fb_valid and fb_pair is not None) else None,
+        }))
+    for hkey, entry in pending:
+        case_hist.setdefault(hkey, []).append(entry)
+    return labeled_out, unlabeled_out, fut_excl_total
 
 
 def build_chronological_dataset(
@@ -283,42 +529,12 @@ def build_chronological_dataset(
     """Build a strictly read-only, chronological, project-scoped dataset snapshot."""
     resolved = Path(root).resolve()
     project = canonical_project_id(resolved)
-    if cutoff_utc is not None:
-        eff_cutoff_ns = parse_utc_ns(cutoff_utc)
-        eff_cutoff_utc = _ns_to_utc(eff_cutoff_ns)
-    elif cutoff_ns is not None:
-        eff_cutoff_ns = int(cutoff_ns)
-        eff_cutoff_utc = _ns_to_utc(eff_cutoff_ns)
-    else:
-        eff_cutoff_ns = int(datetime.now(timezone.utc).timestamp() * 1_000_000_000)
-        eff_cutoff_utc = _ns_to_utc(eff_cutoff_ns)
-
+    eff_cutoff_ns, eff_cutoff_utc = _resolve_cutoff(cutoff_utc, cutoff_ns)
     rows = qa_history.load_attempts(resolved, env=env, include_excluded=False)
-    case_fb, file_fb = _index_feedback(load_feedback_records(resolved))
-
-    # Filter to project, first attempts, comparable outcomes, and cutoff timestamp
-    eligible_rows: list[dict[str, Any]] = []
-    rejected_untrusted = 0
-    untrusted_runs: set[str] = set()
-    for row in rows:
-        if row.get("project") != project:
-            continue
-        if int(row.get("attempt", 0)) != 1:
-            continue
-        if row.get("outcome") not in ("passed", "failed"):
-            continue
-        if int(row.get("started_ns", 0)) > eff_cutoff_ns:
-            continue
-        trust = str(row.get("trust") or "")
-        if trust not in allowed_trusts:
-            run_id = str(row.get("run_id") or "")
-            if run_id not in untrusted_runs:
-                untrusted_runs.add(run_id)
-                rejected_untrusted += 1
-            continue
-        eligible_rows.append(row)
-
-    eligible_rows.sort(key=lambda r: (int(r["started_ns"]), str(r["run_id"]), str(r["case_id"])))
+    reconciled = reconcile_effective_labels(resolved, cutoff_ns=eff_cutoff_ns)
+    eligible_rows, rejected_untrusted = _filter_eligible_rows(
+        rows, project=project, eff_cutoff_ns=eff_cutoff_ns, allowed_trusts=allowed_trusts
+    )
 
     labeled: list[DatasetSample] = []
     unlabeled: list[DatasetSample] = []
@@ -327,7 +543,6 @@ def build_chronological_dataset(
     builds_set: set[str] = set()
     case_hist: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
-    # Process run-by-run so same-run attempts never leak into each other
     idx = 0
     total = len(eligible_rows)
     while idx < total:
@@ -336,124 +551,99 @@ def build_chronological_dataset(
         while idx < total and str(eligible_rows[idx]["run_id"]) == cur_run_id:
             batch.append(eligible_rows[idx])
             idx += 1
-
-        pending_updates: list[tuple[tuple[str, str], dict[str, Any]]] = []
-        for row in batch:
-            run_id = str(row["run_id"])
-            revision = str(row["revision"])
-            row_env = str(row["env"])
-            case_id = str(row["case_id"])
-            file_path = str(row["file_path"])
-            started_ns = int(row["started_ns"])
-            started_utc = str(row.get("started_utc") or _ns_to_utc(started_ns))
-            outcome = str(row["outcome"])
-            dur_raw = row.get("duration_ms")
-            duration_ms = int(dur_raw) if isinstance(dur_raw, (int, float)) and not isinstance(dur_raw, bool) and dur_raw >= 0 else None
-
-            hkey = (case_id, row_env)
-            features, rules_score = _compute_causal_features(case_hist.get(hkey, []), cur_ns=started_ns)
-            label, label_source, adj_ns, fut_excl = _resolve_attempt_label(
-                outcome, run_id, case_id, file_path, case_fb, file_fb, eff_cutoff_ns
-            )
-            excluded_future_labels += fut_excl
-
-            sample = DatasetSample(
-                project=project,
-                run_id=run_id,
-                revision=revision,
-                env=row_env,
-                case_id=case_id,
-                file_path=file_path,
-                started_ns=started_ns,
-                started_utc=started_utc,
-                trust=str(row.get("trust") or "local"),
-                features=features,
-                label=label,
-                label_source=label_source,
-                adjudicated_at_ns=adj_ns,
-                duration_ms=duration_ms,
-                rules_score=rules_score,
-            )
-            if label is None:
-                unlabeled.append(sample)
-            else:
-                labeled.append(sample)
-                bkey = f"{run_id}:{revision}"
-                if bkey not in builds_set:
-                    builds_set.add(bkey)
-                    builds_seen.append(bkey)
-
-            fb_pair = case_fb.get((run_id, case_id)) or file_fb.get((run_id, file_path))
-            fb_label_val = fb_pair[0] if (fb_pair is not None and fb_pair[1] <= eff_cutoff_ns) else ""
-            fb_adj_val = fb_pair[1] if (fb_pair is not None and fb_pair[1] <= eff_cutoff_ns) else None
-            pending_updates.append((
-                hkey,
-                {
-                    "started_ns": started_ns,
-                    "outcome": outcome,
-                    "duration_ms": duration_ms,
-                    "label": fb_label_val,
-                    "adj_ns": fb_adj_val,
-                },
-            ))
-
-        for hkey, entry in pending_updates:
-            case_hist.setdefault(hkey, []).append(entry)
+        b_lab, b_unlab, fut_excl = _build_batch_samples(
+            batch, project=project, case_hist=case_hist,
+            reconciled=reconciled, eff_cutoff_ns=eff_cutoff_ns,
+        )
+        excluded_future_labels += fut_excl
+        unlabeled.extend(b_unlab)
+        for sample in b_lab:
+            labeled.append(sample)
+            bkey = f"{sample.run_id}:{sample.revision}"
+            if bkey not in builds_set:
+                builds_set.add(bkey)
+                builds_seen.append(bkey)
 
     positives = sum(1 for s in labeled if s.label == 1)
-    digest = _digest_samples(labeled, eff_cutoff_utc, project)
+    digest = _digest_samples(labeled, eff_cutoff_utc, project, source_digest=reconciled.source_digest)
     window = TrainingWindow(cutoff=eff_cutoff_utc, samples=len(labeled), positives=positives, digest=digest)
     return DatasetSnapshot(
-        window=window,
-        project=project,
-        feature_schema=FEATURE_SCHEMA_VERSION,
-        labeled=tuple(labeled),
-        unlabeled=tuple(unlabeled),
-        rejected_untrusted=rejected_untrusted,
-        excluded_future_labels=excluded_future_labels,
+        window=window, project=project, feature_schema=FEATURE_SCHEMA_VERSION,
+        labeled=tuple(labeled), unlabeled=tuple(unlabeled),
+        rejected_untrusted=rejected_untrusted, excluded_future_labels=excluded_future_labels,
         builds=tuple(builds_seen),
     )
 
 
+def build_forward_windows(snapshot: DatasetSnapshot, *, num_windows: int = 3) -> ForwardWindows:
+    """Group reruns by immutable revision before splitting into forward-only windows."""
+    splits = split_forward_windows(snapshot, num_windows=num_windows)
+    all_verifiable = bool(splits) and all(sp.verifiable for sp in splits)
+    digest_payload = [
+        {"idx": sp.window_index, "train": sp.train_builds, "val": sp.val_builds, "verifiable": sp.verifiable}
+        for sp in splits
+    ]
+    split_digest = hashlib.sha256(
+        json.dumps(digest_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:24]
+    reason = "verified_revision_disjoint" if all_verifiable else ("insufficient_revisions" if not splits else "missing_revision_provenance")
+    return ForwardWindows(
+        revision=snapshot.builds[-1].split(":")[-1] if snapshot.builds else "",
+        split_digest=split_digest,
+        accepted=all_verifiable,
+        splits=tuple(splits),
+        reason=reason,
+    )
+
+
 def split_forward_windows(snapshot: DatasetSnapshot, *, num_windows: int = 3) -> list[ForwardWindowSplit]:
-    """Partition labeled samples into build-grouped forward-only train/val windows."""
+    """Partition labeled samples into revision-grouped forward-only train/val windows."""
     if type(num_windows) is not int or num_windows <= 0:
         raise ValueError("num_windows must be a positive integer")
     if not snapshot.labeled:
         return []
-    build_order: list[str] = []
-    by_build: dict[str, list[DatasetSample]] = {}
-    for sample in sorted(snapshot.labeled, key=lambda s: (s.started_ns, s.run_id, s.case_id)):
-        bkey = f"{sample.run_id}:{sample.revision}"
-        if bkey not in by_build:
-            build_order.append(bkey)
-            by_build[bkey] = []
-        by_build[bkey].append(sample)
-    total_builds = len(build_order)
-    if total_builds < 2 or total_builds < num_windows + 1:
+    # Group all runs/reruns sharing the same immutable revision BEFORE sorting
+    by_rev: dict[str, list[DatasetSample]] = {}
+    for sample in snapshot.labeled:
+        by_rev.setdefault(str(sample.revision), []).append(sample)
+    ordered_revs = sorted(
+        by_rev.keys(),
+        key=lambda rev: (min(s.started_ns for s in by_rev[rev]), rev),
+    )
+    total_revs = len(ordered_revs)
+    if total_revs < 2 or total_revs < num_windows + 1:
         return []
 
-    # Expanding-window forward-only splits: reserve at least 1 build for initial training
     splits: list[ForwardWindowSplit] = []
-    val_total = total_builds - max(1, total_builds // (num_windows + 1))
+    val_total = total_revs - max(1, total_revs // (num_windows + 1))
     val_size = max(1, val_total // num_windows)
-    first_val_start = total_builds - (val_size * num_windows)
+    first_val_start = total_revs - (val_size * num_windows)
     for w_idx in range(num_windows):
         val_start = first_val_start + w_idx * val_size
-        val_end = total_builds if w_idx == num_windows - 1 else val_start + val_size
-        train_builds = tuple(build_order[:val_start])
-        val_builds = tuple(build_order[val_start:val_end])
-        train_samples = tuple(s for b in train_builds for s in by_build[b])
-        val_samples = tuple(s for b in val_builds for s in by_build[b])
-        val_pos = sum(1 for s in val_samples if s.label == 1)
+        val_end = total_revs if w_idx == num_windows - 1 else val_start + val_size
+        train_revs = ordered_revs[:val_start]
+        val_revs = ordered_revs[val_start:val_end]
+        raw_train = [s for r in train_revs for s in by_rev[r]]
+        val_samples = tuple(sorted((s for r in val_revs for s in by_rev[r]), key=lambda s: (s.started_ns, s.run_id, s.case_id)))
+        train_end_ns = min(s.started_ns for s in val_samples) - 1
+        # Mask out future adjudications recorded at or after validation window start
+        causal_train = tuple(
+            s for s in sorted(raw_train, key=lambda s: (s.started_ns, s.run_id, s.case_id))
+            if s.adjudicated_at_ns is None or s.adjudicated_at_ns <= train_end_ns
+        )
+        train_builds = tuple(sorted({f"{s.run_id}:{s.revision}" for s in causal_train}))
+        val_builds = tuple(sorted({f"{s.run_id}:{s.revision}" for s in val_samples}))
+        verifiable = all(str(r).strip().lower() not in _UNBOUND_REVISIONS for r in (*train_revs, *val_revs))
         splits.append(
             ForwardWindowSplit(
                 window_index=w_idx,
-                train=train_samples,
+                train=causal_train,
                 val=val_samples,
                 train_builds=train_builds,
                 val_builds=val_builds,
-                val_positives=val_pos,
+                val_positives=sum(1 for s in val_samples if s.label == 1),
+                train_end_ns=train_end_ns,
+                verifiable=verifiable,
             )
         )
     return splits

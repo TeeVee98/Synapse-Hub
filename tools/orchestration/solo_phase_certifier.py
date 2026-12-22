@@ -862,37 +862,13 @@ def ingest_solo_observation(
     }
 
 
-def certify_green_phase(
+def _load_green_red_receipt(
+    working_dir: str,
     test_cmd: str,
-    receipt_path: Optional[str] = None,
-    cwd: Optional[str] = None,
-    runner: Optional[str] = None,
-    event_stream_path: Optional[str] = None,
-    shard_count: int = 1,
-    circuit_breaker: Optional[LocatorRetryCircuitBreaker] = None,
-    target_id: Optional[str] = None,
-    sandbox_mode: str = "worktree",
-    sandbox: Optional[SandboxBackend] = None,
-    milestone_id: Optional[str] = None,
-    allow_commit_progression: Optional[bool] = None,
-    plan_slug: Optional[str] = None,
-    junit_xml_path: Optional[str] = None,
-) -> Dict[str, Any]:
-    """
-    Weapon 2: Execute test_cmd and verify that tests now PASS (Green Phase).
-    Requires a valid HMAC-signed prior Red Receipt bound to HEAD (or ancestor commit with intact
-    test_tree_hash in milestone-scoped mode), TTL, and normalized command.
-    Enforces LocatorRetryCircuitBreaker (2 consecutive strikes -> CIRCUIT_BREAKER_OPEN)
-    and executes tests inside a pluggable SandboxBackend (WorktreeSandbox default).
-    """
-    if not test_cmd or not test_cmd.strip():
-        return {
-            "status": "ERROR",
-            "passed": False,
-            "error": "Missing test command. Provide a non-empty test command via --test-cmd.",
-        }
-
-    working_dir = cwd or _REPO_ROOT
+    receipt_path: Optional[str],
+    milestone_id: Optional[str],
+    plan_slug: Optional[str],
+) -> Tuple[str, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     if receipt_path and receipt_path != DEFAULT_RECEIPT_PATH:
         target_receipt = receipt_path
     elif milestone_id:
@@ -909,55 +885,40 @@ def certify_green_phase(
         try:
             declared = evidence.read_certificate_policy(policy_path, working_dir)
             if "plan_digest" in declared:
-                target_receipt, _ = _strict_archive_paths(working_dir, milestone_id, declared, "red")
-                target_receipt = str(target_receipt)
+                target_receipt = str(_strict_archive_paths(working_dir, milestone_id, declared, "red")[0])
         except (OSError, ValueError, KeyError, TypeError) as err:
-            return {"status":"INVALID_CERTIFICATE_POLICY","passed":False,"error":str(err)}
-    # Verify prior Red Receipt existence
+            return target_receipt, None, {"status": "INVALID_CERTIFICATE_POLICY", "passed": False, "error": str(err)}
     if not os.path.exists(target_receipt):
-        return {
-            "status": "MISSING_RED_RECEIPT",
-            "passed": False,
-            "test_cmd": test_cmd,
+        return target_receipt, None, {
+            "status": "MISSING_RED_RECEIPT", "passed": False, "test_cmd": test_cmd,
             "error": f"Cannot certify Green Phase without a prior Red Receipt at '{target_receipt}'. Run --red first!",
         }
-
     try:
         with open(target_receipt, "r", encoding="utf-8") as receipt_fh:
             red_data = json.load(receipt_fh)
         if not isinstance(red_data, dict) or red_data.get("status") != "CERTIFIED_RED":
-            return {
-                "status": "INVALID_RED_RECEIPT",
-                "passed": False,
-                "error": f"Prior receipt does not have 'CERTIFIED_RED' status: found {red_data.get('status') if isinstance(red_data, dict) else type(red_data).__name__}",
+            found = red_data.get("status") if isinstance(red_data, dict) else type(red_data).__name__
+            return target_receipt, None, {
+                "status": "INVALID_RED_RECEIPT", "passed": False,
+                "error": f"Prior receipt does not have 'CERTIFIED_RED' status: found {found}",
             }
     except Exception as e:
-        return {
-            "status": "CORRUPT_RED_RECEIPT",
-            "passed": False,
-            "error": f"Failed to read Red Receipt: {e}",
+        return target_receipt, None, {
+            "status": "CORRUPT_RED_RECEIPT", "passed": False, "error": f"Failed to read Red Receipt: {e}",
         }
+    return target_receipt, red_data, None
 
-    if red_data.get("format_version") == 3:
-        return _certify_witnessed_green(working_dir, test_cmd, red_data, target_receipt, milestone_id,
-                                        sandbox_mode, sandbox, shard_count)
 
-    # P0.2 Cryptographic Integrity Check: Verify HMAC-SHA256 before trusting any receipt field
+def _validate_red_hmac_and_ttl(red_data: Dict[str, Any], test_cmd: str) -> Optional[Dict[str, Any]]:
     if not _verify_red_receipt_hmac(red_data):
         return {
-            "status": "TAMPERED_RED_RECEIPT",
-            "passed": False,
-            "test_cmd": test_cmd,
+            "status": "TAMPERED_RED_RECEIPT", "passed": False, "test_cmd": test_cmd,
             "error": "Red Receipt HMAC-SHA256 verification failed: receipt was modified or unsigned. Re-run --red.",
         }
-
-    # Mandatory valid ISO-8601 certified_at & TTL check (fail-closed)
     cert_at_str = red_data.get("certified_at")
     if not isinstance(cert_at_str, str) or not cert_at_str.strip():
         return {
-            "status": "INVALID_RED_RECEIPT",
-            "passed": False,
-            "test_cmd": test_cmd,
+            "status": "INVALID_RED_RECEIPT", "passed": False, "test_cmd": test_cmd,
             "error": "Red Receipt missing mandatory ISO-8601 'certified_at' timestamp.",
         }
     try:
@@ -966,314 +927,287 @@ def certify_green_phase(
             cert_at = cert_at.replace(tzinfo=timezone.utc)
     except ValueError as exc:
         return {
-            "status": "INVALID_RED_RECEIPT",
-            "passed": False,
-            "test_cmd": test_cmd,
+            "status": "INVALID_RED_RECEIPT", "passed": False, "test_cmd": test_cmd,
             "error": f"Red Receipt has malformed ISO-8601 'certified_at' timestamp: {exc}",
         }
-
     ttl_seconds = red_data.get("ttl_seconds", 900)
     if not isinstance(ttl_seconds, (int, float)) or ttl_seconds <= 0:
         return {
-            "status": "INVALID_RED_RECEIPT",
-            "passed": False,
-            "test_cmd": test_cmd,
+            "status": "INVALID_RED_RECEIPT", "passed": False, "test_cmd": test_cmd,
             "error": f"Red Receipt has invalid ttl_seconds: {ttl_seconds!r}",
         }
-
     age_sec = (datetime.now(timezone.utc) - cert_at).total_seconds()
     if age_sec > ttl_seconds or age_sec < -60:
         return {
-            "status": "EXPIRED_RED_RECEIPT",
-            "passed": False,
-            "test_cmd": test_cmd,
+            "status": "EXPIRED_RED_RECEIPT", "passed": False, "test_cmd": test_cmd,
             "error": f"Red Receipt expired ({int(age_sec)}s old > {int(ttl_seconds)}s TTL). Re-run Red phase to verify fresh failure.",
         }
+    return None
 
-    # Commit binding check (supports ancestor commit progression when test_tree_hash is intact in milestone mode)
+
+def _validate_red_commit_and_cmd(
+    red_data: Dict[str, Any],
+    test_cmd: str,
+    working_dir: str,
+    milestone_id: Optional[str],
+    allow_commit_progression: Optional[bool],
+) -> Tuple[str, str, bool, Optional[Dict[str, Any]]]:
     red_commit = red_data.get("commit_hash")
     current_head = _resolve_git_head(working_dir)
     commit_progressed = False
-    can_progress_commit = (
+    can_progress = (
         allow_commit_progression
         if allow_commit_progression is not None
         else bool(milestone_id or red_data.get("milestone_id"))
     )
     if not isinstance(red_commit, str) or not red_commit.strip():
-        return {
-            "status": "COMMIT_MISMATCH_REJECTED",
-            "passed": False,
-            "test_cmd": test_cmd,
+        return current_head, "", False, {
+            "status": "COMMIT_MISMATCH_REJECTED", "passed": False, "test_cmd": test_cmd,
             "error": f"Commit Mismatch: Red receipt is bound to commit '{red_commit}', but current HEAD is '{current_head}'.",
         }
     if red_commit != current_head:
-        expected_hash_for_prog = red_data.get("test_tree_hash", "")
-        recorded_for_prog = red_data.get("test_files") or {}
-        if can_progress_commit and expected_hash_for_prog and _is_git_ancestor(red_commit, current_head, working_dir):
-            prog_snap = compute_test_files_snapshot(
-                test_cmd=test_cmd,
-                working_dir=working_dir,
-                files_override=list(recorded_for_prog.keys()),
-            )
-            if prog_snap.get("tree_hash") == expected_hash_for_prog:
-                commit_progressed = True
-            else:
-                return {
-                    "status": "TEST_TAMPERING_DETECTED",
-                    "passed": False,
-                    "test_cmd": test_cmd,
+        exp_hash = red_data.get("test_tree_hash", "")
+        rec_files = red_data.get("test_files") or {}
+        if can_progress and exp_hash and _is_git_ancestor(red_commit, current_head, working_dir):
+            prog_snap = compute_test_files_snapshot(test_cmd=test_cmd, working_dir=working_dir, files_override=list(rec_files.keys()))
+            if prog_snap.get("tree_hash") != exp_hash:
+                return current_head, "", False, {
+                    "status": "TEST_TAMPERING_DETECTED", "passed": False, "test_cmd": test_cmd,
                     "error": "Tampering Violation: Test tree hash changed across commit progression.",
                 }
+            commit_progressed = True
         else:
-            return {
-                "status": "COMMIT_MISMATCH_REJECTED",
-                "passed": False,
-                "test_cmd": test_cmd,
+            return current_head, "", False, {
+                "status": "COMMIT_MISMATCH_REJECTED", "passed": False, "test_cmd": test_cmd,
                 "error": f"Commit Mismatch: Red receipt is bound to commit '{red_commit}', but current HEAD is '{current_head}'.",
             }
-
-    # Strict normalized command matching (no blanket inline exemption)
     norm_green = normalize_test_command(test_cmd)
     norm_red = red_data.get("normalized_cmd") or normalize_test_command(red_data.get("test_cmd", ""))
     if not norm_red or norm_green != norm_red:
-        return {
-            "status": "COMMAND_MISMATCH_REJECTED",
-            "passed": False,
-            "test_cmd": test_cmd,
+        return current_head, norm_green, commit_progressed, {
+            "status": "COMMAND_MISMATCH_REJECTED", "passed": False, "test_cmd": test_cmd,
             "error": f"Command Mismatch: Green command '{test_cmd}' does not match certified Red command '{red_data.get('test_cmd', '')}'.",
         }
+    return current_head, norm_green, commit_progressed, None
 
-    # Milestone 2 Anti-Tamper Check: Verify test files were NOT altered by Blue Team
+
+def _check_red_test_tree_integrity(
+    red_data: Dict[str, Any],
+    test_cmd: str,
+    working_dir: str,
+    event_stream_path: Optional[str],
+) -> Optional[Dict[str, Any]]:
     expected_tree_hash = red_data.get("test_tree_hash", "")
     recorded_files = red_data.get("test_files") or {}
-    if expected_tree_hash:
-        current_snapshot = compute_test_files_snapshot(
-            test_cmd=test_cmd,
-            working_dir=working_dir,
-            files_override=list(recorded_files.keys()),
-        )
-        if current_snapshot.get("tree_hash") != expected_tree_hash:
-            tampered_files: List[str] = []
-            for f_rel, exp_h in recorded_files.items():
-                curr_h = current_snapshot.get("files", {}).get(f_rel)
-                if curr_h is None or curr_h != exp_h:
-                    tampered_files.append(f_rel)
-            for f_rel in current_snapshot.get("files", {}):
-                if f_rel not in recorded_files and f_rel not in tampered_files:
-                    tampered_files.append(f_rel)
+    if not expected_tree_hash:
+        return None
+    current_snapshot = compute_test_files_snapshot(
+        test_cmd=test_cmd, working_dir=working_dir, files_override=list(recorded_files.keys()),
+    )
+    if current_snapshot.get("tree_hash") == expected_tree_hash:
+        return None
+    tampered_files = [
+        f_rel for f_rel, exp_h in recorded_files.items()
+        if current_snapshot.get("files", {}).get(f_rel) != exp_h
+    ]
+    tampered_files.extend(
+        f_rel for f_rel in current_snapshot.get("files", {})
+        if f_rel not in recorded_files and f_rel not in tampered_files
+    )
+    record_solo_swarm_event(
+        event_type="TEST_TAMPERING_DETECTED", actor="green-sentinel",
+        payload={
+            "test_cmd": test_cmd, "tampered_files": tampered_files,
+            "expected_tree_hash": expected_tree_hash, "current_tree_hash": current_snapshot.get("tree_hash"),
+        },
+        stream_path=event_stream_path, repo_root=working_dir,
+    )
+    return {
+        "status": "TEST_TAMPERING_DETECTED", "passed": False, "test_cmd": test_cmd,
+        "error": f"Tampering Violation: {len(tampered_files)} test file(s) modified or deleted after Red Phase certification. Blue Team is strictly forbidden from modifying Red tests.",
+        "tampered_files": tampered_files, "expected_tree_hash": expected_tree_hash,
+        "current_tree_hash": current_snapshot.get("tree_hash"),
+    }
 
-            record_solo_swarm_event(
-                event_type="TEST_TAMPERING_DETECTED",
-                actor="green-sentinel",
-                payload={
-                    "test_cmd": test_cmd,
-                    "tampered_files": tampered_files,
-                    "expected_tree_hash": expected_tree_hash,
-                    "current_tree_hash": current_snapshot.get("tree_hash"),
-                },
-                stream_path=event_stream_path,
-                repo_root=working_dir,
+
+def _execute_green_sharded(
+    test_cmd: str,
+    raw_words: List[str],
+    test_files: List[str],
+    shard_count: int,
+    working_dir: str,
+    adapter_name: str,
+    use_isolated_sandbox: bool,
+    sandbox_dir: str,
+    sandbox_info: Dict[str, Any],
+    breaker: LocatorRetryCircuitBreaker,
+    breaker_target: str,
+    exec_cmd: Any,
+) -> Tuple[float, Optional[str], Optional[Dict[str, Any]]]:
+    shards = shard_test_execution(test_files, num_shards=shard_count, target_dir=working_dir)
+    test_file_set = set(test_files)
+    prefix_words = [w for w in raw_words if w not in test_file_set] or [sys.executable, "-m", "pytest"]
+    host_shard_tmp = None if use_isolated_sandbox else tempfile.mkdtemp(prefix="synapse_shard_")
+    shard_tmp_root = _resolve_shard_tmp_root(sandbox_dir) if use_isolated_sandbox else str(host_shard_tmp)
+    start_time = datetime.now(timezone.utc)
+    shard_results = []
+    with ThreadPoolExecutor(max_workers=min(len(shards), shard_count)) as executor:
+        def _run_shard(shard: Dict[str, Any]) -> Tuple[int, str, List[str]]:
+            shard_idx = int(shard["shard_index"])
+            os.makedirs(os.path.join(shard_tmp_root, f"shard_{shard_idx}"), exist_ok=True)
+            cmd_parts = _build_shard_command_args(
+                prefix_words, shard["tests"], adapter_name=adapter_name,
+                shard_index=shard_idx, shard_tmp_root=shard_tmp_root,
             )
+            s_code, s_out = exec_cmd(_format_shard_command(cmd_parts))
+            return s_code, s_out, shard["tests"]
 
-            return {
-                "status": "TEST_TAMPERING_DETECTED",
-                "passed": False,
-                "test_cmd": test_cmd,
-                "error": f"Tampering Violation: {len(tampered_files)} test file(s) modified or deleted after Red Phase certification. Blue Team is strictly forbidden from modifying Red tests.",
-                "tampered_files": tampered_files,
-                "expected_tree_hash": expected_tree_hash,
-                "current_tree_hash": current_snapshot.get("tree_hash"),
+        for fut in [executor.submit(_run_shard, s) for s in shards if s["tests"]]:
+            s_code, s_out, s_tests = fut.result()
+            shard_results.append({"exit_code": s_code, "tests": s_tests, "output": s_out})
+    duration_sec = (datetime.now(timezone.utc) - start_time).total_seconds()
+    failed_shards = [sr for sr in shard_results if sr["exit_code"] != 0]
+    if failed_shards:
+        shard_excerpt, shard_comp = compress_solo_log_history(str(failed_shards[0]["output"]), keep_last=2, max_excerpt_lines=20)
+        triage = _build_green_failure_triage(adapter_name, test_cmd, shard_excerpt)
+        breaker.record_failure(breaker_target, error_message=f"{len(failed_shards)}/{len(shards)} shards failed")
+        return duration_sec, host_shard_tmp, {
+            "status": "GREEN_FAILED", "passed": False, "test_cmd": test_cmd,
+            "sharded": True, "shards_count": len(shards), "exit_code": 1,
+            "circuit_breaker": breaker.evaluate_retry_guard(breaker_target), "sandbox": sandbox_info,
+            "error": f"{len(failed_shards)}/{len(shards)} shards failed in parallel execution.",
+            "duration_sec": duration_sec, "error_fingerprint": triage["error_fingerprint"],
+            "triage_diagnostics": triage, "failure_excerpt": shard_excerpt, "log_compression": shard_comp,
+        }
+    return duration_sec, host_shard_tmp, None
+
+
+def _run_green_in_sandbox(
+    test_cmd: str,
+    working_dir: str,
+    recorded_files: Dict[str, Any],
+    adapter: Any,
+    sbx_backend: SandboxBackend,
+    shard_count: int,
+    breaker: LocatorRetryCircuitBreaker,
+    breaker_target: str,
+) -> Tuple[float, bool, Dict[str, Any], Optional[Dict[str, Any]]]:
+    use_isolated = sbx_backend.name != "host"
+    sandbox_dir = sbx_backend.prepare(working_dir, list(recorded_files.keys())) if use_isolated else working_dir
+    sandbox_info = {"backend": sbx_backend.name, "isolated": use_isolated, "isolated_root": sandbox_dir}
+
+    def _exec_cmd(cmd_str: str) -> Tuple[int, str]:
+        return sbx_backend.execute(cmd_str, sandbox_dir, timeout=120.0) if use_isolated else adapter.execute(cmd_str, cwd=working_dir)
+
+    raw_words = split_cmd_portable(test_cmd)
+    test_files = [w for w in raw_words if w.startswith("tests/") or w.endswith(".py") or w.endswith(".ts") or w.endswith(".groovy")]
+    sharded = shard_count > 1 and len(test_files) > 1
+    host_shard_tmp: Optional[str] = None
+    try:
+        if sharded:
+            duration_sec, host_shard_tmp, fail_res = _execute_green_sharded(
+                test_cmd, raw_words, test_files, shard_count, working_dir, adapter.name,
+                use_isolated, sandbox_dir, sandbox_info, breaker, breaker_target, _exec_cmd,
+            )
+            return duration_sec, True, sandbox_info, fail_res
+        start_time = datetime.now(timezone.utc)
+        exit_code, output = _exec_cmd(test_cmd)
+        duration_sec = (datetime.now(timezone.utc) - start_time).total_seconds()
+        if exit_code != 0:
+            excerpt, comp = compress_solo_log_history(output, keep_last=2, max_excerpt_lines=20)
+            triage = _build_green_failure_triage(adapter.name, test_cmd, excerpt)
+            breaker.record_failure(breaker_target, error_message=f"Green command exited with {exit_code}")
+            return duration_sec, False, sandbox_info, {
+                "status": "GREEN_FAILED", "passed": False, "test_cmd": test_cmd, "exit_code": exit_code,
+                "circuit_breaker": breaker.evaluate_retry_guard(breaker_target), "sandbox": sandbox_info,
+                "error": "Tests are still failing. Blue implementer must fix logic until exit code is 0.",
+                "duration_sec": duration_sec, "error_fingerprint": triage["error_fingerprint"],
+                "triage_diagnostics": triage, "failure_excerpt": excerpt, "log_compression": comp,
             }
+        return duration_sec, False, sandbox_info, None
+    finally:
+        if host_shard_tmp and os.path.exists(host_shard_tmp):
+            shutil.rmtree(host_shard_tmp, ignore_errors=True)
+        if use_isolated:
+            sbx_backend.cleanup(sandbox_dir)
 
-    # P0.2 Circuit Breaker Guardrail: Halt after 2 consecutive strikes on the same target
+
+def certify_green_phase(
+    test_cmd: str,
+    receipt_path: Optional[str] = None,
+    cwd: Optional[str] = None,
+    runner: Optional[str] = None,
+    event_stream_path: Optional[str] = None,
+    shard_count: int = 1,
+    circuit_breaker: Optional[LocatorRetryCircuitBreaker] = None,
+    target_id: Optional[str] = None,
+    sandbox_mode: str = "worktree",
+    sandbox: Optional[SandboxBackend] = None,
+    milestone_id: Optional[str] = None,
+    allow_commit_progression: Optional[bool] = None,
+    plan_slug: Optional[str] = None,
+    junit_xml_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Verify tests PASS against a valid HMAC-signed prior Red Receipt inside a sandbox."""
+    if not test_cmd or not test_cmd.strip():
+        return {"status": "ERROR", "passed": False, "error": "Missing test command. Provide a non-empty test command via --test-cmd."}
+    working_dir = cwd or _REPO_ROOT
+    target_receipt, red_data, load_err = _load_green_red_receipt(working_dir, test_cmd, receipt_path, milestone_id, plan_slug)
+    if load_err is not None or red_data is None:
+        return load_err or {"status": "MISSING_RED_RECEIPT", "passed": False}
+    if red_data.get("format_version") == 3:
+        return _certify_witnessed_green(working_dir, test_cmd, red_data, target_receipt, milestone_id, sandbox_mode, sandbox, shard_count)
+    ttl_err = _validate_red_hmac_and_ttl(red_data, test_cmd)
+    if ttl_err is not None:
+        return ttl_err
+    current_head, norm_green, commit_progressed, bind_err = _validate_red_commit_and_cmd(
+        red_data, test_cmd, working_dir, milestone_id, allow_commit_progression,
+    )
+    if bind_err is not None:
+        return bind_err
+    tamper_err = _check_red_test_tree_integrity(red_data, test_cmd, working_dir, event_stream_path)
+    if tamper_err is not None:
+        return tamper_err
     breaker = circuit_breaker or LocatorRetryCircuitBreaker(
-        max_failures=2,
-        state_file=os.path.join(os.path.dirname(os.path.abspath(target_receipt)), ".solo_breaker_state.json"),
+        max_failures=2, state_file=os.path.join(os.path.dirname(os.path.abspath(target_receipt)), ".solo_breaker_state.json"),
     )
     breaker_target = target_id or norm_green
     if breaker.is_tripped(breaker_target):
         cb_state = breaker.evaluate_retry_guard(breaker_target)
         return {
-            "status": "CIRCUIT_BREAKER_OPEN",
-            "passed": False,
-            "test_cmd": test_cmd,
-            "circuit_breaker": cb_state,
-            "error": (
-                f"Circuit Breaker OPEN for '{breaker_target}' after {cb_state['failure_count']} "
-                f"consecutive failures. Blind retries halted; escalate or reset breaker."
-            ),
+            "status": "CIRCUIT_BREAKER_OPEN", "passed": False, "test_cmd": test_cmd, "circuit_breaker": cb_state,
+            "error": f"Circuit Breaker OPEN for '{breaker_target}' after {cb_state['failure_count']} consecutive failures. Blind retries halted; escalate or reset breaker.",
         }
-
     adapter = resolve_test_adapter(test_cmd, runner_override=runner)
-
-    # P0.3 Pluggable Ephemeral Sandbox execution (WorktreeSandbox default; opt-in Docker; opt-out Host)
     try:
         sbx_backend = sandbox if sandbox is not None else create_sandbox_backend(sandbox_mode)
     except ValueError as exc:
-        return {
-            "status": "ERROR",
-            "passed": False,
-            "test_cmd": test_cmd,
-            "error": str(exc),
-        }
-
-    use_isolated_sandbox = sbx_backend.name != "host"
-    sandbox_dir = sbx_backend.prepare(working_dir, list(recorded_files.keys())) if use_isolated_sandbox else working_dir
-    sandbox_info = {
-        "backend": sbx_backend.name,
-        "isolated": use_isolated_sandbox,
-        "isolated_root": sandbox_dir,
-    }
-
-    def _exec_cmd(cmd_str: str) -> Tuple[int, str]:
-        if use_isolated_sandbox:
-            return sbx_backend.execute(cmd_str, sandbox_dir, timeout=120.0)
-        return adapter.execute(cmd_str, cwd=working_dir)
-
-    host_shard_tmp: Optional[str] = None
-    try:
-        # Actor Swarm Matrix Sharding execution if shard_count > 1
-        raw_words = split_cmd_portable(test_cmd)
-        test_files = [w for w in raw_words if w.startswith("tests/") or w.endswith(".py") or w.endswith(".ts") or w.endswith(".groovy")]
-        if shard_count > 1 and len(test_files) > 1:
-            shards = shard_test_execution(test_files, num_shards=shard_count, target_dir=working_dir)
-            test_file_set = set(test_files)
-            prefix_words = [w for w in raw_words if w not in test_file_set]
-            if not prefix_words:
-                prefix_words = [sys.executable, "-m", "pytest"]
-            if use_isolated_sandbox:
-                shard_tmp_root = _resolve_shard_tmp_root(sandbox_dir)
-            else:
-                host_shard_tmp = tempfile.mkdtemp(prefix="synapse_shard_")
-                shard_tmp_root = host_shard_tmp
-            start_time = datetime.now(timezone.utc)
-            shard_results = []
-            with ThreadPoolExecutor(max_workers=min(len(shards), shard_count)) as executor:
-                def _run_shard(shard: Dict[str, Any]) -> Tuple[int, str, List[str]]:
-                    shard_idx = int(shard["shard_index"])
-                    os.makedirs(os.path.join(shard_tmp_root, f"shard_{shard_idx}"), exist_ok=True)
-                    cmd_parts = _build_shard_command_args(
-                        prefix_words,
-                        shard["tests"],
-                        adapter_name=adapter.name,
-                        shard_index=shard_idx,
-                        shard_tmp_root=shard_tmp_root,
-                    )
-                    s_cmd = _format_shard_command(cmd_parts)
-                    s_code, s_out = _exec_cmd(s_cmd)
-                    return s_code, s_out, shard["tests"]
-
-                futures = [executor.submit(_run_shard, s) for s in shards if s["tests"]]
-                for fut in futures:
-                    s_code, s_out, s_tests = fut.result()
-                    shard_results.append({"exit_code": s_code, "tests": s_tests, "output": s_out})
-
-            duration_sec = (datetime.now(timezone.utc) - start_time).total_seconds()
-            failed_shards = [sr for sr in shard_results if sr["exit_code"] != 0]
-            if failed_shards:
-                shard_excerpt, shard_comp = compress_solo_log_history(
-                    str(failed_shards[0]["output"]), keep_last=2, max_excerpt_lines=20
-                )
-                triage = _build_green_failure_triage(adapter.name, test_cmd, shard_excerpt)
-                breaker.record_failure(breaker_target, error_message=f"{len(failed_shards)}/{len(shards)} shards failed")
-                return {
-                    "status": "GREEN_FAILED",
-                    "passed": False,
-                    "test_cmd": test_cmd,
-                    "sharded": True,
-                    "shards_count": len(shards),
-                    "exit_code": 1,
-                    "circuit_breaker": breaker.evaluate_retry_guard(breaker_target),
-                    "sandbox": sandbox_info,
-                    "error": f"{len(failed_shards)}/{len(shards)} shards failed in parallel execution.",
-                    "duration_sec": duration_sec,
-                    "error_fingerprint": triage["error_fingerprint"],
-                    "triage_diagnostics": triage,
-                    "failure_excerpt": shard_excerpt,
-                    "log_compression": shard_comp,
-                }
-            exit_code = 0
-        else:
-            # Standard sequential execution inside sandbox
-            start_time = datetime.now(timezone.utc)
-            exit_code, output = _exec_cmd(test_cmd)
-            duration_sec = (datetime.now(timezone.utc) - start_time).total_seconds()
-
-            if exit_code != 0:
-                green_excerpt, green_comp = compress_solo_log_history(
-                    output, keep_last=2, max_excerpt_lines=20
-                )
-                triage = _build_green_failure_triage(adapter.name, test_cmd, green_excerpt)
-                breaker.record_failure(breaker_target, error_message=f"Green command exited with {exit_code}")
-                return {
-                    "status": "GREEN_FAILED",
-                    "passed": False,
-                    "test_cmd": test_cmd,
-                    "exit_code": exit_code,
-                    "circuit_breaker": breaker.evaluate_retry_guard(breaker_target),
-                    "sandbox": sandbox_info,
-                    "error": "Tests are still failing. Blue implementer must fix logic until exit code is 0.",
-                    "duration_sec": duration_sec,
-                    "error_fingerprint": triage["error_fingerprint"],
-                    "triage_diagnostics": triage,
-                    "failure_excerpt": green_excerpt,
-                    "log_compression": green_comp,
-                }
-    finally:
-        if host_shard_tmp and os.path.exists(host_shard_tmp):
-            shutil.rmtree(host_shard_tmp, ignore_errors=True)
-        if use_isolated_sandbox:
-            sbx_backend.cleanup(sandbox_dir)
-
-    # Reset circuit breaker consecutive failure counter on pass
+        return {"status": "ERROR", "passed": False, "test_cmd": test_cmd, "error": str(exc)}
+    duration_sec, sharded, sandbox_info, fail_res = _run_green_in_sandbox(
+        test_cmd, working_dir, red_data.get("test_files") or {}, adapter, sbx_backend, shard_count, breaker, breaker_target,
+    )
+    if fail_res is not None:
+        return fail_res
     breaker.record_success(breaker_target)
-
-    # M5C: Ingest structured JUnit artifact produced by this Green run without launching a second runner
     _, qa_obs_info = ingest_solo_observation(
-        working_dir,
-        milestone=milestone_id or "",
-        phase="green",
-        receipt_digest=str(red_data.get("receipt_hmac") or ""),
-        test_cmd=test_cmd,
-        junit_xml_path=junit_xml_path,
-        engine="playwright" if adapter.name == "playwright" else "pytest",
-        exit_code=0,
-        revision=current_head,
+        working_dir, milestone=milestone_id or "", phase="green",
+        receipt_digest=str(red_data.get("receipt_hmac") or ""), test_cmd=test_cmd,
+        junit_xml_path=junit_xml_path, engine="playwright" if adapter.name == "playwright" else "pytest",
+        exit_code=0, revision=current_head,
     )
-
-    # Subagent Skill: event-stream-qa-orchestrator (cryptographic hash-chaining)
     record_solo_swarm_event(
-        event_type="GREEN_CERTIFIED",
-        actor="blue-team",
-        payload={
-            "test_cmd": test_cmd,
-            "exit_code": 0,
-            "duration_sec": duration_sec,
-            "sandbox_backend": sbx_backend.name,
-        },
-        stream_path=event_stream_path,
-        repo_root=working_dir,
+        event_type="GREEN_CERTIFIED", actor="blue-team",
+        payload={"test_cmd": test_cmd, "exit_code": 0, "duration_sec": duration_sec, "sandbox_backend": sbx_backend.name},
+        stream_path=event_stream_path, repo_root=working_dir,
     )
-
-    # Subagent Skill: qa-memory-os (QAInstinctVault observation)
     record_instinct_observation(
-        tool_name=adapter.name,
-        error_signature=red_data.get("failure_sha256", "clean")[:16],
-        resolution=f"Certified passing logic for: {test_cmd}",
-        repo_root=working_dir,
+        tool_name=adapter.name, error_signature=red_data.get("failure_sha256", "clean")[:16],
+        resolution=f"Certified passing logic for: {test_cmd}", repo_root=working_dir,
     )
-
     return {
-        "status": "CERTIFIED_GREEN",
-        "passed": True,
-        "test_cmd": test_cmd,
-        "exit_code": 0,
-        "duration_sec": duration_sec,
-        "sharded": shard_count > 1 and len(test_files) > 1,
-        "red_certified_at": red_data.get("certified_at"),
-        "commit_progressed": commit_progressed,
-        "circuit_breaker": breaker.evaluate_retry_guard(breaker_target),
-        "sandbox": sandbox_info,
-        "qa_observation": qa_obs_info,
+        "status": "CERTIFIED_GREEN", "passed": True, "test_cmd": test_cmd, "exit_code": 0,
+        "duration_sec": duration_sec, "sharded": sharded, "red_certified_at": red_data.get("certified_at"),
+        "commit_progressed": commit_progressed, "circuit_breaker": breaker.evaluate_retry_guard(breaker_target),
+        "sandbox": sandbox_info, "qa_observation": qa_obs_info,
         "message": f"✅ Green Phase Certified ({sbx_backend.name} sandbox): All tests pass with zero exceptions.",
     }

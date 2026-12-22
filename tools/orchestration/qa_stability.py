@@ -14,6 +14,68 @@ MIN_FLAKY_FAILURES = 2
 MIN_FLAKY_FLIPS = 2
 WILSON_Z_95 = 1.959963984540054
 _COMPARABLE_OUTCOMES = frozenset({"passed", "failed"})
+_UNBOUND_REVISIONS = frozenset({"", "unknown", "unbound"})
+
+
+@dataclass(frozen=True)
+class ComparableTrials:
+    """Cohort-scoped comparability receipt preventing mixed env/revision stability claims."""
+
+    revision: str
+    cohort_id: str
+    accepted: bool
+    reason: str = ""
+    observations: tuple[dict[str, Any], ...] = ()
+
+
+def _is_comparable_revision(revision: str) -> bool:
+    clean = revision.strip().lower()
+    if clean in _UNBOUND_REVISIONS:
+        return False
+    return not (clean.endswith("-dirty") or clean.endswith("+dirty"))
+
+
+def select_comparable_cohort(
+    observations: Sequence[dict[str, Any]],
+    *,
+    case_id: str,
+    project: str | None = None,
+    env: str | None = None,
+    revision: str | None = None,
+    trust: str | None = None,
+) -> ComparableTrials:
+    """Select comparable first-attempt observations sharing one project/env/revision/trust cohort."""
+    filtered: list[dict[str, Any]] = []
+    cohorts: set[tuple[str, str, str, str]] = set()
+    for row in observations:
+        if row.get("exclude_from_product_stats"):
+            continue
+        if str(row.get("case_id") or "") != case_id:
+            continue
+        r_proj = str(row.get("project") or "")
+        r_env = str(row.get("env") or "")
+        r_rev = str(row.get("revision") or "")
+        r_trust = str(row.get("trust") or "local")
+        if project is not None and r_proj and r_proj != project:
+            continue
+        if env is not None and r_env != env:
+            continue
+        if revision is not None and r_rev != revision:
+            continue
+        if trust is not None and r_trust != trust:
+            continue
+        cohorts.add((r_proj, r_env, r_rev, r_trust))
+        filtered.append(row)
+
+    if not filtered:
+        return ComparableTrials(revision=revision or "", cohort_id="", accepted=False, reason="no_comparable_observations")
+    if len(cohorts) > 1:
+        return ComparableTrials(revision=revision or "", cohort_id="", accepted=False, reason="mixed_cohorts")
+    c_proj, c_env, c_rev, c_trust = next(iter(cohorts))
+    if not c_env or not _is_comparable_revision(c_rev):
+        return ComparableTrials(revision=c_rev, cohort_id=f"{c_proj}|{case_id}|{c_env}|{c_rev}|{c_trust}", accepted=False, reason="unbound_or_dirty_revision")
+    cohort_id = f"{c_proj}|{case_id}|{c_env}|{c_rev}|{c_trust}"
+    return ComparableTrials(revision=c_rev, cohort_id=cohort_id, accepted=True, reason="comparable_cohort", observations=tuple(filtered))
 
 
 @dataclass(frozen=True)
@@ -159,20 +221,35 @@ def evaluate_case_stability(
 
 def summarize_stability(
     observations: Sequence[dict[str, Any]],
+    *,
+    project: str | None = None,
+    env: str | None = None,
+    revision: str | None = None,
+    trust: str | None = None,
 ) -> dict[tuple[str, str, str, str], StabilityMetrics]:
     """Group stability strictly by (case_id, env, revision, trust) cohort."""
     buckets: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
     for row in observations:
         if row.get("exclude_from_product_stats"):
             continue
-        key = (
-            str(row.get("case_id") or ""),
-            str(row.get("env") or ""),
-            str(row.get("revision") or ""),
-            str(row.get("trust") or "local"),
-        )
+        r_proj = str(row.get("project") or "")
+        r_env = str(row.get("env") or "")
+        r_rev = str(row.get("revision") or "")
+        r_trust = str(row.get("trust") or "local")
+        if project is not None and r_proj and r_proj != project:
+            continue
+        if env is not None and r_env != env:
+            continue
+        if revision is not None and r_rev != revision:
+            continue
+        if trust is not None and r_trust != trust:
+            continue
+        key = (str(row.get("case_id") or ""), r_env, r_rev, r_trust)
         buckets.setdefault(key, []).append(row)
-    return {
-        key: evaluate_case_stability(key[0], rows, env=key[1], revision=key[2])
-        for key, rows in sorted(buckets.items())
-    }
+    result: dict[tuple[str, str, str, str], StabilityMetrics] = {}
+    for key, rows in sorted(buckets.items()):
+        metrics = evaluate_case_stability(key[0], rows, env=key[1], revision=key[2])
+        if not key[1] or not _is_comparable_revision(key[2]):
+            metrics = StabilityMetrics(**{**metrics.to_dict(), "state": "insufficient"})
+        result[key] = metrics
+    return result

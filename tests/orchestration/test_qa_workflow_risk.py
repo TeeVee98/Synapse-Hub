@@ -313,3 +313,36 @@ def test_boundary_identical_diff_keeps_mandatory_scope_and_risk_floor(tmp_path: 
     art_file.write_text(json.dumps(bad_ts), encoding="utf-8")
     src_t, _, _, fb_t, rsn_t = spr._resolve_planning_model(with_hist, 1767225600_000_000_000, 14 * 86400)
     assert src_t == "stale_model_fallback" and fb_t is True and "stale_model_invalid_timestamp" in rsn_t
+
+
+def test_tc29_m23m_calculate_risk_routing_simplified_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """TC-29 (M23M): calculate_risk_routing stays <= 100 lines with unchanged tier boundaries and read-only behavior."""
+    import inspect
+
+    spr, _ = _require_m11a()
+    lines, _ = inspect.getsourcelines(spr.calculate_risk_routing)
+    assert len(lines) <= 100, f"calculate_risk_routing is {len(lines)} lines (> 100)"
+
+    fresh = tmp_path / "fresh_tc29"
+    fresh.mkdir()
+    tier_small, m_small = spr.calculate_risk_routing("Typo fix in README", ["README.md"], repo_root=str(fresh))
+    assert tier_small == spr.PlanningTier.TIER_0_FAST
+    assert m_small.hard_critical is False
+    assert m_small.qa_planning_risk is not None and m_small.qa_planning_risk["source"] == "fresh_project"
+    assert not (fresh / ".synapse").exists()
+
+    tier_crit, m_crit = spr.calculate_risk_routing("Change payment flow", ["tools/payments/checkout.py"], repo_root=str(fresh))
+    assert tier_crit == spr.PlanningTier.TIER_2_DEEP
+    assert m_crit.hard_critical is True and m_crit.risk_score >= 0.70
+    assert not (fresh / ".synapse").exists()
+
+    def _boom(*args, **kwargs):
+        raise OSError("history unavailable")
+
+    monkeypatch.setattr(qa_history, "list_runs", _boom)
+    tier_fb, m_fb = spr.calculate_risk_routing("Change payment flow", ["tools/payments/checkout.py"], repo_root=str(fresh))
+    assert tier_fb == spr.PlanningTier.TIER_2_DEEP
+    assert m_fb.qa_planning_risk is not None
+    assert m_fb.qa_planning_risk["source"] == "history_inaccessible"
+    assert m_fb.qa_planning_risk["fallback_used"] is True
+    assert not (fresh / ".synapse").exists()

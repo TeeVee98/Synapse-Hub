@@ -43,6 +43,19 @@ class ModelCard:
 
 
 @dataclass(frozen=True)
+class BudgetRecall:
+    """Frozen achievable-order recall receipt bounded strictly by observed completion time."""
+
+    revision: str
+    order_digest: str
+    accepted: bool
+    recall: float | None = None
+    total_time_ms: int = 0
+    budget_ms: float = 0.0
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class ModelArtifact:
     """Data-only JSON-serializable logistic regression model artifact."""
 
@@ -103,7 +116,7 @@ def recall_at_time_budget(
     scored: Sequence[tuple[float, int, int | None, str]],
     budget_fraction: float = DEFAULT_BUDGET_FRACTION,
 ) -> float | None:
-    """Measure confirmed-defect recall within the first budget_fraction of execution time."""
+    """Measure confirmed-defect recall completed strictly within budget_fraction of total time."""
     if not _is_finite_num(budget_fraction) or not (0.0 < float(budget_fraction) <= 1.0):
         raise ValueError("budget_fraction must be in (0, 1]")
     positives = sum(1 for _, label, _, _ in scored if int(label) == 1)
@@ -116,12 +129,12 @@ def recall_at_time_budget(
         for score, label, d, cid in scored
     ]
     total_time = sum(item[2] for item in normalized)
-    budget = max(1.0, total_time * float(budget_fraction))
+    budget = total_time * float(budget_fraction)
     ordered = sorted(normalized, key=lambda x: (-x[0], x[3]))
     spent = 0
     found = 0
-    for idx, (_, label, dur, _) in enumerate(ordered):
-        if idx > 0 and spent + dur > budget:
+    for _, label, dur, _ in ordered:
+        if spent + dur > budget:
             break
         spent += dur
         if label == 1:
@@ -129,6 +142,56 @@ def recall_at_time_budget(
         if spent >= budget:
             break
     return round(found / positives, 6)
+
+
+def file_dispatch_recall_at_budget(
+    samples: Sequence[qa_dataset.DatasetSample],
+    scores: Sequence[float],
+    *,
+    budget_fraction: float = DEFAULT_BUDGET_FRACTION,
+    revision: str = "",
+) -> BudgetRecall:
+    """Evaluate achievable file-dispatch recall using observed completion times and frozen order."""
+    if not _is_finite_num(budget_fraction) or not (0.0 < float(budget_fraction) <= 1.0):
+        raise ValueError("budget_fraction must be in (0, 1]")
+    if len(samples) != len(scores):
+        raise ValueError("samples and scores must have equal length")
+    if not samples:
+        return BudgetRecall(revision=revision, order_digest="", accepted=False, reason="empty_denominator")
+    if any(s.duration_ms is None or not _is_finite_num(s.duration_ms) or int(s.duration_ms) <= 0 for s in samples):
+        return BudgetRecall(revision=revision, order_digest="", accepted=False, reason="missing_timing")
+    by_file: dict[str, list[tuple[float, qa_dataset.DatasetSample]]] = {}
+    for sample, score in zip(samples, scores):
+        by_file.setdefault(sample.file_path, []).append((float(score), sample))
+    file_order = sorted(
+        by_file.keys(),
+        key=lambda fp: (-max(sc for sc, _ in by_file[fp]), fp),
+    )
+    # Freeze dispatch order digest strictly from predictions before inspecting labels
+    order_digest = hashlib.sha256(
+        json.dumps(file_order, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()[:24]
+    positives = sum(1 for s in samples if int(s.label or 0) == 1)
+    if positives == 0:
+        return BudgetRecall(revision=revision, order_digest=order_digest, accepted=False, reason="empty_denominator")
+    total_time = sum(int(s.duration_ms or 0) for s in samples)
+    budget_ms = total_time * float(budget_fraction)
+    elapsed = 0
+    found = 0
+    for fp in file_order:
+        for _, sample in sorted(by_file[fp], key=lambda item: (item[1].case_id, item[1].run_id)):
+            elapsed += int(sample.duration_ms or 0)
+            if elapsed <= budget_ms and int(sample.label or 0) == 1:
+                found += 1
+    return BudgetRecall(
+        revision=revision,
+        order_digest=order_digest,
+        accepted=True,
+        recall=round(found / positives, 6),
+        total_time_ms=total_time,
+        budget_ms=round(budget_ms, 4),
+        reason="verified_file_dispatch_recall",
+    )
 
 
 def _compute_feature_stats(
@@ -273,7 +336,10 @@ def _evaluate_forward_windows(
     rules_briers: list[float] = []
     degraded = 0
     empty_denoms = 0
+    unverifiable = 0
     for sp in splits:
+        if not sp.verifiable:
+            unverifiable += 1
         fit = fit_logistic_regression(sp.train, l2_penalty=l2_penalty)
         cal_a, cal_b = fit_rules_calibrator(sp.train)
         m_probs = [_score_with_fit(fit, s.features)[0] for s in sp.val]
@@ -290,7 +356,7 @@ def _evaluate_forward_windows(
             lift = None
         else:
             lift = round(m_rec - r_rec, 6)
-            if sp.val_positives >= min_window_positives:
+            if sp.val_positives >= min_window_positives and sp.verifiable:
                 lifts.append(lift)
                 model_briers.append(m_brier)
                 rules_briers.append(r_brier)
@@ -301,6 +367,7 @@ def _evaluate_forward_windows(
             "train_samples": len(sp.train),
             "val_samples": len(sp.val),
             "val_positives": sp.val_positives,
+            "verifiable": sp.verifiable,
             "model_recall_20": m_rec,
             "rules_recall_20": r_rec,
             "lift": lift,
@@ -311,6 +378,7 @@ def _evaluate_forward_windows(
         "windows": window_reports,
         "valid_windows": len(lifts),
         "empty_denominators": empty_denoms,
+        "unverifiable_windows": unverifiable,
         "mean_lift": round(sum(lifts) / len(lifts), 6) if lifts else 0.0,
         "mean_model_brier": round(sum(model_briers) / len(model_briers), 6) if model_briers else 1.0,
         "mean_rules_brier": round(sum(rules_briers) / len(rules_briers), 6) if rules_briers else 1.0,
@@ -334,6 +402,8 @@ def _check_promotion_eligibility(
         reasons.append(f"insufficient_positives:{snapshot.window.positives}<{min_positives}")
     if ev["empty_denominators"] > 0:
         reasons.append(f"empty_positive_denominator:{ev['empty_denominators']}")
+    if ev.get("unverifiable_windows", 0) > 0:
+        reasons.append(f"unverifiable_windows:{ev['unverifiable_windows']}")
     if ev["valid_windows"] < required_windows:
         reasons.append(f"insufficient_windows:{ev['valid_windows']}<{required_windows}")
     if ev["mean_lift"] < min_lift_pp:

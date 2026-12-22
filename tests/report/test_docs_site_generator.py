@@ -69,6 +69,7 @@ def test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links(tmp_path:
         "--env", "--limit", "--rebuild", "--mode", "--min-samples",
         "--min-positives", "--promote", "--rollback",
         "--cluster", "--reviewer", "--supersedes",
+        "--heal", "--heal-authority",
     }
     assert len(cli_data["namespaces"]) == 4
 
@@ -78,6 +79,8 @@ def test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links(tmp_path:
     assert "qa history" in vi_qa_guide and "qa learn" in vi_qa_guide and "ADR-0084-case-evidence-and-release-decisions" in vi_qa_guide
     assert "triage_ledger.jsonl" in en_qa_guide and "--supersedes" in en_qa_guide and "/debug" in en_qa_guide and "/review" in en_qa_guide
     assert "triage_ledger.jsonl" in vi_qa_guide and "--supersedes" in vi_qa_guide and "/debug" in vi_qa_guide and "/review" in vi_qa_guide
+    assert "Autonomous Test Healing (v7.4.0)" in en_qa_guide and "--heal-authority" in en_qa_guide and "local_patch_only" in en_qa_guide
+    assert "v7.4.0" in vi_qa_guide and "--heal-authority" in vi_qa_guide and "local_patch_only" in vi_qa_guide
 
     # Localized Vietnamese portal catalogs and sidebar parity
     assert (gen / "vi" / "skills" / "index.md").is_file()

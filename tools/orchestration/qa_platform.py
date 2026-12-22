@@ -22,7 +22,7 @@ from typing import Any
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from tools.orchestration.qa_case import canonical_project_id, project_secret
+from tools.orchestration.qa_case import canonical_project_id, project_secret, sanitize_report_projection
 from tools.orchestration.qa_execution import confined, digest, engine, run_file
 from tools.orchestration import qa_dataset, qa_history, qa_rank, qa_routes, qa_stability
 from tools.orchestration.qa_diagnosis import (
@@ -42,6 +42,8 @@ _RUN = re.compile(r"[0-9]{19}-[a-f0-9]{20}")
 _ENV_RE = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
 _LABELS = ("defect", "flaky", "environment")
 _TRIAGE_LABELS = ("defect", "flaky", "environment", "product", "automation", "data", "unknown")
+_HEAL_POLICIES = ("off", "local", "draft-pr")
+_HEAL_AUTHORITIES = ("none", "local-only", "draft-pr")
 _LABEL_WEIGHT = {"defect": 100, "flaky": 20, "environment": 10}
 _STATE_WEIGHT = {"failed": 40, "blocked": 15}
 _IGNORE = {".git", ".synapse", ".venv", "node_modules", "__pycache__", "venv"}
@@ -200,7 +202,7 @@ def review(root: Path, run_id: str | None = None) -> Record:
             feedback_map[row["path"]] = value
         case_feedback_map.update(_read_case_feedback_map(root, key, row))
         row["next_action"] = _next_action(row, feedback_map.get(row["path"], ""))
-    out = {**data, "feedback": feedback_map, "run_id": key}
+    out = sanitize_report_projection({**data, "feedback": feedback_map, "run_id": key}, secret=project_secret(root, create=False))
     if data.get("schema") == 2 or case_feedback_map:
         out["case_feedback"] = case_feedback_map
     if data.get("schema") == 2:
@@ -210,8 +212,10 @@ def review(root: Path, run_id: str | None = None) -> Record:
         out["triage"] = triage_rows
         out["diagnosis_quality"] = _evaluate_triage_quality(diagnoses, triage_rows)
         _apply_triage_overrides_to_maps(out, triage_rows, feedback_map, case_feedback_map)
-        for row in out["results"]:
-            row["next_action"] = _next_action(row, feedback_map.get(row["path"], ""))
+        out_results = out.get("results")
+        if isinstance(out_results, list):
+            for row in out_results:
+                row["next_action"] = _next_action(row, feedback_map.get(row["path"], ""))
     return out
 
 
@@ -267,8 +271,14 @@ def record_triage(
 
     active = _active_triage_heads(existing, trusted_only=False)
     if supersedes is not None:
-        if not any(str(e.get("triage_id") or "") == supersedes for e in existing):
+        target_prev = next((e for e in existing if str(e.get("triage_id") or "") == supersedes), None)
+        if target_prev is None:
             raise ValueError(f"Invalid supersedes triage ID: {supersedes}")
+        if not trusted and bool(target_prev.get("trusted", False)):
+            raise ValueError("Untrusted override cannot supersede a trusted decision")
+        already_superseded = {str(e["supersedes"]) for e in existing if e.get("supersedes") and bool(e.get("trusted", False))}
+        if trusted and supersedes in already_superseded:
+            raise ValueError(f"Cannot supersede an already-superseded decision: {supersedes}")
     elif active and bool(trusted):
         latest_trusted = _active_triage_heads(existing, trusted_only=True)
         if latest_trusted and latest_trusted[-1].get("label") != label:
@@ -282,6 +292,7 @@ def record_triage(
     triage_id = "tr-" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
     entry: Record = {
         "triage_id": triage_id,
+        "project": str(data.get("project") or canonical_project_id(resolved)),
         "run_id": run_id,
         "target_type": t_type,
         "target_id": t_id,
@@ -406,14 +417,19 @@ def _collect_case_prior_and_stability(
             bucket = prior_cases.setdefault(fpath, {})
             _merge_row_attempts(bucket, row.get("attempts") or [], case_fb, key)
     obs = qa_history.query_stability_observations(root, env=env)
+    proj_id = canonical_project_id(root)
     by_case: dict[str, list[dict[str, Any]]] = {}
     for item in obs:
         if item.get("file_path") in selected:
             by_case.setdefault(str(item["case_id"]), []).append(item)
-    stab_map = {
-        cid: qa_stability.evaluate_case_stability(cid, rows, env=env or "")
-        for cid, rows in by_case.items()
-    }
+    stab_map: dict[str, Any] = {}
+    for cid, rows in by_case.items():
+        cohort = qa_stability.select_comparable_cohort(rows, case_id=cid, project=proj_id, env=env)
+        if cohort.accepted:
+            stab_map[cid] = qa_stability.evaluate_case_stability(cid, cohort.observations, env=env or "", revision=cohort.revision)
+        else:
+            raw_metrics = qa_stability.evaluate_case_stability(cid, rows, env=env or "")
+            stab_map[cid] = qa_stability.StabilityMetrics(**{**raw_metrics.to_dict(), "state": "insufficient"})
     return prior_cases, stab_map
 
 
@@ -786,6 +802,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--changed", action="append", default=[], help="Prioritize impacted tests (repeatable)")
     run.add_argument("--env", default=None, help="Execution environment label")
     run.add_argument("--timeout", type=int, default=120, help="Seconds per test file")
+    run.add_argument("--heal", choices=_HEAL_POLICIES, default="off", help="Opt-in isolated locator healing mode")
+    run.add_argument("--heal-authority", choices=_HEAL_AUTHORITIES, default="none", help="Explicit healing proposal authority")
     run.add_argument("--json", action="store_true", help="Print JSON")
 
     inspect = commands.add_parser("review", help="Read a saved report")
@@ -835,7 +853,13 @@ def _register_default_routes() -> None:
 
     def _route_run(args: Any, root: Path) -> tuple[Record, int]:
         env = getattr(args, "env", None)
+        heal = getattr(args, "heal", "off")
+        authority = getattr(args, "heal_authority", "none")
         data = execute(root, plan(root, args.paths, args.changed, env=env), args.timeout, env=env)
+        if heal != "off":
+            from tools.orchestration import qa_proposal
+
+            data = {**data, "healing": qa_proposal.evaluate_run_healing(root, data, policy=heal, authority_mode=authority)}
         return data, qa_routes.exit_for_status(data)
 
     def _route_review(args: Any, root: Path) -> tuple[Record, int]:

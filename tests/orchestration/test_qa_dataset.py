@@ -360,3 +360,115 @@ def test_resilience_corrupt_sqlite_falls_back_to_reports_and_frozen_dtos(tmp_pat
     split = ds.ForwardWindowSplit(window_index=0, train=(), val=(), train_builds=(), val_builds=(), val_positives=0)
     with pytest.raises(FrozenInstanceError):
         split.val_positives = 1  # type: ignore[misc]
+
+
+def test_tc18_m23b_rebuild_labels_from_corrected_evidence(tmp_path: Path) -> None:
+    """TC-18 (M23B): Product->environment ledger correction overrides stale sidecar across two rebuilds; cluster expands once."""
+    from tools.orchestration import qa_diagnosis, qa_dataset as ds
+
+    proj = canonical_project_id(tmp_path)
+    rid, report = _write_report(
+        tmp_path, project=proj, started_ns=1767225600_000_000_000, started_utc="2026-01-01T00:00:00Z",
+        revision="rev-tc18", env="linux", trust="local",
+        attempts=[
+            _attempt("case_m1", "failed", 80, ordinal=1),
+            _attempt("case_m2", "failed", 90, ordinal=2),
+        ],
+    )
+    # Write stale .label sidecar marking case_m1 as defect
+    h_m1 = hashlib.sha256(b"case_m1").hexdigest()[:20]
+    (tmp_path / f".synapse/runtime/qa/{rid}-case-{h_m1}.label").write_text("defect", encoding="utf-8")
+    qa_history.rebuild_index(tmp_path)
+    snap_before = ds.build_chronological_dataset(tmp_path, cutoff_utc="2027-01-01T00:00:00Z")
+    assert snap_before.window.positives == 1
+
+    # Append product -> environment correction in triage_ledger.jsonl
+    qa_diagnosis._append_triage_entry(tmp_path, {
+        "triage_id": "tr-p1", "project": proj, "run_id": rid, "target_type": "case", "target_id": "case_m1",
+        "cluster_id": "", "label": "product", "reviewer": "lead", "supersedes": None, "trusted": True,
+        "source": "qa_feedback", "recorded_at": "2026-01-01T01:00:00Z",
+    })
+    qa_diagnosis._append_triage_entry(tmp_path, {
+        "triage_id": "tr-e1", "project": proj, "run_id": rid, "target_type": "case", "target_id": "case_m1",
+        "cluster_id": "", "label": "environment", "reviewer": "lead", "supersedes": "tr-p1", "trusted": True,
+        "source": "qa_feedback", "recorded_at": "2026-01-01T02:00:00Z",
+    })
+    # Rebuild twice; product count must drop from 1 to 0 and stay 0 while failed run survives
+    for _ in range(2):
+        rb = qa_history.rebuild_index(tmp_path)
+        assert rb["runs_indexed"] == 1
+        snap_after = ds.build_chronological_dataset(tmp_path, cutoff_utc="2027-01-01T00:00:00Z")
+        assert snap_after.window.positives == 0
+        assert snap_after.window.digest != snap_before.window.digest
+        assert any(s.case_id == "case_m1" and s.label == 0 for s in snap_after.labeled)
+        assert len(qa_history.load_attempts(tmp_path)) == 2
+
+    # Cluster-level confirmation expands once to eligible failed members
+    clusters = qa_diagnosis._build_diagnoses_for_report(report)
+    cid = clusters[0]["cluster_id"]
+    qa_diagnosis._append_triage_entry(tmp_path, {
+        "triage_id": "tr-clu", "project": proj, "run_id": rid, "target_type": "cluster", "target_id": cid,
+        "cluster_id": cid, "label": "product", "reviewer": "lead", "supersedes": None, "trusted": True,
+        "source": "qa_feedback", "recorded_at": "2026-01-01T03:00:00Z",
+    })
+    reconciled = ds.reconcile_effective_labels(tmp_path)
+    assert isinstance(reconciled, ds.ReconciledLabels) and reconciled.accepted is True
+    snap_clu = ds.build_chronological_dataset(tmp_path, cutoff_utc="2027-01-01T00:00:00Z")
+    pos_cases = [s.case_id for s in snap_clu.labeled if s.label == 1]
+    assert len(pos_cases) == len(set(pos_cases)) and len(pos_cases) == len(clusters[0]["case_ids"])
+
+
+def test_tc20_m23d_separate_builds_and_future_feedback(tmp_path: Path) -> None:
+    """TC-20 (M23D): Reruns sharing one revision never cross train/val; future adjudications masked; unknown revision unverified."""
+    from tools.orchestration import qa_dataset as ds
+
+    proj = canonical_project_id(tmp_path)
+    base_ns = 1767225600_000_000_000
+    day_ns = 86400 * 1_000_000_000
+    # Two runs share revision rev-shared (one before cutoff, one after)
+    r_a, _ = _write_report(
+        tmp_path, project=proj, started_ns=base_ns, started_utc="2026-01-01T00:00:00Z",
+        revision="rev-shared", env="linux", trust="local",
+        attempts=[_attempt("c_late", "failed", 40, ordinal=1)],
+    )
+    _set_feedback_recorded_at(tmp_path, r_a, "case", "c_late", "defect", "2026-01-05T00:00:00Z")
+    _write_report(
+        tmp_path, project=proj, started_ns=base_ns + 3 * day_ns, started_utc="2026-01-04T00:00:00Z",
+        revision="rev-shared", env="linux", trust="local",
+        attempts=[_attempt("c_shared_2", "passed", 40, ordinal=1)],
+    )
+    for idx, rev in enumerate(("rev-b", "rev-c", "rev-d"), start=1):
+        _write_report(
+            tmp_path, project=proj, started_ns=base_ns + idx * day_ns, started_utc=f"2026-01-0{idx + 1}T00:00:00Z",
+            revision=rev, env="linux", trust="local",
+            attempts=[_attempt(f"c_{idx}", "passed", 40, ordinal=1)],
+        )
+    snap = ds.build_chronological_dataset(tmp_path, cutoff_utc="2026-02-01T00:00:00Z")
+    fw = ds.build_forward_windows(snap, num_windows=2)
+    assert isinstance(fw, ds.ForwardWindows) and fw.accepted is True
+    for sp in fw.splits:
+        train_revs = {s.revision for s in sp.train}
+        val_revs = {s.revision for s in sp.val}
+        assert train_revs.isdisjoint(val_revs)
+        # c_late was adjudicated 2026-01-05 -> must NOT appear in training window ending before 2026-01-05
+        assert all(s.case_id != "c_late" for s in sp.train if sp.train_end_ns < ds.parse_utc_ns("2026-01-05T00:00:00Z"))
+
+    # Unknown revision provenance marks ForwardWindows unaccepted
+    unk_root = tmp_path / "unk"
+    for i, rev in enumerate(("unknown", "rev-1", "rev-2")):
+        _write_report(
+            unk_root, project=canonical_project_id(unk_root), started_ns=base_ns + i * day_ns,
+            started_utc=f"2026-01-0{i + 1}T00:00:00Z", revision=rev, env="linux", trust="local",
+            attempts=[_attempt(f"u_{i}", "passed", 10, ordinal=1)],
+        )
+    fw_unk = ds.build_forward_windows(ds.build_chronological_dataset(unk_root, cutoff_utc="2026-02-01T00:00:00Z"), num_windows=1)
+    assert fw_unk.accepted is False and fw_unk.reason == "missing_revision_provenance"
+
+
+def test_tc27_m23k_dataset_helper_decomposition_and_limit() -> None:
+    """TC-27 (M23K): build_chronological_dataset stays concise (<= 100 lines) with public contract intact."""
+    import ast
+    tree = ast.parse(Path("tools/orchestration/qa_dataset.py").read_text(encoding="utf-8"))
+    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "build_chronological_dataset")
+    span = (fn.end_lineno or fn.lineno) - fn.lineno + 1
+    assert span <= 100, f"build_chronological_dataset still oversized: {span} lines"

@@ -286,3 +286,100 @@ def test_resilience_read_only_fallback_without_sqlite_and_feedback_preservation(
     runs = qh.list_runs(tmp_path)
     assert len(runs) == 1 and runs[0]["run_id"] == run_id
     assert not qh.index_path(tmp_path).exists()
+
+
+def test_tc26_m23j_static_parameterized_queries_and_filters(tmp_path: Path) -> None:
+    """TC-26 (M23J): Filtered/unfiltered SQL reads match across projects, limits, and combined filters with zero #nosec."""
+    qh = _qa_history()
+    src = (Path(__file__).resolve().parents[2] / "tools/orchestration/qa_history.py").read_text(encoding="utf-8")
+    assert "nosec" not in src.lower()
+
+    # Empty project reads return [] cleanly
+    assert qh.list_runs(tmp_path, limit=5) == []
+    assert qh.load_attempts(tmp_path, env="linux", revision="r1", trust="local") == []
+
+    # Multi-run, multi-env, multi-trust, trace links filtered vs unfiltered parity
+    rep1, id1, sha1 = _sample_schema2_report(1700000000000001000, trust="local", producer="local")
+    rep2, id2, sha2 = _sample_schema2_report(1700000000000002000, trust="trusted_ci", producer="ci")
+    qh.record_run(tmp_path, rep1, id1, sha1)
+    qh.record_run(tmp_path, rep2, id2, sha2)
+    assert len(qh.list_runs(tmp_path, limit=1)) == 1
+    assert len(qh.list_runs(tmp_path, limit=10)) == 2
+    assert len(qh.list_runs(tmp_path, trust="trusted_ci")) == 1
+    assert len(qh.load_attempts(tmp_path, case_id="case_tax_001", trust="local")) == 2
+    assert qh.load_attempts(tmp_path, case_id="nonexistent") == []
+
+    with closing(qh._connect(qh.index_path(tmp_path))) as db, db:
+        qh.store_trace_links_db(db, [
+            {"project": "proj-a", "manual_case_id": "M-1", "case_id": "c1", "requirement_id": "REQ-1", "revision": "r1"},
+            {"project": "proj-b", "manual_case_id": "M-2", "case_id": "c2", "requirement_id": "REQ-2", "revision": "r1"},
+        ])
+        assert len(qh.query_trace_links_db(db)) == 2
+        assert [r["project"] for r in qh.query_trace_links_db(db, project="proj-a")] == ["proj-a"]
+        assert [r["case_id"] for r in qh.query_trace_links_db(db, manual_case_id="M-2", requirement_id="REQ-2")] == ["c2"]
+        assert qh.query_trace_links_db(db, project="proj-a", case_id="c2") == []
+
+
+def test_rebuild_index_applies_triage_ledger_and_include_excluded(tmp_path: Path) -> None:
+    """Verify rebuild_index reconciles cluster/case/file triage ledger heads and pops withdrawn labels."""
+    from tools.orchestration import qa_platform as qp
+
+    qh = _qa_history()
+    rep, run_id, _ = _sample_schema2_report(1700000000000003000)
+    store = tmp_path / ".synapse/runtime/qa"
+    store.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(rep, ensure_ascii=False, indent=2).encode("utf-8")
+    run_id = f"{rep['started_ns']}-{hashlib.sha256(raw).hexdigest()[:20]}"
+    (store / f"{run_id}.json").write_bytes(raw)
+    # Seed stale defect labels for both case and file
+    f_path = rep["results"][0]["path"]
+    (store / f"{run_id}.{hashlib.sha256(f_path.encode('utf-8')).hexdigest()[:16]}.label").write_text("defect", encoding="utf-8")
+    # Build diagnoses to get real cluster_id
+    rev = qp.review(tmp_path, run_id)
+    cid = rev["diagnoses"][0]["cluster_id"] if rev["diagnoses"] else "clu-missing"
+    proj = rep["project"]
+    ledger_rows = [
+        {"triage_id": "t-clu", "project": proj, "run_id": run_id, "target_type": "cluster", "target_id": cid, "label": "environment", "trusted": True, "supersedes": None, "recorded_at": "2026-12-22T01:00:00Z"},
+        {"triage_id": "t-file-a", "project": proj, "run_id": run_id, "target_type": "file", "target_id": f_path, "label": "product", "trusted": True, "supersedes": None, "recorded_at": "2026-12-22T01:02:00Z"},
+        {"triage_id": "t-file-b", "project": proj, "run_id": run_id, "target_type": "file", "target_id": f_path, "label": "environment", "trusted": True, "supersedes": None, "recorded_at": "2026-12-22T01:03:00Z"},
+    ]
+    (store / "triage_ledger.jsonl").write_text("\n".join(json.dumps(r) for r in ledger_rows) + "\n", encoding="utf-8")
+    qh.rebuild_index(tmp_path)
+    with closing(qh._connect(qh.index_path(tmp_path))) as db:
+        fb_rows = {
+            (r["target_type"], r["target_id"]): r["label"]
+            for r in db.execute("SELECT target_type, target_id, label FROM feedback WHERE run_id = ?", (run_id,)).fetchall()
+        }
+    assert rev["diagnoses"] and fb_rows.get(("case", "case_tax_001")) == "environment"
+    assert ("file", f_path) not in fb_rows
+
+    # Direct case + file overrides ('defect') on a separate run
+    rep_c, _, _ = _sample_schema2_report(1700000000000003500)
+    raw_c = json.dumps(rep_c, ensure_ascii=False, indent=2).encode("utf-8")
+    run_c = f"{rep_c['started_ns']}-{hashlib.sha256(raw_c).hexdigest()[:20]}"
+    (store / f"{run_c}.json").write_bytes(raw_c)
+    f_c = rep_c["results"][0]["path"]
+    ledger_rows.append({"triage_id": "t-case-ok", "project": proj, "run_id": run_c, "target_type": "case", "target_id": "case_tax_001", "label": "product", "trusted": True, "supersedes": None, "recorded_at": "2026-12-22T01:05:00Z"})
+    ledger_rows.append({"triage_id": "t-file-ok", "project": proj, "run_id": run_c, "target_type": "file", "target_id": f_c, "label": "product", "trusted": True, "supersedes": None, "recorded_at": "2026-12-22T01:06:00Z"})
+    ledger_rows.append({"triage_id": "t-foreign", "project": "foreign-proj", "run_id": run_c, "target_type": "case", "target_id": "case_tax_001", "label": "environment", "trusted": True, "supersedes": None, "recorded_at": "2026-12-22T01:07:00Z"})
+    (store / "triage_ledger.jsonl").write_text("\n".join(json.dumps(r) for r in ledger_rows) + "\n", encoding="utf-8")
+    qh.rebuild_index(tmp_path)
+    with closing(qh._connect(qh.index_path(tmp_path))) as db:
+        fb_c = {
+            (r["target_type"], r["target_id"]): r["label"]
+            for r in db.execute("SELECT target_type, target_id, label FROM feedback WHERE run_id = ?", (run_c,)).fetchall()
+        }
+    assert fb_c.get(("case", "case_tax_001")) == "defect"
+    assert fb_c.get(("file", f_c)) == "defect"
+
+    # Confirm excluded run visibility toggles properly via list_runs(include_excluded=...)
+    exc_rep, exc_id, exc_sha = _sample_schema2_report(1700000000000004000, exclude_from_product_stats=True)
+    qh.record_run(tmp_path, exc_rep, exc_id, exc_sha)
+    assert all(r["run_id"] != exc_id for r in qh.list_runs(tmp_path, include_excluded=False))
+    assert any(r["run_id"] == exc_id for r in qh.list_runs(tmp_path, include_excluded=True))
+
+    # Schema-1 non-excluded report bypasses triage ledger cleanly
+    s1_raw = json.dumps({"schema": 1, "project": proj, "started_ns": 1700000000000005000, "started_utc": "2026-12-22T02:00:00Z", "env": "linux", "revision": "r1", "status": "passed", "counts": {"passed": 1, "failed": 0, "skipped": 0}, "results": [{"path": "tests/s1.py", "engine": "pytest", "sha256": "1" * 64, "status": "passed", "exit_code": 0, "cases": [{"name": "test_s1", "status": "passed"}]}]}).encode("utf-8")
+    s1_id = f"1700000000000005000-{hashlib.sha256(s1_raw).hexdigest()[:20]}"
+    (store / f"{s1_id}.json").write_bytes(s1_raw)
+    assert qh.rebuild_index(tmp_path)["schema1_runs"] == 1

@@ -291,3 +291,14 @@ def test_boundary_and_resilience_retry_markers_sanitized_error_and_execution(
     assert missing_res["status"] == "blocked"
     assert missing_res["reason"] == "missing_or_oversized_report"
 
+
+def test_tc28_m23l_extract_attempts_helper_decomposition_and_limit() -> None:
+    """TC-28 (M23L): extract_attempts stays <= 100 lines preserving both runner contracts."""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path("tools/orchestration/qa_evidence.py").read_text(encoding="utf-8"))
+    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "extract_attempts")
+    span = (fn.end_lineno or fn.lineno) - fn.lineno + 1
+    assert span <= 100, f"extract_attempts still oversized: {span} lines"
+

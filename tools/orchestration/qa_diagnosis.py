@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -455,6 +456,160 @@ class Triage:
     supersedes: str | None = None
 
 
+@dataclass(frozen=True)
+class EffectiveTriage:
+    """Resolved effective human decision for one scoped target as of an optional cutoff."""
+
+    revision: str
+    decision_id: str
+    accepted: bool
+    label: str = "unknown"
+    target_type: str = ""
+    target_id: str = ""
+    run_id: str = ""
+    project: str = ""
+    reason: str = ""
+    entry: dict[str, Any] | None = None
+
+
+def _parse_iso_ns(raw: Any) -> int | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(round(dt.timestamp() * 1_000_000_000))
+
+
+def _has_supersession_cycle(by_id: dict[str, dict[str, Any]]) -> bool:
+    for start_id in by_id:
+        seen: set[str] = set()
+        cur = start_id
+        while cur in by_id:
+            if cur in seen:
+                return True
+            seen.add(cur)
+            nxt = str(by_id[cur].get("supersedes") or "")
+            if not nxt:
+                break
+            cur = nxt
+    return False
+
+
+def resolve_effective_triage(
+    entries: Sequence[dict[str, Any]],
+    *,
+    project: str | None = None,
+    run_id: str | None = None,
+    target_type: str | None = None,
+    target_id: str | None = None,
+    as_of_ns: int | None = None,
+    revision: str = "",
+) -> EffectiveTriage:
+    """Resolve one effective trusted decision, abstaining on cycles or competing heads."""
+    scoped: list[dict[str, Any]] = []
+    for item in entries:
+        if not bool(item.get("trusted", False)):
+            continue
+        item_proj = str(item.get("project") or "")
+        if project is not None and item_proj and item_proj != project:
+            continue
+        if run_id is not None and str(item.get("run_id") or "") != run_id:
+            continue
+        if target_type is not None and str(item.get("target_type") or "") != target_type:
+            continue
+        if target_id is not None and str(item.get("target_id") or "") != target_id:
+            continue
+        if as_of_ns is not None:
+            rec_ns = _parse_iso_ns(item.get("recorded_at"))
+            if rec_ns is None or rec_ns > as_of_ns:
+                continue
+        scoped.append(item)
+
+    if not scoped:
+        return EffectiveTriage(revision=revision, decision_id="", accepted=False, reason="no_trusted_decision")
+
+    by_id: dict[str, dict[str, Any]] = {}
+    for idx, item in enumerate(scoped):
+        tid = str(item.get("triage_id") or f"anon-{idx}")
+        by_id.setdefault(tid, item)
+    if _has_supersession_cycle(by_id):
+        return EffectiveTriage(revision=revision, decision_id="", accepted=False, label="unknown", reason="supersession_cycle")
+
+    superseded = {
+        str(item["supersedes"])
+        for item in by_id.values()
+        if item.get("supersedes") and str(item["supersedes"]) in by_id
+    }
+    heads = [(tid, item) for tid, item in by_id.items() if tid not in superseded]
+    if not heads:
+        return EffectiveTriage(revision=revision, decision_id="", accepted=False, label="unknown", reason="no_active_head")
+
+    unique_labels = {str(item.get("label") or "") for _, item in heads}
+    if len(unique_labels) > 1:
+        return EffectiveTriage(
+            revision=revision,
+            decision_id="",
+            accepted=False,
+            label="unknown",
+            target_type=target_type or "",
+            target_id=target_id or "",
+            run_id=run_id or "",
+            project=project or "",
+            reason="competing_heads",
+        )
+    heads.sort(key=lambda pair: (str(pair[1].get("recorded_at") or ""), pair[0]))
+    win_id, winner = heads[-1]
+    return EffectiveTriage(
+        revision=revision,
+        decision_id=win_id,
+        accepted=True,
+        label=str(winner.get("label") or "unknown"),
+        target_type=str(winner.get("target_type") or ""),
+        target_id=str(winner.get("target_id") or ""),
+        run_id=str(winner.get("run_id") or ""),
+        project=str(winner.get("project") or ""),
+        reason="resolved_effective_decision",
+        entry=winner,
+    )
+
+
+def resolve_effective_ledger_heads(
+    entries: Sequence[dict[str, Any]],
+    *,
+    project: str | None = None,
+    as_of_ns: int | None = None,
+    revision: str = "",
+) -> list[EffectiveTriage]:
+    """Group ledger entries by (run_id, target_type, target_id) and resolve each target."""
+    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for item in entries:
+        key = (
+            str(item.get("run_id") or ""),
+            str(item.get("target_type") or ""),
+            str(item.get("target_id") or ""),
+        )
+        groups.setdefault(key, []).append(item)
+    return [
+        resolve_effective_triage(
+            rows,
+            project=project,
+            run_id=key[0] or None,
+            target_type=key[1] or None,
+            target_id=key[2] or None,
+            as_of_ns=as_of_ns,
+            revision=revision,
+        )
+        for key, rows in sorted(groups.items())
+    ]
+
+
 def _triage_ledger_path(root: Path) -> Path:
     return confined(root, _TRIAGE_LEDGER_REL)
 
@@ -509,14 +664,16 @@ def _active_triage_heads(entries: list[dict[str, Any]], *, trusted_only: bool = 
 
 
 def _evaluate_triage_quality(diagnoses: list[dict[str, Any]], ledger: list[dict[str, Any]]) -> dict[str, Any]:
-    heads = _active_triage_heads(ledger, trusted_only=True)
+    resolved = resolve_effective_ledger_heads(ledger)
     truth: list[str] = []
     pred: list[str] = []
-    for entry in heads:
-        raw_label = str(entry.get("label") or "")
+    for eff in resolved:
+        if not eff.accepted or eff.entry is None:
+            continue
+        raw_label = eff.label
         if raw_label not in _TO_QUALITY_CAT:
             continue
-        pred_cat = str(entry.get("predicted_category") or "unknown")
+        pred_cat = str(eff.entry.get("predicted_category") or "unknown")
         if pred_cat not in DIAGNOSIS_CATEGORIES:
             pred_cat = "unknown"
         truth.append(_TO_QUALITY_CAT[raw_label])
@@ -572,8 +729,13 @@ def _apply_triage_overrides_to_maps(
         str(c.get("cluster_id") or ""): list(c.get("case_ids") or ())
         for c in (data.get("diagnoses") or [])
     }
-    for entry in _active_triage_heads(ledger, trusted_only=True):
-        _apply_one_triage_override(entry, cluster_cases, case_to_path, feedback_map, case_feedback_map)
+    project = str(data.get("project") or "") or None
+    for eff in resolve_effective_ledger_heads(ledger, project=project, revision=str(data.get("revision") or "")):
+        if eff.accepted and eff.entry is not None:
+            _apply_one_triage_override(eff.entry, cluster_cases, case_to_path, feedback_map, case_feedback_map)
+        elif eff.reason in ("competing_heads", "supersession_cycle") and eff.target_type and eff.target_id:
+            clear_entry = {"target_type": eff.target_type, "target_id": eff.target_id, "label": "unknown"}
+            _apply_one_triage_override(clear_entry, cluster_cases, case_to_path, feedback_map, case_feedback_map)
 
 
 def _resolve_triage_target(

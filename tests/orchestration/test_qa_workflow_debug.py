@@ -372,3 +372,52 @@ def test_boundary_and_resilience_missing_label_and_flakiness_separation(tmp_path
     clean = wc.run_debug_workflow(target_dir=str(tmp_path), error_signature="", query_cache=False)
     assert clean["passed"] is True
     assert "qa_feedback" not in clean
+
+
+def test_tc31_m23o_debug_feedback_simplified_parity(tmp_path: Path) -> None:
+    """TC-31 (M23O): run_debug_workflow and submit_debug_qa_feedback stay <= 100 lines with unchanged parity."""
+    import inspect
+
+    _require_m16a()
+    assert len(inspect.getsourcelines(wc.run_debug_workflow)[0]) <= 100
+    assert len(inspect.getsourcelines(wc.submit_debug_qa_feedback)[0]) <= 100
+
+    seeded = _seed_failing_qa_run(tmp_path)
+    read_only = bridge.WorkflowPrincipal(workflow="debug", rights=frozenset({"read"}))
+    annotator = bridge.WorkflowPrincipal(workflow="debug", rights=frozenset({"read", "annotate"}))
+
+    with pytest.raises(PermissionError):
+        wc.submit_debug_qa_feedback(
+            str(tmp_path), run_id=seeded["run_id"], case_id=seeded["case_id"],
+            cluster_id=seeded["cluster_id"], label="product", reviewer="rv-a",
+            confirmed=True, principal=read_only,
+        )
+
+    fb1 = wc.submit_debug_qa_feedback(
+        str(tmp_path), run_id=seeded["run_id"], case_id=seeded["case_id"],
+        cluster_id=seeded["cluster_id"], label="product", reviewer="rv-a",
+        confirmed=True, principal=annotator,
+    )
+    fb_dup = wc.submit_debug_qa_feedback(
+        str(tmp_path), run_id=seeded["run_id"], case_id=seeded["case_id"],
+        cluster_id=seeded["cluster_id"], label="product", reviewer="rv-a",
+        confirmed=True, principal=annotator,
+    )
+    assert fb1.persisted is True and fb_dup.triage_id == fb1.triage_id
+    assert len(qp.load_triage_ledger(tmp_path, seeded["run_id"])) == 1
+
+    fb_corr = wc.submit_debug_qa_feedback(
+        str(tmp_path), run_id=seeded["run_id"], case_id=seeded["case_id"],
+        cluster_id=seeded["cluster_id"], label="automation", reviewer="rv-b",
+        confirmed=True, supersedes=fb1.triage_id, principal=annotator,
+    )
+    assert fb_corr.persisted is True and fb_corr.supersedes == fb1.triage_id
+
+    out = wc.run_debug_workflow(
+        target_dir=str(tmp_path), error_signature="AssertionError: charge mismatch", query_cache=False,
+        qa_run_id=seeded["run_id"], qa_case_id=seeded["case_id"], qa_cluster_id=seeded["cluster_id"],
+        qa_label="automation", qa_confirmed=True, qa_reviewer="rv-b", qa_principal=annotator,
+    )
+    assert out["passed"] is True
+    assert out["qa_feedback"]["triage_id"] == fb_corr.triage_id
+    assert out["qa_feedback"]["persisted"] is True
