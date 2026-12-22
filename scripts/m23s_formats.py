@@ -13,8 +13,10 @@ import re
 from tools.core.safe_xml import ParseError, safe_fromstring
 
 if __package__:
+    from scripts.m23s_excerpt import annotate, xml_row
     from scripts.m23s_exports import NoAttempts, STATES, allure, browser, require
 else:
+    from m23s_excerpt import annotate, xml_row
     from m23s_exports import NoAttempts, STATES, allure, browser, require
 
 NAMES = ("Playwright", "Selenium", "Cypress", "Katalon", "Appium", "Maestro", "Espresso",
@@ -105,7 +107,8 @@ def junit_suite(suite):
                        if case.find(tag) is not None), "pass")
         key = (case.get("classname", ""), case.get("name"))
         require(key[1])
-        rows.append((key, 0, status, round(number(case.attrib["time"]) * 1000), "unknown"))
+        row = (key, 0, status, round(number(case.attrib["time"]) * 1000), "unknown")
+        rows.append(xml_row(row, case))
     count = total(suite.get("tests", len(rows)))
     require(count >= len(rows))
     for name, state in (("errors", "error"), ("failures", "fail"), ("skipped", "skip")):
@@ -140,7 +143,9 @@ def api(obj, filename, hint):
         state = "pass" if active else "skip"
         if step.get("requestError") or any(c.get("error") is not None for c in active):
             state = "fail"
-        rows.append((key, 0, state, round(number(response["responseTime"])), "unknown"))
+        row = (key, 0, state, round(number(response["responseTime"])), "unknown")
+        error = step.get("requestError") or next((c.get("error") for c in active if c.get("error")), None)
+        rows.append(annotate(row, item.get("name"), error))
     require(rows)
     require(not obj["run"].get("failures") or any(row[2] == "fail" for row in rows))
     name = identify(filename, hint, ("Postman", "Newman"))
@@ -172,7 +177,13 @@ def tree(obj, apple):
             duration = 0 if state in ("skipped", "pending") and item.get("duration") is None else round(number(item["duration"]))
         require(key)
         status = {"passed": "pass", "failed": "fail", "skipped": "skip", "pending": "skip"}[state]
-        rows.append((key, 0, status, duration, "unknown"))
+        if apple:
+            error = next((child.get("name") for child in (item.get("children") or [])
+                          if isinstance(child, dict) and child.get("nodeType") == "Failure Message"), None)
+            title = item.get("name")
+        else:
+            title, error = key, item.get("err")
+        rows.append(annotate((key, 0, status, duration, "unknown"), title, error))
     require(rows)
     tool, form = ("XCUITest", "XCResult JSON") if apple else ("Cypress", "Mochawesome")
     return Report(tool, form, [(len(rows), rows)])
@@ -185,7 +196,9 @@ def postman(obj):
         key = result.get("id") or result.get("name")
         require(key and checks and all(type(c) is bool for c in checks))
         state = "pass" if all(checks) else "fail"
-        rows.append((key, 0, state, round(number(result["time"])), "unknown"))
+        failed = next((name for name, ok in result["tests"].items() if not ok), None)
+        row = (key, 0, state, round(number(result["time"])), "unknown")
+        rows.append(annotate(row, result.get("name"), failed))
     require(rows)
     return Report("Postman", "Runner JSON", [(len(rows), rows)])
 
@@ -206,7 +219,8 @@ def playwright(obj):
                 count += 1
                 for index, attempt in enumerate(attempts):
                     require(total(attempt["retry"]) == index)
-                    rows.append((key, index + 1, STATES[attempt["status"]], total(attempt["duration"]), "unknown"))
+                    row = (key, index + 1, STATES[attempt["status"]], total(attempt["duration"]), "unknown")
+                    rows.append(annotate(row, spec.get("title"), attempt.get("errors") or attempt.get("error")))
     require(rows)
     return Report("Playwright", "Playwright JSON", [(count, rows)])
 
