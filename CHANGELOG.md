@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-12-22
+
+### Added
+- Build chronological, build-grouped, leakage-free training datasets from prior QA runs (`qa_dataset.py`), preserving unlabeled failures as `label=None` and excluding retries, excluded `/solo` phases, untrusted runs, and post-cutoff labels.
+- Train and evaluate pure stdlib L2-regularized logistic regression weights (`qa_rank.py`) with SHA-256-verified data-only JSON artifacts, shadow-before-promotion forward validation gates (`500` labeled samples, `50` positives, `3` forward windows, `+5pp` recall@20%, Brier `<=` calibrated rules baseline), drift detection, and rollback.
+- Add `qa learn` (`--env`, `--mode`, `--min-samples`, `--min-positives`, `--promote`, `--rollback`, `--json`), advisory `RiskOrder` explanations in `qa plan`, and read-only `/super-plan` case-history risk guidance (`consult_qa_planning_risk`, `PlanningRisk`) that preserves architecture risk floors and mandatory checks.
+- Publish `synapse-hub qa learn --json` in `cli_specs.json` and `tools_schema.json`, update all 14 `qa` flags in docs generation, and extend bilingual `QA_WORKFLOW` guides (`docs/guides/QA_WORKFLOW.en.md`, `docs/guides/QA_WORKFLOW.vi.md`).
+
 ## [7.1.0] - 2026-12-22
 
 ### Added
