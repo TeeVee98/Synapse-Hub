@@ -4,5 +4,5 @@ import { expect, test } from '@playwright/test';
 
 test('page title confirms save', async ({ page }) => {
   await page.setContent('<title>Saved</title>');
-  expect(page).toHaveTitle('Saved');
+  await expect(page).toHaveTitle('Saved');
 });
