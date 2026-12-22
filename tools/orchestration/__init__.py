@@ -20,6 +20,7 @@ __all__ = [
     'goldfish_review',
     'matrix_sharder',
     'qa_event_stream',
+    'qa_proposal',
     'senior_code_review',
     'swe_qa_aci',
     'synapse_doctor',

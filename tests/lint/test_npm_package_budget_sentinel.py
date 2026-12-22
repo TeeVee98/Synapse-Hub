@@ -424,6 +424,28 @@ for cmd in json.loads(pathlib.Path('tools/TOOL_CORE_PROFILE.json').read_text(enc
     assert "experimental.zip" in exp_run.stderr
     assert "Traceback" not in exp_run.stderr
 
+    # Explicit healing needs the specialist layer. Fail before executing any tests.
+    heal_probe = """
+import pathlib, sys
+sys.path.insert(0, str(pathlib.Path.cwd()))
+from tools.orchestration import qa_platform
+raise SystemExit(qa_platform.main(["run", "missing.py", "--heal", "local", "--json"]))
+"""
+    missing = subprocess.run([sys.executable, "-I", "-c", heal_probe], cwd=root, capture_output=True, text=True)
+    assert missing.returncode == 2, missing.stderr
+    assert "optional.zip" in json.loads(missing.stdout)["error"]
+    assert "Traceback" not in missing.stderr
+    with zipfile.ZipFile(output / "optional.zip") as archive:
+        assert {"tools/orchestration/qa_proposal.py", "tools/orchestration/qa_repair.py",
+                "tools/orchestration/qa_locator.py"} <= set(archive.namelist())
+        archive.extractall(root)
+    installed = subprocess.run(
+        [sys.executable, "-I", "-c", probe + "\nfrom tools import orchestration\n"
+         "assert callable(orchestration.qa_proposal.evaluate_run_healing)"],
+        cwd=root, capture_output=True, text=True,
+    )
+    assert installed.returncode == 0, installed.stderr
+
     launcher_src = (REPO_ROOT / "bin" / "agent-qa.js").read_text(encoding="utf-8")
     assert "pkg.version || '5.5.3'" not in launcher_src
     assert "pkg.version || '0.0.0'" in launcher_src

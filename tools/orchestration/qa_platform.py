@@ -878,11 +878,18 @@ def _register_default_routes() -> None:
             return qa_routes.start_shadow(args, root, plan(root, args.paths, args.changed, env=env), review)
         if any(getattr(args, k, None) is not None for k in ("project", "workers")) or getattr(args, "merge", False):
             raise ValueError("Shadow options require --distributed")
-        data = execute(root, plan(root, args.paths, args.changed, env=env), args.timeout, env=env)
+        evaluator = None
         if heal != "off":
-            from tools.orchestration import qa_proposal
-
-            data = {**data, "healing": qa_proposal.evaluate_run_healing(root, data, policy=heal, authority_mode=authority)}
+            from tools import orchestration
+            try:
+                evaluator = orchestration.qa_proposal.evaluate_run_healing
+            except ModuleNotFoundError as exc:
+                if exc.name != "tools.orchestration.qa_proposal":
+                    raise
+                raise ValueError("--heal requires optional.zip over core.zip or the full Synapse Hub installation") from exc
+        data = execute(root, plan(root, args.paths, args.changed, env=env), args.timeout, env=env)
+        if evaluator is not None:
+            data = {**data, "healing": evaluator(root, data, policy=heal, authority_mode=authority)}
         return data, qa_routes.exit_for_status(data)
 
     def _route_review(args: Any, root: Path) -> tuple[Record, int]:
