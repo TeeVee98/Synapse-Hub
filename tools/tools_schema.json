@@ -6539,7 +6539,7 @@
     "qa_platform": {
       "path": "tools/orchestration/qa_platform.py",
       "command": "python -m tools.orchestration.qa_platform",
-      "summary": "Plan, execute, review and classify local pytest and Playwright results.",
+      "summary": "Run serial QA by default or exchange signed distributed pytest receipts in shadow mode.",
       "risk_level": "modifying",
       "category": "Core Orchestration & Platform",
       "inputs": [
@@ -6552,7 +6552,8 @@
         "worker"
       ],
       "outputs": [
-        "QA plan, normalized report or classification"
+        "QA plan, normalized report or classification",
+        "Signed shadow manifest, worker receipt or verified run bundle"
       ],
       "args": {},
       "subcommands": {

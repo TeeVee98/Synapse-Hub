@@ -1934,7 +1934,7 @@
       "group": "testing_and_execution",
       "args": [],
       "help": {
-        "$en": "Plan and run pytest or Playwright, review evidence and classify failures",
+        "$en": "Run local pytest or Playwright, review evidence or opt into distributed shadow pytest",
         "$vi": "Lập kế hoạch và chạy pytest hoặc Playwright, xem bằng chứng và phân loại lỗi"
       },
       "handler": "cmd_qa",
@@ -1953,7 +1953,11 @@
         "synapse-hub qa history --json",
         "synapse-hub qa learn --json",
         "synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label product --reviewer qa-lead --json",
-        "synapse-hub qa run tests --heal local --json"
+        "synapse-hub qa run tests --heal local --json",
+        "synapse-hub qa run tests --distributed trial --project demo --workers 2 --json",
+        "synapse-hub qa worker --distributed trial --project demo --slot 1 --json",
+        "synapse-hub qa worker --distributed trial --project demo --slot 2 --json",
+        "synapse-hub qa run --distributed trial --project demo --merge --json"
       ],
       "engine": "python"
     },

@@ -522,3 +522,56 @@ def test_m6_node_cli_schema1_and_schema2_compat_and_m7_commands(tmp_path: Path) 
     assert py_heal_data["healing"]["proposals"] == []
     assert invoke("qa", "run", "test_fail_m17.py", "--heal", "auto-merge").returncode == 2
     assert invoke("qa", "run", "test_fail_m17.py", "--heal-authority", "admin").returncode == 2
+
+
+def test_m28_positive_cli_contract_and_negative_empty_slot(tmp_path: Path) -> None:
+    """Verify advertised shadow syntax through both shipped entry points."""
+    import re
+    import secrets
+    import shlex
+
+    specs = json.loads(CLI_SPECS_JSON.read_text(encoding="utf8"))
+    qa = next(cmd for cmd in specs["commands"] if cmd["name"] == "qa")
+    examples = [shlex.split(line)[2:] for line in qa["examples"] if "--distributed" in line]
+    assert qa["namespace"] == "core" and [args[0] for args in examples] == ["run", "worker", "worker", "run"]
+    schema = json.loads((REPO_ROOT / "tools/tools_schema.json").read_text(encoding="utf8"))
+    commands = schema["tools"]["qa_platform"]["subcommands"]
+    launchers = [["node", str(AGENT_QA_JS)], [sys.executable, str(CLI_PY)]]
+    env = dict(os.environ, SYNAPSE_QA_KEY=secrets.token_hex(32), SYNAPSE_API_OFFLINE="1")
+
+    def invoke(prefix, *args):
+        return subprocess.run([*prefix, "qa", *args], cwd=tmp_path, capture_output=True, text=True,
+                              env=env, timeout=45, encoding="utf8")
+
+    for launcher in launchers:
+        for action in ("worker", "run"):
+            help_result = invoke(launcher, action, "--help")
+            assert help_result.returncode == 0
+            actual = set(re.findall(r"--[a-z][a-z-]+", help_result.stdout))
+            assert actual == {"--help"} | {k for k in commands[action]["args"] if k.startswith("--")}
+        invalid = invoke(launcher, "worker", "--slot", "0", "--json")
+        assert invalid.returncode == 2 and "--distributed" in invalid.stderr
+        denied = invoke(launcher, "run", "--merge", "--json")
+        assert denied.returncode == 2 and "--distributed" in json.loads(denied.stdout)["error"]
+
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tmp_path / ".gitignore").write_text(".synapse/\n__pycache__/\n.pytest_cache/\n", encoding="utf8")
+    for index in range(2):
+        (tests / f"test_slot_{index}.py").write_text("def test_sum(): assert 4 + 3 == 7\n", encoding="utf8")
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Fixture", "-c",
+                 "user.email=qa@example.invalid", "commit", "-qm", "Pin test checkout"]):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, timeout=15)
+    for index, args in enumerate(examples):
+        result = invoke(launchers[index % 2], *args)
+        assert result.returncode == 0, result.stdout + result.stderr
+        data = json.loads(result.stdout)
+        assert data["shadow"] and env["SYNAPSE_QA_KEY"] not in result.stdout
+        if index == 0:
+            manifest = data["manifest_id"]
+            assert data["slots"] == 2
+        else:
+            assert data["manifest_id"] == manifest
+    assert data["verdict"] == "passed" and data["received"] == 2 and data["missing"] == 0
+    assert data["workers"] == ["worker-1", "worker-2"]
+    assert len(data["attempts"]) == 2
