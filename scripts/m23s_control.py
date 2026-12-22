@@ -48,7 +48,7 @@ def folder_entry(folder, kind):
     check(path == path.resolve() and len(path.parts) >= 4)
     check(path not in {home, home / "Documents", home / "Desktop", home / "Downloads", home / "Library"})
     check(path != ROOT and ROOT not in path.parents and path not in ROOT.parents)
-    check(path.stat().st_uid == os.getuid())
+    check(discovery.stamp(path) is not None)
     return {"folder": str(path), "kind": kind, "since": time.time_ns()}
 
 

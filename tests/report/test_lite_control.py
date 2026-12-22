@@ -104,3 +104,10 @@ def test_cli_migration_preserves_ids_without_making_sources_mandatory(tmp_path):
     assert config["sources"]["4"]["kind"] == "allure"
     assert config["sources"]["4"]["folder"] == str(tmp_path / "reports/allure-results")
     assert c.migrate({"roots": {}, "repositories": {}})["sources"] == {}
+
+
+def test_negative_registration_rejects_an_untrusted_folder_stamp(tmp_path, monkeypatch):
+    c = control()
+    monkeypatch.setattr(c.discovery, "stamp", lambda path: None)
+    with pytest.raises(ValueError):
+        c.folder_entry(tmp_path, "junit")
