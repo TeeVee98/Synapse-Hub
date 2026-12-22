@@ -13,9 +13,9 @@ import re
 from tools.core.safe_xml import ParseError, safe_fromstring
 
 if __package__:
-    from scripts.m23s_exports import NoAttempts, allure, browser, require
+    from scripts.m23s_exports import NoAttempts, STATES, allure, browser, require
 else:
-    from m23s_exports import NoAttempts, allure, browser, require
+    from m23s_exports import NoAttempts, STATES, allure, browser, require
 
 NAMES = ("Playwright", "Selenium", "Cypress", "Katalon", "Appium", "Maestro", "Espresso",
          "XCUITest", "Postman", "Newman", "REST Assured", "Pytest", "JMeter", "k6", "Locust")
@@ -157,7 +157,9 @@ def tree(obj, apple):
                 stack.extend(item.get("children", []))
                 continue
             key = item.get("nodeIdentifier") or item.get("name")
-            seconds = str(item["duration"]).strip().removesuffix("s")
+            seconds = item.get("durationInSeconds")
+            if seconds is None:
+                seconds = str(item["duration"]).strip().removesuffix("s")
             duration = round(number(seconds) * 1000)
             state = item["result"].lower()
         else:
@@ -167,7 +169,7 @@ def tree(obj, apple):
                 continue
             key = item.get("fullTitle") or item.get("title")
             state = item["state"]
-            duration = round(number(item["duration"]))
+            duration = 0 if state in ("skipped", "pending") and item.get("duration") is None else round(number(item["duration"]))
         require(key)
         status = {"passed": "pass", "failed": "fail", "skipped": "skip", "pending": "skip"}[state]
         rows.append((key, 0, status, duration, "unknown"))
@@ -188,6 +190,27 @@ def postman(obj):
     return Report("Postman", "Runner JSON", [(len(rows), rows)])
 
 
+def playwright(obj):
+    suites = list(obj["suites"])
+    rows = []
+    count = 0
+    while suites:
+        suite = suites.pop()
+        suites.extend(suite.get("suites", []))
+        for spec in suite.get("specs", []):
+            require(spec["id"])
+            for test in spec["tests"]:
+                key = (spec["id"], test.get("projectId") or test.get("projectName", ""))
+                attempts = test["results"]
+                require(isinstance(attempts, list) and attempts)
+                count += 1
+                for index, attempt in enumerate(attempts):
+                    require(total(attempt["retry"]) == index)
+                    rows.append((key, index + 1, STATES[attempt["status"]], total(attempt["duration"]), "unknown"))
+    require(rows)
+    return Report("Playwright", "Playwright JSON", [(count, rows)])
+
+
 def structured(filename, raw, hint):
     obj = json.loads(raw)
     require(isinstance(obj, dict))
@@ -195,6 +218,8 @@ def structured(filename, raw, hint):
         return k6(obj["metrics"])
     if "run" in obj:
         return api(obj, filename, hint)
+    if "suites" in obj:
+        return playwright(obj)
     if "testNodes" in obj:
         return tree(obj, True)
     if "results" in obj and "stats" in obj:

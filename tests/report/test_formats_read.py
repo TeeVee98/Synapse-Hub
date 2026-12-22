@@ -92,3 +92,50 @@ def test_resilience_performance_excess_and_null():
         metrics = {"http_req_duration": {"avg": 2}, "http_reqs": {"count": 100}, "http_req_failed": {"value": value}}
         with pytest.raises(ValueError):
             decode("summary.json", {"metrics": metrics})
+
+
+def test_positive_playwright_json_retries_and_projects():
+    tests = [{"projectId": name, "results": [
+        {"status": "timedOut", "retry": 0, "duration": 100},
+        {"status": "passed", "retry": 1, "duration": 45}]} for name in ("webkit", "chromium")]
+    data = {"suites": [{"suites": [{"specs": [{"id": "case", "tests": tests}]}]}]}
+    parsed = decode("playwright-results.json", data)
+    assert parsed.framework == "Playwright" and parsed.format == "Playwright JSON"
+    count, rows = parsed.pieces[0]
+    assert count == 2 and rows[0][0] != rows[2][0]
+    assert [row[1:4] for row in rows] == [(1, "fail", 100), (2, "pass", 45)] * 2
+
+
+def test_negative_playwright_reject_missing_retry():
+    body = {"suites": [{"specs": [{"id": "case", "tests": [{"results": [
+        {"status": "passed", "duration": 16, "retry": 1}]}]}]}]}
+    with pytest.raises(ValueError):
+        decode("test-results.json", body)
+
+
+def test_boundary_playwright_no_executions():
+    with pytest.raises(ValueError):
+        decode("results.json", {"suites": []})
+
+
+def test_resilience_apple_duration_and_cypress_pending():
+    apple = {"testNodes": [{"nodeType": "Test Case", "nodeIdentifier": "t", "result": "Passed",
+                            "duration": "1s", "durationInSeconds": 1.25}]}
+    assert decode("xcresult.json", apple).pieces[0][1][0][3] == 1250
+    data = {"stats": {"tests": 1}, "results": [{"tests": [
+        {"title": "pending", "state": "pending", "duration": None}]}]}
+    assert decode("mochawesome.json", data).pieces[0][1][0][2:4] == ("skip", 0)
+    pending = data["results"][0]["tests"][0]
+    pending["duration"] = 15
+    assert decode("mochawesome.json", data).pieces[0][1][0][3] == 15
+    pending.update(state="passed", duration=None)
+    with pytest.raises(ValueError):
+        decode("mochawesome.json", data)
+
+
+@pytest.mark.parametrize("key,empty", [("", False), ("id", True)])
+def test_negative_malformed_project_alongside_valid_attempt(key, empty):
+    valid = {"results": [{"retry": 0, "status": "passed", "duration": 7}]}
+    spec = {"id": key, "tests": [valid, {"results": []} if empty else valid]}
+    with pytest.raises(ValueError):
+        decode("playwright.json", {"suites": [{"specs": [spec]}]})
