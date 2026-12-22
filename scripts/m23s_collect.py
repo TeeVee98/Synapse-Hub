@@ -28,7 +28,7 @@ def names_for(source, repo, profile):
     if profile is None:
         return {1: [f"mac-timings-{i}-{j}" for i in (1, 2) for j in (1, 2)],
                 2: ["playwright-report"]}.get(source, [])
-    if profile.get("repo") != repo or profile.get("kind") not in ("junit", "mac", "playwright"):
+    if profile.get("repo") != repo or profile.get("kind") not in ("junit", "mac", "playwright", "auto"):
         return []
     names = profile.get("artifacts")
     if not isinstance(names, list) or not 1 <= len(names) <= 8:

@@ -12,10 +12,11 @@ import tempfile
 import time
 
 if __package__:
-    from scripts import m23s_collect as relay
+    from scripts import m23s_collect as relay, m23s_discovery as discovery
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import m23s_collect as relay
+    import m23s_discovery as discovery
 
 ROOT = relay.ROOT
 MIB = 1024 * 1024
@@ -52,7 +53,7 @@ def folder_entry(folder, kind):
 
 def ci_entry(repo, artifact, kind):
     entry = {"repo": repo, "kind": kind, "artifacts": [artifact]}
-    check(type(repo) is int and repo > 0 and kind in ("junit", "playwright"))
+    check(type(repo) is int and repo > 0 and kind in ("junit", "playwright", "auto"))
     check(relay.names_for(10, repo, entry))
     return entry
 
@@ -60,7 +61,10 @@ def ci_entry(repo, artifact, kind):
 def edit(cfg, request):
     op = request["op"]
     entries = cfg["sources"]
-    if op in ("pause", "resume"):
+    if op == "project":
+        folder_entry(request["folder"], "junit")
+        discovery.register(cfg, request)
+    elif op in ("pause", "resume"):
         cfg["enabled"] = op == "resume"
     elif op == "limit":
         n = request["mib"]
@@ -72,15 +76,23 @@ def edit(cfg, request):
         del entries[key]
     else:
         check(op in ("add", "github"))
-        if op == "add":
-            entry = folder_entry(request["folder"], request["kind"])
-            check(all(e.get("folder") != entry["folder"] for e in entries.values()))
-        else:
-            entry = ci_entry(request["repo"], request["artifact"], request["kind"])
-            check(all(e.get("repo") != entry["repo"] or request["artifact"] not in e["artifacts"]
-                      for e in entries.values()))
-        entries[str(cfg["next"])] = entry
-        cfg["next"] += 1
+        add_source(cfg, request)
+
+
+def add_source(cfg, request):
+    entries = cfg["sources"]
+    if request["op"] == "add":
+        entry = folder_entry(request["folder"], request["kind"])
+        check(all(e.get("folder") != entry["folder"] and entry["folder"] not in e.get("folders", {})
+                  for e in entries.values()))
+    else:
+        if request["kind"] == "auto":
+            check(request.get("allow") is True)
+        entry = ci_entry(request["repo"], request["artifact"], request["kind"])
+        check(all(e.get("repo") != entry["repo"] or request["artifact"] not in e["artifacts"]
+                  for e in entries.values()))
+    entries[str(cfg["next"])] = entry
+    cfg["next"] += 1
 
 
 def migrate(old):
@@ -122,7 +134,9 @@ def jobs(cfg):
         folder = Path(entry["folder"])
         spec = job(key)
         spec["WatchPaths"] = [str(folder)]
-        if entry["kind"] == "playwright":
+        if entry["kind"] == "auto":
+            spec["WatchPaths"] = discovery.watches(entry)
+        elif entry["kind"] == "playwright":
             spec["WatchPaths"].append(str(folder / "index.html"))
         elif entry["kind"] in ("mac", "junit") and folder.is_dir() and folder.resolve() == folder:
             spec["WatchPaths"].extend(str(f) for f in sorted(folder.glob("*.xml"))[:64] if not f.is_symlink())
@@ -181,6 +195,10 @@ def run(cfg, key, used):
     entry = cfg["sources"].get(key)
     if not entry or "folder" not in entry:
         return {"state": "removed"}
+    if entry["kind"] == "auto":
+        if not discovery.authorized(entry):
+            return {"missing": 1}
+        return relay.isolated({"limit": cfg["limit"], "approved": entry, "source": int(key)})
     return relay.isolated({"limit": cfg["limit"], "changed": [
         entry.get("scope", int(key)), entry["folder"], entry["kind"], entry["since"]]})
 
@@ -279,11 +297,16 @@ def main():
         import select
         select.select([], [], [], 3)
     with (ROOT / "cycle.lock").open("a") as lock:
-        read = action == "view"
+        read = action in ("view", "preview")
         flags = fcntl.LOCK_SH if read else fcntl.LOCK_EX
         fcntl.flock(lock, flags if action == "run" else flags | fcntl.LOCK_NB)
         cfg = json.loads(SETTINGS.read_bytes())
         history = json.loads(STATE.read_bytes()) if STATE.exists() else {}
+        if action == "preview":
+            folder = json.load(sys.stdin)["folder"]
+            folder_entry(folder, "junit")
+            print(json.dumps(discovery.preview(Path(folder), cfg)))
+            return 0
         if action == "run":
             return event(cfg, args[0], history)
         if action == "edit":

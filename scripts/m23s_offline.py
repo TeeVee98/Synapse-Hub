@@ -3,107 +3,31 @@
 """Offline, private observations only. No labels, approvals or pilot promotion."""
 from __future__ import annotations
 
-import base64
 from collections import Counter
 import hashlib
 import hmac
-import io
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import sqlite3
 import stat
 import sys
 import zipfile
 
+from xml.etree.ElementTree import ParseError
+
 if not __package__:
-    # The installed worker includes the Hub parser in its own private directory.
     here = Path(__file__).resolve().parent
+    # The installed worker includes the Hub parser in its own private directory.
     sys.path.insert(0, str(here.parent if here.name == "scripts" else here))
 
-from tools.core.safe_xml import ParseError, safe_fromstring
+if __package__ or here.name == "scripts":
+    from scripts.m23s_exports import LIMIT, NoAttempts, allure, browser, junit, member, require, unpack
+else:
+    from m23s_exports import LIMIT, NoAttempts, allure, browser, junit, member, require, unpack
 
-LIMIT = 48 * 1024 * 1024
 ROOT = Path.home() / ".local/share/m23s-collector"
-STATES = {"passed": "pass", "failed": "fail", "skipped": "skip", "broken": "error",
-          "unknown": "unknown", "timedOut": "fail", "interrupted": "error"}
-
-
-def require(ok):
-    if not ok:
-        raise ValueError("invalid observation")
-
-
-def member(z, name):
-    require(z.getinfo(name).file_size <= LIMIT)
-    return z.read(name)
-
-
-def unpack(raw):
-    require(len(raw) <= LIMIT)
-    z = zipfile.ZipFile(io.BytesIO(raw))
-    names = z.namelist()
-    require(len(names) == len(set(names)) <= 10000)
-    require(sum(i.file_size for i in z.infolist() if i.filename.endswith((".xml", ".json", "index.html"))) <= 4 * LIMIT)
-    return z
-
-
-def junit(raw):
-    require(b"\x00" not in raw)
-    root = safe_fromstring(raw)
-    for suite in root.iter("testsuite"):
-        rows = []
-        for case in suite.findall("testcase"):
-            # JUnit can count multiple subreports for one parent. Keep both
-            # denominators and never manufacture the missing case identities.
-            status = next((state for tag, state in (("error", "error"), ("failure", "fail"), ("skipped", "skip"))
-                           if case.find(tag) is not None), "pass")
-            duration = float(case.attrib["time"])
-            require(0 <= duration <= 86400 and case.get("name"))
-            rows.append(((case.get("classname", ""), case.get("name")), 0, status, round(duration * 1000), "unknown"))
-        counts = Counter(row[2] for row in rows)
-        for attr, state in (("errors", "error"), ("failures", "fail"), ("skipped", "skip")):
-            require(int(suite.attrib[attr]) == counts[state])
-        yield int(suite.attrib["tests"]), rows
-
-
-class NoAttempts(ValueError):
-    """A valid local summary with no attempts to import."""
-
-
-def browser(raw):
-    match = re.search(rb"UEsDB[A-Za-z0-9+/=]{64,}", raw)
-    require(match)
-    z = unpack(base64.b64decode(match[0], validate=True))
-    info = json.loads(member(z, "report.json"))
-    rows = []
-    empty = 0
-    for group in info["files"]:
-        for test in json.loads(member(z, group["fileId"] + ".json"))["tests"]:
-            require(test["testId"] and isinstance(test["results"], list))
-            if not test["results"]:
-                empty += 1
-            for i, attempt in enumerate(test["results"]):
-                require(attempt["retry"] == i)
-                rows.append((test["testId"], i + 1, STATES[attempt["status"]], attempt["duration"], "unknown"))
-    if empty and not rows and empty == info["stats"]["total"] == info["stats"]["skipped"]:
-        raise NoAttempts(empty)
-    require(not empty)
-    return info["stats"]["total"], rows
-
-
-def allure(raw):
-    obj = json.loads(raw)
-    require(isinstance(obj, dict) and obj["uuid"] and obj["historyId"])
-    tags = {x["value"].lower() for x in obj.get("labels", []) if x.get("name") == "tag"}
-    tier = "live" if "live" in tags else "unknown"
-    if any(t.startswith(("stub", "mock")) for t in tags):
-        tier = "stub"
-    attempt = next((int(p["value"]) + 1 for p in obj.get("parameters", []) if p["name"].lower() == "retry"), 0)
-    row = obj["historyId"], attempt, STATES[obj["status"]], obj["stop"] - obj["start"], tier
-    return obj["uuid"], [(int(attempt <= 1), [row])]
 
 
 def resident(path):
@@ -126,6 +50,14 @@ def paths(source, root):
         html = root / "playwright-report/index.html"
         if html.exists():
             yield html
+
+
+def intake():
+    if __package__ or here.name == "scripts":
+        from scripts import m23s_intake
+    else:
+        import m23s_intake
+    return m23s_intake
 
 
 class Capacity(Exception):
@@ -164,6 +96,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS observations (
                 batch TEXT, position INTEGER, case_id TEXT, attempt INTEGER, outcome TEXT, duration INTEGER, tier TEXT,
                 PRIMARY KEY(batch,position));
+            CREATE TABLE IF NOT EXISTS report_details (
+                batch TEXT, framework TEXT, format TEXT, requests INTEGER, failures INTEGER, avg REAL, p95 REAL);
         """)
 
     def __enter__(self):
@@ -182,9 +116,14 @@ class Store:
     def archive(self, source, run, rev, execution, shard, handle, raw, day=0, kind=None):
         if kind is None:
             kind = {1: "junit", 2: "playwright"}.get(source)
-        require(type(source) is int and source > 0 and kind in ("junit", "playwright") and run and rev and handle)
+        require(type(source) is int and source > 0 and kind in ("junit", "playwright", "auto") and run and rev and handle)
         z = unpack(raw)
         pieces = []
+        if kind == "auto":
+            reports = intake().from_zip(z)
+            pieces = [piece for item in reports for piece in item.pieces]
+            self.record(source, "ci", run, rev, execution, shard, day, handle, pieces, reports)
+            return
         for name in sorted(z.namelist()):
             if kind == "junit" and name.endswith(".xml"):
                 pieces.extend(junit(member(z, name)))
@@ -194,8 +133,8 @@ class Store:
                     pieces.append(browser(data))
         self.record(source, "ci", run, rev, execution, shard, day, handle, pieces)
 
-    def record(self, source, origin, run, rev, execution, shard, day, handle, pieces):
-        require(pieces and all(type(i) is int and i >= 0 for i in (execution, shard, day)))
+    def record(self, source, origin, run, rev, execution, shard, day, handle, pieces, reports=()):
+        require((pieces or reports) and all(type(i) is int and i >= 0 for i in (execution, shard, day)))
         if self.known([handle])[0]:
             return
         token = self.identity(0, handle)
@@ -215,6 +154,9 @@ class Store:
                     token, source, origin, self.identity(source, ("run", run)), self.identity(source, ("rev", rev))
                     if rev else None, execution, shard, day, declared, observed, declared - observed))
                 self.db.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?)", data)
+                for report in reports:
+                    self.db.execute("INSERT INTO report_details VALUES(?,?,?,?,?,?,?)",
+                                    (token, report.framework, report.format, *(report.load or (None,) * 4)))
         except sqlite3.OperationalError as exc:
             if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
                 raise Capacity() from exc
@@ -306,11 +248,14 @@ class Store:
 
 
 def respond(store, request):
+    if "approved" in request:
+        return intake().ingest(store, request["source"], request["approved"])
     if "changed" in request:
         source, folder, kind, since = request["changed"]
         return store.changed(source, Path(folder), kind, since)
     if "view" in request:
-        return dict(store.summary(), recent=store.recent(int(request["view"])))
+        key = int(request["view"])
+        return dict(store.summary(), recent=store.recent(key), reports=intake().recent(store, key))
     if "roots" in request:
         result = store.scan({int(k): Path(v) for k, v in request["roots"].items()})
         result.update(store.summary())

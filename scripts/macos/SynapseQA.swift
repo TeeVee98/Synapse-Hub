@@ -18,7 +18,20 @@ struct Sample: Decodable {
     let source, day, duration, attempt: Int
 }
 
+struct ScopePreview: Decodable {
+    let decision: String
+    let folders, hints, formats: [String]
+}
+
+struct ReportRow: Decodable {
+    let framework, format, origin: String
+    let source, day: Int
+    let requests, failures: Int?
+    let avg, p95: Double?
+}
+
 struct Snapshot: Decodable {
+    let reports: [ReportRow]?
     let enabled: Bool
     let used, limit, observations, unreviewed_failures, archives: Int
     let level: String
@@ -27,6 +40,7 @@ struct Snapshot: Decodable {
 }
 
 final class Dashboard: ObservableObject {
+    @Published var preview: ScopePreview?
     @Published var data: Snapshot?
     @Published var error = ""
     @Published var busy = false
@@ -40,7 +54,9 @@ final class Dashboard: ObservableObject {
         let file = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".local/share/m23s-collector/m23s_control.py")
         proc.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/python3")
-        proc.arguments = ["-IB", file.path] + (request == nil ? ["view", source] : ["edit"])
+        let inspecting = request?["op"] as? String == "preview"
+        let operation = inspecting ? "preview" : "edit"
+        proc.arguments = ["-IB", file.path] + (request == nil ? ["view", source] : [operation])
         proc.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
         let result = Pipe()
         proc.standardOutput = result
@@ -62,8 +78,11 @@ final class Dashboard: ObservableObject {
             let bytes = result.fileHandleForReading.readDataToEndOfFile()
             proc.waitUntilExit()
             let snapshot = try? JSONDecoder().decode(Snapshot.self, from: bytes)
+            let suggestion = try? JSONDecoder().decode(ScopePreview.self, from: bytes)
             DispatchQueue.main.async {
-                if let snapshot, proc.terminationStatus == 0 {
+                if inspecting, let suggestion, proc.terminationStatus == 0 {
+                    self.preview = suggestion
+                } else if let snapshot, proc.terminationStatus == 0 {
                     self.data = snapshot
                     self.selected = source
                 } else {
@@ -77,7 +96,7 @@ final class Dashboard: ObservableObject {
 }
 
 enum Panel: String, Identifiable {
-    case local, github, limit
+    case project, local, github, limit
     var id: String { rawValue }
 }
 
@@ -93,6 +112,7 @@ struct SettingsForm: View {
     var valid: Bool {
         switch panel {
         case .limit: return (64...4096).contains(Int(limit) ?? 0)
+        case .project: return false
         case .local: return !folder.isEmpty
         case .github: return (Int(repo) ?? 0) > 0 && !artifact.isEmpty
         }
@@ -107,6 +127,7 @@ struct SettingsForm: View {
                     .onAppear { limit = String((model.data?.limit ?? 0) / 1048576) }
             } else {
                 Picker(tr("Format"), selection: $kind) {
+                    if panel == .github { Text(tr("Detect automatically")).tag("auto") }
                     Text("JUnit XML").tag("junit")
                     Text("Playwright HTML").tag("playwright")
                     if panel == .local { Text("Allure").tag("allure") }
@@ -131,16 +152,90 @@ struct SettingsForm: View {
             HStack {
                 Spacer()
                 Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(tr("Save")) {
+                Button(tr(panel == .github ? "Allow this artifact" : "Save")) {
                     switch panel {
+                    case .project: return
                     case .local: model.send(["op": "add", "kind": kind, "folder": folder])
-                    case .github: model.send(["op": "github", "repo": Int(repo) ?? 0, "artifact": artifact, "kind": kind])
+                    case .github: model.send(["op": "github", "allow": true, "repo": Int(repo) ?? 0, "artifact": artifact, "kind": kind])
                     case .limit: model.send(["op": "limit", "mib": Int(limit) ?? 0])
                     }
                     dismiss()
                 }.keyboardShortcut(.defaultAction).disabled(!valid)
             }
         }.padding(26).frame(width: 425)
+    }
+}
+
+struct ProjectGrant: View {
+    @ObservedObject var model: Dashboard
+    @Environment(\.dismiss) var dismiss
+    @State private var root = ""
+    @State private var selected: Set<String> = []
+
+    func decide(_ allow: Bool) {
+        model.send(["op": "project", "folder": root, "folders": Array(selected), "allow": allow])
+        dismiss()
+    }
+
+    func choose() {
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = true
+        picker.canChooseFiles = false
+        picker.allowsMultipleSelection = false
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        model.preview = nil
+        selected.removeAll()
+        root = url.path
+        model.send(["op": "preview", "folder": root])
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(tr("Detect project"), systemImage: "folder.badge.gearshape").font(.title2.bold())
+            Text(tr("Preview uses names only. Choose a project or a report directory."))
+            HStack {
+                Button(tr("Choose folder…"), action: choose)
+                if model.busy { ProgressView().controlSize(.small) }
+                Text(root).truncationMode(.middle).lineLimit(1).help(root)
+            }
+            if !model.error.isEmpty { Text(model.error).foregroundStyle(.red) }
+            if let item = model.preview, !root.isEmpty {
+                Text(item.hints.isEmpty ? tr("Framework unknown") : item.hints.joined(separator: " • ")).bold()
+                Text(item.formats.isEmpty ? tr("Format checked on next report") : item.formats.joined(separator: " • "))
+                    .foregroundStyle(.secondary)
+                if item.decision == "allowed" {
+                    Text(tr("Already allowed. Remove the source to change access."))
+                } else if item.folders.isEmpty {
+                    Text(tr("No new report directories found. Choose the directory containing exported reports."))
+                } else {
+                    if item.decision == "denied" { Text(tr("Previously denied. Nothing is being collected.")) }
+                    Text(tr("Choose exactly which folders to allow.")).font(.headline)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(item.folders, id: \.self) { path in
+                                Toggle(isOn: Binding(get: { selected.contains(path) }, set: { on in
+                                    if on { selected.insert(path) } else { selected.remove(path) }
+                                })) {
+                                    Text(path).lineLimit(2).truncationMode(.middle).help(path)
+                                }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(height: 116)
+                }
+            }
+            Text(tr("Only new or changed exports. Local processing only. Remove a source to revoke permission."))
+                .font(.callout).foregroundStyle(.secondary)
+            Text(tr("Register only projects you are authorized to use.")).font(.caption)
+            HStack {
+                Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if let item = model.preview, !root.isEmpty, item.decision != "allowed" {
+                    Button(tr("Do not allow")) { decide(false) }
+                    Button(tr("Allow selected folders")) { decide(true) }
+                        .buttonStyle(.borderedProminent).disabled(selected.isEmpty)
+                }
+            }
+        }.padding(26).frame(width: 570).disabled(model.busy)
     }
 }
 
@@ -209,6 +304,43 @@ struct Home: View {
             }
         }.padding(12)
     }
+    private func reports(_ data: Snapshot) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(tr("Latest detected exports")).font(.headline)
+                Spacer()
+                Button(tr("All sources")) { model.send() }
+            }
+            if let source = data.entries.first(where: { $0.id == model.selected }) {
+                Text(source.name).lineLimit(1).truncationMode(.middle)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading) {
+                    if data.reports?.isEmpty != false { Text(tr("No auto-detected exports yet.")) }
+                    ForEach(Array((data.reports ?? []).enumerated()), id: \.offset) { _, row in
+                        HStack {
+                            Text(row.framework == "Unknown" ? tr("Framework unknown") : row.framework).bold()
+                            Text(row.format).foregroundStyle(.secondary)
+                            Spacer()
+                            Text("#\(row.source) · \(row.origin.uppercased())").font(.caption)
+                            Text(Date(timeIntervalSince1970: Double(row.day) * 86400 + 43200), format: .dateTime.day().month().year())
+                        }
+                        if let count = row.requests, let failures = row.failures, let mean = row.avg {
+                            HStack {
+                                Text("\(tr("Requests")) \(count)  ·  \(tr("Failures")) \(failures)")
+                                Spacer()
+                                Text("\(tr("Average")) \(mean.formatted()) ms")
+                                if let p95 = row.p95 { Text("P95 \(p95.formatted()) ms") }
+                            }.monospacedDigit().foregroundStyle(.teal)
+                        }
+                        Divider()
+                    }
+                }
+            }
+            Text(tr("Load measurements are separate from functional failures.")).font(.caption)
+        }.padding(12)
+    }
+
     @State private var page = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -240,25 +372,31 @@ struct Home: View {
                         .foregroundStyle(.orange)
                 }
                 HStack {
+                    Button(tr("Detect project")) { model.preview = nil; sheet = .project }
+                        .buttonStyle(.borderedProminent)
                     Button(tr("Add report folder")) { sheet = .local }
                     Button(tr("Add GitHub source")) { sheet = .github }
                     Spacer()
                     Picker("", selection: $page) {
                         Text(tr("Sources")).tag(0)
                         Text(tr("Results")).tag(1)
-                    }.pickerStyle(.segmented).frame(width: 210)
+                        Text(tr("Reports")).tag(2)
+                    }.pickerStyle(.segmented).frame(width: 252)
                 }
                 Group {
-                    if page == 0 { sourceList(d) } else { samples(d) }
+                    if page == 0 { sourceList(d) } else if page == 1 { samples(d) } else { reports(d) }
                 }.background(.background, in: RoundedRectangle(cornerRadius: 12))
                 Text(tr("Local processing • No automatic approvals • Close this window at any time."))
                     .font(.caption).foregroundStyle(.secondary)
             } else { Spacer() }
-        }.padding(24).frame(minWidth: 690, idealWidth: 780, minHeight: 510, idealHeight: 630)
+        }.padding(24).frame(minWidth: 850, idealWidth: 930, minHeight: 510, idealHeight: 630)
             .disabled(model.busy)
             .onAppear { model.send() }
             .onChange(of: model.selected) { _, id in if id != "0" { page = 1 } }
-            .sheet(item: $sheet) { SettingsForm(model: model, panel: $0) }
+            .sheet(item: $sheet) { panel in
+                if panel == .project { ProjectGrant(model: model) }
+                else { SettingsForm(model: model, panel: panel) }
+            }
             .alert(tr("Stop collecting this source?"), isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { entry in
                 Button(tr("Remove"), role: .destructive) { model.send(["op": "remove", "id": entry.id]) }
                 Button(tr("Cancel"), role: .cancel) {}
