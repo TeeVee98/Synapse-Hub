@@ -9,11 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- **v6.1.0 · User experience** — Preview three onboarding paths with `help --start`. Look up a command or alias with `help <command>` and search for tasks in English or Vietnamese with or without accents. Python and native Node.js can both display examples without running them.
-
 ### Planned
 - **v7.0.0 · Intelligent QA automation platform** — The next major milestone is reserved for a unified workflow spanning test planning, automated execution, evidence review and feedback. This milestone is separate from the v6.1.0 CLI changes.
+
+## [6.1.0] - 2026-12-22
+
+### Added
+- Preview three onboarding paths with `help --start`. Look up a command or alias with `help <command>` and search for tasks in English or Vietnamese with or without accents. Python and native Node.js can both display examples without running them.
+
+### Fixed
+- Isolate daemon lifecycle tests on macOS Intel and retain failed verification evidence outside the checkout. Only eligible CI and release failures request recovery.
+
+### Security
+- CI rebuilds the Pillow ImageMath extension with the upstream fix for CVE-2026-137940 on the Skills & Tests, Security Audit and Quality Gates workflows. The audit retains the original finding and checks the installed extension before accepting the fix.
 
 ## [6.0.1] - 2026-12-21
 

@@ -1060,13 +1060,13 @@ def cmd_flow(args: Any) -> None:
 
 def _hub_version() -> str:
     manifest_path = _resolve_manifest_path()
-    version = "6.0.1"
+    version = "6.1.0"
     if manifest_path and os.path.exists(manifest_path):
         try:
             with open(manifest_path, "r", encoding="utf-8") as f:
                 version = json.load(f).get("version", version)
         except (OSError, json.JSONDecodeError):
-            version = "6.0.1"
+            version = "6.1.0"
     return version
 
 
