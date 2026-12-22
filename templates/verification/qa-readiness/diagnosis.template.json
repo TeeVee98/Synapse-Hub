@@ -1,0 +1,12 @@
+{
+  "adjudicated_consensus": false,
+  "consented": false,
+  "data_origin": "pending_real_project_incidents",
+  "deidentified": false,
+  "incidents": [],
+  "predictions_frozen_before_reveal": false,
+  "reviewers": [],
+  "revision": "",
+  "synthetic": false,
+  "temporal_and_group_holdout": false
+}

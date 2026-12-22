@@ -4850,6 +4850,76 @@
         "python3 tools/report/qa_readiness.py --evidence .synapse/runtime/qa-readiness/manifest.json --require-ready --json"
       ]
     },
+    "qa_readiness_finalize": {
+      "path": "tools/report/qa_readiness_finalize.py",
+      "command": "python3 tools/report/qa_readiness_finalize.py",
+      "summary": "Initialize M23P/M23Q pilot templates and finalize readiness manifest approvals",
+      "args": {
+        "--manifest": {
+          "type": "string",
+          "required": true,
+          "help": "Path to readiness manifest JSON."
+        },
+        "--init-templates": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Write unaccepted learning/diagnosis templates."
+        },
+        "--learning": {
+          "type": "string",
+          "required": false,
+          "help": "Path to real M23P learning pilot JSON."
+        },
+        "--diagnosis": {
+          "type": "string",
+          "required": false,
+          "help": "Path to real M23Q diagnosis pilot JSON."
+        },
+        "--qa-lead": {
+          "type": "string",
+          "required": false,
+          "help": "Distinct qa_lead approver identity."
+        },
+        "--service-owner": {
+          "type": "string",
+          "required": false,
+          "help": "Distinct service_owner approver identity."
+        },
+        "--ttl-days": {
+          "type": "integer",
+          "default": 30,
+          "required": false,
+          "help": "Approval validity window in days (1-90)."
+        },
+        "--repo-root": {
+          "type": "string",
+          "required": false,
+          "help": "Optional git checkout root for live HEAD/clean check."
+        },
+        "--dry-run": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Compute digest and verdict without writing files."
+        },
+        "--require-ready": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Exit nonzero unless decision is READY."
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON output."
+        }
+      },
+      "examples": [
+        "python3 tools/report/qa_readiness_finalize.py --manifest .synapse/runtime/qa-readiness/manifest.json --init-templates --json"
+      ]
+    },
     "model_registry": {
       "path": "tools/core/model_registry.py",
       "command": "python3 tools/core/model_registry.py",
