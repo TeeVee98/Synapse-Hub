@@ -218,3 +218,76 @@ def test_resilience_detects_junit_path_in_command_and_env(tmp_path: Path) -> Non
     from tools.orchestration import qa_platform
     assert qa_platform.review(tmp_path, obs_ok.run_id)["status"] == "passed"
     assert qa_platform.review(tmp_path, obs_ok.run_id)["results"][0]["exit_code"] == 0
+
+
+def test_tc30_m23n_certify_green_phase_simplified_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """TC-30 (M23N): certify_green_phase stays <= 100 lines with unchanged receipt/exit/idempotency parity."""
+    import inspect
+
+    _require_m5c()
+    assert len(inspect.getsourcelines(spc.certify_green_phase)[0]) <= 100
+
+    # 1. Missing red receipt
+    miss = spc.certify_green_phase(
+        test_cmd="python -m pytest -q tests/test_demo.py",
+        receipt_path=str(tmp_path / "missing_red.json"),
+        cwd=str(tmp_path),
+        sandbox_mode="host",
+    )
+    assert miss["status"] == "MISSING_RED_RECEIPT" and miss["passed"] is False
+
+    # Seed valid red receipt
+    app_file = tmp_path / "calc.py"
+    app_file.write_text("def add(a: int, b: int) -> int:\n    return 0\n", encoding="utf-8")
+    test_file = tmp_path / "tests" / "test_demo.py"
+    test_file.parent.mkdir(parents=True)
+    test_file.write_text("import calc\n\ndef test_demo() -> None:\n    assert calc.add(2, 3) == 5\n", encoding="utf-8")
+    monkeypatch.setattr(spc, "_resolve_git_head", lambda _wd: "b" * 40)
+    real_adapter = spc.resolve_test_adapter("python -m pytest -q tests/test_demo.py")
+
+    class _RedAdapter:
+        name = "pytest"
+        def execute(self, cmd: str, cwd: str | None = None, timeout: float = 120.0) -> tuple[int, str]:
+            return 1, "FAILED tests/test_demo.py::test_demo - AssertionError: assert 0 == 5"
+        def check_tautology(self, output: str, test_cmd: str = "") -> tuple[bool, str]:
+            return real_adapter.check_tautology(output, test_cmd=test_cmd)
+
+    monkeypatch.setattr(spc, "resolve_test_adapter", lambda *a, **kw: _RedAdapter())
+    rcpt = tmp_path / "reports/solo_receipts/M23N_red.json"
+    assert spc.certify_red_phase(
+        test_cmd="python -m pytest -q tests/test_demo.py", receipt_path=str(rcpt), cwd=str(tmp_path), milestone_id="M23N"
+    )["status"] == "CERTIFIED_RED"
+
+    # 2. Mismatched command rejected
+    mismatch = spc.certify_green_phase(
+        test_cmd="python -m pytest -q tests/test_other.py", receipt_path=str(rcpt), cwd=str(tmp_path), sandbox_mode="host"
+    )
+    assert mismatch["status"] == "COMMAND_MISMATCH_REJECTED" and mismatch["passed"] is False
+
+    # 3. Failed green run returns GREEN_FAILED and exit_code=1
+    class _FailGreen:
+        name = "pytest"
+        def execute(self, cmd: str, cwd: str | None = None, timeout: float = 120.0) -> tuple[int, str]:
+            return 1, "FAILED tests/test_demo.py::test_demo"
+
+    monkeypatch.setattr(spc, "resolve_test_adapter", lambda *a, **kw: _FailGreen())
+    gf = spc.certify_green_phase(
+        test_cmd="python -m pytest -q tests/test_demo.py", receipt_path=str(rcpt), cwd=str(tmp_path), sandbox_mode="host"
+    )
+    assert gf["status"] == "GREEN_FAILED" and gf["exit_code"] == 1 and gf["passed"] is False
+
+    # 4. Passing green run with JUnit certifies once and replay is idempotent
+    junit_path = tmp_path / "green_tc30.xml"
+    class _PassGreen:
+        name = "pytest"
+        def execute(self, cmd: str, cwd: str | None = None, timeout: float = 120.0) -> tuple[int, str]:
+            junit_path.write_text('<testsuite tests="1"><testcase classname="test_demo" name="test_demo" time="0.01"/></testsuite>', encoding="utf-8")
+            return 0, "1 passed"
+
+    monkeypatch.setattr(spc, "resolve_test_adapter", lambda *a, **kw: _PassGreen())
+    gp = spc.certify_green_phase(
+        test_cmd="python -m pytest -q tests/test_demo.py", receipt_path=str(rcpt), cwd=str(tmp_path),
+        sandbox_mode="host", milestone_id="M23N", junit_xml_path=str(junit_path),
+    )
+    assert gp["status"] == "CERTIFIED_GREEN" and gp["qa_observation"]["imported"] is True
+    assert len(qa_history.load_attempts(tmp_path)) == 1

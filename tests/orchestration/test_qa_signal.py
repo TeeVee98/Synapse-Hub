@@ -359,3 +359,57 @@ def test_resilience_execution_timeout_missing_report_and_legacy_summarize(
     assert ev.extract_failure_signal(case_id="a", file_path="tests/test_x.py", env="e", message="KeyError: 'id'").assertion_signature == "missing_key"
     assert ev.extract_failure_signal(case_id="a", file_path="tests/test_x.py", env="e", error_type="ZeroDivisionError").family == "ZeroDivisionError"
     assert ev.extract_failure_signal(case_id="a", file_path="tests/test_x.py", env="e", error_type="PermissionError").env_health == "permission_denied"
+
+
+def test_tc22_m23f_prevent_private_case_names_escaping(tmp_path: Path) -> None:
+    """TC-22 (M23F): Redact CUSTOMER_DEMO_182 outside brackets and in nested suites across ingestion, legacy reads, CLI, and MCP."""
+    import hashlib
+    from tools.orchestration import qa_case, qa_platform
+
+    secret = b"tc22-secret-key-001"
+    canary = "CUSTOMER_DEMO_182"
+    canary_b = "CUSTOMER_DEMO_183"
+    # Pytest outside brackets
+    py_xml = (
+        '<testsuite tests="2">'
+        f'<testcase classname="tests.{canary}" name="test_checkout_{canary}" time="0.1"/>'
+        f'<testcase classname="tests.{canary_b}" name="test_checkout_{canary_b}" time="0.1"/>'
+        '</testsuite>'
+    ).encode("utf-8")
+    py_res = ev.extract_attempts(py_xml, 0, project="p", engine="pytest", file_path="tests/test_c.py", secret=secret)
+    assert canary not in json.dumps(py_res)
+    assert canary_b not in json.dumps(py_res)
+    assert py_res["attempts"][0]["case_id"] != py_res["attempts"][1]["case_id"]
+    assert py_res["attempts"][0]["name"] != py_res["attempts"][1]["name"]
+
+    # Playwright nested suite
+    pw_xml = (
+        '<testsuites tests="1"><testsuite name="chromium" tests="1">'
+        f'<testsuite name="{canary}" tests="1">'
+        f'<testcase name="pays invoice for {canary}" time="0.2"/>'
+        '</testsuite></testsuite></testsuites>'
+    ).encode("utf-8")
+    pw_res = ev.extract_attempts(pw_xml, 0, project="p", engine="playwright", file_path="tests/pay.spec.ts", secret=secret)
+    assert canary not in json.dumps(pw_res)
+    assert "chromium >" in pw_res["attempts"][0]["suite"]
+
+    # summarize() also strips private name outside brackets
+    assert canary not in json.dumps(ev.summarize(py_xml, 0))
+
+    # Legacy schema 1 on disk stays untouched while review projection sanitizes output
+    legacy = {
+        "schema": 1, "started_ns": 1700000000000000099, "status": "passed",
+        "counts": {"passed": 1, "failed": 0, "skipped": 0},
+        "results": [{"path": "tests/test_old.py", "status": "passed", "exit_code": 0, "trend": "first_run",
+                     "cases": [{"name": f"test_{canary}", "status": "passed"}]}],
+    }
+    raw_v1 = json.dumps(legacy).encode("utf-8")
+    v1_id = f"{legacy['started_ns']}-{hashlib.sha256(raw_v1).hexdigest()[:20]}"
+    store = tmp_path / ".synapse/runtime/qa"
+    store.mkdir(parents=True)
+    legacy_path = store / f"{v1_id}.json"
+    legacy_path.write_bytes(raw_v1)
+    proj_v1 = qa_platform.review(tmp_path, v1_id)
+    assert canary not in json.dumps(proj_v1)
+    assert legacy_path.read_bytes() == raw_v1
+    assert qa_case.sanitize_display_name("test_normal_case", secret=secret) == "test_normal_case"

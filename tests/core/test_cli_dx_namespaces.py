@@ -489,3 +489,36 @@ def test_m6_node_cli_schema1_and_schema2_compat_and_m7_commands(tmp_path: Path) 
     assert corr_data["triage"][-1]["supersedes"] == triage_id
     assert invoke("qa", "feedback", fail_data["run_id"], "--cluster", "clu-missing", "--label", "product").returncode == 2
     assert invoke("qa", "feedback", fail_data["run_id"], "--cluster", cluster_id, "--label", "data", "--supersedes", "tr-missing").returncode == 2
+
+    # M22: qa run v7.4.0 --heal and --heal-authority flags, immutable failed verdict & invalid choices exit 2
+    run_help = invoke("qa", "run", "--help", json_mode=False)
+    assert run_help.returncode == 0
+    for token in ("--heal", "--heal-authority", "local", "draft-pr", "local-only"):
+        assert token in run_help.stdout
+
+    heal_node = invoke("qa", "run", "test_fail_m17.py", "--env", "node-win", "--heal", "local", "--heal-authority", "local-only")
+    assert heal_node.returncode == 1
+    heal_data = json.loads(heal_node.stdout)
+    assert heal_data["status"] == "failed"
+    assert heal_data["healing"]["policy"] == "local"
+    assert heal_data["healing"]["authority_mode"] == "local-only"
+    saved_bytes = (store / f"{heal_data['run_id']}.json").read_text(encoding="utf-8")
+    assert "healing" not in json.loads(saved_bytes)
+
+    py_heal = subprocess.run(
+        [
+            sys.executable, str(CLI_PY), "qa", "run", "test_fail_m17.py",
+            "--env", "node-win", "--heal", "draft-pr", "--heal-authority", "none", "--json",
+        ],
+        cwd=tmp_path,
+        env={**os.environ, "SYNAPSE_API_OFFLINE": "1", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+        capture_output=True, text=True, encoding="utf-8", timeout=40,
+    )
+    assert py_heal.returncode == 1
+    py_heal_data = json.loads(py_heal.stdout)
+    assert py_heal_data["status"] == "failed"
+    assert py_heal_data["healing"]["policy"] == "draft-pr"
+    assert py_heal_data["healing"]["authority_mode"] == "none"
+    assert py_heal_data["healing"]["proposals"] == []
+    assert invoke("qa", "run", "test_fail_m17.py", "--heal", "auto-merge").returncode == 2
+    assert invoke("qa", "run", "test_fail_m17.py", "--heal-authority", "admin").returncode == 2

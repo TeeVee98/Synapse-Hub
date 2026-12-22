@@ -1,0 +1,357 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""4-scenario verification suite for M21 opt-in healing proposals and draft PRs."""
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError
+import json
+from pathlib import Path
+
+import pytest
+
+from tools.orchestration import qa_platform, qa_routes
+from tools.orchestration.qa_case import canonical_project_id
+from tools.orchestration.qa_locator import (
+    BrokenLocatorSpec,
+    DomNode,
+    LocatorCandidate,
+    select_locator_candidate,
+)
+from tools.orchestration.qa_proposal import (
+    HEAL_AUTHORITIES,
+    HEAL_POLICIES,
+    FakeGitRemote,
+    HealAuthority,
+    Proposal,
+    evaluate_run_healing,
+    propose_repair,
+)
+from tools.orchestration.qa_repair import RepairTrial
+
+
+def _make_verified(root: Path, idx: int = 0) -> tuple[LocatorCandidate, RepairTrial]:
+    rel = f"pages/item_{idx}.page.ts"
+    page = root / rel
+    page.parent.mkdir(parents=True, exist_ok=True)
+    old_loc = f"this.page.locator('#old-{idx}')"
+    page.write_text(
+        "export class ItemPage {\n"
+        "  constructor(private readonly page: any) {}\n"
+        f"  buy() {{ return {old_loc}; }}\n"
+        "}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    cand = select_locator_candidate(
+        root,
+        target=rel,
+        runner="playwright",
+        spec=BrokenLocatorSpec(old_locator=old_loc, role="button", name=f"Buy {idx}", context="card"),
+        dom_nodes=(DomNode(f"n-{idx}", role="button", name=f"Buy {idx}", context="card"),),
+    )
+    assert cand.eligible is True
+    trial = RepairTrial(
+        patch_hash=cand.patch_hash,
+        reproduced=True,
+        clean_runs=2,
+        verified=True,
+        trial_id=f"trial-{idx}",
+        target=cand.target,
+        expected_signature="LocatorError:buy",
+        reproduced_signature="LocatorError:buy",
+        neighbors_passed=True,
+        negative_control_failed=True,
+        original_tree_intact=True,
+        cleaned_up=True,
+        evidence_complete=True,
+    )
+    return cand, trial
+
+
+# ---------------------------------------------------------------------------
+# 1. POSITIVE: Authorized draft PR, idempotent replay, local-only, qa run hook
+# ---------------------------------------------------------------------------
+
+
+def test_positive_authorized_draft_pr_and_idempotency(tmp_path: Path) -> None:
+    assert HEAL_POLICIES == ("off", "local", "draft-pr")
+    assert HEAL_AUTHORITIES == ("none", "local-only", "draft-pr")
+    cand, trial = _make_verified(tmp_path)
+    project_id = canonical_project_id(tmp_path)
+    auth = HealAuthority(project=project_id, allow_draft_pr=True, actor="qa-bot")
+    remote = FakeGitRemote()
+    before_ev = {"run_id": "run-1", "status": "failed", "signature": "LocatorError:buy"}
+    after_ev = {"trial_id": trial.trial_id, "clean_runs": 2, "negative_control_failed": True}
+
+    prop = propose_repair(
+        tmp_path,
+        run_id="run-1",
+        head_sha="abcdef1234567890",
+        candidate=cand,
+        trial=trial,
+        policy="draft-pr",
+        authority=auth,
+        remote=remote,
+        before_evidence=before_ev,
+        after_evidence=after_ev,
+    )
+    assert isinstance(prop, Proposal)
+    assert prop.state == "draft_pr_created"
+    assert prop.draft_url is not None and prop.draft_url.startswith("https://")
+    assert prop.merged is False
+    assert prop.branch_name == f"qa-heal/abcdef123456/{cand.patch_hash[:12]}"
+    assert "LocatorError:buy" in prop.pr_body
+    assert "negative_control_failed" in prop.pr_body
+    assert Path(prop.patch_path).is_file()
+    patch_text = Path(prop.patch_path).read_text(encoding="utf-8")
+    assert f"-  buy() {{ return {cand.old_locator}; }}\n" in patch_text
+    assert f"+  buy() {{ return {cand.new_locator}; }}\n" in patch_text
+    assert len(remote.branches) == 1
+    assert len(remote.draft_prs) == 1
+    pr_record = next(iter(remote.draft_prs.values()))
+    assert pr_record["draft"] is True and pr_record["merged"] is False
+
+    # Replay produces same single branch and draft PR (zero duplicates)
+    replay = propose_repair(
+        tmp_path,
+        run_id="run-1",
+        head_sha="abcdef1234567890",
+        candidate=cand,
+        trial=trial,
+        policy="draft-pr",
+        authority=auth,
+        remote=remote,
+        before_evidence=before_ev,
+        after_evidence=after_ev,
+    )
+    assert replay.draft_url == prop.draft_url
+    assert len(remote.branches) == 1
+    assert len(remote.draft_prs) == 1
+    ledger = tmp_path / ".synapse/runtime/qa/proposals/proposals.jsonl"
+    assert len(ledger.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_positive_local_policy_and_qa_run_keeps_verdict_immutable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cand, trial = _make_verified(tmp_path)
+    remote = FakeGitRemote()
+    prop = propose_repair(
+        tmp_path,
+        run_id="run-local",
+        head_sha="1111222233334444",
+        candidate=cand,
+        trial=trial,
+        policy="local",
+        remote=remote,
+    )
+    assert prop.state == "local_patch_only"
+    assert prop.draft_url is None
+    assert prop.merged is False
+    assert Path(prop.patch_path).is_file()
+    assert len(remote.branches) == 0
+    assert len(remote.draft_prs) == 0
+
+    # End-to-end qa_platform.main(["run", ..., "--heal", "local", "--json"])
+    test_file = tmp_path / "test_fail_m21.py"
+    test_file.write_text("def test_fail() -> None:\n    assert 1 == 2\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    exit_code = qa_platform.main(["run", "test_fail_m21.py", "--heal", "local", "--heal-authority", "local-only", "--json"])
+    captured = capsys.readouterr().out
+    assert exit_code == 1
+    payload = json.loads(captured)
+    assert payload["status"] == "failed"
+    assert "healing" in payload
+    assert payload["healing"]["policy"] == "local"
+    saved = tmp_path / ".synapse/runtime/qa" / f"{payload['run_id']}.json"
+    saved_data = json.loads(saved.read_text(encoding="utf-8"))
+    assert saved_data["status"] == "failed"
+    assert "healing" not in saved_data
+
+
+# ---------------------------------------------------------------------------
+# 2. NEGATIVE: Denied authority, unverified trial, foreign project, no merge
+# ---------------------------------------------------------------------------
+
+
+def test_negative_denied_authority_and_unverified_rejected(tmp_path: Path) -> None:
+    cand, trial = _make_verified(tmp_path)
+    project_id = canonical_project_id(tmp_path)
+    remote = FakeGitRemote()
+
+    # Denied authority: allow_draft_pr=False
+    p_denied = propose_repair(
+        tmp_path, run_id="r1", head_sha="aaaa1111bbbb2222", candidate=cand, trial=trial,
+        policy="draft-pr", authority=HealAuthority(project=project_id, allow_draft_pr=False), remote=remote,
+    )
+    assert p_denied.state == "local_patch_only" and p_denied.draft_url is None
+    assert "authority_denied" in p_denied.reasons
+    assert len(remote.draft_prs) == 0
+
+    # Foreign project authority
+    p_foreign = propose_repair(
+        tmp_path, run_id="r2", head_sha="aaaa1111bbbb2222", candidate=cand, trial=trial,
+        policy="draft-pr", authority=HealAuthority(project="other-proj", allow_draft_pr=True), remote=remote,
+    )
+    assert p_foreign.state == "local_patch_only" and "authority_denied" in p_foreign.reasons
+    assert len(remote.draft_prs) == 0
+
+    # Unverified trial rejected without writing patch or calling remote
+    unverified = RepairTrial(patch_hash=cand.patch_hash, reproduced=True, clean_runs=1, verified=False, trial_id="t-bad")
+    p_unv = propose_repair(
+        tmp_path, run_id="r3", head_sha="aaaa1111bbbb2222", candidate=cand, trial=unverified,
+        policy="draft-pr", authority=HealAuthority(project=project_id, allow_draft_pr=True), remote=remote,
+    )
+    assert p_unv.state == "rejected_unverified" and p_unv.patch_path == ""
+    assert len(remote.draft_prs) == 0
+
+    # FakeGitRemote strictly rejects non-draft PR, defaults to draft=True, and has no merge API
+    with pytest.raises(ValueError, match="draft"):
+        remote.create_draft_pr("b", "t", "body", base_sha="abc", patch_hash="def", draft=False)
+    default_url = remote.create_draft_pr("b2", "t2", "body2", base_sha="def", patch_hash="12345678")
+    assert default_url.startswith("https://")
+    assert remote.draft_prs[("def", "12345678")]["draft"] is True
+    assert remote.draft_prs[("def", "12345678")]["merged"] is False
+    assert not hasattr(remote, "merge_pr")
+
+    # Disabled policy and invalid policy
+    p_off = propose_repair(tmp_path, run_id="r4", head_sha="aaaa1111bbbb2222", candidate=cand, trial=trial, policy="off")
+    assert p_off.state == "disabled"
+    with pytest.raises(ValueError, match="policy"):
+        propose_repair(tmp_path, run_id="r5", head_sha="aaaa1111bbbb2222", candidate=cand, trial=trial, policy="auto-merge")  # type: ignore[arg-type]
+
+
+def test_negative_evaluate_run_healing_filters_and_validates(tmp_path: Path) -> None:
+    passed = evaluate_run_healing(tmp_path, {"status": "passed", "diagnoses": []}, policy="local")
+    assert passed["evaluated"] == 0 and "run_not_failed" in passed["skipped_reasons"]
+
+    off = evaluate_run_healing(tmp_path, {"status": "failed", "diagnoses": []}, policy="off")
+    assert off["evaluated"] == 0 and "healing_disabled" in off["skipped_reasons"]
+
+    prod = evaluate_run_healing(
+        tmp_path, {"status": "failed", "diagnoses": [{"category": "product"}]}, policy="local"
+    )
+    assert prod["evaluated"] == 0 and "no_automation_diagnosis" in prod["skipped_reasons"]
+
+    auto = evaluate_run_healing(
+        tmp_path, {"status": "failed", "diagnoses": [{"category": "automation", "cluster_id": "clu-1"}]},
+        policy="draft-pr", authority_mode="none",
+    )
+    assert auto["evaluated"] == 1 and "isolated_runner_not_configured" in auto["skipped_reasons"]
+
+    with pytest.raises(ValueError, match="policy"):
+        evaluate_run_healing(tmp_path, {"status": "failed"}, policy="bogus")
+    with pytest.raises(ValueError, match="authority"):
+        evaluate_run_healing(tmp_path, {"status": "failed"}, policy="local", authority_mode="bogus")
+
+
+# ---------------------------------------------------------------------------
+# 3. BOUNDARY: Empty sha/trial, missing remote, route_contract opt_in_heal
+# ---------------------------------------------------------------------------
+
+
+def test_boundary_empty_refs_remote_failure_and_route_contract(tmp_path: Path) -> None:
+    cand, trial = _make_verified(tmp_path)
+    project_id = canonical_project_id(tmp_path)
+    auth = HealAuthority(project=project_id, allow_draft_pr=True)
+
+    with pytest.raises(ValueError, match="head_sha"):
+        propose_repair(tmp_path, run_id="r", head_sha="   ", candidate=cand, trial=trial, policy="local")
+
+    no_remote = propose_repair(
+        tmp_path, run_id="r", head_sha="1234567890ab", candidate=cand, trial=trial,
+        policy="draft-pr", authority=auth, remote=None,
+    )
+    assert no_remote.state == "local_patch_only" and "remote_unavailable" in no_remote.reasons
+
+    class _BoomRemote(FakeGitRemote):
+        def create_draft_pr(self, branch_name: str, title: str, body: str, *, base_sha: str, patch_hash: str, draft: bool = True) -> str:
+            raise RuntimeError("network down")
+
+    failed_remote = propose_repair(
+        tmp_path, run_id="r", head_sha="1234567890ab", candidate=cand, trial=trial,
+        policy="draft-pr", authority=auth, remote=_BoomRemote(),
+    )
+    assert failed_remote.state == "local_patch_only" and "remote_publish_failed" in failed_remote.reasons
+
+    contract = qa_routes.route_contract()
+    assert contract["run"]["opt_in_heal"] is True
+    assert contract["review"]["opt_in_heal"] is False
+    assert contract["plan"]["read_only"] is True
+
+
+# ---------------------------------------------------------------------------
+# 4. RESILIENCE: Frozen Proposal, mismatch patch hash never accepted
+# ---------------------------------------------------------------------------
+
+
+def test_resilience_frozen_proposal_and_mismatched_patch_hash(tmp_path: Path) -> None:
+    cand, trial = _make_verified(tmp_path)
+    bad_trial = RepairTrial(patch_hash="different_hash", reproduced=True, clean_runs=2, verified=True, trial_id="t-mis")
+    res = propose_repair(
+        tmp_path, run_id="r", head_sha="deadbeef1234", candidate=cand, trial=bad_trial, policy="local"
+    )
+    assert res.state == "rejected_unverified"
+    assert res.merged is False
+    assert Proposal(trial_id="t", head_sha="h", draft_url=None, state="s").merged is False
+    assert HealAuthority(project="p").allow_draft_pr is False
+    with pytest.raises(FrozenInstanceError):
+        res.merged = True  # type: ignore[misc]
+    with pytest.raises(FrozenInstanceError):
+        HealAuthority(project="p").allow_draft_pr = True  # type: ignore[misc]
+
+
+def test_tc24_m23h_bind_repair_to_unchanged_source(tmp_path: Path) -> None:
+    """TC-24 (M23H): Changing any unrelated line or revision blocks sandbox apply and draft creation."""
+    from tools.orchestration.qa_locator import apply_candidate_to_sandbox, verify_bound_patch
+
+    rel = "pages/bound.page.ts"
+    page = tmp_path / rel
+    page.parent.mkdir(parents=True, exist_ok=True)
+    old_loc = "this.page.locator('#old-b')"
+    page.write_text(
+        "export class BoundPage {\n"
+        "  // line 2 comment\n"
+        "  constructor(private readonly page: any) {}\n"
+        f"  pay() {{ return {old_loc}; }}\n"
+        "}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    cand = select_locator_candidate(
+        tmp_path, target=rel, runner="playwright",
+        spec=BrokenLocatorSpec(old_locator=old_loc, role="button", name="Pay", context="form"),
+        dom_nodes=(DomNode("b1", role="button", name="Pay", context="form"),),
+        base_revision="sha-base-1111",
+    )
+    assert cand.eligible is True and cand.span == (4, 4) and len(cand.source_digest) == 64
+    trial = RepairTrial(
+        patch_hash=cand.patch_hash, reproduced=True, clean_runs=2, verified=True,
+        trial_id="t-bound", target=rel, expected_signature="LocatorError:b",
+        reproduced_signature="LocatorError:b", neighbors_passed=True,
+        negative_control_failed=True, original_tree_intact=True, cleaned_up=True, evidence_complete=True,
+    )
+    # Revision mismatch rejected
+    rev_check = verify_bound_patch(tmp_path, cand, expected_revision="sha-other-2222")
+    assert rev_check.accepted is False and rev_check.reason == "stale_base_revision"
+
+    # Mutate ONLY an unrelated line (line 2) before apply/proposal
+    modified = page.read_text(encoding="utf-8").replace("// line 2 comment", "// edited by teammate")
+    page.write_text(modified, encoding="utf-8", newline="\n")
+    with pytest.raises(ValueError, match="Stale source binding"):
+        apply_candidate_to_sandbox(tmp_path, cand)
+
+    remote = FakeGitRemote()
+    prop_stale = propose_repair(
+        tmp_path, run_id="r-stale", head_sha="sha-base-1111", candidate=cand, trial=trial,
+        policy="draft-pr", authority=HealAuthority(project=canonical_project_id(tmp_path), allow_draft_pr=True),
+        remote=remote,
+    )
+    assert prop_stale.state == "rejected_stale_source"
+    assert prop_stale.draft_url is None and prop_stale.patch_path == ""
+    assert len(remote.draft_prs) == 0
+    assert "// edited by teammate" in page.read_text(encoding="utf-8")

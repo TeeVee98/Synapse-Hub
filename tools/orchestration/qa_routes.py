@@ -41,6 +41,6 @@ def route_contract() -> dict[str, dict[str, bool]]:
     """Return read-only metadata describing registered qa CLI route contracts."""
     read_only = {"plan", "review", "history"}
     return {
-        name: {"registered": True, "read_only": name in read_only}
+        name: {"registered": True, "read_only": name in read_only, "opt_in_heal": name == "run"}
         for name in registered_routes()
     }

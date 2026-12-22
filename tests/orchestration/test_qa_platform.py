@@ -512,3 +512,67 @@ def test_m6_v710_exit_conditions_two_runners_canaries_idempotency_and_flaky_boun
     with pytest.raises(ValueError):
         qa.feedback(tmp_path, res["run_id"], "tests/test_suite.py", "defect", case_id="fabricated_999")
 
+
+def test_tc19_m23c_keep_comparable_trials_together(tmp_path: Path) -> None:
+    """TC-19 (M23C): Mixing dev failures with staging passes or revisions stays insufficient; 10 comparable follows M4."""
+    from tools.orchestration import qa_history, qa_stability
+    from tools.orchestration.qa_case import canonical_project_id
+
+    proj = canonical_project_id(tmp_path)
+    sample(tmp_path, "test_cmp.py", "def test_cmp() -> None: assert True")
+    base_ns = 1767225600_000_000_000
+    cid = "case_cohort_1"
+
+    def _seed(idx: int, env: str, rev: str, outcome: str) -> None:
+        ts = base_ns + idx * 1000
+        rep = {
+            "schema": 2, "project": proj, "started_ns": ts, "started_utc": "2026-01-01T00:00:00Z",
+            "env": env, "revision": rev, "producer": "local", "trust": "local", "phase": "run",
+            "purpose": "verification", "receipt_ref": "", "binding_digest": "",
+            "exclude_from_product_stats": False,
+            "status": "failed" if outcome == "failed" else "passed",
+            "counts": {"passed": int(outcome == "passed"), "failed": int(outcome == "failed"), "skipped": 0},
+            "results": [{
+                "path": "tests/test_cmp.py", "engine": "pytest", "sha256": "a" * 64,
+                "status": "failed" if outcome == "failed" else "passed",
+                "exit_code": 1 if outcome == "failed" else 0, "trend": "first_run",
+                "cases": [{"name": "test_cmp", "status": outcome}],
+                "attempts": [{
+                    "case_id": cid, "name": "test_cmp", "suite": "S", "param_token": "",
+                    "attempt": 1, "outcome": outcome, "duration_ms": 50, "ordinal": 1,
+                    "error_kind": "AssertionError" if outcome == "failed" else "",
+                }],
+            }],
+        }
+        raw = json.dumps(rep).encode("utf-8")
+        rid = f"{ts}-{hashlib.sha256(raw).hexdigest()[:20]}"
+        store = tmp_path / ".synapse/runtime/qa"
+        store.mkdir(parents=True, exist_ok=True)
+        (store / f"{rid}.json").write_bytes(raw)
+        qa_history.record_run(tmp_path, rep, rid, hashlib.sha256(raw).hexdigest())
+
+    # 5 dev failures + 5 staging passes => must stay insufficient in BOTH plan and history views
+    for i in range(5):
+        _seed(i, "dev", "rev-1", "failed")
+        _seed(10 + i, "staging", "rev-1", "passed")
+    plan_mixed = qa.plan(tmp_path, ["tests/test_cmp.py"], [])
+    hist_mixed = qa.history(tmp_path)
+    assert plan_mixed[0]["cases"][0]["stability"] == "insufficient"
+    assert all(c["state"] == "insufficient" for c in hist_mixed["cases"])
+
+    # Unbound / dirty revisions are rejected as incomparable
+    dirty_cohort = qa_stability.select_comparable_cohort(
+        [{"case_id": cid, "project": proj, "env": "dev", "revision": "abc123-dirty", "trust": "local", "outcome": "failed"}],
+        case_id=cid, project=proj,
+    )
+    assert dirty_cohort.accepted is False and dirty_cohort.reason == "unbound_or_dirty_revision"
+
+    # 10 comparable trials in one (env="ci", rev="rev-2") cohort follow M4 exactly
+    seq = ["passed", "failed", "passed", "failed", "passed", "passed", "passed", "passed", "passed", "passed"]
+    for i, outcome in enumerate(seq):
+        _seed(100 + i, "ci", "rev-2", outcome)
+    plan_ci = qa.plan(tmp_path, ["tests/test_cmp.py"], [], env="ci")
+    hist_ci = qa.history(tmp_path, env="ci")
+    assert plan_ci[0]["cases"][0]["stability"] == "suspected_flaky"
+    assert hist_ci["cases"][0]["state"] == "suspected_flaky"
+

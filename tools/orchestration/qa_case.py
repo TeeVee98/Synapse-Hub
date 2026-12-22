@@ -25,6 +25,83 @@ _WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _KEY_REL_PATH = ".synapse/runtime/qa/.identity.key"
 _MIN_KEY_BYTES = 16
 _MAX_TITLE_LEN = 180
+_PRIVATE_NAME_RE = re.compile(
+    r"(?:\b[A-Z0-9]{3,}_[A-Z0-9_]{2,}\b|\d{3,}|@|://|\b[0-9a-fA-F]{12,}\b|"
+    r"(?i:\b(?:customer|canary|secret|bearer|password|passwd|ssn|token|api[_-]?key)\b))"
+)
+
+
+@dataclass(frozen=True)
+class PrivateCaseView:
+    """Sanitized display projection preventing private test/suite names from escaping."""
+
+    revision: str
+    schema_id: str
+    accepted: bool
+    case_id: str = ""
+    display_name: str = ""
+    display_suite: str = ""
+    sanitized: bool = False
+
+
+def _hmac_label(value: str, *, secret: bytes, kind: str) -> str:
+    key = bytes(secret) if secret else b"synapse-qa-display-v1"
+    digest = hmac.new(key, value.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
+    return f"{kind}_{digest}"
+
+
+def sanitize_display_name(raw: str, *, secret: bytes = b"", kind: str = "case") -> str:
+    """Redact private identifiers/free-text outside brackets using opaque keyed tokens."""
+    if not raw:
+        return ""
+    if " > " in raw:
+        parts = [
+            _hmac_label(seg.strip(), secret=secret, kind=kind) if _PRIVATE_NAME_RE.search(seg) else seg.strip()
+            for seg in raw.split(" > ")
+        ]
+        return " > ".join(parts)[:_MAX_TITLE_LEN]
+    if kind == "suite" and "." in raw and " " not in raw:
+        parts = [
+            _hmac_label(seg, secret=secret, kind=kind) if _PRIVATE_NAME_RE.search(seg) else seg
+            for seg in raw.split(".")
+        ]
+        return ".".join(parts)[:_MAX_TITLE_LEN]
+    if _PRIVATE_NAME_RE.search(raw):
+        return _hmac_label(raw, secret=secret, kind=kind)
+    return raw[:_MAX_TITLE_LEN]
+
+
+def sanitize_report_projection(report: dict[str, object], *, secret: bytes = b"") -> dict[str, object]:
+    """Return a non-mutating copy of a schema 1 or 2 report with redacted case/suite names."""
+    results = report.get("results")
+    if not isinstance(results, list):
+        return dict(report)
+    new_results: list[object] = []
+    for row in results:
+        if not isinstance(row, dict):
+            new_results.append(row)
+            continue
+        updated = dict(row)
+        cases = row.get("cases")
+        if isinstance(cases, list):
+            updated["cases"] = [
+                {**c, "name": sanitize_display_name(str(c.get("name") or ""), secret=secret, kind="case")}
+                if isinstance(c, dict) else c
+                for c in cases
+            ]
+        attempts = row.get("attempts")
+        if isinstance(attempts, list):
+            updated["attempts"] = [
+                {
+                    **a,
+                    "name": sanitize_display_name(str(a.get("name") or ""), secret=secret, kind="case"),
+                    "suite": sanitize_display_name(str(a.get("suite") or ""), secret=secret, kind="suite"),
+                }
+                if isinstance(a, dict) else a
+                for a in attempts
+            ]
+        new_results.append(updated)
+    return {**report, "results": new_results}
 
 
 @dataclass(frozen=True)
@@ -193,8 +270,8 @@ def build_case_identity(
         mapped = aliases.get(param_alias) or aliases.get(base_alias)
         if mapped:
             case_id = _require_token(mapped, "alias target case_id")
-    display_suite = clean_suite[:_MAX_TITLE_LEN]
-    display_title = clean_title[:_MAX_TITLE_LEN]
+    display_suite = sanitize_display_name(clean_suite, secret=secret, kind="suite")
+    display_title = sanitize_display_name(clean_title, secret=secret, kind="case")
     suffix = f"[{param_token}]" if param_token else ""
     label = f"{display_suite}::{display_title}{suffix}" if display_suite else f"{display_title}{suffix}"
     return CaseIdentity(

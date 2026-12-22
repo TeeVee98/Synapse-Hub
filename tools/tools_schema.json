@@ -6414,6 +6414,28 @@
               "required": false,
               "help": "Seconds per test file"
             },
+            "--heal": {
+              "type": "string",
+              "choices": [
+                "off",
+                "local",
+                "draft-pr"
+              ],
+              "default": "off",
+              "required": false,
+              "help": "Opt-in isolated locator healing mode"
+            },
+            "--heal-authority": {
+              "type": "string",
+              "choices": [
+                "none",
+                "local-only",
+                "draft-pr"
+              ],
+              "default": "none",
+              "required": false,
+              "help": "Explicit healing proposal authority"
+            },
             "--json": {
               "type": "boolean",
               "default": false,
