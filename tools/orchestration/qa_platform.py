@@ -780,6 +780,16 @@ def _render(data: Record) -> str:
         )
     if "rolled_back" in data:
         return f"QA learn rollback  mode={data['mode']}  active={data.get('active_model_id')}"
+    if "cursor" in data and "pending" in data:
+        return (
+            f"QA sync  project={data.get('project') or 'unbound'}  cursor={data['cursor']}  "
+            f"watermark={data.get('watermark', 0)}  pending={data['pending']}  conflicts={data['conflicts']}"
+        )
+    if "lessons" in data and "withdrawn" in data:
+        return (
+            f"QA knowledge  scope={data['scope']}  version={data['version']}  "
+            f"lessons={data['lessons']}  withdrawn={data['withdrawn']}"
+        )
     lines = [f"QA {data['status']}  {data['run_id']}", "  ".join(f"{k}={v}" for k, v in data["counts"].items())]
     for row in data["results"]:
         detail = data["feedback"].get(row["path"], row.get("reason", ""))
@@ -849,6 +859,22 @@ def main(argv: list[str] | None = None) -> int:
     learner.add_argument("--promote", action="store_true", help="Promote to active mode if all forward gates pass")
     learner.add_argument("--rollback", action="store_true", help="Roll back to previous valid model or rules baseline")
     learner.add_argument("--json", action="store_true", help="Print JSON")
+
+    sync = commands.add_parser("sync", help="Synchronize offline QA evidence with a shared service")
+    sync.add_argument(
+        "--action",
+        dest="sync_op",
+        choices=("status", "bind", "push", "pull", "sync", "rebuild", "knowledge"),
+        default="status",
+        help="Synchronization operation",
+    )
+    sync.add_argument("--project", default=None, help="Project scope identifier (for bind)")
+    sync.add_argument("--service-dir", default=None, help="Shared evidence service storage directory (for bind)")
+    sync.add_argument("--principal", default=None, help="Authenticated principal identifier (for bind)")
+    sync.add_argument("--key-id", default=None, help="Signing key identifier (for bind)")
+    sync.add_argument("--max-staleness", type=int, default=300, help="Replica staleness threshold in seconds")
+    sync.add_argument("--lake-db", default=None, help="Optional FederatedKnowledgeLake SQLite path")
+    sync.add_argument("--json", action="store_true", help="Print JSON")
     args = parser.parse_args(argv)
     root = Path.cwd().resolve()
     try:
@@ -937,6 +963,7 @@ def _register_default_routes() -> None:
         ("feedback", _route_feedback),
         ("history", _route_history),
         ("learn", _route_learn),
+        ("sync", qa_routes.run_sync),
     ):
         qa_routes.register_route(name, fn)
 

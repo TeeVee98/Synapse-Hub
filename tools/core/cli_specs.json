@@ -1934,8 +1934,8 @@
       "group": "testing_and_execution",
       "args": [],
       "help": {
-        "$en": "Run local pytest or Playwright, review evidence or opt into distributed shadow pytest",
-        "$vi": "Lập kế hoạch và chạy pytest hoặc Playwright, xem bằng chứng và phân loại lỗi"
+        "$en": "Run local pytest or Playwright, review evidence, opt into shadow pytest or sync shared evidence",
+        "$vi": "Lập kế hoạch và chạy pytest hoặc Playwright, xem bằng chứng, phân loại lỗi và đồng bộ dữ liệu QA"
       },
       "handler": "cmd_qa",
       "namespace": "core",
@@ -1957,7 +1957,10 @@
         "synapse-hub qa run tests --distributed trial --project demo --workers 2 --json",
         "synapse-hub qa worker --distributed trial --project demo --slot 1 --json",
         "synapse-hub qa worker --distributed trial --project demo --slot 2 --json",
-        "synapse-hub qa run --distributed trial --project demo --merge --json"
+        "synapse-hub qa run --distributed trial --project demo --merge --json",
+        "synapse-hub qa sync --action status --json",
+        "synapse-hub qa sync --action sync --json",
+        "synapse-hub qa sync --action knowledge --json"
       ],
       "engine": "python"
     },

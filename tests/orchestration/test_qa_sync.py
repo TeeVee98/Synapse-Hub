@@ -1,0 +1,364 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""4-scenario verification suite for M31 offline sync, outbox, and projections."""
+from __future__ import annotations
+
+from importlib.util import find_spec
+import json
+from pathlib import Path
+import time
+
+import pytest
+
+from tools.orchestration.qa_service import SharedEvidenceService
+
+SVC_KEY = bytes.fromhex("a1" * 32)
+ALICE_KEY = bytes.fromhex("b2" * 32)
+BOB_KEY = bytes.fromhex("c3" * 32)
+CAROL_KEY = bytes.fromhex("d4" * 32)
+
+
+def _sync():
+    assert find_spec("tools.orchestration.qa_sync"), "Missing offline QA sync module"
+    from tools.orchestration import qa_sync
+    return qa_sync
+
+
+def _setup_team(tmp_path: Path):
+    svc = SharedEvidenceService(tmp_path / "svc", service_key=SVC_KEY)
+    svc.register_principal("alpha", "alice", "writer", "ak1", ALICE_KEY)
+    svc.register_principal("alpha", "bob", "writer", "bk1", BOB_KEY)
+    svc.register_principal("beta", "carol", "writer", "ck1", CAROL_KEY)
+    alice_ws = tmp_path / "alice"
+    bob_ws = tmp_path / "bob"
+    carol_ws = tmp_path / "carol"
+    for ws in (alice_ws, bob_ws, carol_ws):
+        ws.mkdir(parents=True, exist_ok=True)
+    return svc, alice_ws, bob_ws, carol_ws
+
+
+# ---------------------------------------------------------------------------
+# 1. POSITIVE: Order-independent merge, 10k replay & backup restore
+# ---------------------------------------------------------------------------
+
+
+def test_positive_two_offline_members_converge_in_both_orders(tmp_path: Path) -> None:
+    qa_sync = _sync()
+
+    def run_order(name: str, first_is_alice: bool) -> tuple[dict, dict]:
+        base = tmp_path / name
+        svc, alice_ws, bob_ws, _ = _setup_team(base)
+        qa_sync.bind_project(alice_ws, "alpha", svc.storage_dir, "alice", "ak1")
+        qa_sync.bind_project(bob_ws, "alpha", svc.storage_dir, "bob", "bk1")
+
+        qa_sync.enqueue_event(
+            alice_ws,
+            "run_summary",
+            {"run_id": "100-aaa", "status": "failed", "revision": "rev1", "counts": {"passed": 1, "failed": 1}},
+            event_id="alice-run-1",
+        )
+        qa_sync.enqueue_event(
+            alice_ws,
+            "triage_feedback",
+            {"triage_id": "t1", "run_id": "100-aaa", "target_type": "case", "target_id": "c1", "label": "product"},
+            event_id="alice-tri-1",
+        )
+        qa_sync.enqueue_event(
+            bob_ws,
+            "run_summary",
+            {"run_id": "200-bbb", "status": "passed", "revision": "rev2", "counts": {"passed": 2, "failed": 0}},
+            event_id="bob-run-1",
+        )
+        # Concurrent correction from bob referencing t1 -> environment
+        qa_sync.enqueue_event(
+            bob_ws,
+            "triage_feedback",
+            {
+                "triage_id": "t2",
+                "run_id": "100-aaa",
+                "target_type": "case",
+                "target_id": "c1",
+                "label": "environment",
+                "supersedes": "t1",
+            },
+            event_id="bob-tri-1",
+        )
+
+        if first_is_alice:
+            qa_sync.sync_replica(alice_ws, svc, key=ALICE_KEY, now=1700000100.0)
+            qa_sync.sync_replica(bob_ws, svc, key=BOB_KEY, now=1700000100.0)
+        else:
+            qa_sync.sync_replica(bob_ws, svc, key=BOB_KEY, now=1700000100.0)
+            qa_sync.sync_replica(alice_ws, svc, key=ALICE_KEY, now=1700000100.0)
+
+        sa = qa_sync.sync_replica(alice_ws, svc, key=ALICE_KEY, now=1700000101.0)
+        sb = qa_sync.sync_replica(bob_ws, svc, key=BOB_KEY, now=1700000101.0)
+        assert sa.pending == 0 and sb.pending == 0 and not sa.stale and not sb.stale
+        assert qa_sync.can_attest_release(sa) == (True, "fresh")
+
+        pa = qa_sync.rebuild_projection(alice_ws)
+        pb = qa_sync.rebuild_projection(bob_ws)
+        svc.close()
+        return pa, pb
+
+    pa1, pb1 = run_order("order-ab", True)
+    pa2, pb2 = run_order("order-ba", False)
+    assert pa1 == pb1 == pa2 == pb2
+    assert pa1["triage"]["100-aaa:case:c1"]["effective_label"] == "environment"
+    assert pa1["runs"]["100-aaa"]["status"] == "failed"
+
+
+def test_positive_replay_10000_events_with_dups_conflicts_tombstones_and_restore(tmp_path: Path) -> None:
+    qa_sync = _sync()
+    svc, alice_ws, bob_ws, _ = _setup_team(tmp_path)
+    qa_sync.bind_project(alice_ws, "alpha", svc.storage_dir, "alice", "ak1")
+    qa_sync.bind_project(bob_ws, "alpha", svc.storage_dir, "bob", "bk1")
+
+    start = time.monotonic()
+    for i in range(9990):
+        qa_sync.enqueue_event(
+            alice_ws,
+            "run_summary",
+            {"run_id": f"r-{i}", "status": "passed", "counts": {"passed": 1, "failed": 0}},
+            event_id=f"ev-{i}",
+        )
+    # 5 duplicates re-enqueued, 2 conflicting triage heads, 3 tombstones
+    for i in range(5):
+        qa_sync.enqueue_event(
+            alice_ws,
+            "run_summary",
+            {"run_id": f"r-{i}", "status": "passed", "counts": {"passed": 1, "failed": 0}},
+            event_id=f"ev-{i}",
+        )
+    qa_sync.enqueue_event(
+        alice_ws,
+        "triage_feedback",
+        {"triage_id": "cx-1", "run_id": "r-10", "target_type": "case", "target_id": "c1", "label": "product"},
+        event_id="ev-cx-1",
+    )
+    qa_sync.enqueue_event(
+        bob_ws,
+        "triage_feedback",
+        {"triage_id": "cx-2", "run_id": "r-10", "target_type": "case", "target_id": "c1", "label": "automation"},
+        event_id="ev-cx-2",
+    )
+    for j in range(3):
+        qa_sync.enqueue_event(
+            alice_ws,
+            "tombstone",
+            {"target_event_id": f"ev-{j}", "reason": "cleanup"},
+            event_id=f"ev-tomb-{j}",
+        )
+
+    # Simulate interrupted mid-batch upload (fails after 2 batches) then resume
+    with pytest.raises(RuntimeError, match="interrupted"):
+        qa_sync.flush_outbox(alice_ws, svc, key=ALICE_KEY, batch_size=2000, fail_after_batches=2)
+    mid_state = qa_sync.replica_status(alice_ws, svc, key=ALICE_KEY, now=1700000200.0)
+    assert 0 < mid_state.pending < 9990 and mid_state.stale is True
+    assert mid_state.watermark == 4000
+    assert qa_sync.can_attest_release(mid_state)[0] is False
+
+    qa_sync.sync_replica(alice_ws, svc, key=ALICE_KEY, now=1700000201.0, batch_size=2000)
+    qa_sync.sync_replica(bob_ws, svc, key=BOB_KEY, now=1700000201.0, batch_size=2000)
+    qa_sync.sync_replica(alice_ws, svc, key=ALICE_KEY, now=1700000202.0, batch_size=2000)
+    elapsed = time.monotonic() - start
+    assert elapsed < 60.0
+
+    snap = svc.create_snapshot("alpha")
+    tail = (svc.storage_dir / "alpha" / "events.jsonl").read_bytes()
+    svc.close()
+
+    restored = SharedEvidenceService.restore_from_backup(
+        snap, tail, tmp_path / "svc-restored", service_key=SVC_KEY
+    )
+    fresh_ws = tmp_path / "fresh"
+    fresh_ws.mkdir()
+    qa_sync.bind_project(fresh_ws, "alpha", restored.storage_dir, "bob", "bk1")
+    qa_sync.sync_replica(fresh_ws, restored, key=BOB_KEY, now=1700000203.0, batch_size=2000)
+    restored.close()
+
+    proj_a = qa_sync.rebuild_projection(alice_ws)
+    proj_b = qa_sync.rebuild_projection(bob_ws)
+    proj_f = qa_sync.rebuild_projection(fresh_ws)
+    assert proj_a == proj_b == proj_f
+    assert len(proj_a["runs"]) == 9990
+    assert proj_a["triage"]["r-10:case:c1"]["effective_label"] == "unknown"
+    assert proj_a["triage"]["r-10:case:c1"]["conflict"] is True
+    assert len(proj_a["tombstones"]) == 3
+
+
+# ---------------------------------------------------------------------------
+# 2. NEGATIVE: Tenant isolation, secrets, conflicts, revocation & staleness
+# ---------------------------------------------------------------------------
+
+
+def test_negative_isolation_forbidden_data_conflicts_and_stale_refusal(tmp_path: Path) -> None:
+    qa_sync = _sync()
+    svc, alice_ws, _, carol_ws = _setup_team(tmp_path)
+    qa_sync.bind_project(alice_ws, "alpha", svc.storage_dir, "alice", "ak1")
+    qa_sync.bind_project(carol_ws, "beta", svc.storage_dir, "carol", "ck1")
+
+    qa_sync.enqueue_event(alice_ws, "run_summary", {"run_id": "r-a1", "status": "passed"}, event_id="shared-id")
+    qa_sync.sync_replica(alice_ws, svc, key=ALICE_KEY, now=1700000000.0)
+
+    # Carol cannot see alpha's events or write to alpha
+    qa_sync.sync_replica(carol_ws, svc, key=CAROL_KEY, now=1700000000.0)
+    assert qa_sync.rebuild_projection(carol_ws)["runs"] == {}
+
+    carol_bad = tmp_path / "carol-bad"
+    carol_bad.mkdir()
+    qa_sync.bind_project(carol_bad, "alpha", svc.storage_dir, "carol", "ck1")
+    qa_sync.enqueue_event(carol_bad, "run_summary", {"run_id": "r-x", "status": "passed"}, event_id="x-1")
+    with pytest.raises(PermissionError):
+        qa_sync.flush_outbox(carol_bad, svc, key=CAROL_KEY)
+
+    # Forbidden data refused before entering outbox
+    for payload in (
+        {"run_id": "r1", "raw_log": "traceback"},
+        {"run_id": "r1", "customer_data": "alice@corp.test"},
+        {"run_id": "r1", "patch_source": "btn.click()"},
+        {"run_id": "r1", "note": "api key sk-1234567890abcdef"},
+    ):
+        with pytest.raises(ValueError):
+            qa_sync.enqueue_event(alice_ws, "run_summary", payload)
+
+    # Conflicting local digest for existing event_id is preserved as a conflict
+    qa_sync.enqueue_event(alice_ws, "run_summary", {"run_id": "r-a1", "status": "failed"}, event_id="shared-id")
+    res = qa_sync.flush_outbox(alice_ws, svc, key=ALICE_KEY)
+    assert res["conflicts"] == 1
+    assert res["pushed"] == 0
+
+    # Stale replica by lag exceeds max_staleness_s
+    stale_state = qa_sync.replica_status(alice_ws, svc, key=ALICE_KEY, now=1700001000.0)
+    assert stale_state.stale is True
+    ok, reason = qa_sync.can_attest_release(stale_state)
+    assert ok is False and "stale" in reason or "conflict" in reason
+
+    # Revoked member rejected on reconnect
+    svc.revoke_principal("alpha", "alice")
+    with pytest.raises(PermissionError):
+        qa_sync.pull_updates(alice_ws, svc, key=ALICE_KEY)
+    svc.close()
+
+
+# ---------------------------------------------------------------------------
+# 3. BOUNDARY: Unbound read-only, empty flush & retry exhaustion
+# ---------------------------------------------------------------------------
+
+
+def test_boundary_unbound_readonly_empty_flush_and_retry_exhaustion(tmp_path: Path) -> None:
+    from dataclasses import FrozenInstanceError
+
+    qa_sync = _sync()
+    default_state = qa_sync.ReplicaState(cursor="0", pending=0, conflicts=0, lag_ms=0)
+    assert default_state.stale is False
+    with pytest.raises(FrozenInstanceError):
+        default_state.pending = 1  # type: ignore[misc]
+    state = qa_sync.replica_status(tmp_path)
+    assert state.cursor == "0" and state.pending == 0 and state.conflicts == 0
+    assert not (tmp_path / ".synapse").exists()
+    assert qa_sync.can_attest_release(state)[0] is False
+
+    # Atomic JSON and JSONL helpers keep sorted ASCII-escaped canonical output
+    json_out = tmp_path / "canon.json"
+    qa_sync._atomic_write_json(json_out, {"z": "caf\u00e9", "a": 1})
+    assert json_out.read_bytes() == b'{"a":1,"z":"caf\\u00e9"}'
+    jsonl_out = tmp_path / "canon.jsonl"
+    qa_sync._append_jsonl(jsonl_out, {"z": "caf\u00e9", "a": 1})
+    assert jsonl_out.read_bytes() == b'{"a":1,"z":"caf\\u00e9"}\n'
+
+    svc, alice_ws, _, _ = _setup_team(tmp_path)
+    with pytest.raises(ValueError, match="max_staleness_s"):
+        qa_sync.bind_project(alice_ws, "alpha", svc.storage_dir, "alice", "ak1", max_staleness_s=0)
+    qa_sync.bind_project(alice_ws, "alpha", svc.storage_dir, "alice", "ak1")
+    assert qa_sync.enqueue_local_evidence(alice_ws) == 0
+    with pytest.raises(ValueError, match="batch_size"):
+        qa_sync.flush_outbox(alice_ws, svc, key=ALICE_KEY, batch_size=0)
+    assert qa_sync.flush_outbox(alice_ws, svc, key=ALICE_KEY) == {
+        "pushed": 0,
+        "duplicates": 0,
+        "conflicts": 0,
+        "pending": 0,
+    }
+
+    # Bounded retry exhaustion on persistent failure
+    qa_sync.enqueue_event(alice_ws, "run_summary", {"run_id": "r-fail", "status": "passed"}, event_id="fail-1")
+    svc.revoke_key("alpha", "alice", "ak1")
+    for _ in range(2):
+        with pytest.raises(PermissionError):
+            qa_sync.flush_outbox(alice_ws, svc, key=ALICE_KEY, max_retries=2)
+    exhausted = qa_sync.flush_outbox(alice_ws, svc, key=ALICE_KEY, max_retries=2)
+    assert exhausted["exhausted"] == 1
+    svc.close()
+
+
+# ---------------------------------------------------------------------------
+# 4. CLI & LOCAL INGESTION: enqueue_local_evidence + qa sync subcommand
+# ---------------------------------------------------------------------------
+
+
+def test_cli_sync_subcommand_and_local_ingestion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    qa_sync = _sync()
+    from tools.orchestration import qa_platform
+
+    # Unbound status returns 0 without creating files
+    monkeypatch.chdir(tmp_path)
+    assert qa_platform.main(["sync", "--action", "status", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["cursor"] == "0" and not (tmp_path / ".synapse").exists()
+
+    # Invalid action returns exit code 2
+    with pytest.raises(SystemExit) as exc_info:
+        qa_platform.main(["sync", "--action", "bogus"])
+    assert exc_info.value.code == 2
+
+    # Local evidence ingestion strips forbidden fields cleanly
+    qa_dir = tmp_path / ".synapse" / "runtime" / "qa"
+    qa_dir.mkdir(parents=True)
+    report = {
+        "schema": 2,
+        "started_ns": 1700000000000000000,
+        "status": "passed",
+        "counts": {"passed": 1, "failed": 0, "skipped": 0},
+        "env": "ci",
+        "revision": "deadbeef",
+        "raw_log": "should-not-replicate",
+        "results": [{"path": "tests/test_a.py", "status": "passed", "cases": [{"name": "test_a", "status": "passed"}]}],
+    }
+    (qa_dir / "1700000000000000000-aaaaaaaaaaaaaaaaaaaa.json").write_text(json.dumps(report), encoding="utf-8")
+    (qa_dir / "1700000000000000001-bbbbbbbbbbbbbbbbbbbb.json").write_text(json.dumps({"not_a_report": True}), encoding="utf-8")
+    (qa_dir / "triage_ledger.jsonl").write_text(
+        json.dumps({"triage_id": "t-loc", "run_id": "1700000000000000000-aaaaaaaaaaaaaaaaaaaa", "target_type": "file", "target_id": "tests/test_a.py", "label": "flaky"}) + "\n",
+        encoding="utf-8",
+    )
+
+    svc = SharedEvidenceService(tmp_path / "svc", service_key=SVC_KEY)
+    svc.register_principal("alpha", "alice", "writer", "ak1", ALICE_KEY)
+    svc.close()
+
+    monkeypatch.setenv("SYNAPSE_QA_SYNC_KEY", ALICE_KEY.hex())
+    monkeypatch.setenv("SYNAPSE_QA_SERVICE_KEY", SVC_KEY.hex())
+    assert qa_platform.main([
+        "sync", "--action", "bind", "--project", "alpha",
+        "--service-dir", str(tmp_path / "svc"), "--principal", "alice", "--key-id", "ak1", "--json",
+    ]) == 0
+    capsys.readouterr()
+
+    assert qa_sync.enqueue_local_evidence(tmp_path) == 2
+    assert qa_platform.main(["sync", "--action", "sync", "--json"]) == 0
+    synced = json.loads(capsys.readouterr().out)
+    assert synced["pending"] == 0 and synced["watermark"] == 2
+
+    # Missing key returns exit code 2
+    monkeypatch.delenv("SYNAPSE_QA_SYNC_KEY", raising=False)
+    monkeypatch.delenv("SYNAPSE_QA_KEY", raising=False)
+    assert qa_platform.main(["sync", "--action", "push", "--json"]) == 2
+    capsys.readouterr()
+
+    # Rebuild via CLI
+    assert qa_platform.main(["sync", "--action", "rebuild", "--json"]) == 0
+    rebuilt = json.loads(capsys.readouterr().out)
+    run_entry = rebuilt["runs"]["1700000000000000000-aaaaaaaaaaaaaaaaaaaa"]
+    assert run_entry["counts"]["passed"] == 1 and run_entry["file_count"] == 1

@@ -81,6 +81,8 @@ def test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links(tmp_path:
     assert "triage_ledger.jsonl" in vi_qa_guide and "--supersedes" in vi_qa_guide and "/debug" in vi_qa_guide and "/review" in vi_qa_guide
     assert "Autonomous Test Healing (v7.4.0)" in en_qa_guide and "--heal-authority" in en_qa_guide and "local_patch_only" in en_qa_guide
     assert "v7.4.0" in vi_qa_guide and "--heal-authority" in vi_qa_guide and "local_patch_only" in vi_qa_guide
+    assert "Shared QA Intelligence (v7.6.0)" in en_qa_guide and "qa sync" in en_qa_guide and "ReplicaState" in en_qa_guide and "KnowledgeView" in en_qa_guide
+    assert "v7.6.0" in vi_qa_guide and "qa sync" in vi_qa_guide and "ReplicaState" in vi_qa_guide and "KnowledgeView" in vi_qa_guide
 
     # Localized Vietnamese portal catalogs and sidebar parity
     assert (gen / "vi" / "skills" / "index.md").is_file()

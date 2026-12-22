@@ -145,6 +145,29 @@ Nếu thiếu kết quả, chuyển lại đúng tệp đã ký trước khi h�
 
 Khi chủ động dùng `/teamwork`, chạy `synapse-hub lab teamwork --manifest .synapse/team.json --json` với tệp JSON chứa `"kind": "qa-shadow-v1"`, `"action": "plan"`, `"project": "demo"`, một `run_id` mới và `"tests": ["tests"]`. Chạy các lệnh worker với mã đó. Đổi hành động thành `merge`, bỏ trường `tests` và chạy lại lệnh teamwork. Xem `team_evidence` để đối chiếu SHA và kiểm tra đã đủ kết quả chưa. Tách việc sửa mã và phân công tác tử sang worktree riêng. Sau khi tích hợp mã phải chạy lại. Mặc định `/solo` không khởi tạo các worker này.
 
+## Trí tuệ QA chia sẻ (v7.6.0)
+
+[English](../guides/QA_WORKFLOW.en.md)
+
+Dùng `qa sync` để liên kết workspace cục bộ với dịch vụ bằng chứng chia sẻ có xác thực theo dự án (`tools/orchestration/qa_service.py`), đẩy outbox ngoại tuyến theo kiểu idempotent, kéo sự kiện từ xa, dựng lại projection `ReplicaState` giao hoán, và tổng hợp tóm tắt tri thức có thời hạn `KnowledgeView` (`qa_knowledge.py`). Lệnh xem trạng thái trên workspace chưa liên kết không tạo tệp trong `.synapse/`. Nhật ký thô, dữ liệu khách hàng, thông tin xác thực và mã nguồn bản vá tạm thời đều bị từ chối trước khi vào outbox.
+
+### Điều kiện tiên quyết và ví dụ chạy
+
+Cấp khóa ký theo dự án qua `SYNAPSE_QA_SYNC_KEY` (ít nhất 32 byte ngẫu nhiên dạng hex) và khóa sao lưu dịch vụ qua `SYNAPSE_QA_SERVICE_KEY`.
+
+```sh
+synapse-hub qa sync --action status --json
+synapse-hub qa sync --action bind --project alpha --service-dir /secure/qa-svc --principal alice --key-id ak1 --json
+synapse-hub qa sync --action sync --json
+synapse-hub qa sync --action knowledge --json
+```
+
+### Trường hợp bị từ chối, diễn giải bằng chứng và khôi phục
+
+Chạy `synapse-hub qa sync --action push --json` khi thiếu `SYNAPSE_QA_SYNC_KEY`, hoặc truy cập chéo dự án, sẽ thất bại an toàn với mã thoát `2` (hoặc `PermissionError` tại dịch vụ). Một `ReplicaState` có `pending > 0`, `conflicts > 0`, `cursor < watermark` hoặc `stale: true` không đủ điều kiện xác nhận phát hành (`can_attest_release` trả `False`).
+
+Khi đính chính nhãn phân loại (`product` sang `environment`) hoặc ghi nhận `tombstone`, các bản ghi `KnowledgeView` phái sinh sẽ bị thu hồi (`withdrawn` tăng) mà không thay đổi kết luận bất biến của lượt chạy cũ. Để khôi phục khi projection cục bộ lỗi, chạy `synapse-hub qa sync --action rebuild --json`, hoặc khôi phục dịch vụ trung tâm từ snapshot có chữ ký kèm tệp đuôi `events.jsonl`. Khi cần tạm dừng đồng bộ, ngừng gọi `qa sync` và giữ nguyên các báo cáo bất biến cục bộ.
+
 ## Khôi phục, CI và AI
 
 Nếu tệp chỉ mục `.synapse/runtime/qa/history.sqlite3` bị xóa hoặc hỏng, dựng lại nguyên tử từ các báo cáo JSON hợp lệ, tệp `.label` và `trace_links.json`:
@@ -155,6 +178,6 @@ synapse-hub qa history --rebuild --json
 
 Báo cáo cũ schema 1 vẫn đọc được trực tiếp ở cấp tệp. Khi cần quay về chế độ cũ, có thể xóa chỉ mục SQLite tạm thời và dùng `qa review` trên các báo cáo đã lưu.
 
-Cả bảy lệnh (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history` và `learn` trả `0` khi thành công và `2` khi lỗi đầu vào.
+Cả tám lệnh (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history`, `learn` và `sync` trả `0` khi thành công và `2` khi lỗi đầu vào.
 
 Công cụ MCP chỉ đọc `synapse_qa_review` nhận `{}` hoặc `{"run_id":"RUN_ID"}` và hỗ trợ cả schema 1 lẫn schema 2 trong phạm vi workspace hiện tại (`SYNAPSE_PROJECT_ROOT`), không chạy test, không dựng lại chỉ mục và không sửa nhãn.

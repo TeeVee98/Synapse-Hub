@@ -149,3 +149,52 @@ def resume_shadow(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     result = dict(asdict(bundle), shadow=True, status=bundle.verdict, revision=plan.revision,
                   source_digest=plan.source_digest)
     return result, exit_for_status(result)
+
+
+def _load_hex_key(env_name: str, fallback_env: str | None = None) -> bytes:
+    import os
+
+    raw = os.environ.get(env_name, "")
+    if not raw and fallback_env:
+        raw = os.environ.get(fallback_env, "")
+    key = bytes.fromhex(raw) if raw else b""
+    if len(key) < 32:
+        raise ValueError(f"Set {env_name} to at least 32 random bytes in hex")
+    return key
+
+
+def run_sync(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    """Dispatch `qa sync` operations with read-only unbound status."""
+    from dataclasses import asdict
+    from tools.orchestration import qa_service, qa_sync
+
+    action = getattr(args, "sync_op", "status")
+    if action == "status":
+        return asdict(qa_sync.replica_status(root)), 0
+    if action == "bind":
+        if not all((args.project, args.service_dir, args.principal, args.key_id)):
+            raise ValueError("bind requires --project, --service-dir, --principal and --key-id")
+        return qa_sync.bind_project(
+            root,
+            args.project,
+            Path(args.service_dir),
+            args.principal,
+            args.key_id,
+            max_staleness_s=args.max_staleness,
+        ), 0
+    if action == "rebuild":
+        return qa_sync.rebuild_projection(root), 0
+    if action == "knowledge":
+        lake = Path(args.lake_db) if getattr(args, "lake_db", None) else None
+        return qa_sync.materialize_replica_knowledge(root, lake_path=lake), 0
+    binding = qa_sync.load_binding(root)
+    if binding is None:
+        raise ValueError("Project sync is not bound; run qa sync --action bind first")
+    sync_key = _load_hex_key("SYNAPSE_QA_SYNC_KEY", "SYNAPSE_QA_KEY")
+    svc_key = _load_hex_key("SYNAPSE_QA_SERVICE_KEY", "SYNAPSE_QA_SYNC_KEY")
+    with qa_service.SharedEvidenceService(Path(binding["service_dir"]), service_key=svc_key) as svc:
+        if action == "push":
+            return qa_sync.flush_outbox(root, svc, key=sync_key), 0
+        if action == "pull":
+            return qa_sync.pull_updates(root, svc, key=sync_key), 0
+        return asdict(qa_sync.sync_replica(root, svc, key=sync_key)), 0

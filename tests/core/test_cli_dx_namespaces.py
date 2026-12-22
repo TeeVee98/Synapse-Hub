@@ -575,3 +575,63 @@ def test_m28_positive_cli_contract_and_negative_empty_slot(tmp_path: Path) -> No
     assert data["verdict"] == "passed" and data["received"] == 2 and data["missing"] == 0
     assert data["workers"] == ["worker-1", "worker-2"]
     assert len(data["attempts"]) == 2
+
+
+def test_m33_node_cli_qa_sync_contract(tmp_path: Path) -> None:
+    import re
+    from tools.orchestration.qa_service import SharedEvidenceService
+
+    schema = json.loads((REPO_ROOT / "tools/tools_schema.json").read_text(encoding="utf-8"))
+    sync_spec = schema["tools"]["qa_platform"]["subcommands"]["sync"]
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    svc_key = "11" * 32
+    sync_key = "22" * 32
+    env = {
+        **os.environ,
+        "SYNAPSE_API_OFFLINE": "1",
+        "SYNAPSE_QA_SYNC_KEY": sync_key,
+        "SYNAPSE_QA_SERVICE_KEY": svc_key,
+    }
+
+    def invoke(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["node", str(AGENT_QA_JS), "qa", *args],
+            cwd=ws,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=40,
+        )
+
+    help_res = invoke("sync", "--help")
+    assert help_res.returncode == 0
+    actual_flags = set(re.findall(r"--[a-z][a-z-]+", help_res.stdout))
+    assert actual_flags == {"--help"} | set(sync_spec["args"].keys())
+
+    # Unbound status is read-only
+    status_res = invoke("sync", "--action", "status", "--json")
+    assert status_res.returncode == 0
+    status_data = json.loads(status_res.stdout)
+    assert status_data["cursor"] == "0" and not (ws / ".synapse").exists()
+
+    # Invalid action fails with exit code 2
+    assert invoke("sync", "--action", "invalid-op", "--json").returncode == 2
+
+    # End-to-end bind + sync + knowledge via Node entry point
+    svc_dir = tmp_path / "svc"
+    with SharedEvidenceService(svc_dir, service_key=bytes.fromhex(svc_key)) as svc:
+        svc.register_principal("alpha", "alice", "writer", "ak1", bytes.fromhex(sync_key))
+    bind_res = invoke(
+        "sync", "--action", "bind", "--project", "alpha",
+        "--service-dir", str(svc_dir), "--principal", "alice", "--key-id", "ak1", "--json",
+    )
+    assert bind_res.returncode == 0, bind_res.stdout + bind_res.stderr
+    sync_res = invoke("sync", "--action", "sync", "--json")
+    assert sync_res.returncode == 0, sync_res.stdout + sync_res.stderr
+    synced = json.loads(sync_res.stdout)
+    assert synced["project"] == "alpha" and synced["pending"] == 0 and synced["watermark"] == 0
+    know_res = invoke("sync", "--action", "knowledge", "--json")
+    assert know_res.returncode == 0, know_res.stdout + know_res.stderr
+    assert json.loads(know_res.stdout)["scope"] == "alpha:reviewed"

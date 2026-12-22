@@ -151,6 +151,29 @@ For missing evidence, recover the original signed file before expiry. Do not ove
 
 For explicit `/teamwork`, use `synapse-hub lab teamwork --manifest .synapse/team.json --json` with a JSON object containing `"kind": "qa-shadow-v1"`, `"action": "plan"`, `"project": "demo"`, a new `run_id` and `"tests": ["tests"]`. Run the worker commands with that ID. Change the action to `merge`, omit `tests` and repeat the teamwork command. Review `team_evidence` for completeness and build SHA. Keep broker work and code edits in separate worktrees. A newly integrated tree needs fresh results. Default `/solo` never starts these workers.
 
+## Shared QA Intelligence (v7.6.0)
+
+[Vietnamese guide](../guides/QA_WORKFLOW.vi.md)
+
+Use `qa sync` to bind a local workspace to an authenticated, project-scoped shared evidence service (`tools/orchestration/qa_service.py`), flush offline outbox changes idempotently, pull remote events, rebuild commutative `ReplicaState` projections, and materialize expiring `KnowledgeView` summaries (`qa_knowledge.py`). Unbound status reads create no files under `.synapse/`. Raw logs, customer data, credentials and ephemeral repair source code are rejected before entering the outbox.
+
+### Preconditions and working example
+
+Provision a project-scoped signing key via `SYNAPSE_QA_SYNC_KEY` (32+ random bytes in hex; separate from other projects) and the service backup key via `SYNAPSE_QA_SERVICE_KEY`.
+
+```sh
+synapse-hub qa sync --action status --json
+synapse-hub qa sync --action bind --project alpha --service-dir /secure/qa-svc --principal alice --key-id ak1 --json
+synapse-hub qa sync --action sync --json
+synapse-hub qa sync --action knowledge --json
+```
+
+### Denied case, evidence interpretation and recovery
+
+Running `synapse-hub qa sync --action push --json` without `SYNAPSE_QA_SYNC_KEY`, or attempting to access another project, fails closed with exit code `2` (or `PermissionError` at the service boundary). A `ReplicaState` reporting `pending > 0`, `conflicts > 0`, `cursor < watermark` or `stale: true` cannot attest a release (`can_attest_release` returns `False`).
+
+Superseding a triage label (`product` to `environment`) or appending a `tombstone` withdraws derived `KnowledgeView` entries (`withdrawn` count increments) without mutating historical run verdicts. To recover from a corrupted local replica projection, run `synapse-hub qa sync --action rebuild --json`, or restore the central service from a signed snapshot plus append-only `events.jsonl` tail. To pause replication, stop invoking `qa sync` and retain local immutable reports.
+
 ## Recovery, CI and AI tools
 
 If `.synapse/runtime/qa/history.sqlite3` is deleted or corrupted, rebuild it atomically from verified JSON reports, `.label` files and `trace_links.json`:
@@ -161,7 +184,7 @@ synapse-hub qa history --rebuild --json
 
 Legacy schema 1 reports remain readable as file-only evidence without migration or mutation. If you must fall back to file review, delete the disposable SQLite index and inspect reports directly with `qa review`.
 
-All seven actions (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history` and `learn` return `0` on success and `2` on invalid input.
+All eight actions (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history`, `learn` and `sync` return `0` on success and `2` on invalid input.
 
 The read-only MCP tool `synapse_qa_review` accepts `{}` or `{"run_id":"RUN_ID"}` for both schema 1 and schema 2 reports. Use the active workspace or set `SYNAPSE_PROJECT_ROOT` in the server environment. The tool cannot run tests, rebuild indexes or change classifications.
 

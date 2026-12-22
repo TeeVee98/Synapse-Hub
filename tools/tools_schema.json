@@ -6549,11 +6549,13 @@
         "feedback",
         "history",
         "learn",
-        "worker"
+        "worker",
+        "sync"
       ],
       "outputs": [
         "QA plan, normalized report or classification",
-        "Signed shadow manifest, worker receipt or verified run bundle"
+        "Signed shadow manifest, worker receipt or verified run bundle",
+        "Replica sync status, projection or reviewed knowledge view"
       ],
       "args": {},
       "subcommands": {
@@ -6833,6 +6835,62 @@
               "default": 120,
               "required": false,
               "help": "Seconds per test file"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "sync": {
+          "args": {
+            "--action": {
+              "type": "string",
+              "choices": [
+                "status",
+                "bind",
+                "push",
+                "pull",
+                "sync",
+                "rebuild",
+                "knowledge"
+              ],
+              "default": "status",
+              "required": false,
+              "help": "Synchronization operation"
+            },
+            "--project": {
+              "type": "string",
+              "required": false,
+              "help": "Project scope identifier (for bind)"
+            },
+            "--service-dir": {
+              "type": "string",
+              "required": false,
+              "help": "Shared evidence service storage directory (for bind)"
+            },
+            "--principal": {
+              "type": "string",
+              "required": false,
+              "help": "Authenticated principal identifier (for bind)"
+            },
+            "--key-id": {
+              "type": "string",
+              "required": false,
+              "help": "Signing key identifier (for bind)"
+            },
+            "--max-staleness": {
+              "type": "integer",
+              "default": 300,
+              "required": false,
+              "help": "Replica staleness threshold in seconds"
+            },
+            "--lake-db": {
+              "type": "string",
+              "required": false,
+              "help": "Optional FederatedKnowledgeLake SQLite path"
             },
             "--json": {
               "type": "boolean",
