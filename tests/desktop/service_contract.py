@@ -127,3 +127,18 @@ def test_boundary_noncanonical_box_and_invalid_key(tmp_path):
         key.write_bytes(bytes(length))
         with pytest.raises(ValueError):
             s.request(root, {"op": "view"})
+
+
+def test_storage_requires_256_bit_keys_and_compatible_wire_format():
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    import desktop.storage as s
+    key = os.urandom(32)
+    with pytest.raises(ValueError):
+        s.encrypt(key[:16], {"demo": "{}"})
+    nonce = os.urandom(12)
+    for length in [16, 24, 32]:
+        combined = nonce + AESGCM(key[:length]).encrypt(nonce, b'{"value":3}', b"demo")
+        decoded = s.decrypt(key[:length], "demo", base64.b64encode(combined))
+        assert decoded == ({"value": 3} if length == 32 else None)
+    box = base64.b64decode(s.encrypt(key, {"demo": "{}"})["demo"])
+    assert AESGCM(key).decrypt(box[:12], box[12:], b"demo") == b"{}"

@@ -7,28 +7,28 @@ import json
 import os
 import secrets
 
-from Crypto.Cipher import AES
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from scripts import m23s_control as control, m23s_offline as off
 
 
 def encrypt(key, values):
+    control.check(len(key) == 32)
+    cipher = AESGCM(key)
     result = {}
     for name, text in values.items():
         nonce = secrets.token_bytes(12)
-        cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
-        cipher.update(name.encode())
-        data, tag = cipher.encrypt_and_digest(text.encode())
-        result[name] = base64.b64encode(nonce + data + tag).decode()
+        sealed = cipher.encrypt(nonce, text.encode(), name.encode())
+        result[name] = base64.b64encode(nonce + sealed).decode()
     return result
 
 
 def decrypt(key, name, encoded):
     try:
+        control.check(len(key) == 32)
         data = base64.b64decode(encoded, validate=True)
-        cipher = AES.new(key, AES.MODE_GCM, nonce=data[:12])
-        cipher.update(name.encode())
-        return json.loads(cipher.decrypt_and_verify(data[12:-16], data[-16:]))
-    except (ValueError, TypeError):
+        return json.loads(AESGCM(key).decrypt(data[:12], data[12:], name.encode()))
+    except (InvalidTag, ValueError, TypeError):
         return None
 
 
