@@ -34,7 +34,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | prev | Trang trước |
 | failure | Chi tiết lỗi |
 | details | Xem chi tiết |
-| search | Tìm test trong trang… |
+| search | Tìm test hoặc lỗi trong trang… |
 | untitled | Chưa có tên test |
 | noMessage | Báo cáo không có thông báo lỗi hoặc quyền xem nguồn đã hết. |
 | empty | Không có lượt lỗi phù hợp |
@@ -118,7 +118,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | select | Chọn |
 | readOnly | Chỉ đọc |
 | noAction | Chọn nguyên nhân hoặc bỏ qua nếu chưa chắc. |
-| keys | Phím 1–4 để chọn nhóm |
+| keys | 1–4 chọn nhóm · Ctrl/⌘ + Enter lưu |
 | page | Trang |
 | name | Tên nguồn |
 | daily | Mỗi ngày lúc 10 giờ |
