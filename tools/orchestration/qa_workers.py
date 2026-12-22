@@ -176,6 +176,12 @@ def _pytest(root: Path, item: Work, data: Path, worker: str, project: str,
         raise ValueError("Unexpected runner or source change")
     report = data / "result.xml"
     env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "LANG", "VIRTUAL_ENV") if k in os.environ}
+    # The Hub sandbox redirects HOME and exposes installed runners through sys.path.
+    # Do not forward arbitrary project paths or the complete parent environment.
+    packages = [p for p in sys.path if Path(p).is_absolute() and Path(p).name == "site-packages"
+                and not Path(p).resolve().is_relative_to(root)]
+    if packages:
+        env["PYTHONPATH"] = os.pathsep.join(packages)
     env.update(SYNAPSE_QA_DATA=str(data), SYNAPSE_QA_WORKER=worker, HOME=str(data),
                PYTHONUSERBASE=site.getuserbase(),
                USERPROFILE=str(data), TMPDIR=str(data), TEMP=str(data), TMP=str(data))
