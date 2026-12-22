@@ -6358,7 +6358,8 @@
         "run",
         "review",
         "feedback",
-        "history"
+        "history",
+        "learn"
       ],
       "outputs": [
         "QA plan, normalized report or classification"
@@ -6499,6 +6500,54 @@
               "default": false,
               "required": false,
               "help": "Rebuild disposable SQLite index from verified reports"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "learn": {
+          "args": {
+            "--env": {
+              "type": "string",
+              "required": false,
+              "help": "Filter training history by execution environment"
+            },
+            "--mode": {
+              "type": "string",
+              "choices": [
+                "shadow",
+                "active",
+                "disabled"
+              ],
+              "default": "shadow",
+              "required": false,
+              "help": "Target ranking mode"
+            },
+            "--min-samples": {
+              "type": "integer",
+              "required": false,
+              "help": "Minimum labeled attempts"
+            },
+            "--min-positives": {
+              "type": "integer",
+              "required": false,
+              "help": "Minimum confirmed defect positives"
+            },
+            "--promote": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Promote to active mode if all forward gates pass"
+            },
+            "--rollback": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Roll back to previous valid model or rules baseline"
             },
             "--json": {
               "type": "boolean",

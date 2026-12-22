@@ -88,6 +88,9 @@ from tools.design.super_plan_routing import (  # noqa: F401
     tokenize_text,
     HARD_CRITICAL_PATHS,
     SOFT_CRITICAL_PATHS,
+    DEFAULT_MAX_MODEL_AGE_SEC,
+    PlanningRisk,
+    consult_qa_planning_risk,
     RiskMetricDTO,
     _estimate_fallback_fan_in,
     _compute_manual_req_boost,
@@ -737,6 +740,7 @@ def _cli_handle_route(args: argparse.Namespace) -> int:
             "model_fit": model_fit,
             "novelty_check": novelty_check,
             "context_routing": context_routing,
+            "qa_planning_risk": metric.qa_planning_risk,
             "suggested_plan_path": concurrency["suggested_plan_path"],
             "concurrency_status": concurrency["concurrency_status"],
             "active_plans": concurrency["active_plans"],
@@ -763,6 +767,12 @@ def _cli_handle_route(args: argparse.Namespace) -> int:
         f"HistoryDrift={metric.history_drift}"
     )
     print(f"  -> Recommended Model: {metric.recommended_model}")
+    if isinstance(metric.qa_planning_risk, dict):
+        qr = metric.qa_planning_risk
+        print(
+            f"  -> QA Case Risk: source={qr.get('source')} model={qr.get('model_id')} "
+            f"support={qr.get('support')} elevated={len(qr.get('elevated_cases') or [])}"
+        )
     nov_label = "NOVEL" if novelty_check["is_novel"] else f"OVERLAP ({novelty_check['closest_existing_id']})"
     print(f"  -> ADR Novelty: {nov_label} (max_similarity={novelty_check['max_similarity']:.3f})")
     print(f"  -> Suggested Plan Path: {concurrency['suggested_plan_path']} ({concurrency['concurrency_status']})")

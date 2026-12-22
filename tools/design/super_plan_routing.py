@@ -136,6 +136,191 @@ SOFT_CRITICAL_PATHS = {
 }
 
 
+DEFAULT_MAX_MODEL_AGE_SEC = 14 * 86400
+_QA_HIGH_RISK_PROB = 0.5
+
+
+@dataclass(frozen=True)
+class PlanningRisk:
+    """Advisory read-only QA case-history risk snapshot attached to /super-plan routing."""
+
+    snapshot_id: str
+    model_id: str
+    source: str
+    reasons: Tuple[str, ...]
+
+
+def _match_affected_qa_attempts(
+    attempts: List[Dict[str, Any]],
+    target_files: List[str],
+) -> List[Dict[str, Any]]:
+    if not target_files:
+        return []
+    norm_targets = {f.replace("\\", "/").lstrip("./").lower() for f in target_files if f}
+    stems = {Path(f).stem.lower() for f in norm_targets if len(Path(f).stem) > 2}
+    matched: List[Dict[str, Any]] = []
+    for row in attempts:
+        if int(row.get("attempt", 0)) != 1:
+            continue
+        fp = str(row.get("file_path") or "").replace("\\", "/").lstrip("./").lower()
+        fp_stem = Path(fp).stem.lower()
+        if fp in norm_targets or any(st in fp_stem or st in fp for st in stems):
+            matched.append(row)
+    return matched
+
+
+def _resolve_planning_model(
+    root: Path,
+    now_ns: int,
+    max_model_age_sec: int,
+) -> Tuple[str, str, Optional[Any], bool, List[str]]:
+    from tools.orchestration import qa_dataset, qa_rank
+
+    reg = qa_rank.load_model_registry(root)
+    if reg.get("mode") != "active":
+        return "rules_baseline", "rules_baseline", None, True, ["no_active_model"]
+    artifact = qa_rank.load_model_artifact(root)
+    if artifact is None:
+        return "stale_model_fallback", "rules_baseline", None, True, ["model_corrupt_or_missing"]
+    if not bool(artifact.metrics.get("eligible")):
+        return "stale_model_fallback", "rules_baseline", None, True, ["model_ineligible"]
+    try:
+        created_ns = qa_dataset.parse_utc_ns(artifact.created_utc)
+    except ValueError:
+        return "stale_model_fallback", "rules_baseline", None, True, ["stale_model_invalid_timestamp"]
+    age_sec = (now_ns - created_ns) / 1e9
+    if age_sec > float(max_model_age_sec):
+        return "stale_model_fallback", "rules_baseline", None, True, [f"stale_model_age:{int(age_sec)}s>{max_model_age_sec}s"]
+    return "active_model", artifact.model_id, artifact, False, ["active_model_verified"]
+
+
+def _build_elevated_qa_cases(
+    matched: List[Dict[str, Any]],
+    artifact: Optional[Any],
+    now_ns: int,
+) -> Tuple[List[Dict[str, Any]], List[str]]:
+    from tools.orchestration import qa_dataset, qa_rank, qa_stability
+
+    by_case: Dict[str, List[Dict[str, Any]]] = {}
+    for row in matched:
+        by_case.setdefault(str(row["case_id"]), []).append(row)
+
+    elevated: List[Dict[str, Any]] = []
+    scenarios: List[str] = []
+    for cid in sorted(by_case.keys()):
+        rows = sorted(by_case[cid], key=lambda r: (int(r["started_ns"]), str(r["run_id"])))
+        fails = sum(1 for r in rows if r.get("outcome") == "failed")
+        stab = qa_stability.evaluate_case_stability(cid, rows)
+        prob: Optional[float] = None
+        if artifact is not None:
+            hist = [
+                {
+                    "started_ns": int(r["started_ns"]),
+                    "outcome": str(r["outcome"]),
+                    "duration_ms": r.get("duration_ms"),
+                    "label": "defect" if r.get("outcome") == "failed" else "",
+                    "adj_ns": int(r["started_ns"]) if r.get("outcome") == "failed" else None,
+                }
+                for r in rows
+            ]
+            feats, _ = qa_dataset._compute_causal_features(hist, cur_ns=now_ns, impacted=1.0)
+            prob, _ = qa_rank.predict_probability(artifact, feats)
+        is_high = fails > 0 or stab.state == "suspected_flaky" or (prob is not None and prob >= _QA_HIGH_RISK_PROB)
+        if not is_high:
+            continue
+        reason = "suspected_flaky" if stab.state == "suspected_flaky" else ("prior_failures" if fails > 0 else "active_model_high_risk")
+        elevated.append({
+            "case_id": cid,
+            "file_path": str(rows[-1].get("file_path") or ""),
+            "failures": fails,
+            "support": len(rows),
+            "stability": stab.state,
+            "probability": prob,
+            "reason": reason,
+        })
+        scenarios.append(f"Prioritize verification of {cid} ({reason}, failures={fails}/{len(rows)})")
+    elevated.sort(key=lambda c: (-(c["probability"] if c["probability"] is not None else 0.0), -c["failures"], c["case_id"]))
+    return elevated, scenarios
+
+
+def consult_qa_planning_risk(
+    target_files: Optional[List[str]],
+    repo_root: str = _REPO_ROOT,
+    *,
+    env: Optional[str] = None,
+    max_model_age_sec: int = DEFAULT_MAX_MODEL_AGE_SEC,
+    now_ns: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Read scoped QA case history and active model risk without writing files or running tests."""
+    import sqlite3
+    import time
+    from tools.orchestration import qa_history, qa_workflow_bridge as bridge
+
+    principal = bridge.WorkflowPrincipal(workflow="super-plan", rights=frozenset({"read"}))
+    bridge.check_right(principal, "read")
+    eff_now = int(now_ns if now_ns is not None else time.time_ns())
+    resolved = Path(repo_root).resolve()
+    files = list(target_files or [])
+
+    try:
+        runs = qa_history.list_runs(resolved, limit=100, env=env, include_excluded=False)
+        attempts = qa_history.load_attempts(resolved, env=env, include_excluded=False)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        pr = PlanningRisk(snapshot_id="", model_id="rules_baseline", source="history_inaccessible", reasons=(str(exc),))
+        return {
+            "planning_risk": asdict(pr),
+            "snapshot_id": "",
+            "model_id": "rules_baseline",
+            "source": "history_inaccessible",
+            "evidence_age_sec": None,
+            "support": 0,
+            "reasons": list(pr.reasons),
+            "elevated_cases": [],
+            "suggested_scenarios": [],
+            "fallback_used": True,
+            "runner_invocations": bridge.get_runner_invocations(),
+        }
+
+    if not runs:
+        pr = PlanningRisk(snapshot_id="", model_id="rules_baseline", source="fresh_project", reasons=("no_qa_history",))
+        return {
+            "planning_risk": asdict(pr),
+            "snapshot_id": "",
+            "model_id": "rules_baseline",
+            "source": "fresh_project",
+            "evidence_age_sec": None,
+            "support": 0,
+            "reasons": list(pr.reasons),
+            "elevated_cases": [],
+            "suggested_scenarios": [],
+            "fallback_used": True,
+            "runner_invocations": bridge.get_runner_invocations(),
+        }
+
+    latest_run = runs[0]
+    snapshot_id = str(latest_run.get("run_id") or "")
+    evidence_age_sec = max(0, int((eff_now - int(latest_run.get("started_ns") or eff_now)) / 1e9))
+    matched = _match_affected_qa_attempts(attempts, files)
+    source, model_id, artifact, fallback_used, reasons = _resolve_planning_model(resolved, eff_now, max_model_age_sec)
+    elevated_cases, suggested_scenarios = _build_elevated_qa_cases(matched, artifact, eff_now)
+    if elevated_cases:
+        reasons.append(f"elevated_cases:{len(elevated_cases)}")
+    pr = PlanningRisk(snapshot_id=snapshot_id, model_id=model_id, source=source, reasons=tuple(reasons))
+    return {
+        "planning_risk": asdict(pr),
+        "snapshot_id": snapshot_id,
+        "model_id": model_id,
+        "source": source,
+        "evidence_age_sec": evidence_age_sec,
+        "support": len(matched),
+        "reasons": list(pr.reasons),
+        "elevated_cases": elevated_cases,
+        "suggested_scenarios": suggested_scenarios,
+        "fallback_used": fallback_used,
+        "runner_invocations": bridge.get_runner_invocations(),
+    }
+
+
 @dataclass(frozen=True)
 class RiskMetricDTO:
     fan_in: int
@@ -151,6 +336,7 @@ class RiskMetricDTO:
     coupling_memory_penalty: float = 0.0
     recommended_model: str = ""
     detected_host: str = ""
+    qa_planning_risk: Optional[Dict[str, Any]] = None
 
     @property
     def risk_score(self) -> float:
@@ -343,6 +529,7 @@ def calculate_risk_routing(
 
     resolved_host = detect_active_host(repo_root=repo_root, host=host)
     rec_model, _ = _recommend_execution_profile(tier, host=resolved_host)
+    qa_risk = consult_qa_planning_risk(files, repo_root=repo_root)
     metric = RiskMetricDTO(
         fan_in=fan_in,
         cross_boundary=cross_boundary,
@@ -357,6 +544,7 @@ def calculate_risk_routing(
         coupling_memory_penalty=coupling_memory_penalty,
         recommended_model=rec_model,
         detected_host=resolved_host,
+        qa_planning_risk=qa_risk,
     )
 
     return tier, metric

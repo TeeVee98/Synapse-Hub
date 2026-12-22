@@ -57,6 +57,20 @@ All Hub workflows share `.synapse/runtime/qa/` and its single SQLite index throu
 - **`/manual` traceability:** Approved mappings link requirements and manual test IDs bidirectionally to opaque automation `CaseKey` values in `trace_links.json` and the shared SQLite index. Unmapped, ambiguous and cross-project links are reported explicitly. Automation passing never changes manual test execution or sign-off status.
 - **`/solo` observation ingestion:** Green certification ingests any structured JUnit artifact produced by the original run once without launching a second runner. Expected Red failures, mutation runs, deliberate controls and diagnostic probes are marked excluded so they never pollute product failure or flakiness statistics. Missing or corrupt JUnit artifacts record an explicit `evidence_gap`.
 
+## Adaptive Learning and `/super-plan` risk guidance (`qa learn`)
+
+```sh
+synapse-hub qa learn --env linux-py312 --mode shadow --json
+synapse-hub qa learn --env linux-py312 --promote --json
+synapse-hub qa learn --rollback --json
+```
+
+1. **Chronological training sets (`qa_dataset.py`).** Causal pre-execution features (`impacted`, `prior_fail_rate`, `prior_flake_rate`, `recency_decay`, `prior_duration_log`, `prior_defect_rate`, `prior_support_log`) are snapshotted strictly from earlier runs, grouped by `(run_id, revision)` builds, and labeled only with feedback adjudicated before the cutoff. Unlabeled failures stay `label=None` (never negative `0`), and retries, excluded `/solo` phases and untrusted runs are omitted.
+2. **Shadow-before-promotion gates (`qa_rank.py`).** Models are pure data-only JSON artifacts under `.synapse/runtime/qa/models/` with SHA-256 `artifact_digest` verification (never pickle or executable weights). Promotion to `active` requires at least **500** labeled attempts, **50** confirmed-defect positives, **3** forward-only validation windows each with **10+** positives, mean **+5pp** higher confirmed-defect recall in the first 20% of execution time, mean Brier score `<=` the calibrated rules baseline, zero empty denominators, and fewer than **2** degraded windows.
+3. **Denied cases.** Passing `--promote` when ineligible keeps the model in `shadow` mode and reports explicit `ineligible_reasons`. Invalid arguments such as `--min-samples 0`, `--min-positives 0`, or an unknown `--mode` return exit code `2`.
+4. **Advisory ranking & rollback.** `qa plan` keeps the exact v7.1.0 rules order in `rules` and `shadow` modes while exposing `risk_order`, `contributions`, `prior_rules_rank` and `shadow_rank`. In `active` mode, all selected files still run. Corrupt artifacts or drift (`>= 2` degraded windows) fall back automatically to the rules baseline; recover manually with `qa learn --rollback --json` or by deleting `.synapse/runtime/qa/models/`.
+5. **`/super-plan` integration.** `super_plan_routing.consult_qa_planning_risk` reads scoped case history and active model risk read-only (`runner_invocations: 0`, zero `.synapse/` writes), surfacing `qa_planning_risk` in `route` output while never lowering the architecture risk floor or dropping mandatory tests.
+
 ## Recovery, CI and AI tools
 
 If `.synapse/runtime/qa/history.sqlite3` is deleted or corrupted, rebuild it atomically from verified JSON reports, `.label` files and `trace_links.json`:
@@ -67,7 +81,7 @@ synapse-hub qa history --rebuild --json
 
 Legacy schema 1 reports remain readable as file-only evidence without migration or mutation. If you must fall back to file review, delete the disposable SQLite index and inspect reports directly with `qa review`.
 
-All five actions (`plan`, `run`, `review`, `feedback`, `history`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback` and `history` return `0` on success and `2` on invalid input.
+All six actions (`plan`, `run`, `review`, `feedback`, `history`, `learn`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history` and `learn` return `0` on success and `2` on invalid input.
 
 The read-only MCP tool `synapse_qa_review` accepts `{}` or `{"run_id":"RUN_ID"}` for both schema 1 and schema 2 reports. Use the active workspace or set `SYNAPSE_PROJECT_ROOT` in the server environment. The tool cannot run tests, rebuild indexes or change classifications.
 

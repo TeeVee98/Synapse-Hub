@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -24,7 +24,7 @@ if __name__ == "__main__" and not __package__:
 
 from tools.orchestration.qa_case import canonical_project_id, project_secret
 from tools.orchestration.qa_execution import confined, digest, engine, run_file
-from tools.orchestration import qa_history, qa_routes, qa_stability
+from tools.orchestration import qa_dataset, qa_history, qa_rank, qa_routes, qa_stability
 
 Record = dict[str, Any]
 _RUN = re.compile(r"[0-9]{19}-[a-f0-9]{20}")
@@ -43,6 +43,16 @@ class BaselineRisk:
     case_id: str
     priority: float
     reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RiskOrder:
+    """Advisory model-backed risk ordering attached alongside baseline rules."""
+
+    case_id: str
+    probability: float | None
+    model_id: str
+    reason: str
 
 
 def _validate_env(env: str | None) -> str | None:
@@ -332,6 +342,104 @@ def _build_case_risk_entries(
     return entries
 
 
+def _load_active_or_shadow_model(root: Path) -> tuple[str, qa_rank.ModelArtifact | None]:
+    reg = qa_rank.load_model_registry(root)
+    mode = str(reg.get("mode") or "disabled")
+    if mode not in ("shadow", "active"):
+        return "rules", None
+    artifact = qa_rank.load_model_artifact(root)
+    if artifact is None:
+        return "rules", None
+    if mode == "active" and not bool(artifact.metrics.get("eligible")):
+        return "shadow", artifact
+    return mode, artifact
+
+
+def _latest_feature_map(root: Path, *, env: str | None) -> dict[str, dict[str, float]]:
+    snap = qa_dataset.build_chronological_dataset(root, env=env)
+    all_samples = list(snap.labeled) + list(snap.unlabeled)
+    all_samples.sort(key=lambda s: (s.started_ns, s.run_id, s.case_id))
+    by_case: dict[str, dict[str, float]] = {}
+    for sample in all_samples:
+        by_case[sample.case_id] = dict(sample.features)
+    # Include the most recent observation itself as causal prior for the NEXT execution
+    obs = qa_history.query_stability_observations(root, env=env, include_excluded=False)
+    case_hist: dict[str, list[dict[str, Any]]] = {}
+    fb_case, fb_file = qa_dataset._index_feedback(qa_dataset.load_feedback_records(root))
+    now_ns = int(time.time_ns())
+    for row in obs:
+        if int(row.get("attempt", 0)) != 1 or row.get("outcome") not in ("passed", "failed"):
+            continue
+        cid = str(row["case_id"])
+        fb_pair = fb_case.get((str(row["run_id"]), cid)) or fb_file.get((str(row["run_id"]), str(row["file_path"])))
+        case_hist.setdefault(cid, []).append({
+            "started_ns": int(row["started_ns"]),
+            "outcome": str(row["outcome"]),
+            "duration_ms": row.get("duration_ms"),
+            "label": fb_pair[0] if fb_pair is not None else "",
+            "adj_ns": fb_pair[1] if fb_pair is not None else None,
+        })
+    for cid, hist in case_hist.items():
+        feats, _ = qa_dataset._compute_causal_features(hist, cur_ns=now_ns)
+        by_case[cid] = feats
+    return by_case
+
+
+def _score_plan_with_model(
+    items: list[Record],
+    root: Path,
+    *,
+    env: str | None,
+) -> list[Record]:
+    ranking_mode, artifact = _load_active_or_shadow_model(root)
+    feat_map = _latest_feature_map(root, env=env) if artifact is not None else {}
+    for rules_rank, item in enumerate(items, start=1):
+        item["rules_priority"] = item["priority"]
+        item["prior_rules_rank"] = rules_rank
+        item["ranking_mode"] = ranking_mode
+        max_prob: float | None = None
+        top_contrib: dict[str, float] = {}
+        for case_entry in item["cases"]:
+            cid = str(case_entry["case_id"])
+            if artifact is not None:
+                feats = dict(feat_map.get(cid) or {k: 0.0 for k in qa_dataset.FEATURE_NAMES})
+                if "changed" in case_entry["reasons"]:
+                    feats["impacted"] = 1.0
+                prob, contribs = qa_rank.predict_probability(artifact, feats)
+                ro = RiskOrder(case_id=cid, probability=prob, model_id=artifact.model_id, reason=f"{ranking_mode}_model")
+                case_entry["contributions"] = contribs
+                case_entry["risk_order"] = asdict(ro)
+                if max_prob is None or prob > max_prob:
+                    max_prob = prob
+                    top_contrib = contribs
+            else:
+                ro = RiskOrder(case_id=cid, probability=None, model_id="rules_baseline", reason="rules_baseline")
+                case_entry["contributions"] = {}
+                case_entry["risk_order"] = asdict(ro)
+        if ranking_mode == "active" and artifact is not None:
+            item["cases"].sort(key=lambda c: (-(c["risk_order"]["probability"] or 0.0), -c["priority"], c["case_id"]))
+        file_ro = RiskOrder(
+            case_id=item["cases"][0]["case_id"] if item["cases"] else "",
+            probability=max_prob,
+            model_id=artifact.model_id if artifact is not None else "rules_baseline",
+            reason=f"{ranking_mode}_model" if artifact is not None else "rules_baseline",
+        )
+        item["risk_order"] = asdict(file_ro)
+        item["contributions"] = top_contrib
+
+    if artifact is not None:
+        shadow_order = sorted(
+            items,
+            key=lambda x: (-(x["risk_order"]["probability"] if x["risk_order"]["probability"] is not None else -1.0), -x["rules_priority"], x["path"]),
+        )
+        shadow_rank_map = {x["path"]: idx for idx, x in enumerate(shadow_order, start=1)}
+        for item in items:
+            item["shadow_rank"] = shadow_rank_map[item["path"]]
+        if ranking_mode == "active":
+            return shadow_order
+    return items
+
+
 def plan(root: Path, paths: list[str], changed: list[str], *, env: str | None = None) -> list[Record]:
     """Order the full selection using project impact and the latest result per file and case."""
     eff_env = _validate_env(env)
@@ -366,7 +474,51 @@ def plan(root: Path, paths: list[str], changed: list[str], *, env: str | None = 
         items.append({"path": name, "engine": engine(path), "sha256": digest(path),
                       "previous_status": state, "previous_run": previous_key,
                       "priority": score, "reasons": reasons, "cases": case_entries})
-    return sorted(items, key=lambda item: (-item["priority"], item["path"]))
+    baseline_items = sorted(items, key=lambda item: (-item["priority"], item["path"]))
+    return _score_plan_with_model(baseline_items, root, env=eff_env)
+
+
+def learn(
+    root: Path,
+    *,
+    env: str | None = None,
+    mode: str = "shadow",
+    min_samples: int = qa_rank.MIN_LABELED_SAMPLES,
+    min_positives: int = qa_rank.MIN_POSITIVES,
+    promote: bool = False,
+    rollback: bool = False,
+) -> Record:
+    """Fit and evaluate a versioned ranking model from confirmed prior outcomes."""
+    eff_env = _validate_env(env)
+    if mode not in qa_rank.VALID_MODES:
+        raise ValueError(f"Unsupported mode: {mode!r}")
+    if type(min_samples) is not int or min_samples <= 0:
+        raise ValueError("min_samples must be a positive integer")
+    if type(min_positives) is not int or min_positives <= 0:
+        raise ValueError("min_positives must be a positive integer")
+    if rollback:
+        return qa_rank.rollback_model(root)
+    snapshot = qa_dataset.build_chronological_dataset(root, env=eff_env)
+    requested_mode = "active" if promote else mode
+    prev_reg = qa_rank.load_model_registry(root)
+    artifact, card = qa_rank.train_and_evaluate(
+        root,
+        snapshot,
+        mode=requested_mode,
+        min_samples=min_samples,
+        min_positives=min_positives,
+        rollback_model_id=prev_reg.get("active_model_id"),
+    )
+    promoted = bool(promote and card.eligible and artifact.mode == "active")
+    qa_rank.save_model_artifact(root, artifact)
+    return {
+        "model_card": asdict(card),
+        "training_window": asdict(snapshot.window),
+        "mode": artifact.mode,
+        "promoted": promoted,
+        "rollback_model_id": artifact.rollback_model_id,
+        "metrics": artifact.metrics,
+    }
 
 
 def history(
@@ -489,6 +641,14 @@ def _render(data: Record) -> str:
                 f"flips={c['flips']}  ci=[{c['wilson_low']},{c['wilson_high']}]"
             )
         return "\n".join(lines)
+    if "model_card" in data:
+        card = data["model_card"]
+        return (
+            f"QA learn  model={card['model_id']}  mode={data['mode']}  "
+            f"eligible={card['eligible']}  lift={card['lift']}  brier={card['brier']}"
+        )
+    if "rolled_back" in data:
+        return f"QA learn rollback  mode={data['mode']}  active={data.get('active_model_id')}"
     lines = [f"QA {data['status']}  {data['run_id']}", "  ".join(f"{k}={v}" for k, v in data["counts"].items())]
     for row in data["results"]:
         detail = data["feedback"].get(row["path"], row.get("reason", ""))
@@ -533,6 +693,15 @@ def main(argv: list[str] | None = None) -> int:
     hist.add_argument("--limit", type=int, default=30, help="Maximum number of runs to return")
     hist.add_argument("--rebuild", action="store_true", help="Rebuild disposable SQLite index from verified reports")
     hist.add_argument("--json", action="store_true", help="Print JSON")
+
+    learner = commands.add_parser("learn", help="Train, evaluate, promote or roll back ranking weights")
+    learner.add_argument("--env", default=None, help="Filter training history by execution environment")
+    learner.add_argument("--mode", choices=("shadow", "active", "disabled"), default="shadow", help="Target ranking mode")
+    learner.add_argument("--min-samples", type=int, default=qa_rank.MIN_LABELED_SAMPLES, help="Minimum labeled attempts")
+    learner.add_argument("--min-positives", type=int, default=qa_rank.MIN_POSITIVES, help="Minimum confirmed defect positives")
+    learner.add_argument("--promote", action="store_true", help="Promote to active mode if all forward gates pass")
+    learner.add_argument("--rollback", action="store_true", help="Roll back to previous valid model or rules baseline")
+    learner.add_argument("--json", action="store_true", help="Print JSON")
     args = parser.parse_args(argv)
     root = Path.cwd().resolve()
     try:
@@ -570,12 +739,24 @@ def _register_default_routes() -> None:
             rebuild=bool(getattr(args, "rebuild", False)),
         ), 0
 
+    def _route_learn(args: Any, root: Path) -> tuple[Record, int]:
+        return learn(
+            root,
+            env=getattr(args, "env", None),
+            mode=getattr(args, "mode", "shadow"),
+            min_samples=getattr(args, "min_samples", qa_rank.MIN_LABELED_SAMPLES),
+            min_positives=getattr(args, "min_positives", qa_rank.MIN_POSITIVES),
+            promote=bool(getattr(args, "promote", False)),
+            rollback=bool(getattr(args, "rollback", False)),
+        ), 0
+
     for name, fn in (
         ("plan", _route_plan),
         ("run", _route_run),
         ("review", _route_review),
         ("feedback", _route_feedback),
         ("history", _route_history),
+        ("learn", _route_learn),
     ):
         qa_routes.register_route(name, fn)
 

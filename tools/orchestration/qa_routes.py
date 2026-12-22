@@ -30,3 +30,8 @@ def dispatch(action: str, args: Any, root: Path) -> tuple[dict[str, Any], int]:
     if handler is None:
         raise ValueError(f"Unknown QA action: {action}")
     return handler(args, root)
+
+
+def registered_routes() -> tuple[str, ...]:
+    """Return sorted names of currently registered qa CLI routes."""
+    return tuple(sorted(ROUTES.keys()))

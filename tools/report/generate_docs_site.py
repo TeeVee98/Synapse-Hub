@@ -273,7 +273,7 @@ def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
     default_flags: Dict[str, List[str]] = {
         "lint": ["--dir", "--format", "--baseline", "--out", "--repo"],
         "fix": ["--dir", "--repo", "--format"],
-        "qa": ["--changed", "--timeout", "--json", "--test", "--label", "--case", "--env", "--limit", "--rebuild"],
+        "qa": ["--changed", "--timeout", "--json", "--test", "--label", "--case", "--env", "--limit", "--rebuild", "--mode", "--min-samples", "--min-positives", "--promote", "--rollback"],
         "verify": ["--mode", "--config", "--tier", "--sarif-out", "--format"],
         "mutate": ["--test-cmd", "--min-score", "--dry-run", "--timeout"],
         "distill": ["--file", "--max-lines", "--token-budget", "--save-raw"],

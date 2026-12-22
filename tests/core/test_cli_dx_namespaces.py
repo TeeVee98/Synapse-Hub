@@ -408,3 +408,28 @@ def test_m6_node_cli_schema1_and_schema2_compat_and_m7_commands(tmp_path: Path) 
     assert invoke("qa", "plan", "../escape.py").returncode == 2
     assert invoke("qa", "feedback", run_data["run_id"], "--test", "test_ok.py", "--case", "fake_case", "--label", "defect").returncode == 2
     assert invoke("qa", "unknown-subcmd", json_mode=False).returncode == 2
+
+    # M12: qa learn help, JSON contract (Python & Node), invalid args exit 2, prior examples preserved
+    learn_help = invoke("qa", "learn", "--help", json_mode=False)
+    assert learn_help.returncode == 0
+    for flag in ("--mode", "--min-samples", "--min-positives", "--promote", "--rollback"):
+        assert flag in learn_help.stdout
+    learn_node = invoke("qa", "learn", "--env", "node-win")
+    assert learn_node.returncode == 0, learn_node.stdout + learn_node.stderr
+    learn_payload = json.loads(learn_node.stdout)
+    assert learn_payload["mode"] == "shadow"
+    assert learn_payload["model_card"]["eligible"] is False
+    assert learn_payload["promoted"] is False
+    py_learn = subprocess.run(
+        [sys.executable, str(CLI_PY), "qa", "learn", "--env", "node-win", "--json"],
+        cwd=tmp_path,
+        env={**os.environ, "SYNAPSE_API_OFFLINE": "1", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+        capture_output=True, text=True, encoding="utf-8", timeout=40,
+    )
+    assert py_learn.returncode == 0
+    py_payload = json.loads(py_learn.stdout)
+    assert py_payload["mode"] == "shadow" and py_payload["model_card"]["eligible"] is False
+    assert py_payload["training_window"]["samples"] == learn_payload["training_window"]["samples"]
+    assert py_payload["model_card"]["model_id"].startswith("lr-")
+    assert invoke("qa", "learn", "--min-samples", "0").returncode == 2
+    assert invoke("qa", "learn", "--mode", "invalid").returncode == 2

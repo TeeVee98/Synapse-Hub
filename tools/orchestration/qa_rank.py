@@ -1,0 +1,602 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""Deterministic regularized logistic regression ranking, shadow gating, and rollback."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import tempfile
+from typing import Any, Sequence
+
+from tools.orchestration.qa_case import canonical_project_id
+from tools.orchestration import qa_dataset
+
+MODEL_SCHEMA_VERSION = 1
+MIN_LABELED_SAMPLES = 500
+MIN_POSITIVES = 50
+REQUIRED_WINDOWS = 3
+MIN_WINDOW_POSITIVES = 10
+MIN_RECALL_LIFT_PP = 0.05
+MAX_DEGRADED_WINDOWS = 2
+DEFAULT_BUDGET_FRACTION = 0.20
+VALID_MODES: frozenset[str] = frozenset({"disabled", "shadow", "active"})
+_MODELS_REL = ".synapse/runtime/qa/models"
+_SAFE_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+
+
+@dataclass(frozen=True)
+class ModelCard:
+    """Compact evaluation summary governing shadow-to-active promotion."""
+
+    model_id: str
+    lift: float
+    brier: float
+    eligible: bool
+
+
+@dataclass(frozen=True)
+class ModelArtifact:
+    """Data-only JSON-serializable logistic regression model artifact."""
+
+    schema: int
+    model_id: str
+    project: str
+    feature_schema: str
+    feature_names: tuple[str, ...]
+    weights: dict[str, float]
+    bias: float
+    feature_means: dict[str, float]
+    feature_stds: dict[str, float]
+    l2_penalty: float
+    mode: str
+    training_window: dict[str, Any]
+    metrics: dict[str, Any]
+    rollback_model_id: str | None
+    created_utc: str
+    artifact_digest: str
+
+
+def _sigmoid(z: float) -> float:
+    if z >= 35.0:
+        return 1.0 - 1e-15
+    if z <= -35.0:
+        return 1e-15
+    return 1.0 / (1.0 + math.exp(-z))
+
+
+def _is_finite_num(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
+
+
+def _compute_artifact_digest(payload: dict[str, Any]) -> str:
+    clean = {k: v for k, v in payload.items() if k != "artifact_digest"}
+    raw = json.dumps(clean, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _atomic_write_json(target: Path, payload: dict[str, Any]) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    raw = (json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("utf-8")
+    with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+        pending = Path(staging) / target.name
+        pending.write_bytes(raw)
+        os.replace(pending, target)
+
+
+def brier_score(probs: Sequence[float], labels: Sequence[int]) -> float:
+    """Compute mean squared probability error between predicted probabilities and binary labels."""
+    if not probs or len(probs) != len(labels):
+        return 0.0
+    total = sum((float(p) - float(y)) ** 2 for p, y in zip(probs, labels))
+    return round(total / len(probs), 6)
+
+
+def recall_at_time_budget(
+    scored: Sequence[tuple[float, int, int | None, str]],
+    budget_fraction: float = DEFAULT_BUDGET_FRACTION,
+) -> float | None:
+    """Measure confirmed-defect recall within the first budget_fraction of execution time."""
+    if not _is_finite_num(budget_fraction) or not (0.0 < float(budget_fraction) <= 1.0):
+        raise ValueError("budget_fraction must be in (0, 1]")
+    positives = sum(1 for _, label, _, _ in scored if int(label) == 1)
+    if positives == 0:
+        return None
+    known_durs = sorted(int(d) for _, _, d, _ in scored if _is_finite_num(d) and int(d) > 0)
+    fallback_dur = known_durs[len(known_durs) // 2] if known_durs else 1
+    normalized = [
+        (float(score), int(label), max(1, int(d)) if (_is_finite_num(d) and int(d) > 0) else fallback_dur, str(cid))
+        for score, label, d, cid in scored
+    ]
+    total_time = sum(item[2] for item in normalized)
+    budget = max(1.0, total_time * float(budget_fraction))
+    ordered = sorted(normalized, key=lambda x: (-x[0], x[3]))
+    spent = 0
+    found = 0
+    for idx, (_, label, dur, _) in enumerate(ordered):
+        if idx > 0 and spent + dur > budget:
+            break
+        spent += dur
+        if label == 1:
+            found += 1
+        if spent >= budget:
+            break
+    return round(found / positives, 6)
+
+
+def _compute_feature_stats(
+    samples: Sequence[qa_dataset.DatasetSample],
+    feature_names: tuple[str, ...],
+) -> tuple[dict[str, float], dict[str, float]]:
+    n = len(samples)
+    if n == 0:
+        return {k: 0.0 for k in feature_names}, {k: 1.0 for k in feature_names}
+    means: dict[str, float] = {}
+    stds: dict[str, float] = {}
+    for name in feature_names:
+        vals = [float(s.features.get(name, 0.0)) for s in samples]
+        mean = sum(vals) / n
+        var = sum((v - mean) ** 2 for v in vals) / n
+        std = math.sqrt(var)
+        means[name] = round(mean, 6)
+        stds[name] = round(std if std > 1e-8 else 1.0, 6)
+    return means, stds
+
+
+def fit_logistic_regression(
+    samples: Sequence[qa_dataset.DatasetSample],
+    *,
+    l2_penalty: float = 1.0,
+    max_iter: int = 200,
+    lr: float = 0.2,
+) -> dict[str, Any]:
+    """Fit deterministic L2-regularized logistic regression using pure stdlib gradient descent."""
+    if not _is_finite_num(l2_penalty) or float(l2_penalty) <= 0.0:
+        raise ValueError("l2_penalty must be a positive finite number")
+    feature_names = qa_dataset.FEATURE_NAMES
+    n = len(samples)
+    if n == 0:
+        return {
+            "weights": {k: 0.0 for k in feature_names},
+            "bias": 0.0,
+            "feature_means": {k: 0.0 for k in feature_names},
+            "feature_stds": {k: 1.0 for k in feature_names},
+        }
+    labels = [int(s.label or 0) for s in samples]
+    pos_count = sum(labels)
+    means, stds = _compute_feature_stats(samples, feature_names)
+    if pos_count == 0 or pos_count == n:
+        base_p = 1e-4 if pos_count == 0 else 1.0 - 1e-4
+        return {
+            "weights": {k: 0.0 for k in feature_names},
+            "bias": round(math.log(base_p / (1.0 - base_p)), 6),
+            "feature_means": means,
+            "feature_stds": stds,
+        }
+    xs = [[(float(s.features.get(k, 0.0)) - means[k]) / stds[k] for k in feature_names] for s in samples]
+    w = [0.0] * len(feature_names)
+    b = 0.0
+    lam = float(l2_penalty)
+    step = float(lr)
+    for _ in range(max(1, int(max_iter))):
+        gw = [0.0] * len(feature_names)
+        gb = 0.0
+        for row, y in zip(xs, labels):
+            z = b + sum(wj * xj for wj, xj in zip(w, row))
+            err = _sigmoid(z) - y
+            gb += err
+            for j, xj in enumerate(row):
+                gw[j] += err * xj
+        inv_n = 1.0 / n
+        b -= step * (gb * inv_n)
+        for j in range(len(feature_names)):
+            w[j] -= step * (gw[j] * inv_n + lam * inv_n * w[j])
+    return {
+        "weights": {k: round(wj, 6) for k, wj in zip(feature_names, w)},
+        "bias": round(b, 6),
+        "feature_means": means,
+        "feature_stds": stds,
+    }
+
+
+def fit_rules_calibrator(samples: Sequence[qa_dataset.DatasetSample]) -> tuple[float, float]:
+    """Calibrate baseline rules_score to a probability on the training partition only."""
+    n = len(samples)
+    if n == 0:
+        return (0.0, 0.0)
+    labels = [int(s.label or 0) for s in samples]
+    pos_count = sum(labels)
+    if pos_count == 0 or pos_count == n:
+        base_p = 1e-4 if pos_count == 0 else 1.0 - 1e-4
+        return (0.0, round(math.log(base_p / (1.0 - base_p)), 6))
+    xs = [float(s.rules_score) / 100.0 for s in samples]
+    a = 0.0
+    b = 0.0
+    for _ in range(200):
+        ga = 0.0
+        gb = 0.0
+        for x, y in zip(xs, labels):
+            err = _sigmoid(a * x + b) - y
+            ga += err * x
+            gb += err
+        inv_n = 1.0 / n
+        a -= 0.2 * (ga * inv_n + 0.5 * inv_n * a)
+        b -= 0.2 * (gb * inv_n)
+    return (round(a, 6), round(b, 6))
+
+
+def _score_with_fit(fit: dict[str, Any], features: dict[str, float]) -> tuple[float, dict[str, float]]:
+    contribs: dict[str, float] = {}
+    z = float(fit["bias"])
+    for name in qa_dataset.FEATURE_NAMES:
+        mean = float(fit["feature_means"].get(name, 0.0))
+        std = float(fit["feature_stds"].get(name, 1.0))
+        safe_std = std if std > 1e-8 else 1.0
+        weight = float(fit["weights"].get(name, 0.0))
+        val = (float(features.get(name, 0.0)) - mean) / safe_std
+        c = round(weight * val, 6)
+        contribs[name] = c
+        z += weight * val
+    return (round(_sigmoid(z), 6), contribs)
+
+
+def predict_probability(artifact: ModelArtifact, features: dict[str, float]) -> tuple[float, dict[str, float]]:
+    """Predict confirmed-defect probability and per-feature log-odds contributions."""
+    fit = {
+        "weights": artifact.weights,
+        "bias": artifact.bias,
+        "feature_means": artifact.feature_means,
+        "feature_stds": artifact.feature_stds,
+    }
+    return _score_with_fit(fit, features)
+
+
+def _evaluate_forward_windows(
+    snapshot: qa_dataset.DatasetSnapshot,
+    *,
+    l2_penalty: float,
+    required_windows: int,
+    min_window_positives: int,
+    budget_fraction: float = DEFAULT_BUDGET_FRACTION,
+) -> dict[str, Any]:
+    splits = qa_dataset.split_forward_windows(snapshot, num_windows=max(1, required_windows))
+    window_reports: list[dict[str, Any]] = []
+    lifts: list[float] = []
+    model_briers: list[float] = []
+    rules_briers: list[float] = []
+    degraded = 0
+    empty_denoms = 0
+    for sp in splits:
+        fit = fit_logistic_regression(sp.train, l2_penalty=l2_penalty)
+        cal_a, cal_b = fit_rules_calibrator(sp.train)
+        m_probs = [_score_with_fit(fit, s.features)[0] for s in sp.val]
+        r_probs = [round(_sigmoid(cal_a * (s.rules_score / 100.0) + cal_b), 6) for s in sp.val]
+        labels = [int(s.label or 0) for s in sp.val]
+        m_scored = [(p, y, s.duration_ms, s.case_id) for p, y, s in zip(m_probs, labels, sp.val)]
+        r_scored = [(s.rules_score, y, s.duration_ms, s.case_id) for y, s in zip(labels, sp.val)]
+        m_rec = recall_at_time_budget(m_scored, budget_fraction=budget_fraction)
+        r_rec = recall_at_time_budget(r_scored, budget_fraction=budget_fraction)
+        m_brier = brier_score(m_probs, labels)
+        r_brier = brier_score(r_probs, labels)
+        if m_rec is None or r_rec is None:
+            empty_denoms += 1
+            lift = None
+        else:
+            lift = round(m_rec - r_rec, 6)
+            if sp.val_positives >= min_window_positives:
+                lifts.append(lift)
+                model_briers.append(m_brier)
+                rules_briers.append(r_brier)
+                if lift < 0.0 or m_brier > r_brier:
+                    degraded += 1
+        window_reports.append({
+            "window_index": sp.window_index,
+            "train_samples": len(sp.train),
+            "val_samples": len(sp.val),
+            "val_positives": sp.val_positives,
+            "model_recall_20": m_rec,
+            "rules_recall_20": r_rec,
+            "lift": lift,
+            "model_brier": m_brier,
+            "rules_brier": r_brier,
+        })
+    return {
+        "windows": window_reports,
+        "valid_windows": len(lifts),
+        "empty_denominators": empty_denoms,
+        "mean_lift": round(sum(lifts) / len(lifts), 6) if lifts else 0.0,
+        "mean_model_brier": round(sum(model_briers) / len(model_briers), 6) if model_briers else 1.0,
+        "mean_rules_brier": round(sum(rules_briers) / len(rules_briers), 6) if rules_briers else 1.0,
+        "degraded_windows": degraded,
+    }
+
+
+def _check_promotion_eligibility(
+    snapshot: qa_dataset.DatasetSnapshot,
+    ev: dict[str, Any],
+    *,
+    min_samples: int,
+    min_positives: int,
+    required_windows: int,
+    min_lift_pp: float,
+) -> list[str]:
+    reasons: list[str] = []
+    if snapshot.window.samples < min_samples:
+        reasons.append(f"insufficient_samples:{snapshot.window.samples}<{min_samples}")
+    if snapshot.window.positives < min_positives:
+        reasons.append(f"insufficient_positives:{snapshot.window.positives}<{min_positives}")
+    if ev["empty_denominators"] > 0:
+        reasons.append(f"empty_positive_denominator:{ev['empty_denominators']}")
+    if ev["valid_windows"] < required_windows:
+        reasons.append(f"insufficient_windows:{ev['valid_windows']}<{required_windows}")
+    if ev["mean_lift"] < min_lift_pp:
+        reasons.append(f"lift_below_threshold:{ev['mean_lift']}<{min_lift_pp}")
+    if ev["mean_model_brier"] > ev["mean_rules_brier"]:
+        reasons.append(f"brier_worse_than_rules:{ev['mean_model_brier']}>{ev['mean_rules_brier']}")
+    if ev["degraded_windows"] >= MAX_DEGRADED_WINDOWS:
+        reasons.append(f"degraded_windows:{ev['degraded_windows']}>={MAX_DEGRADED_WINDOWS}")
+    return reasons
+
+
+def train_and_evaluate(
+    root: Path,
+    snapshot: qa_dataset.DatasetSnapshot,
+    *,
+    mode: str = "shadow",
+    l2_penalty: float = 1.0,
+    min_samples: int = MIN_LABELED_SAMPLES,
+    min_positives: int = MIN_POSITIVES,
+    required_windows: int = REQUIRED_WINDOWS,
+    min_window_positives: int = MIN_WINDOW_POSITIVES,
+    min_lift_pp: float = MIN_RECALL_LIFT_PP,
+    rollback_model_id: str | None = None,
+) -> tuple[ModelArtifact, ModelCard]:
+    """Train on snapshot, evaluate forward windows, and enforce shadow-before-promotion gates."""
+    if mode not in VALID_MODES:
+        raise ValueError(f"Unsupported model mode: {mode!r}")
+    if not _is_finite_num(l2_penalty) or float(l2_penalty) <= 0.0:
+        raise ValueError("l2_penalty must be a positive finite number")
+    project = canonical_project_id(Path(root).resolve())
+    ev = _evaluate_forward_windows(
+        snapshot,
+        l2_penalty=float(l2_penalty),
+        required_windows=required_windows,
+        min_window_positives=min_window_positives,
+    )
+    ineligible_reasons = _check_promotion_eligibility(
+        snapshot,
+        ev,
+        min_samples=min_samples,
+        min_positives=min_positives,
+        required_windows=required_windows,
+        min_lift_pp=min_lift_pp,
+    )
+    eligible = len(ineligible_reasons) == 0
+    eff_mode = "shadow" if (mode == "active" and not eligible) else mode
+    fit = fit_logistic_regression(snapshot.labeled, l2_penalty=float(l2_penalty))
+    id_seed = (
+        f"{project}:{qa_dataset.FEATURE_SCHEMA_VERSION}:{snapshot.window.digest}:"
+        f"{snapshot.window.samples}:{snapshot.window.positives}:{float(l2_penalty)}"
+    )
+    model_id = f"lr-{hashlib.sha256(id_seed.encode('utf-8')).hexdigest()[:16]}"
+    metrics = {**ev, "eligible": eligible, "ineligible_reasons": ineligible_reasons}
+    payload: dict[str, Any] = {
+        "schema": MODEL_SCHEMA_VERSION,
+        "model_id": model_id,
+        "project": project,
+        "feature_schema": qa_dataset.FEATURE_SCHEMA_VERSION,
+        "feature_names": list(qa_dataset.FEATURE_NAMES),
+        "weights": fit["weights"],
+        "bias": fit["bias"],
+        "feature_means": fit["feature_means"],
+        "feature_stds": fit["feature_stds"],
+        "l2_penalty": float(l2_penalty),
+        "mode": eff_mode,
+        "training_window": asdict(snapshot.window),
+        "metrics": metrics,
+        "rollback_model_id": rollback_model_id,
+        "created_utc": snapshot.window.cutoff,
+    }
+    digest = _compute_artifact_digest(payload)
+    artifact = ModelArtifact(
+        schema=MODEL_SCHEMA_VERSION,
+        model_id=model_id,
+        project=project,
+        feature_schema=qa_dataset.FEATURE_SCHEMA_VERSION,
+        feature_names=qa_dataset.FEATURE_NAMES,
+        weights=fit["weights"],
+        bias=fit["bias"],
+        feature_means=fit["feature_means"],
+        feature_stds=fit["feature_stds"],
+        l2_penalty=float(l2_penalty),
+        mode=eff_mode,
+        training_window=asdict(snapshot.window),
+        metrics=metrics,
+        rollback_model_id=rollback_model_id,
+        created_utc=snapshot.window.cutoff,
+        artifact_digest=digest,
+    )
+    card = ModelCard(
+        model_id=model_id,
+        lift=float(ev["mean_lift"]),
+        brier=float(ev["mean_model_brier"]),
+        eligible=eligible,
+    )
+    return artifact, card
+
+
+def _models_dir(root: Path) -> Path:
+    return Path(root).resolve() / _MODELS_REL
+
+
+def _default_registry() -> dict[str, Any]:
+    return {
+        "schema": MODEL_SCHEMA_VERSION,
+        "mode": "disabled",
+        "active_model_id": None,
+        "previous_model_id": None,
+        "updated_utc": "",
+    }
+
+
+def load_model_registry(root: Path) -> dict[str, Any]:
+    """Read model registry read-only; default to disabled rules baseline if absent or corrupt."""
+    reg_path = _models_dir(root) / "registry.json"
+    if not reg_path.is_file():
+        return _default_registry()
+    try:
+        data = json.loads(reg_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return _default_registry()
+    if not isinstance(data, dict) or data.get("mode") not in VALID_MODES:
+        return _default_registry()
+    return {
+        "schema": MODEL_SCHEMA_VERSION,
+        "mode": str(data["mode"]),
+        "active_model_id": data.get("active_model_id"),
+        "previous_model_id": data.get("previous_model_id"),
+        "updated_utc": str(data.get("updated_utc") or ""),
+    }
+
+
+def _validate_artifact_dict(data: Any, expected_project: str) -> ModelArtifact | None:
+    if not isinstance(data, dict):
+        return None
+    if data.get("schema") != MODEL_SCHEMA_VERSION:
+        return None
+    if data.get("project") != expected_project:
+        return None
+    if data.get("feature_schema") != qa_dataset.FEATURE_SCHEMA_VERSION:
+        return None
+    declared_digest = str(data.get("artifact_digest") or "")
+    if not declared_digest or _compute_artifact_digest(data) != declared_digest:
+        return None
+    weights = data.get("weights")
+    means = data.get("feature_means")
+    stds = data.get("feature_stds")
+    if not isinstance(weights, dict) or not isinstance(means, dict) or not isinstance(stds, dict):
+        return None
+    if not _is_finite_num(data.get("bias")) or not _is_finite_num(data.get("l2_penalty")):
+        return None
+    for name in qa_dataset.FEATURE_NAMES:
+        if not _is_finite_num(weights.get(name)) or not _is_finite_num(means.get(name)) or not _is_finite_num(stds.get(name)):
+            return None
+        if float(stds[name]) <= 0.0:
+            return None
+    return ModelArtifact(
+        schema=MODEL_SCHEMA_VERSION,
+        model_id=str(data["model_id"]),
+        project=str(data["project"]),
+        feature_schema=str(data["feature_schema"]),
+        feature_names=tuple(str(x) for x in data.get("feature_names") or qa_dataset.FEATURE_NAMES),
+        weights={k: float(weights[k]) for k in qa_dataset.FEATURE_NAMES},
+        bias=float(data["bias"]),
+        feature_means={k: float(means[k]) for k in qa_dataset.FEATURE_NAMES},
+        feature_stds={k: float(stds[k]) for k in qa_dataset.FEATURE_NAMES},
+        l2_penalty=float(data["l2_penalty"]),
+        mode=str(data.get("mode") or "shadow"),
+        training_window=dict(data.get("training_window") or {}),
+        metrics=dict(data.get("metrics") or {}),
+        rollback_model_id=data.get("rollback_model_id"),
+        created_utc=str(data.get("created_utc") or ""),
+        artifact_digest=declared_digest,
+    )
+
+
+def save_model_artifact(root: Path, artifact: ModelArtifact, *, persist_mode: str | None = None) -> Path:
+    """Atomically write data-only JSON model artifact and update registry metadata."""
+    if not _SAFE_MODEL_ID_RE.fullmatch(artifact.model_id):
+        raise ValueError(f"Invalid model_id: {artifact.model_id!r}")
+    target_mode = persist_mode if persist_mode is not None else artifact.mode
+    if target_mode not in VALID_MODES:
+        raise ValueError(f"Unsupported model mode: {target_mode!r}")
+    resolved = Path(root).resolve()
+    models_dir = _models_dir(resolved)
+    art_path = models_dir / f"{artifact.model_id}.json"
+    payload = asdict(artifact)
+    payload["feature_names"] = list(artifact.feature_names)
+    payload["mode"] = target_mode
+    payload["artifact_digest"] = _compute_artifact_digest(payload)
+    _atomic_write_json(art_path, payload)
+
+    reg = load_model_registry(resolved)
+    current_id = reg.get("active_model_id")
+    prev_id = current_id if (current_id and current_id != artifact.model_id) else artifact.rollback_model_id or reg.get("previous_model_id")
+    new_reg = {
+        "schema": MODEL_SCHEMA_VERSION,
+        "mode": target_mode,
+        "active_model_id": artifact.model_id,
+        "previous_model_id": prev_id,
+        "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    _atomic_write_json(models_dir / "registry.json", new_reg)
+    return art_path
+
+
+def load_model_artifact(root: Path, model_id: str | None = None) -> ModelArtifact | None:
+    """Load and cryptographically verify a project-scoped model artifact read-only."""
+    resolved = Path(root).resolve()
+    eff_id = model_id
+    if eff_id is None:
+        eff_id = load_model_registry(resolved).get("active_model_id")
+    if not isinstance(eff_id, str) or not _SAFE_MODEL_ID_RE.fullmatch(eff_id):
+        return None
+    art_path = _models_dir(resolved) / f"{eff_id}.json"
+    if not art_path.is_file():
+        return None
+    try:
+        raw = json.loads(art_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return _validate_artifact_dict(raw, canonical_project_id(resolved))
+
+
+def rollback_model(root: Path) -> dict[str, Any]:
+    """Roll back to the previous verified valid model, or disable ranking to rules baseline."""
+    resolved = Path(root).resolve()
+    reg = load_model_registry(resolved)
+    prev_id = reg.get("previous_model_id")
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(prev_id, str) and load_model_artifact(resolved, prev_id) is not None:
+        new_reg = {
+            "schema": MODEL_SCHEMA_VERSION,
+            "mode": "active",
+            "active_model_id": prev_id,
+            "previous_model_id": None,
+            "updated_utc": now_utc,
+        }
+        _atomic_write_json(_models_dir(resolved) / "registry.json", new_reg)
+        return {"rolled_back": True, **new_reg}
+    new_reg = {
+        "schema": MODEL_SCHEMA_VERSION,
+        "mode": "disabled",
+        "active_model_id": None,
+        "previous_model_id": None,
+        "updated_utc": now_utc,
+    }
+    _atomic_write_json(_models_dir(resolved) / "registry.json", new_reg)
+    return {"rolled_back": True, **new_reg}
+
+
+def evaluate_drift_and_rollback(
+    root: Path,
+    artifact: ModelArtifact,
+    window_lifts: Sequence[float],
+    window_brier_deltas: Sequence[float],
+) -> dict[str, Any]:
+    """Detect >= 2 degraded forward windows and automatically roll back to prior model or rules."""
+    degraded = sum(
+        1 for lift, bdelta in zip(window_lifts, window_brier_deltas)
+        if float(lift) < 0.0 or float(bdelta) > 0.0
+    )
+    if degraded >= MAX_DEGRADED_WINDOWS:
+        rb = rollback_model(root)
+        return {"drifted": True, "degraded_windows": degraded, "model_id": artifact.model_id, **rb}
+    return {"drifted": False, "degraded_windows": degraded, "model_id": artifact.model_id, "rolled_back": False}

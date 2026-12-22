@@ -51,6 +51,20 @@ Các workflow dùng chung `.synapse/runtime/qa/` và một cơ sở dữ liệu 
 - **`/manual`:** Liên kết hai chiều yêu cầu và mã test thủ công với các `CaseKey` automation (kể cả biến thể tham số) sau khi được phê duyệt. Báo cáo rõ liên kết chưa khớp, mơ hồ hoặc khác dự án. Kết quả automation đạt không tự đổi kết quả kiểm thử thủ công.
 - **`/solo`:** Tự động ghi nhận bằng chứng JUnit có cấu trúc từ lần chạy Green vào lịch sử mà không chạy lại test lần hai. Các pha `red`, `mutation`, `control`, `diagnostic` được gắn cờ loại trừ để không làm sai thống kê lỗi sản phẩm. Nếu thiếu hoặc hỏng artifact JUnit, hệ thống ghi `evidence_gap` rõ ràng.
 
+## Học thích ứng và gợi ý rủi ro cho `/super-plan` (`qa learn`)
+
+```sh
+synapse-hub qa learn --env linux-py312 --mode shadow --json
+synapse-hub qa learn --env linux-py312 --promote --json
+synapse-hub qa learn --rollback --json
+```
+
+1. **Tập huấn luyện theo thời gian (`qa_dataset.py`).** Đặc trưng nhân quả trước khi chạy (`impacted`, `prior_fail_rate`, `prior_flake_rate`, `recency_decay`, `prior_duration_log`, `prior_defect_rate`, `prior_support_log`) chỉ được lấy từ các lần chạy trước đó, gom nguyên cụm theo build `(run_id, revision)` và chỉ nhận nhãn phản hồi được xác nhận trước mốc `cutoff`. Ca lỗi chưa có nhãn giữ `label=None` (không bị ép thành `0`), đồng thời loại trừ retry, pha loại trừ `/solo` và dữ liệu không tin cậy.
+2. **Ngưỡng chạy thử trước khi bật chính thức (`qa_rank.py`).** Mô hình được lưu thuần dữ liệu JSON trong `.synapse/runtime/qa/models/` có kiểm tra `artifact_digest` SHA-256. Chỉ được chuyển sang `active` khi đạt tối thiểu **500** mẫu có nhãn, **50** mẫu lỗi xác nhận, **3** cửa sổ validation xuôi thời gian (mỗi cửa sổ `>= 10` mẫu dương tính), tăng trung bình tối thiểu **+5 điểm phần trăm** recall lỗi trong 20% thời gian đầu, Brier score `<=` đường cơ sở quy tắc đã hiệu chuẩn, không có mẫu số rỗng và dưới **2** cửa sổ suy giảm.
+3. **Ví dụ bị từ chối.** Truyền `--promote` khi chưa đủ điều kiện sẽ giữ nguyên chế độ `shadow` và liệt kê rõ `ineligible_reasons`. Truyền `--min-samples 0`, `--min-positives 0`, hoặc `--mode` sai sẽ trả mã thoát `2`.
+4. **Xếp hạng tư vấn & khôi phục.** `qa plan` giữ nguyên thứ tự quy tắc v7.1.0 ở chế độ `rules` và `shadow`, kèm giải thích `risk_order`, `contributions`, `prior_rules_rank` và `shadow_rank`. Ở chế độ `active`, mọi tệp được chọn vẫn chạy đầy đủ. Tệp trọng số hỏng hoặc trôi dạt (`>= 2` cửa sổ suy giảm) tự động quay về quy tắc cũ; có thể rollback thủ công bằng `qa learn --rollback --json` hoặc xóa `.synapse/runtime/qa/models/`.
+5. **Tích hợp `/super-plan`.** `super_plan_routing.consult_qa_planning_risk` chỉ đọc lịch sử và mô hình theo phạm vi (`runner_invocations: 0`, không ghi `.synapse/`), gắn `qa_planning_risk` vào kết quả `route` mà không bao giờ hạ ngưỡng rủi ro kiến trúc hoặc bỏ kiểm thử bắt buộc.
+
 ## Khôi phục, CI và AI
 
 Nếu tệp chỉ mục `.synapse/runtime/qa/history.sqlite3` bị xóa hoặc hỏng, dựng lại nguyên tử từ các báo cáo JSON hợp lệ, tệp `.label` và `trace_links.json`:
@@ -61,6 +75,6 @@ synapse-hub qa history --rebuild --json
 
 Báo cáo cũ schema 1 vẫn đọc được trực tiếp ở cấp tệp. Khi cần quay về chế độ cũ, có thể xóa chỉ mục SQLite tạm thời và dùng `qa review` trên các báo cáo đã lưu.
 
-Cả năm lệnh (`plan`, `run`, `review`, `feedback`, `history`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history` trả `0` khi thành công và `2` khi lỗi đầu vào.
+Cả sáu lệnh (`plan`, `run`, `review`, `feedback`, `history`, `learn`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history` và `learn` trả `0` khi thành công và `2` khi lỗi đầu vào.
 
 Công cụ MCP chỉ đọc `synapse_qa_review` nhận `{}` hoặc `{"run_id":"RUN_ID"}` và hỗ trợ cả schema 1 lẫn schema 2 trong phạm vi workspace hiện tại (`SYNAPSE_PROJECT_ROOT`), không chạy test, không dựng lại chỉ mục và không sửa nhãn.

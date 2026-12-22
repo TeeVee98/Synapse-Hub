@@ -1,0 +1,499 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""4-scenario tests for regularized logistic ranking, promotion gates, and rollback (M10)."""
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError
+import json
+from pathlib import Path
+
+import pytest
+
+from tools.orchestration.qa_case import canonical_project_id
+from tools.orchestration import qa_dataset as ds
+
+
+def _require_m10():
+    from tools.orchestration import qa_rank as rk
+
+    assert hasattr(rk, "ModelCard"), "qa_rank.ModelCard missing"
+    assert hasattr(rk, "ModelArtifact"), "qa_rank.ModelArtifact missing"
+    assert hasattr(rk, "train_and_evaluate"), "qa_rank.train_and_evaluate missing"
+    assert hasattr(rk, "save_model_artifact"), "qa_rank.save_model_artifact missing"
+    assert hasattr(rk, "load_model_artifact"), "qa_rank.load_model_artifact missing"
+    assert hasattr(rk, "rollback_model"), "qa_rank.rollback_model missing"
+    return rk
+
+
+def _build_synth_case_spec(c: int, mode: str) -> tuple[dict[str, float], int, float, int]:
+    if mode == "rules_win":
+        is_pos = c < 5
+        return {k: 0.0 for k in ds.FEATURE_NAMES}, 100, (150.0 if is_pos else 0.0), int(is_pos)
+    if mode == "all_negative":
+        return {k: 0.0 for k in ds.FEATURE_NAMES}, 100, 0.0, 0
+    if mode != "model_wins":
+        raise ValueError(f"Unknown mode: {mode}")
+    if c < 5:
+        feats = {
+            "impacted": 0.0, "prior_fail_rate": 0.85, "prior_flake_rate": 0.05,
+            "recency_decay": 0.92, "prior_duration_log": 2.0,
+            "prior_defect_rate": 0.80, "prior_support_log": 2.4,
+        }
+        return feats, 50, 40.0, 1
+    if c < 12:
+        feats = {
+            "impacted": 1.0, "prior_fail_rate": 0.05, "prior_flake_rate": 0.80,
+            "recency_decay": 0.15, "prior_duration_log": 5.5,
+            "prior_defect_rate": 0.0, "prior_support_log": 2.0,
+        }
+        return feats, 200, 150.0, 0
+    feats = {
+        "impacted": 0.0, "prior_fail_rate": 0.02, "prior_flake_rate": 0.02,
+        "recency_decay": 0.10, "prior_duration_log": 3.5,
+        "prior_defect_rate": 0.0, "prior_support_log": 1.8,
+    }
+    return feats, 100, 0.0, 0
+
+
+def _make_snapshot(
+    root: Path,
+    *,
+    num_builds: int = 20,
+    cases_per_build: int = 30,
+    mode: str = "model_wins",
+) -> ds.DatasetSnapshot:
+    proj = canonical_project_id(root)
+    base_ns = 1767225600_000_000_000
+    day_ns = 86400 * 1_000_000_000
+    samples: list[ds.DatasetSample] = []
+    builds: list[str] = []
+    positives = 0
+
+    for b in range(num_builds):
+        ts_ns = base_ns + b * day_ns
+        run_id = f"{ts_ns}-{b:020x}"
+        rev = f"rev{b}"
+        builds.append(f"{run_id}:{rev}")
+        for c in range(cases_per_build):
+            feats, dur_ms, rules_score, label = _build_synth_case_spec(c, mode)
+            positives += label
+            samples.append(
+                ds.DatasetSample(
+                    project=proj,
+                    run_id=run_id,
+                    revision=rev,
+                    env="linux",
+                    case_id=f"case_{c:02d}",
+                    file_path=f"tests/test_{c:02d}.py",
+                    started_ns=ts_ns,
+                    started_utc=f"2026-01-{b + 1:02d}T00:00:00Z",
+                    trust="local",
+                    features=feats,
+                    label=label,
+                    label_source="confirmed_defect" if label else "verified_pass",
+                    adjudicated_at_ns=ts_ns + 1000 if label else None,
+                    duration_ms=dur_ms,
+                    rules_score=rules_score,
+                )
+            )
+    window = ds.TrainingWindow(
+        cutoff="2026-02-01T00:00:00Z",
+        samples=len(samples),
+        positives=positives,
+        digest="d" * 64,
+    )
+    return ds.DatasetSnapshot(
+        window=window,
+        project=proj,
+        feature_schema=ds.FEATURE_SCHEMA_VERSION,
+        labeled=tuple(samples),
+        unlabeled=(),
+        rejected_untrusted=0,
+        excluded_future_labels=0,
+        builds=tuple(builds),
+    )
+
+
+def test_positive_train_beats_rules_deterministic_and_persists(tmp_path: Path) -> None:
+    rk = _require_m10()
+    snap = _make_snapshot(tmp_path, num_builds=20, cases_per_build=30, mode="model_wins")
+    assert snap.window.samples == 600 and snap.window.positives == 100
+
+    art1, card1 = rk.train_and_evaluate(tmp_path, snap, mode="active")
+    art2, card2 = rk.train_and_evaluate(tmp_path, snap, mode="active")
+
+    assert art1.model_id == art2.model_id
+    assert art1.weights == art2.weights
+    assert art1.bias == pytest.approx(art2.bias)
+    assert art1.artifact_digest == art2.artifact_digest
+    assert card1.eligible is True
+    assert card1.lift >= 0.05
+    assert card1.brier <= art1.metrics["mean_rules_brier"]
+    assert art1.mode == "active"
+    assert art1.metrics["valid_windows"] >= 3
+    assert art1.metrics["degraded_windows"] == 0
+
+    path = rk.save_model_artifact(tmp_path, art1)
+    assert path.is_file()
+    loaded = rk.load_model_artifact(tmp_path, art1.model_id)
+    assert loaded is not None and loaded.artifact_digest == art1.artifact_digest
+    assert loaded.weights == art1.weights
+
+    prob_pos, contrib_pos = rk.predict_probability(loaded, snap.labeled[0].features)
+    prob_neg, _ = rk.predict_probability(loaded, snap.labeled[15].features)
+    assert 0.0 <= prob_neg < prob_pos <= 1.0
+    assert set(contrib_pos.keys()) == set(ds.FEATURE_NAMES)
+    assert rk.load_model_registry(tmp_path)["mode"] == "active"
+
+    with pytest.raises(FrozenInstanceError):
+        card1.eligible = False  # type: ignore[misc]
+    with pytest.raises(FrozenInstanceError):
+        art1.mode = "shadow"  # type: ignore[misc]
+
+
+def test_negative_rules_win_corrupt_artifact_foreign_project_and_drift_rollback(tmp_path: Path) -> None:
+    rk = _require_m10()
+    # 1. When rules win, model is ineligible and forced to shadow even if active requested
+    rules_snap = _make_snapshot(tmp_path, num_builds=20, cases_per_build=30, mode="rules_win")
+    r_art, r_card = rk.train_and_evaluate(tmp_path, rules_snap, mode="active")
+    assert r_card.eligible is False
+    assert r_art.mode == "shadow"
+    assert r_art.metrics["ineligible_reasons"]
+
+    # 2. Save eligible v1 model, then corrupt file on disk -> load returns None
+    win_snap = _make_snapshot(tmp_path, num_builds=20, cases_per_build=30, mode="model_wins")
+    art1, _ = rk.train_and_evaluate(tmp_path, win_snap, mode="active")
+    art_path = rk.save_model_artifact(tmp_path, art1)
+    tampered = json.loads(art_path.read_text(encoding="utf-8"))
+    tampered["weights"]["prior_defect_rate"] = 999.0
+    art_path.write_text(json.dumps(tampered), encoding="utf-8")
+    assert rk.load_model_artifact(tmp_path, art1.model_id) is None
+
+    # 3. Non-finite weight or foreign project rejected
+    art_path.write_text("{not-json", encoding="utf-8")
+    assert rk.load_model_artifact(tmp_path, art1.model_id) is None
+    bad_proj_dir = tmp_path / "other"
+    bad_proj_dir.mkdir()
+    other_path = rk.save_model_artifact(tmp_path, art1)
+    foreign_data = json.loads(other_path.read_text(encoding="utf-8"))
+    foreign_data["project"] = "foreign-project"
+    other_path.write_text(json.dumps(foreign_data), encoding="utf-8")
+    assert rk.load_model_artifact(tmp_path, art1.model_id) is None
+
+    # 4. Drift (>= 2 degraded windows) triggers automatic rollback
+    art_good, _ = rk.train_and_evaluate(tmp_path, win_snap, mode="active")
+    rk.save_model_artifact(tmp_path, art_good)
+    drift_res = rk.evaluate_drift_and_rollback(tmp_path, art_good, window_lifts=[-0.02, -0.05], window_brier_deltas=[0.04, 0.06])
+    assert drift_res["drifted"] is True
+    assert drift_res["rolled_back"] is True
+    assert rk.load_model_registry(tmp_path)["mode"] == "disabled"
+
+
+def test_boundary_cold_start_imbalance_empty_denom_and_invalid_args(tmp_path: Path) -> None:
+    rk = _require_m10()
+    # Read-only registry load on empty dir creates no files
+    reg = rk.load_model_registry(tmp_path)
+    assert reg["mode"] == "disabled"
+    assert reg["active_model_id"] is None
+    assert rk.load_model_artifact(tmp_path) is None
+    assert not (tmp_path / ".synapse").exists()
+
+    # Empty denominator returns None
+    assert rk.recall_at_time_budget([(0.9, 0, 10, "c1"), (0.1, 0, 10, "c2")], budget_fraction=0.20) is None
+    assert rk.recall_at_time_budget([], budget_fraction=0.20) is None
+    assert rk.brier_score([], []) == 0.0
+    assert rk.brier_score([0.2, 0.8], [0, 1]) == pytest.approx(0.04)
+
+    # Cold start / class imbalance remain ineligible and stay shadow
+    empty_snap = ds.build_chronological_dataset(tmp_path)
+    e_art, e_card = rk.train_and_evaluate(tmp_path, empty_snap, mode="active")
+    assert e_card.eligible is False and e_art.mode == "shadow"
+
+    neg_snap = _make_snapshot(tmp_path, num_builds=10, cases_per_build=10, mode="all_negative")
+    n_art, n_card = rk.train_and_evaluate(tmp_path, neg_snap, mode="active")
+    assert n_card.eligible is False and n_art.mode == "shadow"
+
+    # Invalid arguments & helper edge cases (kills _sigmoid, _is_finite_num, canonical JSON mutants)
+    assert rk._sigmoid(40.0) < 1.0 and rk._sigmoid(40.0) > 0.999999
+    assert rk._sigmoid(-40.0) == pytest.approx(1e-15)
+    assert rk._sigmoid(0.0) == pytest.approx(0.5)
+    assert rk._is_finite_num(True) is False
+    assert rk._is_finite_num(float("inf")) is False
+    assert rk._is_finite_num(float("nan")) is False
+    assert rk._is_finite_num("1.5") is False
+    assert rk._is_finite_num(1.5) is True
+
+    # Canonical digest and atomic JSON writes preserve sorted keys and ASCII escaping
+    assert rk._compute_artifact_digest({"b": "caf\u00e9", "a": 1}) == rk._compute_artifact_digest({"a": 1, "b": "caf\u00e9"})
+    import hashlib
+    expected_dig = hashlib.sha256(b'{"a":1,"b":"caf\\u00e9"}').hexdigest()
+    assert rk._compute_artifact_digest({"b": "caf\u00e9", "a": 1}) == expected_dig
+    json_target = tmp_path / "canonical.json"
+    rk._atomic_write_json(json_target, {"z": "caf\u00e9", "a": 1})
+    raw_written = json_target.read_text(encoding="utf-8")
+    assert raw_written.index('"a"') < raw_written.index('"z"')
+    assert "\\u00e9" in raw_written
+
+    with pytest.raises(ValueError):
+        rk.train_and_evaluate(tmp_path, empty_snap, mode="bogus")
+    with pytest.raises(ValueError):
+        rk.train_and_evaluate(tmp_path, empty_snap, l2_penalty=0.0)
+    with pytest.raises(ValueError):
+        rk.fit_logistic_regression([], l2_penalty=-1.0)
+    with pytest.raises(ValueError):
+        rk.recall_at_time_budget([(0.5, 1, 10, "c1")], budget_fraction=0.0)
+
+
+def test_resilience_rollback_restores_previous_valid_model_or_disabled(tmp_path: Path) -> None:
+    rk = _require_m10()
+    snap_a = _make_snapshot(tmp_path, num_builds=18, cases_per_build=30, mode="model_wins")
+    art_a, card_a = rk.train_and_evaluate(tmp_path, snap_a, mode="active")
+    assert card_a.eligible is True
+    rk.save_model_artifact(tmp_path, art_a)
+
+    snap_b = _make_snapshot(tmp_path, num_builds=20, cases_per_build=30, mode="model_wins")
+    art_b, card_b = rk.train_and_evaluate(tmp_path, snap_b, mode="active", rollback_model_id=art_a.model_id)
+    assert card_b.eligible is True and art_b.model_id != art_a.model_id
+    rk.save_model_artifact(tmp_path, art_b)
+    assert rk.load_model_registry(tmp_path)["active_model_id"] == art_b.model_id
+
+    rb1 = rk.rollback_model(tmp_path)
+    assert rb1["rolled_back"] is True
+    assert rb1["active_model_id"] == art_a.model_id
+    assert rb1["mode"] == "active"
+
+    rb2 = rk.rollback_model(tmp_path)
+    assert rb2["active_model_id"] is None
+    assert rb2["mode"] == "disabled"
+    # Verify corrupt registry falls back cleanly to disabled
+    (tmp_path / ".synapse/runtime/qa/models/registry.json").write_text("broken{", encoding="utf-8")
+    assert rk.load_model_registry(tmp_path)["mode"] == "disabled"
+
+
+# ---------------------------------------------------------------------------
+# M11: Predictive ordering alongside rules (`qa learn` + `qa plan` RiskOrder)
+# ---------------------------------------------------------------------------
+
+
+def _require_m11():
+    from tools.orchestration import qa_platform, qa_routes
+
+    assert hasattr(qa_platform, "RiskOrder"), "qa_platform.RiskOrder missing"
+    assert hasattr(qa_platform, "learn"), "qa_platform.learn missing"
+    assert hasattr(qa_routes, "registered_routes"), "qa_routes.registered_routes missing"
+    return qa_platform, qa_routes
+
+
+def _seed_m11_history(root: Path, monkeypatch: pytest.MonkeyPatch, *, num_builds: int = 20) -> list[str]:
+    from tools.orchestration import qa_history
+
+    proj = canonical_project_id(root)
+    tests_dir = root / "tests"
+    tests_dir.mkdir(exist_ok=True)
+    # Create 2 real test files matching our synthetic history
+    f_high = tests_dir / "test_high_risk.py"
+    f_low = tests_dir / "test_low_risk.py"
+    f_high.write_text("def test_high() -> None: assert True\n", encoding="utf-8")
+    f_low.write_text("def test_low() -> None: assert True\n", encoding="utf-8")
+    # Save a valid active/shadow model trained on a snapshot where prior_defect_rate drives probability
+    snap = _make_snapshot(root, num_builds=num_builds, cases_per_build=30, mode="model_wins")
+    rk = _require_m10()
+    art, card = rk.train_and_evaluate(root, snap, mode="active")
+    assert card.eligible is True
+    rk.save_model_artifact(root, art)
+
+    base_ns = 1767225600_000_000_000
+    day_ns = 86400 * 1_000_000_000
+    for b in range(6):
+        ts_ns = base_ns + b * day_ns
+        # f_high failed in older runs with confirmed defect (so strong prior_defect_rate)
+        # f_low passed all runs
+        attempts_high = [{
+            "case_id": "case_high", "name": "test_high", "suite": "T", "param_token": "hmac:h1",
+            "attempt": 1, "outcome": "failed" if b < 5 else "passed", "duration_ms": 50, "ordinal": 1, "error_kind": "AssertionError" if b < 5 else "",
+        }]
+        attempts_low = [{
+            "case_id": "case_low", "name": "test_low", "suite": "T", "param_token": "hmac:l1",
+            "attempt": 1, "outcome": "passed", "duration_ms": 100, "ordinal": 1, "error_kind": "",
+        }]
+        report = {
+            "schema": 2, "project": proj, "started_ns": ts_ns,
+            "started_utc": f"2026-01-{b + 1:02d}T00:00:00Z", "env": "linux", "revision": f"r{b}",
+            "producer": "local", "trust": "local", "phase": "run", "purpose": "verification",
+            "receipt_ref": "", "binding_digest": "", "exclude_from_product_stats": False,
+            "status": "failed" if b < 5 else "passed",
+            "counts": {"passed": 1 if b < 5 else 2, "failed": 1 if b < 5 else 0, "skipped": 0},
+            "results": [
+                {"path": "tests/test_high_risk.py", "engine": "pytest", "sha256": "a" * 64,
+                 "status": "failed" if b < 5 else "passed", "exit_code": 1 if b < 5 else 0, "trend": "first_run",
+                 "cases": [{"name": "test_high", "status": "failed" if b < 5 else "passed"}], "attempts": attempts_high},
+                {"path": "tests/test_low_risk.py", "engine": "pytest", "sha256": "b" * 64,
+                 "status": "passed", "exit_code": 0, "trend": "first_run",
+                 "cases": [{"name": "test_low", "status": "passed"}], "attempts": attempts_low},
+            ],
+        }
+        import hashlib
+        raw = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
+        sha = hashlib.sha256(raw).hexdigest()
+        rid = f"{ts_ns}-{sha[:20]}"
+        store = root / ".synapse/runtime/qa"
+        store.mkdir(parents=True, exist_ok=True)
+        (store / f"{rid}.json").write_bytes(raw)
+        qa_history.record_run(root, report, rid, sha)
+        if b < 5:
+            qa_history.record_feedback(root, rid, "case", "case_high", "defect")
+    return [art.model_id, "tests/test_high_risk.py", "tests/test_low_risk.py"]
+
+
+def test_m11_shadow_active_fallback_and_learn_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    qp, qr = _require_m11()
+    rk = _require_m10()
+    model_id, f_high, f_low = _seed_m11_history(tmp_path, monkeypatch)
+
+    assert "learn" in qr.registered_routes()
+
+    # 1. Active mode reorders by probability while preserving full selection & prior_rules_rank
+    # Mark f_low as changed so rules baseline gives f_low score 50 > f_high score 0 (f_high passed last run)
+    active_plan = qp.plan(tmp_path, [f_high, f_low], changed=[f_low], env="linux")
+    assert len(active_plan) == 2
+    assert active_plan[0]["path"] == f_high
+    assert active_plan[0]["ranking_mode"] == "active"
+    assert active_plan[0]["prior_rules_rank"] == 2
+    assert active_plan[0]["risk_order"]["model_id"] == model_id
+    assert active_plan[0]["risk_order"]["probability"] > active_plan[1]["risk_order"]["probability"]
+    assert isinstance(active_plan[0]["cases"][0]["contributions"], dict)
+    ro = qp.RiskOrder(case_id="case_high", probability=0.9, model_id=model_id, reason="active_model")
+    with pytest.raises(FrozenInstanceError):
+        ro.probability = 0.1  # type: ignore[misc]
+
+    # 2. Shadow mode preserves exact rules ordering while exposing shadow risk explanations
+    art = rk.load_model_artifact(tmp_path, model_id)
+    assert art is not None
+    rk.save_model_artifact(tmp_path, art, persist_mode="shadow")
+    shadow_plan = qp.plan(tmp_path, [f_high, f_low], changed=[f_low], env="linux")
+    assert shadow_plan[0]["path"] == f_low
+    assert shadow_plan[0]["ranking_mode"] == "shadow"
+    assert shadow_plan[1]["path"] == f_high
+    assert shadow_plan[1]["risk_order"]["probability"] is not None
+    assert shadow_plan[1]["shadow_rank"] == 1
+
+    # Verify _load_active_or_shadow_model downgrades ineligible active registry to shadow
+    reg_file = tmp_path / ".synapse/runtime/qa/models/registry.json"
+    inelig_art = rk.load_model_artifact(tmp_path, model_id)
+    assert inelig_art is not None
+    bad_art_dict = json.loads((tmp_path / f".synapse/runtime/qa/models/{model_id}.json").read_text(encoding="utf-8"))
+    bad_art_dict["metrics"]["eligible"] = False
+    bad_art_dict["artifact_digest"] = rk._compute_artifact_digest(bad_art_dict)
+    (tmp_path / f".synapse/runtime/qa/models/{model_id}.json").write_text(json.dumps(bad_art_dict), encoding="utf-8")
+    reg_data = json.loads(reg_file.read_text(encoding="utf-8"))
+    reg_data["mode"] = "active"
+    reg_file.write_text(json.dumps(reg_data), encoding="utf-8")
+    downgraded_mode, downgraded_art = qp._load_active_or_shadow_model(tmp_path)
+    assert downgraded_mode == "shadow" and downgraded_art is not None
+    # Restore eligible artifact for remaining checks
+    bad_art_dict["metrics"]["eligible"] = True
+    bad_art_dict["artifact_digest"] = rk._compute_artifact_digest(bad_art_dict)
+    (tmp_path / f".synapse/runtime/qa/models/{model_id}.json").write_text(json.dumps(bad_art_dict), encoding="utf-8")
+
+    # Verify _latest_feature_map excludes retries, skips, and excluded runs, and picks case/file feedback
+    fmap = qp._latest_feature_map(tmp_path, env="linux")
+    assert fmap["case_high"]["prior_defect_rate"] > 0.5
+    assert fmap["case_high"]["prior_fail_rate"] > 0.5
+    assert fmap["case_low"]["prior_fail_rate"] == 0.0
+    assert fmap["case_high"]["prior_support_log"] > 1.5
+    # Verify retry/skip/excluded rows do not distort _latest_feature_map
+    import hashlib
+    from tools.orchestration import qa_history
+    extra_ns = 1767225600_000_000_000 + 20 * 86400 * 1_000_000_000
+    extra_rep = {
+        "schema": 2, "project": canonical_project_id(tmp_path), "started_ns": extra_ns,
+        "started_utc": "2026-01-21T00:00:00Z", "env": "linux", "revision": "rextra",
+        "producer": "local", "trust": "local", "phase": "red", "purpose": "verification",
+        "receipt_ref": "", "binding_digest": "", "exclude_from_product_stats": True,
+        "status": "failed", "counts": {"passed": 0, "failed": 1, "skipped": 0},
+        "results": [{"path": f_low, "engine": "pytest", "sha256": "c" * 64, "status": "failed", "exit_code": 1, "trend": "regression",
+                     "cases": [{"name": "test_low", "status": "failed"}],
+                     "attempts": [{"case_id": "case_low", "name": "test_low", "suite": "T", "param_token": "hmac:l1", "attempt": 1, "outcome": "failed", "duration_ms": 10, "ordinal": 1, "error_kind": "AssertionError"}]}],
+    }
+    raw_ex = json.dumps(extra_rep).encode("utf-8")
+    sha_ex = hashlib.sha256(raw_ex).hexdigest()
+    qa_history.record_run(tmp_path, extra_rep, f"{extra_ns}-{sha_ex[:20]}", sha_ex)
+    fmap_after_excl = qp._latest_feature_map(tmp_path, env="linux")
+    assert fmap_after_excl["case_low"]["prior_fail_rate"] == 0.0
+    # Add normal run with a passing attempt=1 + failing retry attempt=2 + skipped case -> attempt=1 passed stays 0 fail rate
+    retry_ns = extra_ns + 86400 * 1_000_000_000
+    retry_rep = {
+        "schema": 2, "project": canonical_project_id(tmp_path), "started_ns": retry_ns,
+        "started_utc": "2026-01-22T00:00:00Z", "env": "linux", "revision": "rretry",
+        "producer": "local", "trust": "local", "phase": "run", "purpose": "verification",
+        "receipt_ref": "", "binding_digest": "", "exclude_from_product_stats": False,
+        "status": "failed", "counts": {"passed": 1, "failed": 1, "skipped": 1},
+        "results": [{"path": f_low, "engine": "pytest", "sha256": "d" * 64, "status": "failed", "exit_code": 1, "trend": "regression",
+                     "cases": [{"name": "test_low", "status": "passed"}, {"name": "test_low_r", "status": "failed"}, {"name": "test_skip", "status": "skipped"}],
+                     "attempts": [
+                         {"case_id": "case_low", "name": "test_low", "suite": "T", "param_token": "hmac:l1", "attempt": 1, "outcome": "passed", "duration_ms": 90, "ordinal": 1, "error_kind": ""},
+                         {"case_id": "case_low", "name": "test_low", "suite": "T", "param_token": "hmac:l1", "attempt": 2, "outcome": "failed", "duration_ms": 90, "ordinal": 2, "error_kind": "AssertionError"},
+                         {"case_id": "case_skip_only", "name": "test_skip", "suite": "T", "param_token": "hmac:s1", "attempt": 1, "outcome": "skipped", "duration_ms": 5, "ordinal": 3, "error_kind": ""},
+                     ]}],
+    }
+    raw_rt = json.dumps(retry_rep).encode("utf-8")
+    sha_rt = hashlib.sha256(raw_rt).hexdigest()
+    qa_history.record_run(tmp_path, retry_rep, f"{retry_ns}-{sha_rt[:20]}", sha_rt)
+    fmap_after_rt = qp._latest_feature_map(tmp_path, env="linux")
+    assert fmap_after_rt["case_low"]["prior_fail_rate"] == 0.0
+    assert "case_skip_only" not in fmap_after_rt
+
+    # Verify ordering of _latest_feature_map uses latest sample even when unlabeled
+    monkeypatch.setattr(qp.qa_dataset, "build_chronological_dataset", lambda root, env=None: ds.DatasetSnapshot(
+        window=ds.TrainingWindow(cutoff="2026-01-01T00:00:00Z", samples=0, positives=0, digest="0" * 64),
+        project=canonical_project_id(root), feature_schema="v1",
+        labeled=(
+            ds.DatasetSample(project=canonical_project_id(root), run_id="r2", revision="v2", env="linux", case_id="c_ord", file_path=f_low, started_ns=200, started_utc="2026-01-02T00:00:00Z", trust="local", features={**{k: 0.0 for k in ds.FEATURE_NAMES}, "prior_fail_rate": 0.9}, label=0, label_source="verified_pass", adjudicated_at_ns=None, duration_ms=10, rules_score=0.0),
+            ds.DatasetSample(project=canonical_project_id(root), run_id="r1", revision="v1", env="linux", case_id="c_ord", file_path=f_low, started_ns=100, started_utc="2026-01-01T00:00:00Z", trust="local", features={**{k: 0.0 for k in ds.FEATURE_NAMES}, "prior_fail_rate": 0.1}, label=0, label_source="verified_pass", adjudicated_at_ns=None, duration_ms=10, rules_score=0.0),
+        ),
+        unlabeled=(), rejected_untrusted=0, excluded_future_labels=0, builds=(),
+    ))
+    monkeypatch.setattr(qp.qa_history, "query_stability_observations", lambda *a, **kw: [])
+    assert qp._latest_feature_map(tmp_path, env="linux")["c_ord"]["prior_fail_rate"] == pytest.approx(0.9)
+    monkeypatch.undo()
+
+    # 3. Corrupt model artifact falls back cleanly to rules baseline with zero writes
+    (tmp_path / f".synapse/runtime/qa/models/{model_id}.json").write_text("{corrupt", encoding="utf-8")
+    fallback_plan = qp.plan(tmp_path, [f_high, f_low], changed=[f_low], env="linux")
+    assert fallback_plan[0]["path"] == f_low
+    assert fallback_plan[0]["ranking_mode"] == "rules"
+    assert fallback_plan[0]["risk_order"]["model_id"] == "rules_baseline"
+    assert fallback_plan[0]["risk_order"]["probability"] is None
+
+    # 4. `qa learn` CLI: promote blocked on insufficient data, rollback works, invalid args exit 2
+    monkeypatch.chdir(tmp_path)
+    assert qp.main(["learn", "--env", "linux", "--promote", "--json"]) == 0
+    learn_out = json.loads(capsys.readouterr().out)
+    assert learn_out["promoted"] is False
+    assert learn_out["mode"] == "shadow"
+    assert learn_out["model_card"]["eligible"] is False
+    assert learn_out["metrics"]["ineligible_reasons"]
+
+    assert qp.main(["learn", "--rollback", "--json"]) == 0
+    rb_out = json.loads(capsys.readouterr().out)
+    assert rb_out["rolled_back"] is True
+    assert rb_out["mode"] == "disabled"
+
+    # Non-JSON rendering & invalid flags
+    assert qp.main(["learn", "--env", "linux"]) == 0
+    txt_out = capsys.readouterr().out
+    assert "QA learn" in txt_out
+    assert qp.main(["learn", "--min-samples", "0", "--json"]) == 2
+    assert qp.main(["learn", "--min-positives", "0", "--json"]) == 2
+    capsys.readouterr()
+
+    # Empty project plan remains strictly read-only
+    empty_dir = tmp_path / "empty_proj"
+    empty_dir.mkdir()
+    (empty_dir / "test_only.py").write_text("def test_x() -> None: assert True\n", encoding="utf-8")
+    ep = qp.plan(empty_dir, ["test_only.py"], [])
+    assert len(ep) == 1 and ep[0]["ranking_mode"] == "rules"
+    assert not (empty_dir / ".synapse").exists()
+
