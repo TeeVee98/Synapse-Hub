@@ -35,17 +35,28 @@ def test_rollback_config_on_launch_failure(tmp_path, monkeypatch):
 
 
 def test_cursor_kept_on_incomplete_input_and_no_plaintext(tmp_path, monkeypatch):
+    # Windows may report the same clock tick twice. Model distinct collection starts explicitly.
+    registered, incomplete, completed = 1_000_000_000, 2_000_000_000, 3_000_000_000
+    clock = Mock()
+    clock.time_ns.side_effect = [registered, incomplete, completed, completed]
+    monkeypatch.setattr(c, "time", clock)
     monkeypatch.setattr(c, "STATE", tmp_path / "state")
     monkeypatch.setattr(c, "size", lambda: 0)
     monkeypatch.setattr(c, "alert", Mock())
     cfg = empty()
     c.edit(cfg, {"op": "add", "folder": str(tmp_path), "kind": "allure"})
     since = cfg["sources"]["10"]["since"]
+    assert since == registered
     history = {}
-    worker = Mock(side_effect=[{"invalid": 1}, {"read": 2}])
+    worker = Mock(side_effect=[{"invalid": 1}, {"read": 2}, {"read": 0}])
     monkeypatch.setattr(c.relay, "isolated", worker)
     assert c.event(cfg, "10", history) == 1
     assert history["10"]["since"] == since
     assert c.event(cfg, "10", history) == 0
     assert history["10"]["since"] > since
+    assert history["10"]["since"] == completed
+    assert c.event(cfg, "10", history) == 0
+    assert history["10"]["since"] == completed
+    assert [call.args[0]["changed"][-1] for call in worker.call_args_list] == [registered, registered, completed]
+    assert json.loads(c.STATE.read_bytes())["10"]["since"] == completed
     assert str(tmp_path) not in c.STATE.read_text()
