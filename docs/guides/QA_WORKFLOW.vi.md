@@ -108,6 +108,41 @@ python tools/report/qa_readiness.py --evidence .synapse/runtime/qa-readiness/man
 
 `qa_readiness.py` chỉ trả `0` khi đạt `READY`, trả `1` khi `HOLD` (thiếu dữ liệu thật, dữ liệu giả lập, hết hạn, checkout bẩn hoặc chưa đủ chữ ký), trả `3` khi `DENY` (lỗi đã xác nhận, job bị bỏ qua, cảnh báo mở hoặc sai commit) và trả `2` khi manifest lỗi.
 
+## Chạy kiểm thử phân tán ở chế độ thử nghiệm
+
+[English](../guides/QA_WORKFLOW.en.md)
+
+Mặc định các tệp vẫn chạy tuần tự. Chế độ `shadow` trên nhánh này giúp đối chiếu kết quả pytest có chữ ký giữa các máy tin cậy. M23S phải đạt READY trước khi kích hoạt chính thức hoặc phát hành. Kết quả thử nghiệm không cấp quyền phê duyệt, không ghi vào lịch sử chạy tuần tự và không bật tự sửa lỗi.
+
+### Chuẩn bị lượt chạy
+
+Dùng CLI từ nhánh này. Bắt đầu tại thư mục gốc Git sạch với ít nhất hai tệp pytest độc lập trong `tests/`. Đưa `.synapse/` và bộ nhớ đệm Python vào danh sách Git bỏ qua. Các máy cần cùng commit, cùng nội dung tệp được Git theo dõi, hệ điều hành, Python và phiên bản thư viện đã khóa. Dùng trình quản lý bí mật để cấp cùng một khóa riêng `SYNAPSE_QA_KEY` dạng hex từ ít nhất 32 byte ngẫu nhiên cho mỗi máy. Tách khóa theo dự án. Ai giữ khóa đều ký được kết quả. Không ghi khóa vào câu lệnh, nhật ký hoặc gói kết quả.
+
+Để thử trên một máy, chạy lần lượt các lệnh sau trong cùng thư mục dự án. Mỗi lần thử lại, thay `trial` bằng tên mới ở cả bốn lệnh.
+
+```sh
+synapse-hub qa run tests --distributed trial --project demo --workers 2 --json
+synapse-hub qa worker --distributed trial --project demo --slot 1 --json
+synapse-hub qa worker --distributed trial --project demo --slot 2 --json
+synapse-hub qa run --distributed trial --project demo --merge --json
+```
+
+Khi dùng nhiều máy, chạy lệnh đầu trên máy điều phối. Chuyển `.synapse/runtime/distributed/trial/state.json` qua kênh đã xác thực đến đúng đường dẫn tương đối đó trên mỗi máy chạy test. Mỗi máy chỉ chạy lệnh ứng với số thứ tự được giao. Chuyển `worker-1.json` và `worker-2.json` về cùng thư mục trên máy điều phối trước khi chạy lệnh cuối. Nếu số nhóm việc ít hơn số máy, dùng số `slots` trả về. Muốn xác minh hai máy độc lập, cần thêm bằng chứng từ CI.
+
+### Đọc biên nhận và khôi phục
+
+Kiểm tra `manifest_id` trùng nhau. Mã 0 ở worker chỉ xác nhận đã giao kết quả. Khi hợp nhất, `received` là số tệp đã nhận và `missing` là số tệp còn thiếu. Mỗi lượt thử ghi đường dẫn, mã ca kiểm thử, mã tham số, số thứ tự và kết quả. Thiếu tệp sẽ chặn cả lượt chạy. Lần chạy lại thành công vẫn giữ lỗi cũ. Ca bị bỏ qua không được tính là đạt. Lệnh hợp nhất trả mã 0 khi đạt, 1 khi có lỗi và 2 khi bị chặn hoặc đầu vào sai.
+
+Với cùng khóa và trạng thái trên, lệnh sau bị từ chối với mã 2 vì số thứ tự bắt đầu từ 1.
+
+```sh
+synapse-hub qa worker --distributed trial --project demo --slot 0 --json
+```
+
+Nếu thiếu kết quả, chuyển lại đúng tệp đã ký trước khi hết hạn. Giữ nguyên tệp khi có xung đột. Khi gặp `stale_base`, đổi mã nguồn, hủy hoặc hết hạn, hãy dừng các máy chạy test, giữ bằng chứng cũ và tạo lượt mới. Để quay về chạy tuần tự, dùng `synapse-hub qa run tests --json`.
+
+Khi chủ động dùng `/teamwork`, chạy `synapse-hub lab teamwork --manifest .synapse/team.json --json` với tệp JSON chứa `"kind": "qa-shadow-v1"`, `"action": "plan"`, `"project": "demo"`, một `run_id` mới và `"tests": ["tests"]`. Chạy các lệnh worker với mã đó. Đổi hành động thành `merge`, bỏ trường `tests` và chạy lại lệnh teamwork. Xem `team_evidence` để đối chiếu SHA và kiểm tra đã đủ kết quả chưa. Tách việc sửa mã và phân công tác tử sang worktree riêng. Sau khi tích hợp mã phải chạy lại. Mặc định `/solo` không khởi tạo các worker này.
+
 ## Khôi phục, CI và AI
 
 Nếu tệp chỉ mục `.synapse/runtime/qa/history.sqlite3` bị xóa hoặc hỏng, dựng lại nguyên tử từ các báo cáo JSON hợp lệ, tệp `.label` và `trace_links.json`:
@@ -118,6 +153,6 @@ synapse-hub qa history --rebuild --json
 
 Báo cáo cũ schema 1 vẫn đọc được trực tiếp ở cấp tệp. Khi cần quay về chế độ cũ, có thể xóa chỉ mục SQLite tạm thời và dùng `qa review` trên các báo cáo đã lưu.
 
-Cả sáu lệnh (`plan`, `run`, `review`, `feedback`, `history`, `learn`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history` và `learn` trả `0` khi thành công và `2` khi lỗi đầu vào.
+Cả bảy lệnh (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history` và `learn` trả `0` khi thành công và `2` khi lỗi đầu vào.
 
 Công cụ MCP chỉ đọc `synapse_qa_review` nhận `{}` hoặc `{"run_id":"RUN_ID"}` và hỗ trợ cả schema 1 lẫn schema 2 trong phạm vi workspace hiện tại (`SYNAPSE_PROJECT_ROOT`), không chạy test, không dựng lại chỉ mục và không sửa nhãn.

@@ -114,6 +114,41 @@ python tools/report/qa_readiness.py --evidence .synapse/runtime/qa-readiness/man
 
 `qa_readiness.py` returns `0` only on `READY`, `1` on `HOLD` (missing, incomplete, synthetic, expired, dirty or unapproved evidence), `3` on `DENY` (confirmed failures, skipped jobs, open findings, wrong revisions or violations) and `2` on invalid manifests.
 
+## Distributed execution in shadow mode
+
+[Vietnamese guide](../guides/QA_WORKFLOW.vi.md)
+
+Serial execution remains the default. This branch lets you compare signed pytest results across trusted checkouts. M23S must be READY for activation or release. A successful shadow merge cannot grant approval, publish results to serial history or enable healing.
+
+### Prepare a trusted run
+
+Use the CLI from this branch. Start at a clean Git root with at least two independent pytest files under `tests/`. Ignore `.synapse/` and Python caches in Git. Pin the same commit, tracked bytes, OS, Python and locked dependencies on each host. Supply the same private `SYNAPSE_QA_KEY` through your secret manager, encoded as hex from at least 32 random bytes. Use a separate key per trusted project. Anyone with the key can sign evidence. Keep it out of commands, logs and artifacts.
+
+For a local rehearsal, run these commands in order in one checkout. Use a fresh run name in place of `trial` for every repeat.
+
+```sh
+synapse-hub qa run tests --distributed trial --project demo --workers 2 --json
+synapse-hub qa worker --distributed trial --project demo --slot 1 --json
+synapse-hub qa worker --distributed trial --project demo --slot 2 --json
+synapse-hub qa run --distributed trial --project demo --merge --json
+```
+
+For separate hosts, run the first command on the coordinator. Transfer `.synapse/runtime/distributed/trial/state.json` to the identical relative path on each worker through an authenticated channel. Each worker runs only its assigned slot. Return `worker-1.json` and `worker-2.json` to that directory on the coordinator before running the final command. Use the returned `slots` count if there are fewer batches than workers. A slot number identifies an assignment. Independent host identity requires the CI proof.
+
+### Read the receipt and recover
+
+Check that every `manifest_id` matches. A worker exit of 0 confirms delivery only. The merge counts files in `received` and `missing`. Each attempt records the path, case ID, parameter token, attempt number and outcome. Missing files block the run. A prior failure survives a successful retry. A skipped case prevents a pass. Merge exits are 0 for passed, 1 for failed and 2 for blocked or invalid input.
+
+With the same state and key, this invalid slot returns 2.
+
+```sh
+synapse-hub qa worker --distributed trial --project demo --slot 0 --json
+```
+
+For missing evidence, recover the original signed file before expiry. Do not overwrite a conflicting delivery. On `stale_base`, changed source, cancellation or expiry, stop the workers, preserve the old files and create a fresh run. To return to serial, use `synapse-hub qa run tests --json`.
+
+For explicit `/teamwork`, use `synapse-hub lab teamwork --manifest .synapse/team.json --json` with a JSON object containing `"kind": "qa-shadow-v1"`, `"action": "plan"`, `"project": "demo"`, a new `run_id` and `"tests": ["tests"]`. Run the worker commands with that ID. Change the action to `merge`, omit `tests` and repeat the teamwork command. Review `team_evidence` for completeness and build SHA. Keep broker work and code edits in separate worktrees. A newly integrated tree needs fresh results. Default `/solo` never starts these workers.
+
 ## Recovery, CI and AI tools
 
 If `.synapse/runtime/qa/history.sqlite3` is deleted or corrupted, rebuild it atomically from verified JSON reports, `.label` files and `trace_links.json`:
@@ -124,7 +159,7 @@ synapse-hub qa history --rebuild --json
 
 Legacy schema 1 reports remain readable as file-only evidence without migration or mutation. If you must fall back to file review, delete the disposable SQLite index and inspect reports directly with `qa review`.
 
-All six actions (`plan`, `run`, `review`, `feedback`, `history`, `learn`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history` and `learn` return `0` on success and `2` on invalid input.
+All seven actions (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history` and `learn` return `0` on success and `2` on invalid input.
 
 The read-only MCP tool `synapse_qa_review` accepts `{}` or `{"run_id":"RUN_ID"}` for both schema 1 and schema 2 reports. Use the active workspace or set `SYNAPSE_PROJECT_ROOT` in the server environment. The tool cannot run tests, rebuild indexes or change classifications.
 

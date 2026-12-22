@@ -660,3 +660,50 @@ def test_positive_cross_page_navigation_edit_links_cli_flags_and_svg_diagrams(tm
     assert "_editPath" in cfg
     assert "edit/main/docs/:path" not in cfg
 
+
+
+def test_m29_positive_bilingual_cli_examples_negative_empty_and_recovery(tmp_path, monkeypatch):
+    """Parse all documented QA commands without running feedback, learning or promotion."""
+    import shlex
+    from tools.lint.cli_schema_sentinel import extract_ast_arguments
+    from tools.orchestration import qa_platform, qa_routes
+
+    manifest = compile_docs_site(str(REPO_ROOT), str(tmp_path))
+    assert manifest.broken_links == ()
+    specs = json.loads((REPO_ROOT / "tools/core/cli_specs.json").read_text(encoding="utf8"))
+    command = next(cmd for cmd in specs["commands"] if cmd["name"] == "qa")
+    advertised = [line for line in command["examples"] if "--distributed" in line]
+    assert len(advertised) == 4
+    monkeypatch.chdir(tmp_path)
+
+    class Parsed(Exception):
+        """Stop after the real parser, before dispatch."""
+
+    def inspect(action, args, root):
+        assert action == args.action and root == tmp_path.resolve()
+        raise Parsed
+
+    for prefix, link in (("", "/vi/guide/qa-workflow"), ("vi", "/guide/qa-workflow")):
+        page = tmp_path / "generated" / prefix / "guide/qa-workflow.md"
+        text = page.read_text(encoding="utf8")
+        assert f"]({link})" in text
+        for token in ("SYNAPSE_QA_KEY", "manifest_id", "missing", "worker-1.json", "state.json",
+                      "qa-shadow-v1", "stale_base", "M23S", "shadow", "--slot 0"):
+            assert token in text
+        lines = [line for line in text.splitlines() if line.startswith("synapse-hub qa ")]
+        assert [line for line in lines if "--distributed" in line and "--slot 0" not in line] == advertised
+        with monkeypatch.context() as local:
+            local.setattr(qa_routes, "dispatch", inspect)
+            for line in lines:
+                with pytest.raises(Parsed):
+                    qa_platform.main(shlex.split(line)[2:])
+        denied, = [line for line in lines if "--slot 0" in line]
+        with monkeypatch.context() as local:
+            local.delenv("SYNAPSE_QA_KEY", raising=False)
+            assert qa_platform.main(shlex.split(denied)[2:]) == 2
+        for line in text.splitlines():
+            if line.startswith("python tools/report/"):
+                _, script, *args = shlex.split(line)
+                schema = extract_ast_arguments(str(REPO_ROOT / script))
+                assert schema and {arg for arg in args if arg.startswith("--")} <= set(schema)
+    assert not (tmp_path / ".synapse/runtime/distributed").exists()
