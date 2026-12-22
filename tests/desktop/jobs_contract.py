@@ -134,3 +134,22 @@ def test_negative_http_boundaries(monkeypatch):
     assert len(calls) == 12 and calls[0] == ("GET", "/route", {"User-Agent": "Synapse-QA-Desktop",
                                                              "Accept": "application/vnd.github+json"})
     assert calls[1::2] == ["closed"] * 6
+
+
+def test_mac_schedule_creates_private_user_launch_directory(tmp_path, monkeypatch):
+    j = engine()
+    folder = tmp_path / "Library/LaunchAgents"
+    monkeypatch.setattr(j.sys, "platform", "darwin")
+    monkeypatch.setattr(j.ctl, "AGENTS", folder)
+    calls = []
+    monkeypatch.setattr(j.ctl, "apply", lambda *args, planner: calls.append(planner))
+    j.update({}, {"enabled": True, "sources": {"1": {"repo": 42}}})
+    assert folder.is_dir() and calls == [j.mac_plan]
+    j.update({}, {"enabled": True, "sources": {"1": {"repo": 42}}})
+    assert calls == [j.mac_plan, j.mac_plan]
+    alias = tmp_path / "alias"
+    alias.symlink_to(folder, target_is_directory=True)
+    monkeypatch.setattr(j.ctl, "AGENTS", alias)
+    with pytest.raises(ValueError):
+        j.update({}, {"enabled": True, "sources": {"1": {"repo": 42}}})
+    assert len(calls) == 2
