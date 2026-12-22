@@ -6446,7 +6446,7 @@
             },
             "--test": {
               "type": "string",
-              "required": true,
+              "required": false,
               "help": "Relative test file recorded in the report"
             },
             "--case": {
@@ -6454,15 +6454,35 @@
               "required": false,
               "help": "Optional native case_id recorded in the report"
             },
+            "--cluster": {
+              "type": "string",
+              "required": false,
+              "help": "Optional failure cluster_id reported by qa review"
+            },
             "--label": {
               "type": "string",
               "choices": [
                 "defect",
                 "flaky",
-                "environment"
+                "environment",
+                "product",
+                "automation",
+                "data",
+                "unknown"
               ],
               "required": true,
               "help": "Failure classification"
+            },
+            "--reviewer": {
+              "type": "string",
+              "default": "local",
+              "required": false,
+              "help": "Reviewer identity for triage provenance"
+            },
+            "--supersedes": {
+              "type": "string",
+              "required": false,
+              "help": "Prior triage_id being explicitly corrected"
             },
             "--json": {
               "type": "boolean",

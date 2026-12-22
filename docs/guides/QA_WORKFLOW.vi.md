@@ -65,6 +65,21 @@ synapse-hub qa learn --rollback --json
 4. **Xếp hạng tư vấn & khôi phục.** `qa plan` giữ nguyên thứ tự quy tắc v7.1.0 ở chế độ `rules` và `shadow`, kèm giải thích `risk_order`, `contributions`, `prior_rules_rank` và `shadow_rank`. Ở chế độ `active`, mọi tệp được chọn vẫn chạy đầy đủ. Tệp trọng số hỏng hoặc trôi dạt (`>= 2` cửa sổ suy giảm) tự động quay về quy tắc cũ; có thể rollback thủ công bằng `qa learn --rollback --json` hoặc xóa `.synapse/runtime/qa/models/`.
 5. **Tích hợp `/super-plan`.** `super_plan_routing.consult_qa_planning_risk` chỉ đọc lịch sử và mô hình theo phạm vi (`runner_invocations: 0`, không ghi `.synapse/`), gắn `qa_planning_risk` vào kết quả `route` mà không bao giờ hạ ngưỡng rủi ro kiến trúc hoặc bỏ kiểm thử bắt buộc.
 
+## Phân tích lỗi thông minh, `/debug` và `/review` (v7.3.0)
+
+```sh
+synapse-hub qa review RUN_ID --json
+synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label product --reviewer qa-lead --json
+synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label automation --reviewer qa-lead --supersedes TRIAGE_ID --json
+```
+
+1. **Thu tín hiệu chẩn đoán đã khử nhạy cảm (`qa_evidence.py`, `qa_execution.py`).** Trước khi xóa JUnit XML tạm thời, các lượt lỗi chỉ trích xuất trường nằm trong danh sách cho phép (`family`, `frame_hash`, `frame_token`, `locator_fingerprint` HMAC, `request_signature` chuẩn hóa, `assertion_signature`, `env_health`, `step_token`, `component`). Tên tham số gốc, thông điệp lỗi, HTML, URL, thông tin xác thực và header tuyệt đối không lưu vào JSON hay SQLite. Dữ liệu tùy chọn thiếu sẽ hạ về `unknown`.
+2. **Gom cụm sự cố và quy chiếu nguyên nhân (`qa_diagnosis.py`).** Các ca lỗi liên quan được gom theo `(build, env, component, frame_hash, step_token)`; sự cố hạ tầng diện rộng cùng `(build, env, env_health)` được hợp nhất qua nhiều thành phần. Chỉ dùng 5 nhóm: `product`, `automation`, `environment`, `data` và `unknown`. Độ chập chờn (`flakiness_state`) tách biệt độc lập với nguyên nhân lỗi. Bằng chứng mâu thuẫn hoặc thiếu dữ liệu sẽ trả về `unknown` kèm `alternates`. Hệ thống không bao giờ quy trách nhiệm cá nhân.
+3. **Sổ cái sửa nhãn nối tiếp (`triage_ledger.jsonl`).** `qa feedback` hỗ trợ `--test`, `--case`, hoặc `--cluster`, ghi rõ người duyệt (`--reviewer`), giữ nguyên dự đoán ban đầu (`predicted_category`, `predicted_confidence`), và xuất precision/recall kèm khoảng tin cậy Wilson 95%, tỷ lệ abstention và overturn trong `qa review`. Gửi lại giống hệt là idempotent. Đổi nhãn xung đột bắt buộc phải truyền `--supersedes TRIAGE_ID`, giữ nguyên kết quả lần chạy gốc và cập nhật thứ tự ưu tiên tương lai cũng như nhãn quan sát (shadow) cho chính sách phát hành.
+4. **Ví dụ bị từ chối.** Gửi nhãn xung đột không có `--supersedes`, truyền `--cluster` hoặc `--supersedes` không tồn tại, `--reviewer` rỗng, nhãn không hợp lệ, hoặc thiếu cả `--test` và `--cluster` đều trả mã thoát `2` và không sửa dữ liệu.
+5. **Tích hợp `/debug` và `/review`.** `workflow_cli.submit_debug_qa_feedback` (cùng các tham số `qa_*` tùy chọn trên `run_debug_workflow`) chỉ ghi nhãn đã xác nhận dưới quyền `annotate`, giữ phỏng đoán ở dạng đề xuất và lưu lần tái hiện lỗi riêng (`exclude_from_product_stats: true`). `senior_code_review.collect_qa_review_attachment` (cùng `evaluate_review(..., attach_qa_evidence=True)`) dùng chung đường đọc chỉ đọc của `synapse_qa_review` (`runner_invocations: 0`, không ghi `.synapse/`), trích dẫn đúng mã lần chạy một lần, báo rõ thiếu bằng chứng (`stale`, `mismatch`, `missing`, `incomplete`), và không bao giờ biến kết quả review code thất bại thành `APPROVED`.
+6. **Quay lui vận hành.** Khi cần ẩn gợi ý mà vẫn giữ triage thủ công và lịch sử gốc, chỉ cần bỏ qua trường `diagnoses` / `diagnosis_quality` (hoặc không truyền `attach_qa_evidence=True`) và tiếp tục gắn nhãn thủ công bằng `qa feedback --test ... --label defect|flaky|environment`.
+
 ## Khôi phục, CI và AI
 
 Nếu tệp chỉ mục `.synapse/runtime/qa/history.sqlite3` bị xóa hoặc hỏng, dựng lại nguyên tử từ các báo cáo JSON hợp lệ, tệp `.label` và `trace_links.json`:

@@ -13,7 +13,7 @@ import hashlib
 import hmac
 import ast
 from contextlib import redirect_stdout
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from enum import Enum
 import io
 import json
@@ -124,6 +124,222 @@ def _classify_debug_flakiness(
     }
 
 
+@dataclass(frozen=True)
+class DiagnosticFeedback:
+    """Immutable /debug feedback receipt bound to a QA run, case and evidence digest."""
+
+    run_id: str
+    case_id: str
+    evidence_digest: str
+    label: str
+    reviewer: str
+    triage_id: str = ""
+    supersedes: str | None = None
+    persisted: bool = False
+    status: str = "proposal_only"
+    flakiness_state: str = "insufficient"
+    proposal: Optional[Dict[str, Any]] = None
+    reproduction_run_id: Optional[str] = None
+    runner_invocations: int = 0
+
+
+def _record_debug_reproduction(
+    root: Any,
+    *,
+    env: str,
+    revision: str,
+    principal: Any,
+    repro_results: Sequence[Dict[str, Any]],
+) -> str:
+    from tools.orchestration import qa_workflow_bridge as bridge
+    from tools.orchestration.qa_case import canonical_project_id
+
+    ingested = bridge.ingest_workflow_evidence(
+        root,
+        principal=principal,
+        project=canonical_project_id(root),
+        env=env,
+        revision=revision,
+        producer="debug",
+        trust="local",
+        phase="reproduce",
+        purpose="reproduce",
+        receipt_ref="debug-reproduction",
+        results=list(repro_results),
+        exclude_from_product_stats=True,
+    )
+    return str(ingested["run_id"])
+
+
+def _resolve_debug_proposal(rev: Dict[str, Any], cluster_id: Optional[str], case_id: Optional[str]) -> Tuple[Optional[Dict[str, Any]], str, str]:
+    diagnoses = rev.get("diagnoses") or []
+    clu = None
+    if cluster_id is not None:
+        clu = next((d for d in diagnoses if d.get("cluster_id") == cluster_id), None)
+    elif case_id is not None:
+        clu = next((d for d in diagnoses if case_id in (d.get("case_ids") or ())), None)
+    if clu is None:
+        return None, "", "insufficient"
+    dx = clu.get("diagnosis") or {}
+    return dict(dx), str(clu.get("cluster_id") or ""), str(dx.get("flakiness_state") or "insufficient")
+
+
+def submit_debug_qa_feedback(
+    target_dir: str = ".",
+    *,
+    run_id: str,
+    test_path: Optional[str] = None,
+    case_id: Optional[str] = None,
+    cluster_id: Optional[str] = None,
+    label: Optional[str] = None,
+    reviewer: str = "",
+    confirmed: bool = False,
+    supersedes: Optional[str] = None,
+    principal: Optional[Any] = None,
+    reproduce_results: Optional[Sequence[Dict[str, Any]]] = None,
+) -> DiagnosticFeedback:
+    """Read a bound failing run and submit only confirmed diagnoses through qa_platform.record_triage."""
+    from pathlib import Path
+    from tools.orchestration import qa_platform as qp
+    from tools.orchestration import qa_workflow_bridge as bridge
+
+    root = Path(target_dir or ".").resolve()
+    eff_principal = principal or bridge.WorkflowPrincipal(workflow="debug", rights=frozenset({"read"}))
+    if confirmed:
+        bridge.check_right(eff_principal, "annotate")
+    else:
+        bridge.check_right(eff_principal, "read")
+
+    try:
+        rev = qp.review(root, run_id)
+    except (ValueError, OSError):
+        return DiagnosticFeedback(
+            run_id=str(run_id or ""),
+            case_id=str(case_id or ""),
+            evidence_digest="",
+            label=str(label or ""),
+            reviewer=str(reviewer or ""),
+            status="missing_evidence",
+            runner_invocations=bridge.get_runner_invocations(),
+        )
+
+    evidence_digest = str(rev.get("payload_digest") or "")
+    proposal, resolved_cluster, flakiness_state = _resolve_debug_proposal(rev, cluster_id, case_id)
+    repro_id: Optional[str] = None
+    if reproduce_results:
+        repro_id = _record_debug_reproduction(
+            root,
+            env=str(rev.get("env") or "local"),
+            revision=str(rev.get("revision") or "unknown"),
+            principal=eff_principal,
+            repro_results=reproduce_results,
+        )
+
+    if cluster_id is not None and not resolved_cluster:
+        return DiagnosticFeedback(
+            run_id=run_id,
+            case_id=str(case_id or ""),
+            evidence_digest=evidence_digest,
+            label=str(label or ""),
+            reviewer=str(reviewer or ""),
+            status="missing_evidence",
+            flakiness_state=flakiness_state,
+            reproduction_run_id=repro_id,
+            runner_invocations=bridge.get_runner_invocations(),
+        )
+
+    if not confirmed or not label:
+        return DiagnosticFeedback(
+            run_id=run_id,
+            case_id=str(case_id or ""),
+            evidence_digest=evidence_digest,
+            label=str(label or (proposal or {}).get("category") or "unknown"),
+            reviewer=str(reviewer or ""),
+            persisted=False,
+            status="proposal_only",
+            flakiness_state=flakiness_state,
+            proposal=proposal,
+            reproduction_run_id=repro_id,
+            runner_invocations=bridge.get_runner_invocations(),
+        )
+
+    if label not in ("defect", "flaky", "environment", "product", "automation", "data"):
+        return DiagnosticFeedback(
+            run_id=run_id,
+            case_id=str(case_id or ""),
+            evidence_digest=evidence_digest,
+            label=label,
+            reviewer=str(reviewer or ""),
+            persisted=False,
+            status="unsupported_or_unknown",
+            flakiness_state=flakiness_state,
+            proposal=proposal,
+            reproduction_run_id=repro_id,
+            runner_invocations=bridge.get_runner_invocations(),
+        )
+
+    triage_obj, rec = qp.record_triage(
+        root,
+        run_id,
+        test=test_path if not resolved_cluster else None,
+        case_id=case_id if not resolved_cluster else None,
+        cluster_id=resolved_cluster or cluster_id,
+        label=label,
+        reviewer=reviewer,
+        supersedes=supersedes,
+        trusted=True,
+        source="debug_workflow",
+        evidence_digest=evidence_digest,
+    )
+    return DiagnosticFeedback(
+        run_id=run_id,
+        case_id=str(case_id or ""),
+        evidence_digest=evidence_digest,
+        label=triage_obj.label,
+        reviewer=triage_obj.reviewer,
+        triage_id=str(rec.get("triage_id") or ""),
+        supersedes=triage_obj.supersedes,
+        persisted=True,
+        status="confirmed",
+        flakiness_state=flakiness_state,
+        proposal=proposal,
+        reproduction_run_id=repro_id,
+        runner_invocations=bridge.get_runner_invocations(),
+    )
+
+
+def _attach_debug_qa_feedback(
+    out_payload: Dict[str, Any],
+    abs_dir: str,
+    qa_run_id: Optional[str],
+    qa_test_path: Optional[str],
+    qa_case_id: Optional[str],
+    qa_cluster_id: Optional[str],
+    qa_label: Optional[str],
+    qa_confirmed: bool,
+    qa_reviewer: str,
+    qa_supersedes: Optional[str],
+    qa_principal: Optional[Any],
+    qa_reproduce_results: Optional[Sequence[Dict[str, Any]]],
+) -> None:
+    if not qa_run_id:
+        return
+    fb_dto = submit_debug_qa_feedback(
+        abs_dir,
+        run_id=qa_run_id,
+        test_path=qa_test_path,
+        case_id=qa_case_id,
+        cluster_id=qa_cluster_id,
+        label=qa_label,
+        reviewer=qa_reviewer,
+        confirmed=qa_confirmed,
+        supersedes=qa_supersedes,
+        principal=qa_principal,
+        reproduce_results=qa_reproduce_results,
+    )
+    out_payload["qa_feedback"] = asdict(fb_dto)
+
+
 def run_debug_workflow(
     target_dir: str = ".",
     error_signature: str = "",
@@ -131,6 +347,16 @@ def run_debug_workflow(
     test_cmd: str = "",
     flaky_runs: int = 0,
     query_cache: bool = True,
+    qa_run_id: Optional[str] = None,
+    qa_test_path: Optional[str] = None,
+    qa_case_id: Optional[str] = None,
+    qa_cluster_id: Optional[str] = None,
+    qa_label: Optional[str] = None,
+    qa_confirmed: bool = False,
+    qa_reviewer: str = "",
+    qa_supersedes: Optional[str] = None,
+    qa_principal: Optional[Any] = None,
+    qa_reproduce_results: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Runs root-cause triage across pinpoint_failure, cache_resolver, flaky_detector, and auto_heal."""
     import xml.etree.ElementTree as ET
@@ -244,6 +470,10 @@ def run_debug_workflow(
     }
     if junit_parse_error:
         out_payload["junit_parse_error"] = junit_parse_error
+    _attach_debug_qa_feedback(
+        out_payload, abs_dir, qa_run_id, qa_test_path, qa_case_id, qa_cluster_id,
+        qa_label, qa_confirmed, qa_reviewer, qa_supersedes, qa_principal, qa_reproduce_results,
+    )
     return out_payload
 
 

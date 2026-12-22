@@ -71,6 +71,21 @@ synapse-hub qa learn --rollback --json
 4. **Advisory ranking & rollback.** `qa plan` keeps the exact v7.1.0 rules order in `rules` and `shadow` modes while exposing `risk_order`, `contributions`, `prior_rules_rank` and `shadow_rank`. In `active` mode, all selected files still run. Corrupt artifacts or drift (`>= 2` degraded windows) fall back automatically to the rules baseline; recover manually with `qa learn --rollback --json` or by deleting `.synapse/runtime/qa/models/`.
 5. **`/super-plan` integration.** `super_plan_routing.consult_qa_planning_risk` reads scoped case history and active model risk read-only (`runner_invocations: 0`, zero `.synapse/` writes), surfacing `qa_planning_risk` in `route` output while never lowering the architecture risk floor or dropping mandatory tests.
 
+## Intelligent Failure Analysis, `/debug` and `/review` (v7.3.0)
+
+```sh
+synapse-hub qa review RUN_ID --json
+synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label product --reviewer qa-lead --json
+synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label automation --reviewer qa-lead --supersedes TRIAGE_ID --json
+```
+
+1. **Redacted diagnostic signals (`qa_evidence.py`, `qa_execution.py`).** Before discarding ephemeral JUnit XML, failed attempts extract only allowlisted fields (`family`, `frame_hash`, `frame_token`, HMAC `locator_fingerprint`, normalized `request_signature`, `assertion_signature`, `env_health`, `step_token`, `component`). Raw names, messages, HTML snippets, URLs, credentials and headers never persist in JSON or SQLite. Missing optional fields degrade to `unknown`.
+2. **Failure clustering & cause attribution (`qa_diagnosis.py`).** Related failures group by `(build, env, component, frame_hash, step_token)` and correlated infrastructure outages merge across components. Categories are strictly `product`, `automation`, `environment`, `data` and `unknown`. Flakiness (`flakiness_state`) stays orthogonal and never turns a product bug into a flaky cause. Contradictory or insufficient evidence abstains to `unknown` with competing `alternates`. Explanations never assign blame to a person.
+3. **Append-only triage ledger (`triage_ledger.jsonl`).** `qa feedback` accepts `--test`, `--case`, or `--cluster`, records `--reviewer` provenance, preserves the original prediction (`predicted_category`, `predicted_confidence`), and reports per-class precision/recall with Wilson 95% intervals, abstention rate and overturn rate in `qa review`. Exact replay is idempotent. Conflicting labels require `--supersedes TRIAGE_ID`, preserving the original run verdict while updating future `qa plan` priority and shadow release-policy labels.
+4. **Denied cases.** Passing a conflicting label without `--supersedes`, an unknown `--cluster` or `--supersedes` ID, an empty `--reviewer`, a disallowed label (for example `blame_dev`), or omitting both `--test` and `--cluster` returns exit code `2` with no mutation.
+5. **`/debug` and `/review` integration.** `workflow_cli.submit_debug_qa_feedback` (and optional `qa_*` arguments on `run_debug_workflow`) writes only explicitly confirmed causes under the `annotate` right while keeping unconfirmed hypotheses as proposals and explicit reproductions excluded (`exclude_from_product_stats: true`). `senior_code_review.collect_qa_review_attachment` (and `evaluate_review(..., attach_qa_evidence=True)`) reads the exact `synapse_qa_review` path read-only (`runner_invocations: 0`, zero `.synapse/` writes), cites matching runs once, reports stale/foreign/missing/blocked gaps, and never turns a failing code review into `APPROVED`.
+6. **Rollback.** To disable suggestions without losing manual triage or history, ignore `diagnoses` / `diagnosis_quality` projections (or stop passing `attach_qa_evidence=True`) and continue classifying manually with `qa feedback --test ... --label defect|flaky|environment`.
+
 ## Recovery, CI and AI tools
 
 If `.synapse/runtime/qa/history.sqlite3` is deleted or corrupted, rebuild it atomically from verified JSON reports, `.label` files and `trace_links.json`:

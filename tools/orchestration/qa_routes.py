@@ -35,3 +35,12 @@ def dispatch(action: str, args: Any, root: Path) -> tuple[dict[str, Any], int]:
 def registered_routes() -> tuple[str, ...]:
     """Return sorted names of currently registered qa CLI routes."""
     return tuple(sorted(ROUTES.keys()))
+
+
+def route_contract() -> dict[str, dict[str, bool]]:
+    """Return read-only metadata describing registered qa CLI route contracts."""
+    read_only = {"plan", "review", "history"}
+    return {
+        name: {"registered": True, "read_only": name in read_only}
+        for name in registered_routes()
+    }

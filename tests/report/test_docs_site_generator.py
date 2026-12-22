@@ -68,6 +68,7 @@ def test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links(tmp_path:
         "--changed", "--timeout", "--json", "--test", "--label", "--case",
         "--env", "--limit", "--rebuild", "--mode", "--min-samples",
         "--min-positives", "--promote", "--rollback",
+        "--cluster", "--reviewer", "--supersedes",
     }
     assert len(cli_data["namespaces"]) == 4
 
@@ -75,6 +76,8 @@ def test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links(tmp_path:
     vi_qa_guide = (gen / "vi" / "guide" / "qa-workflow.md").read_text(encoding="utf-8")
     assert "qa history" in en_qa_guide and "qa learn" in en_qa_guide and "ADR-0084-case-evidence-and-release-decisions" in en_qa_guide
     assert "qa history" in vi_qa_guide and "qa learn" in vi_qa_guide and "ADR-0084-case-evidence-and-release-decisions" in vi_qa_guide
+    assert "triage_ledger.jsonl" in en_qa_guide and "--supersedes" in en_qa_guide and "/debug" in en_qa_guide and "/review" in en_qa_guide
+    assert "triage_ledger.jsonl" in vi_qa_guide and "--supersedes" in vi_qa_guide and "/debug" in vi_qa_guide and "/review" in vi_qa_guide
 
     # Localized Vietnamese portal catalogs and sidebar parity
     assert (gen / "vi" / "skills" / "index.md").is_file()

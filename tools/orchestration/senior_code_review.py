@@ -42,7 +42,7 @@ import re
 import json
 import argparse
 import subprocess  # noqa: F401
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Any, Tuple, Optional, Sequence, Set
 
@@ -1108,6 +1108,7 @@ class _ReviewSession:
     executed_tools: List[str]
     tool_execution_summary: Dict[str, Any]
     provenance_depth: Dict[str, Any]
+    qa_attachment: Optional["ReviewAttachment"]
     payload: Dict[str, Any]
 
     def __init__(
@@ -1130,6 +1131,12 @@ class _ReviewSession:
         cross_llm: bool,
         peer_reviews: Optional[Sequence[PeerReviewRubricDTO]],
         offline: bool,
+        attach_qa_evidence: bool = False,
+        qa_run_id: Optional[str] = None,
+        qa_expected_scope: Optional[Dict[str, Any]] = None,
+        qa_required_paths: Optional[Sequence[str]] = None,
+        qa_expected_env: Optional[str] = None,
+        qa_principal: Optional[Any] = None,
     ) -> None:
         self.repo_dir = repo_dir
         self.target = target
@@ -1148,6 +1155,13 @@ class _ReviewSession:
         self.cross_llm = cross_llm
         self.peer_reviews = peer_reviews
         self.offline = offline
+        self.attach_qa_evidence = attach_qa_evidence
+        self.qa_run_id = qa_run_id
+        self.qa_expected_scope = qa_expected_scope
+        self.qa_required_paths = qa_required_paths
+        self.qa_expected_env = qa_expected_env
+        self.qa_principal = qa_principal
+        self.qa_attachment = None
 
     def load_profile(self) -> None:
         from tools.manual.manual_pipeline_adapter import detect_plan_profile
@@ -1340,6 +1354,16 @@ class _ReviewSession:
         self.nice_count = sum(1 for f in self.findings if f.severity == "Nice to have")
 
         self.repo_identity = compute_repo_identity_hash(self.repo_dir)
+        if self.attach_qa_evidence:
+            self.qa_attachment = collect_qa_review_attachment(
+                self.repo_dir,
+                snapshot_digest=self.snapshot_digest,
+                run_id=self.qa_run_id,
+                expected_scope=self.qa_expected_scope,
+                required_paths=self.qa_required_paths,
+                expected_env=self.qa_expected_env,
+                principal=self.qa_principal,
+            )
 
     def sign_receipt(self) -> None:
         self.signed_receipt = None
@@ -1388,6 +1412,15 @@ class _ReviewSession:
                 for item in self.untracked_coverage
             ]
             self.report_text += "\n\n## Untracked diff coverage\n\n" + "\n".join(coverage_lines)
+        if self.qa_attachment is not None:
+            att = self.qa_attachment
+            gap_text = ", ".join(att.gaps) if att.gaps else "none"
+            ref_label = att.run_id or "none"
+            self.report_text += (
+                "\n\n## QA Evidence (Read-Only)\n\n"
+                f"- Run ID: `{ref_label}` | State: `{att.evidence_state}` | "
+                f"QA Status: `{att.qa_status or 'unknown'}` | Gaps: `{gap_text}`"
+            )
 
         exported_md_path: Optional[str] = None
         if self.output_md and str(self.output_md).strip():
@@ -1501,6 +1534,8 @@ class _ReviewSession:
         }
         if self.solo_dto is not None and getattr(self.solo_dto, "certificate_chain", None):
             self.payload["certificate_chain"] = self.solo_dto.certificate_chain
+        if self.qa_attachment is not None:
+            self.payload["qa_evidence"] = asdict(self.qa_attachment)
 
     def attach_council(self) -> None:
         if self.cross_llm_summary is not None:
@@ -1571,6 +1606,144 @@ class _ReviewSession:
             self.payload["cove_confidence_pct"] = self.cove_result.get("factual_confidence_pct")
 
 
+@dataclass(frozen=True)
+class ReviewAttachment:
+    """Read-only QA review projection cited by /review without widening review authority."""
+
+    run_id: str
+    snapshot_digest: str
+    evidence_state: str
+    gaps: Tuple[str, ...]
+    project: str = ""
+    qa_status: str = ""
+    binding_digest: str = ""
+    confirmed_debug_notes: Tuple[Dict[str, Any], ...] = ()
+    diagnoses: Tuple[Dict[str, Any], ...] = ()
+    runner_invocations: int = 0
+
+
+def _collect_qa_scope_gaps(
+    root: Path,
+    data: Dict[str, Any],
+    *,
+    local_project: str,
+    expected_scope: Optional[Dict[str, Any]],
+    required_paths: Optional[Sequence[str]],
+    expected_env: Optional[str],
+) -> List[str]:
+    from tools.orchestration.qa_execution import digest as file_digest
+    from tools.orchestration import qa_workflow_bridge as bridge
+
+    gaps: List[str] = []
+    if data.get("project") and str(data.get("project")) != local_project:
+        gaps.append("foreign_project")
+    recorded_paths = {str(r.get("path") or "") for r in (data.get("results") or [])}
+    for row in data.get("results") or []:
+        rel_p = str(row.get("path") or "")
+        expected_sha = str(row.get("sha256") or "")
+        if not rel_p or not expected_sha:
+            continue
+        target = root / rel_p
+        if not target.is_file() or file_digest(target) != expected_sha:
+            if "working_tree_changed" not in gaps:
+                gaps.append("working_tree_changed")
+    if expected_scope:
+        exp_digest = bridge.compute_binding_digest(expected_scope)
+        if str(data.get("binding_digest") or "") != exp_digest:
+            gaps.append("binding_mismatch")
+    if expected_env and str(data.get("env") or "") != expected_env:
+        gaps.append("env_mismatch")
+    if required_paths:
+        missing = [p for p in required_paths if p not in recorded_paths]
+        if missing:
+            gaps.append("missing_required_scope")
+    if str(data.get("status") or "") == "blocked":
+        gaps.append("qa_run_blocked")
+    return gaps
+
+
+def _classify_attachment_state(gaps: Sequence[str]) -> str:
+    if not gaps:
+        return "matched"
+    if "working_tree_changed" in gaps:
+        return "stale"
+    if any(g in gaps for g in ("foreign_project", "binding_mismatch", "env_mismatch", "missing_required_scope")):
+        return "mismatch"
+    if "qa_run_blocked" in gaps:
+        return "incomplete"
+    return "missing"
+
+
+def collect_qa_review_attachment(
+    repo_dir: str,
+    *,
+    snapshot_digest: str,
+    run_id: Optional[str] = None,
+    expected_scope: Optional[Dict[str, Any]] = None,
+    required_paths: Optional[Sequence[str]] = None,
+    expected_env: Optional[str] = None,
+    principal: Optional[Any] = None,
+) -> ReviewAttachment:
+    """Attach read-only qa_platform.review evidence and confirmed /debug notes without writes or runs."""
+    from tools.orchestration import qa_platform as qp
+    from tools.orchestration import qa_workflow_bridge as bridge
+    from tools.orchestration.qa_case import canonical_project_id
+
+    root = Path(repo_dir or ".").resolve()
+    eff_principal = principal or bridge.WorkflowPrincipal(workflow="review", rights=frozenset({"read"}))
+    bridge.check_right(eff_principal, "read")
+    local_project = canonical_project_id(root)
+
+    if run_id is None and not (root / ".synapse/runtime/qa").is_dir():
+        return ReviewAttachment(
+            run_id="",
+            snapshot_digest=snapshot_digest,
+            evidence_state="missing",
+            gaps=("missing_qa_report",),
+            project=local_project,
+            runner_invocations=bridge.get_runner_invocations(),
+        )
+    try:
+        data = qp.review(root, run_id)
+    except (ValueError, OSError):
+        gap = "missing_qa_report" if run_id is None else "invalid_or_corrupt_qa_report"
+        return ReviewAttachment(
+            run_id=str(run_id or ""),
+            snapshot_digest=snapshot_digest,
+            evidence_state="missing",
+            gaps=(gap,),
+            project=local_project,
+            runner_invocations=bridge.get_runner_invocations(),
+        )
+
+    gaps = _collect_qa_scope_gaps(
+        root,
+        data,
+        local_project=local_project,
+        expected_scope=expected_scope,
+        required_paths=required_paths,
+        expected_env=expected_env,
+    )
+    confirmed_notes = tuple(
+        dict(entry)
+        for entry in (data.get("triage") or [])
+        if isinstance(entry, dict) and bool(entry.get("trusted", False))
+    )
+    diagnoses = tuple(dict(d) for d in (data.get("diagnoses") or []) if isinstance(d, dict))
+    return ReviewAttachment(
+        run_id=str(data.get("run_id") or ""),
+        snapshot_digest=snapshot_digest,
+        evidence_state=_classify_attachment_state(gaps),
+        gaps=tuple(gaps),
+        project=str(data.get("project") or ""),
+        qa_status=str(data.get("status") or ""),
+        binding_digest=str(data.get("binding_digest") or ""),
+        confirmed_debug_notes=confirmed_notes,
+        diagnoses=diagnoses,
+        runner_invocations=bridge.get_runner_invocations(),
+    )
+
+
 def evaluate_review(
     repo_dir: str,
     target: str = "uncommitted",
@@ -1589,6 +1762,12 @@ def evaluate_review(
     cross_llm: bool = False,
     peer_reviews: Optional[Sequence[PeerReviewRubricDTO]] = None,
     offline: bool = False,
+    attach_qa_evidence: bool = False,
+    qa_run_id: Optional[str] = None,
+    qa_expected_scope: Optional[Dict[str, Any]] = None,
+    qa_required_paths: Optional[Sequence[str]] = None,
+    qa_expected_env: Optional[str] = None,
+    qa_principal: Optional[Any] = None,
 ) -> Tuple[int, Dict[str, Any], str, Optional[Dict[str, Any]]]:
     """Executes diff extraction, AST review, Plan-vs-Solo reconciliation, calibrated peer review, and receipt signing without stdout output."""
     session = _ReviewSession(
@@ -1609,6 +1788,12 @@ def evaluate_review(
         cross_llm=cross_llm,
         peer_reviews=peer_reviews,
         offline=offline,
+        attach_qa_evidence=attach_qa_evidence,
+        qa_run_id=qa_run_id,
+        qa_expected_scope=qa_expected_scope,
+        qa_required_paths=qa_required_paths,
+        qa_expected_env=qa_expected_env,
+        qa_principal=qa_principal,
     )
     session.load_profile()
     session.inspect_diff()

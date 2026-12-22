@@ -5,8 +5,11 @@
 """Normalize JUnit evidence before recording a QA verdict."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+import hashlib
+import hmac
 import math
+from pathlib import Path
 import re
 from typing import Any
 from xml.etree.ElementTree import Element
@@ -22,6 +25,89 @@ _OUTCOME_TAGS = frozenset({"failure", "error", "skipped"})
 _CASE_META_TAGS = frozenset({"system-out", "system-err", "properties"})
 _RETRY_PROP_NAMES = frozenset({"retry", "attempt", "rerun"})
 
+ALLOWED_EXCEPTION_FAMILIES = frozenset({
+    "AssertionError",
+    "TimeoutError",
+    "LocatorError",
+    "ClickInterceptedError",
+    "NetworkError",
+    "HttpServerError",
+    "HttpClientError",
+    "DatabaseError",
+    "FixtureError",
+    "DataError",
+    "KeyError",
+    "ValueError",
+    "TypeError",
+    "AttributeError",
+    "ZeroDivisionError",
+    "PermissionError",
+    "ResourceError",
+    "RunnerError",
+    "SyntaxOrImportError",
+    "unknown",
+})
+ALLOWED_ENV_HEALTH = frozenset({
+    "ok",
+    "http_5xx",
+    "http_4xx",
+    "network_error",
+    "timeout",
+    "db_unavailable",
+    "permission_denied",
+    "resource_exhausted",
+    "runner_error",
+    "unknown",
+})
+_FAMILY_EXACT_MAP = {
+    "assertionerror": "AssertionError",
+    "assertequals": "AssertionError",
+    "timeouterror": "TimeoutError",
+    "readtimeout": "TimeoutError",
+    "connecttimeout": "TimeoutError",
+    "locatorerror": "LocatorError",
+    "nosuchelementexception": "LocatorError",
+    "staleelementreferenceexception": "LocatorError",
+    "clickinterceptederror": "ClickInterceptedError",
+    "elementclickinterceptedexception": "ClickInterceptedError",
+    "connectionerror": "NetworkError",
+    "connectionrefusederror": "NetworkError",
+    "connectionreseterror": "NetworkError",
+    "networkerror": "NetworkError",
+    "keyerror": "KeyError",
+    "indexerror": "DataError",
+    "valueerror": "ValueError",
+    "jsondecodeerror": "DataError",
+    "typeerror": "TypeError",
+    "attributeerror": "AttributeError",
+    "zerodivisionerror": "ZeroDivisionError",
+    "permissionerror": "PermissionError",
+    "memoryerror": "ResourceError",
+    "oserror": "ResourceError",
+    "syntaxerror": "SyntaxOrImportError",
+    "importerror": "SyntaxOrImportError",
+    "modulenotfounderror": "SyntaxOrImportError",
+    "operationalerror": "DatabaseError",
+    "databaseerror": "DatabaseError",
+    "integrityerror": "DatabaseError",
+}
+_SAFE_ENV_RE = re.compile(r"^[A-Za-z0-9_.:/-]{1,64}$")
+_SAFE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_ISO_TS_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?\b")
+_HEX_RE = re.compile(r"\b0x[0-9a-fA-F]+\b")
+_HEX_TOKEN_RE = re.compile(r"\b[0-9a-fA-F]{12,}\b")
+_NUM_RE = re.compile(r"\b\d{4,}\b")
+_PY_FRAME_RE = re.compile(r'File "([^"\n]+)", line \d+, in ([A-Za-z_][A-Za-z0-9_.]*)')
+_JS_FRAME_RE = re.compile(r"\bat\s+([A-Za-z_$][A-Za-z0-9_$.]*)\s*\(([^()\n]+?):\d+(?::\d+)?\)")
+_LOCATOR_RE = re.compile(r"""(?:locator|getByTestId|getByRole|getByLabel|getByText|get_by_test_id|get_by_role|get_by_label|get_by_text)\(\s*['"]([^'"]{1,160})['"]""")
+_HTTP_REQ_RE = re.compile(r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(?:https?://[^\s/]+)?(/[^?\s#\"'<>]{1,160})(?:[?#][^\s\"'<>]*)?\s+(?:status\s+)?([1-5]\d\d)\b", re.I)
+_HTTP_STATUS_ONLY_RE = re.compile(r"\b(?:http|status)\s*[:=]?\s*([45]\d\d)\b", re.I)
+_PATH_ID_SEG_RE = re.compile(r"^(?:\d+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|[0-9a-fA-F]{16,})$")
+_SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+_NOISE_PATH_PARTS = frozenset({"src", "tests", "test", "app", "lib", "pkg", "pages", "specs", "e2e", "unit", "integration", "api", "service", "services"})
+_MAX_COMPONENT_LEN = 48
+
 
 @dataclass(frozen=True)
 class CaseAttempt:
@@ -31,6 +117,23 @@ class CaseAttempt:
     attempt: int
     outcome: str
     duration_ms: int | None
+
+
+@dataclass(frozen=True)
+class FailureSignal:
+    """Allowlisted, redacted diagnostic signal safe to persist and cluster."""
+
+    case_id: str
+    family: str
+    frame_hash: str
+    env: str
+    frame_token: str = "unknown"
+    locator_fingerprint: str = "unknown"
+    env_health: str = "unknown"
+    request_signature: str = "unknown"
+    assertion_signature: str = "unknown"
+    step_token: str = "unknown"
+    component: str = "unknown"
 
 
 class _DuplicateCaseError(ValueError):
@@ -184,6 +287,224 @@ def _node_outcome(node: Element) -> tuple[str, str]:
     return "passed", ""
 
 
+def normalize_volatile_tokens(text: str) -> str:
+    """Replace UUIDs, timestamps, hex pointers and long numeric IDs with stable tokens."""
+    if not isinstance(text, str) or not text:
+        return ""
+    cleaned = _UUID_RE.sub("<uuid>", text)
+    cleaned = _ISO_TS_RE.sub("<ts>", cleaned)
+    cleaned = _HEX_RE.sub("<hex>", cleaned)
+    cleaned = _HEX_TOKEN_RE.sub("<hex>", cleaned)
+    return _NUM_RE.sub("<id>", cleaned)
+
+
+def _normalize_frame_path(raw_path: str, project_root: Path | None) -> str:
+    norm = raw_path.replace("\\", "/").strip()
+    if project_root is not None:
+        root_norm = str(project_root).replace("\\", "/").rstrip("/")
+        if norm.lower().startswith(root_norm.lower() + "/"):
+            norm = norm[len(root_norm) + 1:]
+    if norm.startswith("/") or re.match(r"^[A-Za-z]:/", norm):
+        return norm.rsplit("/", 1)[-1]
+    parts = [p for p in norm.split("/") if p not in ("", ".")]
+    if ".." in parts:
+        return parts[-1] if parts else "unknown"
+    return "/".join(parts) if parts else "unknown"
+
+
+def _extract_frame(trace_text: str, project_root: Path | None) -> tuple[str, str]:
+    frames: list[tuple[str, str]] = []
+    for match in _PY_FRAME_RE.finditer(trace_text):
+        rel = _normalize_frame_path(match.group(1), project_root)
+        func = match.group(2)
+        if _SAFE_IDENT_RE.fullmatch(func):
+            frames.append((rel, func))
+    if not frames:
+        for match in _JS_FRAME_RE.finditer(trace_text):
+            func = match.group(1)
+            rel = _normalize_frame_path(match.group(2), project_root)
+            if _SAFE_IDENT_RE.fullmatch(func):
+                frames.append((rel, func))
+    if not frames:
+        return "unknown", "unknown"
+    rel, func = frames[-1]
+    return f"{rel}:{func}", func
+
+
+def _infer_family(error_type: str, text_lower: str, exit_code: int) -> str:
+    clean_type = error_type.strip().rsplit(".", 1)[-1].lower()
+    if clean_type in _FAMILY_EXACT_MAP:
+        return _FAMILY_EXACT_MAP[clean_type]
+    if exit_code in (2, 3, 4, 5) or "usage error" in text_lower:
+        return "RunnerError"
+    rules = (
+        (("click intercepted", "intercepted by", "obscures", "not clickable"), "ClickInterceptedError"),
+        (("waiting for locator", "locator.", "getby", "no such element", "stale element"), "LocatorError"),
+        (("timeout", "timed out", "waitfor"), "TimeoutError"),
+        (("econnrefused", "connection refused", "net::err", "dns", "econnreset", "network error"), "NetworkError"),
+        (("deadlock", "postgres", "sqlite", "mysql", "database", "db_unavailable"), "DatabaseError"),
+        (("fixture", "conftest", "setup failed"), "FixtureError"),
+        (("seed data", "invalid schema", "malformed json", "missing fixture data", "test data"), "DataError"),
+        (("no space left", "out of memory", "oom", "resource exhausted"), "ResourceError"),
+        (("permission denied", "access denied", "unauthorized", "forbidden"), "PermissionError"),
+        (("modulenotfounderror", "importerror", "syntaxerror"), "SyntaxOrImportError"),
+        (("http 5", "500", "502", "503", "504", "server error"), "HttpServerError"),
+        (("http 4", "400", "401", "403", "404", "422", "429"), "HttpClientError"),
+        (("assertionerror", "assert ", "expect(", "tobevisible", "tohavetext"), "AssertionError"),
+    )
+    for needles, family in rules:
+        if any(needle in text_lower for needle in needles):
+            return family
+    return "unknown"
+
+
+def _infer_env_health(family: str, text_lower: str, req_sig: str) -> str:
+    if req_sig.endswith((" 500", " 502", " 503", " 504")) or family == "HttpServerError":
+        return "http_5xx"
+    if req_sig.endswith((" 400", " 401", " 403", " 404", " 422", " 429")) or family == "HttpClientError":
+        return "http_4xx"
+    if family == "NetworkError":
+        return "network_error"
+    if family == "DatabaseError":
+        return "db_unavailable"
+    if family == "TimeoutError" or "timed out" in text_lower:
+        return "timeout"
+    if family == "PermissionError":
+        return "permission_denied"
+    if family == "ResourceError":
+        return "resource_exhausted"
+    if family == "RunnerError":
+        return "runner_error"
+    return "ok" if family in ("AssertionError", "LocatorError", "ClickInterceptedError") else "unknown"
+
+
+def _extract_request_signature(text: str) -> str:
+    match = _HTTP_REQ_RE.search(text)
+    if match:
+        method = match.group(1).upper()
+        raw_path = match.group(2)
+        status = match.group(3)
+        norm_segs: list[str] = []
+        for seg in raw_path.split("/"):
+            if not seg:
+                continue
+            if _PATH_ID_SEG_RE.fullmatch(seg):
+                norm_segs.append(":id")
+            elif _SAFE_SEGMENT_RE.fullmatch(seg):
+                norm_segs.append(seg.lower())
+            else:
+                norm_segs.append(":seg")
+        return f"{method} /{'/'.join(norm_segs[:6])} {status}"
+    status_match = _HTTP_STATUS_ONLY_RE.search(text)
+    if status_match:
+        return f"HTTP {status_match.group(1)}"
+    return "unknown"
+
+
+def _extract_locator_fingerprint(text: str, secret: bytes) -> str:
+    match = _LOCATOR_RE.search(text)
+    if not match:
+        return "unknown"
+    normalized = normalize_volatile_tokens(match.group(1)).strip().lower()
+    key = bytes(secret) if secret else b"synapse-signal-default"
+    digest = hmac.new(key, normalized.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+    return f"loc:{digest}"
+
+
+def _extract_assertion_signature(family: str, text_lower: str) -> str:
+    if "status" in text_lower and any(code in text_lower for code in ("200", "400", "401", "403", "404", "500", "502", "503")):
+        return "status_mismatch"
+    if "tobevisible" in text_lower or "visible" in text_lower:
+        return "visibility_mismatch"
+    if "tohavetext" in text_lower or "text mismatch" in text_lower:
+        return "text_mismatch"
+    if family == "KeyError" or "keyerror" in text_lower:
+        return "missing_key"
+    if family == "AssertionError" or "assert " in text_lower or "!=" in text_lower or "==" in text_lower:
+        return "equality_mismatch"
+    return "unknown"
+
+
+def _infer_component(file_path: str, frame_token: str) -> str:
+    source = frame_token.split(":", 1)[0] if frame_token != "unknown" else file_path
+    norm = source.replace("\\", "/").strip()
+    if not norm or norm.startswith("/") or ".." in norm.split("/"):
+        return "unknown"
+    parts = [p for p in norm.split("/") if p and p != "."]
+    for part in parts[:-1]:
+        low = part.lower()
+        if low not in _NOISE_PATH_PARTS and _SAFE_SEGMENT_RE.fullmatch(low):
+            return low[:_MAX_COMPONENT_LEN]
+    if parts:
+        stem = parts[-1].split(".", 1)[0].lower()
+        stem = re.sub(r"^(?:test_|spec_)|(?:_test|_spec|\.spec)$", "", stem)
+        if stem and _SAFE_SEGMENT_RE.fullmatch(stem):
+            return stem[:_MAX_COMPONENT_LEN]
+    return "unknown"
+
+
+def extract_failure_signal(
+    *,
+    case_id: str,
+    file_path: str,
+    env: str,
+    error_type: str = "",
+    message: str = "",
+    trace_text: str = "",
+    exit_code: int = 0,
+    secret: bytes = b"",
+    project_root: Path | None = None,
+) -> FailureSignal:
+    """Extract a strictly allowlisted, redacted FailureSignal without keeping raw payloads."""
+    combined = "\n".join(part for part in (message, trace_text) if part)
+    text_lower = combined.lower()
+    clean_env = env.strip() if isinstance(env, str) and _SAFE_ENV_RE.fullmatch(env.strip()) else "unknown"
+    frame_token, step_token = _extract_frame(combined, project_root)
+    family = _infer_family(error_type, text_lower, exit_code)
+    req_sig = _extract_request_signature(combined)
+    env_health = _infer_env_health(family, text_lower, req_sig)
+    locator_fp = _extract_locator_fingerprint(combined, secret)
+    assertion_sig = _extract_assertion_signature(family, text_lower)
+    component = _infer_component(file_path, frame_token)
+    hash_seed = f"{family}|{frame_token}|{step_token}|{component}|{assertion_sig}"
+    frame_hash = hashlib.sha256(hash_seed.encode("utf-8")).hexdigest()[:16]
+    return FailureSignal(
+        case_id=str(case_id),
+        family=family if family in ALLOWED_EXCEPTION_FAMILIES else "unknown",
+        frame_hash=frame_hash,
+        env=clean_env,
+        frame_token=frame_token,
+        locator_fingerprint=locator_fp,
+        env_health=env_health if env_health in ALLOWED_ENV_HEALTH else "unknown",
+        request_signature=req_sig,
+        assertion_signature=assertion_sig,
+        step_token=step_token,
+        component=component,
+    )
+
+
+def _node_failure_signal(
+    el: Element,
+    *,
+    case_id: str,
+    file_path: str,
+    env: str,
+    exit_code: int,
+    secret: bytes,
+) -> dict[str, Any]:
+    sig = extract_failure_signal(
+        case_id=case_id,
+        file_path=file_path,
+        env=env,
+        error_type=el.get("type") or "",
+        message=el.get("message") or "",
+        trace_text=el.text or "",
+        exit_code=exit_code,
+        secret=secret,
+    )
+    return asdict(sig)
+
+
 def extract_attempts(
     xml: bytes,
     code: int,
@@ -193,10 +514,11 @@ def extract_attempts(
     file_path: str,
     secret: bytes,
     aliases: dict[str, str] | None = None,
+    env: str = "unknown",
 ) -> dict[str, Any]:
-    """Extract per-case attempts, durations and safe error kinds before discarding XML."""
+    """Extract per-case attempts, durations, safe error kinds and redacted failure signals."""
     if len(xml) > MAX_XML_BYTES:
-        return {"status": "blocked", "reason": "oversized_report", "cases": [], "attempts": []}
+        return {"status": "blocked", "reason": "oversized_report", "cases": [], "attempts": [], "signals": []}
     try:
         root = safe_fromstring(xml)
         _validate_structure(root, allow_retry_tags=True)
@@ -204,6 +526,7 @@ def extract_attempts(
         suite_cases = _iter_suite_cases(root)
         cases: list[dict[str, str]] = []
         attempts: list[dict[str, Any]] = []
+        signals: list[dict[str, Any]] = []
         prior_by_case: dict[str, dict[str, Any]] = {}
         ordinal = 0
         for suite_chain, node in suite_cases:
@@ -243,6 +566,16 @@ def extract_attempts(
                     "ordinal": ordinal,
                     "error_kind": _sanitize_error_kind(retry_el),
                 })
+                signals.append(
+                    _node_failure_signal(
+                        retry_el,
+                        case_id=identity.case_id,
+                        file_path=file_path,
+                        env=env,
+                        exit_code=code,
+                        secret=secret,
+                    )
+                )
                 attempt_num += 1
 
             ordinal += 1
@@ -257,6 +590,21 @@ def extract_attempts(
                 "ordinal": ordinal,
                 "error_kind": error_kind,
             })
+            if outcome == "failed":
+                primary_el = node.find("failure")
+                if primary_el is None:
+                    primary_el = node.find("error")
+                if primary_el is not None:
+                    signals.append(
+                        _node_failure_signal(
+                            primary_el,
+                            case_id=identity.case_id,
+                            file_path=file_path,
+                            env=env,
+                            exit_code=code,
+                            secret=secret,
+                        )
+                    )
             prior_by_case[identity.case_id] = {
                 "attempt": attempt_num,
                 "outcome": outcome,
@@ -265,9 +613,9 @@ def extract_attempts(
             case_status = "failed" if retry_nodes else outcome
             cases.append({"name": identity.title, "status": case_status})
     except _DuplicateCaseError:
-        return {"status": "blocked", "reason": "duplicate_case_identity", "cases": [], "attempts": []}
+        return {"status": "blocked", "reason": "duplicate_case_identity", "cases": [], "attempts": [], "signals": []}
     except (ValueError, ParseError, LookupError):
-        return {"status": "blocked", "reason": "incomplete_evidence", "cases": [], "attempts": []}
+        return {"status": "blocked", "reason": "incomplete_evidence", "cases": [], "attempts": [], "signals": []}
 
     states = {row["outcome"] for row in attempts}
     if "failed" in states:
@@ -276,7 +624,7 @@ def extract_attempts(
         status = "passed"
     else:
         status = "blocked"
-    result: dict[str, Any] = {"status": status, "cases": cases, "attempts": attempts}
+    result: dict[str, Any] = {"status": status, "cases": cases, "attempts": attempts, "signals": signals}
     if status == "blocked":
         result["reason"] = "skipped_tests" if "skipped" in states else "incomplete_evidence"
     return result

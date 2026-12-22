@@ -49,7 +49,7 @@ def invoke(argv: list[str], cwd: Path, env: dict[str, str], timeout: int) -> int
 
 
 def _blocked(reason: str) -> dict[str, Any]:
-    return {"status": "blocked", "reason": reason, "cases": [], "attempts": []}
+    return {"status": "blocked", "reason": reason, "cases": [], "attempts": [], "signals": []}
 
 
 def _run(
@@ -60,12 +60,13 @@ def _run(
     *,
     project_id: str | None = None,
     secret: bytes | None = None,
+    env: str = "unknown",
 ) -> dict[str, Any]:
     test = confined(root, item["path"])
     if digest(test) != item["sha256"] or engine(test) != item["engine"]:
         return _blocked("source_changed")
     report = work / "results.xml"
-    env = os.environ.copy()
+    proc_env = os.environ.copy()
     if engine(test) == "pytest":
         argv = [sys.executable, "-m", "pytest", "-q", f"--junitxml={report}", "--", str(test)]
     elif engine(test) == "playwright":
@@ -73,14 +74,14 @@ def _run(
         node = shutil.which("node")
         if not cli.is_file() or not node:
             return _blocked("playwright_missing")
-        env["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
+        proc_env["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
         pattern = r"[\\/]".join(re.escape(part) for part in test.relative_to(root).parts)
         argv = [node, str(cli), "test", "--reporter=junit", f"--output={work / 'artifacts'}",
                 r"(?:^|[\\/])" + pattern + "$"]
     else:
         return _blocked("unsupported_engine")
     begin = time.monotonic()
-    code = invoke(argv, root, env, timeout)
+    code = invoke(argv, root, proc_env, timeout)
     runner_duration_ms = round((time.monotonic() - begin) * 1000)
     if not report.is_file() or report.is_symlink() or report.stat().st_size > MAX_XML_BYTES:
         return {**_blocked("missing_or_oversized_report"), "exit_code": code, "runner_duration_ms": runner_duration_ms}
@@ -94,6 +95,7 @@ def _run(
         engine=item["engine"],
         file_path=item["path"],
         secret=eff_secret,
+        env=env,
     )
     return {
         **result,
@@ -110,10 +112,11 @@ def run_file(
     *,
     project_id: str | None = None,
     secret: bytes | None = None,
+    env: str = "unknown",
 ) -> dict[str, Any]:
     try:
         with tempfile.TemporaryDirectory(prefix="synapse-qa-") as temp:
-            return _run(root, item, timeout, Path(temp), project_id=project_id, secret=secret)
+            return _run(root, item, timeout, Path(temp), project_id=project_id, secret=secret, env=env)
     except subprocess.TimeoutExpired:
         return _blocked("timeout")
     except (ValueError, OSError):

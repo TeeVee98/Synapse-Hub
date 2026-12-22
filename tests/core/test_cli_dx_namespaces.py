@@ -433,3 +433,59 @@ def test_m6_node_cli_schema1_and_schema2_compat_and_m7_commands(tmp_path: Path) 
     assert py_payload["model_card"]["model_id"].startswith("lr-")
     assert invoke("qa", "learn", "--min-samples", "0").returncode == 2
     assert invoke("qa", "learn", "--mode", "invalid").returncode == 2
+
+    # M17: qa feedback v7.3.0 flags, failing run diagnosis/canary redaction, cluster triage, idempotency & supersedes
+    fb_help = invoke("qa", "feedback", "--help", json_mode=False)
+    assert fb_help.returncode == 0
+    for token in ("--cluster", "--reviewer", "--supersedes", "product", "automation", "data", "unknown"):
+        assert token in fb_help.stdout
+
+    canary = "CANARY_M17_SECRET_TOKEN_999"
+    (tmp_path / "test_fail_m17.py").write_text(
+        f"def test_boom() -> None:\n    assert 1 == 2, '{canary}'\n",
+        encoding="utf-8",
+    )
+    fail_run = invoke("qa", "run", "test_fail_m17.py", "--env", "node-win")
+    assert fail_run.returncode == 1
+    assert canary not in fail_run.stdout
+    fail_data = json.loads(fail_run.stdout)
+    assert fail_data["status"] == "failed"
+    assert len(fail_data["diagnoses"]) == 1
+    assert "diagnosis_quality" in fail_data
+    cluster_id = fail_data["diagnoses"][0]["cluster_id"]
+
+    triage_node = invoke(
+        "qa", "feedback", fail_data["run_id"],
+        "--cluster", cluster_id, "--label", "product", "--reviewer", "qa-lead",
+    )
+    assert triage_node.returncode == 0, triage_node.stdout + triage_node.stderr
+    triage_data = json.loads(triage_node.stdout)
+    assert len(triage_data["triage"]) == 1
+    triage_id = triage_data["triage"][0]["triage_id"]
+
+    # Replay via Python CLI is idempotent (no duplicate row)
+    py_replay = subprocess.run(
+        [
+            sys.executable, str(CLI_PY), "qa", "feedback", fail_data["run_id"],
+            "--cluster", cluster_id, "--label", "product", "--reviewer", "qa-lead", "--json",
+        ],
+        cwd=tmp_path,
+        env={**os.environ, "SYNAPSE_API_OFFLINE": "1", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+        capture_output=True, text=True, encoding="utf-8", timeout=40,
+    )
+    assert py_replay.returncode == 0
+    assert len(json.loads(py_replay.stdout)["triage"]) == 1
+
+    # Conflicting label without --supersedes exits 2; resolving with --supersedes preserves failed status
+    assert invoke("qa", "feedback", fail_data["run_id"], "--cluster", cluster_id, "--label", "automation", "--reviewer", "qa-lead").returncode == 2
+    corr = invoke(
+        "qa", "feedback", fail_data["run_id"],
+        "--cluster", cluster_id, "--label", "automation", "--reviewer", "qa-lead", "--supersedes", triage_id,
+    )
+    assert corr.returncode == 0, corr.stdout + corr.stderr
+    corr_data = json.loads(corr.stdout)
+    assert corr_data["status"] == "failed"
+    assert len(corr_data["triage"]) == 2
+    assert corr_data["triage"][-1]["supersedes"] == triage_id
+    assert invoke("qa", "feedback", fail_data["run_id"], "--cluster", "clu-missing", "--label", "product").returncode == 2
+    assert invoke("qa", "feedback", fail_data["run_id"], "--cluster", cluster_id, "--label", "data", "--supersedes", "tr-missing").returncode == 2
