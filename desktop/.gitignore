@@ -5,3 +5,4 @@ src-tauri/target/
 node_modules/
 out/
 .venv/
+ui/vi.js
