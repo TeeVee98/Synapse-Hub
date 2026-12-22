@@ -150,6 +150,15 @@ def test_cli_flags_invalid_manifest_and_real_chromium_probe(tmp_path: Path, caps
     assert probe["not_full_dual_runner_pilot"] is True
     assert probe["simulated"] is False
     assert probe["outbound_writes"] == 0
-    assert probe["passed"] is True, probe
-    assert probe["browser_version"]
-    assert len(probe["probe_digest"]) == 64
+    try:
+        import playwright.sync_api  # noqa: F401
+        has_playwright = True
+    except ImportError:
+        has_playwright = False
+    if has_playwright:
+        assert probe["passed"] is True, probe
+        assert probe["browser_version"]
+        assert len(probe["probe_digest"]) == 64
+    else:
+        assert probe["passed"] is False
+        assert probe["reason"] == "playwright_unavailable"
