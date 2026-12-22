@@ -4,6 +4,7 @@
 import base64
 import io
 import json
+import os
 import zipfile
 
 import pytest
@@ -39,10 +40,32 @@ def report():
         "report.json": json.dumps(manifest), "aa.json": json.dumps(body)}))
 
 
+def assert_private_windows_acl(path):
+    """Read the actual file ACL. Windows mode bits do not reflect access by other users."""
+    import ctypes
+    import re
+
+    api = ctypes.windll.advapi32
+    descriptor = ctypes.create_string_buffer(65536)
+    size = ctypes.c_ulong()
+    owner_and_dacl = 0x1 | 0x4
+    assert api.GetFileSecurityW(str(path), owner_and_dacl, descriptor, len(descriptor), ctypes.byref(size))
+    text = ctypes.c_wchar_p()
+    assert api.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+        descriptor, 1, owner_and_dacl, ctypes.byref(text), None)
+    try:
+        owner, acl = text.value.removeprefix("O:").split("D:", 1)
+        grants = re.findall(r"[(]A;[^()]*;([^;()]+)[)]", acl)
+        assert grants and set(grants) <= {owner, "SY", "BA"}
+    finally:
+        ctypes.windll.kernel32.LocalFree(text)
+
+
 def test_positive_count_delta_preserves_parent_rows_and_never_labels_failures(tmp_path):
     m = engine()
+    vault = tmp_path / "vault"
     raw = packed({"mac-parallel-1.xml": xml(), "raw.log": "customer-secret"})
-    with m.Store(tmp_path) as store:
+    with m.Store(vault) as store:
         store.archive(1, "private-run", "private-revision", 1, 1, "handle", raw)
         store.archive(1, "private-run", "private-revision", 1, 1, "handle", raw)
         assert store.known(["handle", "new"]) == [True, False]
@@ -51,12 +74,16 @@ def test_positive_count_delta_preserves_parent_rows_and_never_labels_failures(tm
             ("fail", 100, 0), ("pass", 1250, 0)]
         assert store.summary()["unreviewed_failures"] == 1
         assert store.summary()["ready"] is False
-    with m.Store(tmp_path) as store:
+    with m.Store(vault) as store:
         assert store.known(["handle"]) == [True]
         store.archive(1, "private-run", "private-revision", 2, 1, "other", raw)
         assert store.db.execute("select count(distinct case_id), count(*) from observations").fetchone() == (2, 4)
-    for path in tmp_path.iterdir():
-        assert not (path.stat().st_mode & 0o077)
+    for path in vault.iterdir():
+        assert path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1
+        if os.name == "nt":
+            assert_private_windows_acl(path)
+        else:
+            assert not (path.stat().st_mode & 0o077)
         for forbidden in (b"customer-secret", b"private-run", b"private-revision", b"client-private"):
             assert forbidden not in path.read_bytes()
 
