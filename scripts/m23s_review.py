@@ -15,11 +15,24 @@ import time
 LABELS = ("product", "automation", "environment", "data")
 FILTERS = ("all", "reviewed", "pending", *LABELS)
 PAGE_SIZE = 100
-CANDIDATES = """
+ELIGIBLE = """
+WITH eligible AS (
 SELECT o.batch, o.position, o.case_id, o.outcome, o.duration, o.attempt, o.tier,
        b.source, b.origin, b.day
 FROM observations o JOIN batches b ON b.id=o.batch
 WHERE o.outcome IN ('fail','error') AND o.tier!='stub' AND o.attempt<=1 AND b.execution<=1
+), m23_candidates AS (
+"""
+WITHOUT_REVIEWS = """
+    SELECT c.*, 'pending' label, 0 version FROM eligible c
+)
+"""
+WITH_REVIEWS = """
+    SELECT c.*, coalesce(r.label,'pending') label, coalesce(r.version,0) version
+    FROM eligible c LEFT JOIN local_reviews r
+    ON r.batch=c.batch AND r.position=c.position AND r.version=(
+        SELECT max(h.version) FROM local_reviews h WHERE h.batch=c.batch AND h.position=c.position)
+)
 """
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS local_reviews(
@@ -60,26 +73,44 @@ def has_history(db):
     return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_reviews'").fetchone())
 
 
-def candidate_sql(db):
-    if not has_history(db):
-        return "SELECT c.*, 'pending' label, 0 version FROM (" + CANDIDATES + ") c"
-    return """
-        SELECT c.*, coalesce(r.label,'pending') label, coalesce(r.version,0) version
-        FROM (""" + CANDIDATES + """) c LEFT JOIN local_reviews r
-        ON r.batch=c.batch AND r.position=c.position AND r.version=(
-            SELECT max(h.version) FROM local_reviews h WHERE h.batch=c.batch AND h.position=c.position)
-    """
+# Compile both fixed query sets at import. Request fields only bind to placeholders.
+_STATEMENTS = {
+    "pending": "SELECT count(*) FROM m23_candidates WHERE label='pending'",
+    "current": "SELECT label, version FROM m23_candidates WHERE batch=? AND position=?",
+    "totals": "SELECT label, source, count(*) FROM m23_candidates GROUP BY label, source",
+    "count": """SELECT count(*) FROM m23_candidates WHERE (?=0 OR source=?) AND
+                (?='all' OR label=? OR (?='reviewed' AND label!='pending'))""",
+    "page": """
+        , history AS (
+            SELECT *, count(*) OVER (PARTITION BY source,case_id) occurrences FROM m23_candidates
+        ), visible AS (
+            SELECT * FROM history WHERE (?=0 OR source=?) AND
+            (?='all' OR label=? OR (?='reviewed' AND label!='pending'))
+            ORDER BY day DESC, batch, position LIMIT ? OFFSET ?
+        )
+        SELECT v.batch||'.'||v.position id, v.position, substr(v.case_id,1,10) token, v.source,
+               v.origin, v.day, v.duration, v.attempt, v.tier, v.outcome, v.occurrences,
+               v.label, v.version,
+               (SELECT a.outcome FROM observations a
+                WHERE a.batch=v.batch AND a.case_id=v.case_id AND v.attempt=1 AND a.attempt>1
+                ORDER BY a.attempt DESC, a.position DESC LIMIT 1) retry
+        FROM visible v ORDER BY v.day DESC, v.batch, v.position
+    """,
+}
+_QUERIES = {
+    present: {name: "".join((ELIGIBLE, history, statement)) for name, statement in _STATEMENTS.items()}
+    for present, history in ((False, WITHOUT_REVIEWS), (True, WITH_REVIEWS))
+}
 
 
 def pending_count(db):
-    return db.execute("SELECT count(*) FROM (" + candidate_sql(db) + ") WHERE label='pending'").fetchone()[0]
+    return db.execute(_QUERIES[has_history(db)]["pending"]).fetchone()[0]
 
 
 def append(db, req):
     batch, pos = req["id"].split(".")
     key = (batch, int(pos))
-    row = db.execute("SELECT label, version FROM (" + candidate_sql(db) +
-                     ") WHERE batch=? AND position=?", key).fetchone()
+    row = db.execute(_QUERIES[has_history(db)]["current"], key).fetchone()
     if row is None:
         raise ValueError("Not a candidate")
     if row[1] != req["version"] or row[0] == req["label"]:
@@ -91,32 +122,17 @@ def append(db, req):
 
 def snapshot(db, req):
     # Only failure candidates enter the window, never the complete observation history.
-    base = candidate_sql(db)
+    queries = _QUERIES[has_history(db)]
     counts = dict.fromkeys((*LABELS, "pending"), 0)
     sources = set()
-    for label, source, count in db.execute("SELECT label, source, count(*) FROM (" + base + ") GROUP BY label, source"):
+    for label, source, count in db.execute(queries["totals"]):
         counts[label] += count
         sources.add(source)
     total, pending = sum(counts.values()), counts["pending"]
-    predicate = """ WHERE (?=0 OR source=?) AND
-                    (?='all' OR label=? OR (?='reviewed' AND label!='pending'))"""
     params = (req["source"], req["source"], req["filter"], req["filter"], req["filter"])
-    matches = db.execute("SELECT count(*) FROM (" + base + ")" + predicate, params).fetchone()[0]
+    matches = db.execute(queries["count"], params).fetchone()[0]
     page = min(req["page"], max(0, (matches - 1) // PAGE_SIZE))
-    sql = """
-        WITH candidates AS (""" + base + """),
-        history AS (SELECT *, count(*) OVER (PARTITION BY source,case_id) occurrences FROM candidates),
-        visible AS (SELECT * FROM history """ + predicate + """
-                    ORDER BY day DESC, batch, position LIMIT ? OFFSET ?)
-        SELECT v.batch||'.'||v.position id, v.position, substr(v.case_id,1,10) token, v.source,
-               v.origin, v.day, v.duration, v.attempt, v.tier, v.outcome, v.occurrences,
-               v.label, v.version,
-               (SELECT a.outcome FROM observations a
-                WHERE a.batch=v.batch AND a.case_id=v.case_id AND v.attempt=1 AND a.attempt>1
-                ORDER BY a.attempt DESC, a.position DESC LIMIT 1) retry
-        FROM visible v ORDER BY v.day DESC, v.batch, v.position
-    """
-    cur = db.execute(sql, (*params, PAGE_SIZE, page * PAGE_SIZE))
+    cur = db.execute(queries["page"], (*params, PAGE_SIZE, page * PAGE_SIZE))
     names = [col[0] for col in cur.description]
     rows = [dict(zip(names, row)) for row in cur]
     return dict(rows=rows, sources=sorted(sources), counts=counts, matches=matches, total=total, pending=pending,
