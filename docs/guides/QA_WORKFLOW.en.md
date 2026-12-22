@@ -6,28 +6,31 @@
 
 # Plan, run and review a local QA suite
 
-Use a trusted project root with Python 3.10+ and the test engines already installed. For a development checkout, replace `synapse-hub` with `node /path/to/Synapse-Hub/bin/agent-qa.js` while staying in the project directory.
+Use a trusted project root with Python 3.10+ and the test engines already installed. For a development checkout, replace `synapse-hub` with `node /path/to/Synapse-Hub/bin/agent-qa.js` while staying in the project directory. See [ADR-0083](../adr/ADR-0083-project-qa-workflow.md) and [ADR-0084](../adr/ADR-0084-case-evidence-and-release-decisions.md) for identity, privacy and persistence rules.
 
 ## From a change to a verified result
 
 ```sh
-synapse-hub qa plan tests --changed src/cart.py
-synapse-hub qa run tests --changed src/cart.py --timeout 120 --json
+synapse-hub qa plan tests --changed src/cart.py --env linux-py312
+synapse-hub qa run tests --changed src/cart.py --env linux-py312 --timeout 120 --json
 synapse-hub qa review
+synapse-hub qa history --env linux-py312 --limit 30 --json
 ```
 
-1. Preview the order without executing tests or writing history. Pass one or more relative test files or directories. The default is `tests`. Repeat `--changed` for each changed source. The graph is an estimate and all selected files still run.
-2. Run from the same directory. Each invocation builds a fresh plan. The runner starts pytest for `test_*.py` and `*_test.py`, or the project's `node_modules/@playwright/test/cli.js` for `.spec.ts`, `.spec.js`, `.spec.mjs` and `.spec.mts`. Files run sequentially with a 1–3600 second timeout per file. Project tests and their configuration execute with your normal account permissions.
-3. Use `qa review` for the most recent run or `qa review RUN_ID --json` for a specific one. The report includes per-file priority, reason, cases, elapsed time, source and JUnit digests, previous run, trend and next action. Compare a regression with its last pass. A blocked comparison is inconclusive.
+1. Preview the order without executing tests or writing history. Pass one or more relative test files or directories. The default is `tests`. Repeat `--changed` for each changed source. Each file entry now includes per-case baseline risk (`cases`), rolled up by maximum priority. All selected files still run.
+2. Run from the same directory. Each invocation builds a fresh plan and writes an immutable schema 2 report atomically before indexing it into `.synapse/runtime/qa/history.sqlite3`. The runner starts pytest for `test_*.py` and `*_test.py`, or the project's `node_modules/@playwright/test/cli.js` for `.spec.ts`, `.spec.js`, `.spec.mjs` and `.spec.mts`. Files run sequentially with a 1–3600 second timeout per file. Project tests execute with your normal account permissions.
+3. Use `qa review` for the most recent run or `qa review RUN_ID --json` for a specific schema 1 or schema 2 report. Schema 2 adds `project`, `env`, `revision`, `producer`, `trust`, `payload_digest`, per-case `attempts` and separate `runner_duration_ms`. Compare a regression with its last pass. A blocked comparison is inconclusive.
+4. Use `qa history` to inspect run history and cohort stability statistics. Reads never create `.synapse/` files or run tests. Pass `--case CASE_ID`, `--env ENV`, `--limit N` or optional test paths to scope the output.
 
 ## Classify a failure
 
-Replace `RUN_ID` and the test path with values from the report. Choose one label per failed or blocked file.
+Replace `RUN_ID`, the test path and optional `CASE_ID` with values from the report. Choose one label per failed or blocked file or non-passing native case.
 
 ```sh
 synapse-hub qa feedback RUN_ID --test tests/test_cart.py --label defect
-synapse-hub qa plan tests --json
-synapse-hub qa run tests/test_cart.py
+synapse-hub qa feedback RUN_ID --test tests/test_cart.py --case CASE_ID --label defect --json
+synapse-hub qa plan tests --env linux-py312 --json
+synapse-hub qa run tests/test_cart.py --env linux-py312
 ```
 
 | Label | Recommended follow-up | Priority bonus |
@@ -36,12 +39,36 @@ synapse-hub qa run tests/test_cart.py
 | `flaky` | Isolate the instability and repeat | 20 |
 | `environment` | Restore the missing prerequisite | 10 |
 
-The latest result for each path within 30 runs contributes 40 for a failure or 15 for a blocked file. Changed or impacted files add 50. Ties are sorted by path. Repeating the same label is safe. Conflicting labels are rejected. A new passing run clears the prior priority bonus while preserving earlier evidence.
+Denied case example: passing a fabricated `--case fake_case_123`, a passing case ID, a conflicting label, a path outside the project (`../escape.py`), or `--limit 0` returns exit code `2` with an explicit error message and leaves reports unchanged.
 
-## CI and AI tools
+The latest result for each path or case within 30 runs contributes 40 for a failure or 15 for a blocked file. Changed or impacted files add 50. Ties are sorted deterministically by path (and `case_id` within a file). Repeating the same label is idempotent. A new passing run clears the prior priority bonus while preserving earlier evidence.
 
-All four actions support `--json`. Run and review return 0 for passed, 1 for failed and 2 for blocked or invalid input. Failure takes precedence if another file is blocked. Missing, empty, contradictory or skipped evidence cannot produce a pass. Feedback returns 0 when recorded even if the original result failed.
+## Interpret stability and case identity
 
-The read-only MCP tool `synapse_qa_review` accepts `{}` or `{"run_id":"RUN_ID"}`. Use the active workspace or set `SYNAPSE_PROJECT_ROOT` in the server environment. Test names are untrusted data. Keep secrets out of paths and titles. The tool cannot run tests or change classifications.
+- **Logical case identity (`v1`).** Each case is keyed by project, engine, canonical relative path, suite or class name, title, opaque parameter token and repeat index. Bracketed parameters are split and hashed with a project-scoped HMAC-SHA256 secret (`.synapse/runtime/qa/.identity.key`) before label truncation so raw test inputs and failure messages never persist in JSON or SQLite. Identical labels across suites and distinct parameters stay separate.
+- **Cohorts and thresholds.** Stability evaluates comparable first attempts (`attempt == 1`) grouped strictly by `(case_id, env, revision, trust)`. At least **10** comparable first runs are required: fewer than 10 (for example, 9) yields `insufficient`; 10 consecutive failures yields `persistent_failure`; 2+ failures with 2+ outcome flips across 10+ runs yields `suspected_flaky`; a single pass-to-fail step yields `deterministic_regression`. Every record includes support `n`, flips, Wilson 95% interval (`wilson_low`, `wilson_high`), `p50_ms`, `p95_ms`, `timing_samples` and explicit `retry_conflicts`.
+- **Retries and quarantine.** A failed attempt always dominates the run verdict even if a later retry passes or the process exits `0`. Retries never inflate `support`. Stability never auto-quarantines or suppresses tests (`quarantined` is always `false`).
+- **Missing or invalid timing.** Missing JUnit `time` stays `null`; `NaN`, `Inf`, negative values, oversized XML (> 8 MiB) or indistinguishable non-retry duplicates are blocked instead of passing. Per-case JUnit milliseconds remain separate from `runner_duration_ms`.
 
-Reports live under `.synapse/runtime/qa/` with separate label files. Keep this directory private and preserve it between CI runs if historical ranking is desired. Raw logs and JUnit files are temporary. Inspect failures by rerunning the file directly in the test engine. The 8 MiB report limit applies per XML file and per combined JSON record. Split oversized suites into smaller selections.
+## Unified workflow integration (`/manual` and `/solo`)
+
+All Hub workflows share `.synapse/runtime/qa/` and its single SQLite index through `tools/orchestration/qa_workflow_bridge.py` with explicit rights (`read`, `link`, `ingest`, `annotate`, `execute`):
+
+- **`/manual` traceability:** Approved mappings link requirements and manual test IDs bidirectionally to opaque automation `CaseKey` values in `trace_links.json` and the shared SQLite index. Unmapped, ambiguous and cross-project links are reported explicitly. Automation passing never changes manual test execution or sign-off status.
+- **`/solo` observation ingestion:** Green certification ingests any structured JUnit artifact produced by the original run once without launching a second runner. Expected Red failures, mutation runs, deliberate controls and diagnostic probes are marked excluded so they never pollute product failure or flakiness statistics. Missing or corrupt JUnit artifacts record an explicit `evidence_gap`.
+
+## Recovery, CI and AI tools
+
+If `.synapse/runtime/qa/history.sqlite3` is deleted or corrupted, rebuild it atomically from verified JSON reports, `.label` files and `trace_links.json`:
+
+```sh
+synapse-hub qa history --rebuild --json
+```
+
+Legacy schema 1 reports remain readable as file-only evidence without migration or mutation. If you must fall back to file review, delete the disposable SQLite index and inspect reports directly with `qa review`.
+
+All five actions (`plan`, `run`, `review`, `feedback`, `history`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback` and `history` return `0` on success and `2` on invalid input.
+
+The read-only MCP tool `synapse_qa_review` accepts `{}` or `{"run_id":"RUN_ID"}` for both schema 1 and schema 2 reports. Use the active workspace or set `SYNAPSE_PROJECT_ROOT` in the server environment. The tool cannot run tests, rebuild indexes or change classifications.
+
+Reports live under `.synapse/runtime/qa/` alongside `.label` files, `trace_links.json`, `.identity.key` and the disposable `history.sqlite3` index. Keep this directory private and preserve it between CI runs if historical ranking is desired. The 8 MiB limit applies per XML file and per combined JSON record.

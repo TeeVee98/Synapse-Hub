@@ -12,10 +12,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
-from tools.orchestration.qa_evidence import summarize
+from tools.orchestration.qa_case import canonical_project_id, project_secret
+from tools.orchestration.qa_evidence import MAX_XML_BYTES, extract_attempts
 
 
 def engine(path: Path) -> str:
@@ -47,10 +49,18 @@ def invoke(argv: list[str], cwd: Path, env: dict[str, str], timeout: int) -> int
 
 
 def _blocked(reason: str) -> dict[str, Any]:
-    return {"status": "blocked", "reason": reason, "cases": []}
+    return {"status": "blocked", "reason": reason, "cases": [], "attempts": []}
 
 
-def _run(root: Path, item: dict[str, Any], timeout: int, work: Path) -> dict[str, Any]:
+def _run(
+    root: Path,
+    item: dict[str, Any],
+    timeout: int,
+    work: Path,
+    *,
+    project_id: str | None = None,
+    secret: bytes | None = None,
+) -> dict[str, Any]:
     test = confined(root, item["path"])
     if digest(test) != item["sha256"] or engine(test) != item["engine"]:
         return _blocked("source_changed")
@@ -69,20 +79,41 @@ def _run(root: Path, item: dict[str, Any], timeout: int, work: Path) -> dict[str
                 r"(?:^|[\\/])" + pattern + "$"]
     else:
         return _blocked("unsupported_engine")
+    begin = time.monotonic()
     code = invoke(argv, root, env, timeout)
-    if not report.is_file() or report.is_symlink() or report.stat().st_size > 8 * 1024 * 1024:
-        return {**_blocked("missing_or_oversized_report"), "exit_code": code}
+    runner_duration_ms = round((time.monotonic() - begin) * 1000)
+    if not report.is_file() or report.is_symlink() or report.stat().st_size > MAX_XML_BYTES:
+        return {**_blocked("missing_or_oversized_report"), "exit_code": code, "runner_duration_ms": runner_duration_ms}
     raw = report.read_bytes()
-    result = summarize(raw, code)
-    if result["status"] == "blocked":
-        result["reason"] = "skipped_tests" if any(c["status"] == "skipped" for c in result["cases"]) else "incomplete_evidence"
-    return {**result, "exit_code": code, "junit_sha256": hashlib.sha256(raw).hexdigest()}
+    eff_project = project_id or canonical_project_id(root)
+    eff_secret = secret if secret is not None else project_secret(root, create=False)
+    result = extract_attempts(
+        raw,
+        code,
+        project=eff_project,
+        engine=item["engine"],
+        file_path=item["path"],
+        secret=eff_secret,
+    )
+    return {
+        **result,
+        "exit_code": code,
+        "junit_sha256": hashlib.sha256(raw).hexdigest(),
+        "runner_duration_ms": runner_duration_ms,
+    }
 
 
-def run_file(root: Path, item: dict[str, Any], timeout: int) -> dict[str, Any]:
+def run_file(
+    root: Path,
+    item: dict[str, Any],
+    timeout: int,
+    *,
+    project_id: str | None = None,
+    secret: bytes | None = None,
+) -> dict[str, Any]:
     try:
         with tempfile.TemporaryDirectory(prefix="synapse-qa-") as temp:
-            return _run(root, item, timeout, Path(temp))
+            return _run(root, item, timeout, Path(temp), project_id=project_id, secret=secret)
     except subprocess.TimeoutExpired:
         return _blocked("timeout")
     except (ValueError, OSError):

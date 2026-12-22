@@ -6357,7 +6357,8 @@
         "plan",
         "run",
         "review",
-        "feedback"
+        "feedback",
+        "history"
       ],
       "outputs": [
         "QA plan, normalized report or classification"
@@ -6375,6 +6376,11 @@
               "type": "array",
               "required": false,
               "help": "Prioritize impacted tests (repeatable)"
+            },
+            "--env": {
+              "type": "string",
+              "required": false,
+              "help": "Filter history by execution environment"
             },
             "--json": {
               "type": "boolean",
@@ -6395,6 +6401,11 @@
               "type": "array",
               "required": false,
               "help": "Prioritize impacted tests (repeatable)"
+            },
+            "--env": {
+              "type": "string",
+              "required": false,
+              "help": "Execution environment label"
             },
             "--timeout": {
               "type": "integer",
@@ -6437,6 +6448,11 @@
               "required": true,
               "help": "Relative test file recorded in the report"
             },
+            "--case": {
+              "type": "string",
+              "required": false,
+              "help": "Optional native case_id recorded in the report"
+            },
             "--label": {
               "type": "string",
               "choices": [
@@ -6446,6 +6462,43 @@
               ],
               "required": true,
               "help": "Failure classification"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "history": {
+          "args": {
+            "paths": {
+              "type": "array",
+              "required": false,
+              "help": "Optional project-relative test targets"
+            },
+            "--case": {
+              "type": "string",
+              "required": false,
+              "help": "Filter by logical case_id"
+            },
+            "--env": {
+              "type": "string",
+              "required": false,
+              "help": "Filter by execution environment"
+            },
+            "--limit": {
+              "type": "integer",
+              "default": 30,
+              "required": false,
+              "help": "Maximum number of runs to return"
+            },
+            "--rebuild": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Rebuild disposable SQLite index from verified reports"
             },
             "--json": {
               "type": "boolean",

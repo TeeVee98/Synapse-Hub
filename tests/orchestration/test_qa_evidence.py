@@ -59,3 +59,235 @@ def test_resilience_failure_visible_alongside_skips() -> None:
     result = summarize(b'<testsuite><testcase name="one"><skipped/></testcase><testcase name="two"><failure/></testcase></testsuite>')
     assert result["status"] == "failed"
     assert [case["name"] for case in result["cases"]] == ["one", "two"]
+
+
+# ---------------------------------------------------------------------------
+# M2: Per-case attempt extraction, timing, retries, and privacy redaction
+# ---------------------------------------------------------------------------
+
+
+def _qa_evidence_mod() -> Any:
+    from tools.orchestration import qa_evidence
+
+    assert hasattr(qa_evidence, "extract_attempts"), "qa_evidence.extract_attempts not implemented yet"
+    assert hasattr(qa_evidence, "to_case_attempts"), "qa_evidence.to_case_attempts not implemented yet"
+    assert hasattr(qa_evidence, "CaseAttempt"), "qa_evidence.CaseAttempt not implemented yet"
+    assert hasattr(qa_evidence, "MAX_XML_BYTES"), "qa_evidence.MAX_XML_BYTES not implemented yet"
+    return qa_evidence
+
+
+def test_positive_extract_attempts_pytest_and_playwright_fixtures() -> None:
+    import json
+    from dataclasses import FrozenInstanceError, asdict
+
+    ev = _qa_evidence_mod()
+    secret = b"m2-secret-key-001"
+    canary_1 = "CANARY_PARAM_ALPHA_111"
+    canary_2 = "CANARY_PARAM_BETA_222"
+    msg_canary = "CANARY_FAILURE_SECRET_MSG_333"
+
+    pytest_xml = (
+        '<testsuites><testsuite name="pytest" tests="5" failures="1" errors="0" skipped="0">'
+        f'<testcase classname="tests.test_tax.TestTax" name="test_tax[{canary_1}]" time="0.25"/>'
+        f'<testcase classname="tests.test_tax.TestTax" name="test_tax[{canary_2}]" time="1.5"/>'
+        '<testcase classname="tests.test_tax.TestBilling" name="test_same"/>'
+        f'<testcase classname="tests.test_tax.TestTax" name="test_same" time="0.1"><failure type="AssertionError">{msg_canary}</failure></testcase>'
+        '<testcase classname="tests.test_tax.TestTax" name="test_same" time="0.05"/>'
+        '</testsuite></testsuites>'
+    ).encode("utf-8")
+
+    res = ev.extract_attempts(
+        pytest_xml,
+        0,
+        project="shop",
+        engine="pytest",
+        file_path="tests/test_tax.py",
+        secret=secret,
+    )
+    assert res["status"] == "failed"
+    raw_json = json.dumps(res)
+    assert canary_1 not in raw_json
+    assert canary_2 not in raw_json
+    assert msg_canary not in raw_json
+    attempts = res["attempts"]
+    assert len(attempts) == 5
+    # Two same-name parameterized cases have distinct opaque case_ids
+    assert attempts[0]["case_id"] != attempts[1]["case_id"]
+    assert attempts[0]["duration_ms"] == 250
+    assert attempts[1]["duration_ms"] == 1500
+    # Missing time preserved as None
+    assert attempts[2]["duration_ms"] is None
+    # Identical label across different suites has distinct case_id
+    assert attempts[2]["case_id"] != attempts[3]["case_id"]
+    # Retry preserved as attempt 1 failed + attempt 2 passed, same case_id
+    assert attempts[3]["case_id"] == attempts[4]["case_id"]
+    assert attempts[3]["attempt"] == 1 and attempts[3]["outcome"] == "failed"
+    assert attempts[3]["error_kind"] == "AssertionError"
+    assert attempts[4]["attempt"] == 2 and attempts[4]["outcome"] == "passed"
+    assert attempts[4]["error_kind"] == ""
+    assert res["cases"][0] == {"name": "test_tax", "status": "passed"}
+
+    typed = ev.to_case_attempts(attempts)
+    assert len(typed) == 5
+    assert isinstance(typed[0], ev.CaseAttempt)
+    assert asdict(typed[0]) == {
+        "case_id": attempts[0]["case_id"],
+        "attempt": 1,
+        "outcome": "passed",
+        "duration_ms": 250,
+    }
+    with pytest.raises(FrozenInstanceError):
+        typed[0].outcome = "failed"  # type: ignore[misc]
+
+    # Playwright nested suites with flakyFailure retry marker
+    pw_xml = (
+        '<testsuites name="pw" tests="3">'
+        '<testsuite name="chromium" tests="3">'
+        '<testsuite name="Checkout" tests="2">'
+        '<testcase name="submits order" time="0.4">'
+        f'<flakyFailure type="TimeoutError">{msg_canary}</flakyFailure>'
+        '</testcase>'
+        '<testcase name="calculates total" time="0"/>'
+        '</testsuite>'
+        '<testsuite name="Billing" tests="1">'
+        '<testcase name="calculates total"/>'
+        '</testsuite>'
+        '</testsuite>'
+        '</testsuites>'
+    ).encode("utf-8")
+    pw_res = ev.extract_attempts(
+        pw_xml,
+        0,
+        project="shop",
+        engine="playwright",
+        file_path="tests/cart.spec.ts",
+        secret=secret,
+    )
+    assert pw_res["status"] == "failed"
+    assert msg_canary not in json.dumps(pw_res)
+    pw_att = pw_res["attempts"]
+    assert len(pw_att) == 4
+    assert pw_att[0]["case_id"] == pw_att[1]["case_id"]
+    assert pw_att[0]["attempt"] == 1 and pw_att[0]["outcome"] == "failed" and pw_att[0]["error_kind"] == "TimeoutError"
+    assert pw_att[1]["attempt"] == 2 and pw_att[1]["outcome"] == "passed"
+    assert pw_att[2]["duration_ms"] == 0
+    assert pw_att[3]["duration_ms"] is None
+    assert pw_att[2]["case_id"] != pw_att[3]["case_id"]
+
+
+@pytest.mark.parametrize("bad_time", ["NaN", "Inf", "-Inf", "-0.5", "not-a-number", "999999999"])
+def test_negative_invalid_junit_time_blocks(bad_time: str) -> None:
+    ev = _qa_evidence_mod()
+    xml = f'<testsuite tests="1"><testcase name="test_a" time="{bad_time}"/></testsuite>'.encode("utf-8")
+    res = ev.extract_attempts(xml, 0, project="p", engine="pytest", file_path="tests/test_a.py", secret=b"s")
+    assert res["status"] == "blocked"
+    assert res["attempts"] == []
+
+
+def test_negative_oversized_duplicate_and_nested_inconsistent_reports() -> None:
+    ev = _qa_evidence_mod()
+    assert ev.MAX_XML_BYTES == 8 * 1024 * 1024
+    huge = b"x" * (ev.MAX_XML_BYTES + 1)
+    huge_res = ev.extract_attempts(huge, 0, project="p", engine="pytest", file_path="tests/test_a.py", secret=b"s")
+    assert huge_res["status"] == "blocked"
+    assert huge_res["reason"] == "oversized_report"
+
+    # Indistinguishable duplicate passing test cases without retry marker are blocked
+    dup_xml = b'<testsuite tests="2"><testcase classname="S" name="test_dup"/><testcase classname="S" name="test_dup"/></testsuite>'
+    dup_res = ev.extract_attempts(dup_xml, 0, project="p", engine="pytest", file_path="tests/test_a.py", secret=b"s")
+    assert dup_res["status"] == "blocked"
+    assert dup_res["reason"] == "duplicate_case_identity"
+
+    # Inconsistent nested suite counts block
+    nested_bad = b'<testsuites tests="3"><testsuite name="a" tests="1"><testcase name="x"/></testsuite></testsuites>'
+    assert ev.extract_attempts(nested_bad, 0, project="p", engine="pytest", file_path="tests/test_a.py", secret=b"s")["status"] == "blocked"
+
+    # Invalid/empty name and unknown child tag block
+    assert ev.extract_attempts(b'<testsuite><testcase name="  "/></testsuite>', 0, project="p", engine="pytest", file_path="tests/test_a.py", secret=b"s")["status"] == "blocked"
+    assert ev.extract_attempts(b'<testsuite><testcase name="x"><unknown/></testcase></testsuite>', 0, project="p", engine="pytest", file_path="tests/test_a.py", secret=b"s")["status"] == "blocked"
+    # Malformed XML blocks
+    assert ev.extract_attempts(b'<testsuite><broken', 0, project="p", engine="pytest", file_path="tests/test_a.py", secret=b"s")["status"] == "blocked"
+
+
+def test_boundary_and_resilience_retry_markers_sanitized_error_and_execution(
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import Path
+    from tools.orchestration import qa_execution
+
+    ev = _qa_evidence_mod()
+    # Explicit rerunFailure and property retry markers plus unsafe error type stripped
+    xml = (
+        '<testsuite tests="3">'
+        '<testcase name="test_rerun" time="0">'
+        '<rerunFailure type="Secret Canary With Spaces!">secret</rerunFailure>'
+        '</testcase>'
+        '<testcase name="test_prop">'
+        '<properties><property name="retry" value="1"/></properties>'
+        '</testcase>'
+        '<testcase name="test_prop">'
+        '<properties><property name="retry" value="2"/></properties>'
+        '</testcase>'
+        '</testsuite>'
+    ).encode("utf-8")
+    res = ev.extract_attempts(xml, 0, project="p", engine="pytest", file_path="tests/test_r.py", secret=b"k")
+    assert res["status"] == "failed"
+    assert res["attempts"][0]["error_kind"] == ""
+    assert res["attempts"][0]["attempt"] == 1 and res["attempts"][1]["attempt"] == 2
+    assert res["attempts"][2]["case_id"] == res["attempts"][3]["case_id"]
+    assert res["attempts"][2]["attempt"] == 1 and res["attempts"][3]["attempt"] == 2
+
+    # Nonzero exit code with all passing attempts blocks
+    ok_xml = b'<testsuite tests="1"><testcase name="test_ok" time="0.01"/></testsuite>'
+    assert ev.extract_attempts(ok_xml, 2, project="p", engine="pytest", file_path="tests/test_ok.py", secret=b"k")["status"] == "blocked"
+
+    # Legacy summarize output remains identical
+    assert summarize(ok_xml, 0) == {"status": "passed", "cases": [{"name": "test_ok", "status": "passed"}]}
+
+    # qa_execution.run_file extracts attempts before deleting temp XML and separates runner_duration_ms
+    root = Path(tmp_path)
+    test_file = root / "tests" / "test_sample.py"
+    test_file.parent.mkdir()
+    test_file.write_text("def test_sample() -> None: assert True\n", encoding="utf-8")
+    item = {"path": "tests/test_sample.py", "engine": "pytest", "sha256": qa_execution.digest(test_file)}
+    seen_reports: list[Path] = []
+
+    def fake_invoke(argv: list[str], cwd: Path, env: dict[str, str], timeout: int) -> int:
+        junit_arg = next(a for a in argv if a.startswith("--junitxml="))
+        report = Path(junit_arg.split("=", 1)[1])
+        seen_reports.append(report)
+        report.write_text('<testsuite tests="1"><testcase classname="test_sample" name="test_sample[p1]" time="0.125"/></testsuite>', encoding="utf-8")
+        return 0
+
+    ticks = iter([10.0, 10.25])
+    monkeypatch.setattr(qa_execution.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(qa_execution, "invoke", fake_invoke)
+    run_res = qa_execution.run_file(root, item, 30, project_id="proj-m2", secret=b"m2-key-a")
+    assert run_res["status"] == "passed"
+    assert run_res["cases"] == [{"name": "test_sample", "status": "passed"}]
+    assert len(run_res["attempts"]) == 1
+    assert run_res["attempts"][0]["duration_ms"] == 125
+    assert run_res["runner_duration_ms"] == 250
+    assert not seen_reports[0].exists()
+    assert not (root / ".synapse").exists()
+
+    # Different explicit secrets change param_token, and omitted secret stays read-only
+    ticks_2 = iter([20.0, 20.05])
+    monkeypatch.setattr(qa_execution.time, "monotonic", lambda: next(ticks_2))
+    run_res_b = qa_execution.run_file(root, item, 30, project_id="proj-m2", secret=b"m2-key-b")
+    assert run_res_b["attempts"][0]["param_token"] != run_res["attempts"][0]["param_token"]
+    ticks_3 = iter([30.0, 30.05])
+    monkeypatch.setattr(qa_execution.time, "monotonic", lambda: next(ticks_3))
+    run_res_default = qa_execution.run_file(root, item, 30)
+    assert run_res_default["status"] == "passed"
+    assert not (root / ".synapse").exists()
+
+    # Missing XML report is blocked with explicit reason
+    monkeypatch.setattr(qa_execution, "invoke", lambda *args, **kwargs: 0)
+    ticks_4 = iter([40.0, 40.01])
+    monkeypatch.setattr(qa_execution.time, "monotonic", lambda: next(ticks_4))
+    missing_res = qa_execution.run_file(root, item, 30)
+    assert missing_res["status"] == "blocked"
+    assert missing_res["reason"] == "missing_or_oversized_report"
+

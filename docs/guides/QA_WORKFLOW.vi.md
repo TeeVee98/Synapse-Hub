@@ -4,38 +4,63 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 -->
 
-# Lập kế hoạch và chạy kiểm thử với Synapse Hub
+# Lập kế hoạch, chạy kiểm thử và phân tích lịch sử với Synapse Hub
 
-Mở thư mục gốc của dự án tin cậy đã có Python 3.10 trở lên và pytest hoặc Playwright. Nếu dùng bản mã nguồn trên Windows trước khi phát hành, thay `synapse-hub` bằng `node "D:\Synapse Hub\bin\agent-qa.js"`.
+Mở thư mục gốc của dự án tin cậy đã có Python 3.10 trở lên và pytest hoặc Playwright. Nếu dùng bản mã nguồn trên Windows trước khi phát hành, thay `synapse-hub` bằng `node "D:\Synapse Hub\bin\agent-qa.js"`. Xem thêm [ADR-0083](../adr/ADR-0083-project-qa-workflow.md) và [ADR-0084](../adr/ADR-0084-case-evidence-and-release-decisions.md).
+
+## Từ thay đổi mã nguồn đến bằng chứng xác minh
 
 ```sh
-synapse-hub qa plan tests --changed src/cart.py
-synapse-hub qa run tests --changed src/cart.py --timeout 120 --json
+synapse-hub qa plan tests --changed src/cart.py --env linux-py312
+synapse-hub qa run tests --changed src/cart.py --env linux-py312 --timeout 120 --json
 synapse-hub qa review
+synapse-hub qa history --env linux-py312 --limit 30 --json
 ```
 
-- `plan` chỉ xem thứ tự. Dùng thêm `--changed` cho từng tệp vừa thay đổi. Mặc định Hub tìm trong `tests`. Có thể truyền nhiều tệp hoặc thư mục trong dự án.
-- `run` tính lại kế hoạch và chạy lần lượt từng tệp, mặc định tối đa 120 giây mỗi tệp. Hub chạy pytest với `test_*.py`, `*_test.py` và Playwright cài trong dự án với `.spec.ts`, `.spec.js`, `.spec.mjs`, `.spec.mts`. Tệp được ưu tiên thấp vẫn chạy.
-- `review` xem lần gần nhất. Dùng `qa review RUN_ID --json` để xem lần cụ thể. `regression` cho biết tệp từng đạt nay lỗi. `recovered` cho biết tệp từng lỗi nay đạt. So sánh với lần chạy bị chặn sẽ cho kết quả chưa đủ căn cứ.
+- `plan` chỉ xem thứ tự ưu tiên theo tệp và từng ca (`cases`), không chạy test và không ghi tệp. Dùng lặp lại `--changed` cho từng tệp thay đổi. Mặc định Hub quét trong `tests`. Tệp ưu tiên thấp vẫn được giữ lại và chạy đầy đủ.
+- `run` tính lại kế hoạch, chạy lần lượt từng tệp (mặc định 120 giây/tệp), ghi báo cáo schema 2 bất biến theo cơ chế nguyên tử và cập nhật chỉ mục `.synapse/runtime/qa/history.sqlite3`. Hub chạy pytest cho `test_*.py`, `*_test.py` và Playwright cài trong dự án cho `.spec.ts`, `.spec.js`, `.spec.mjs`, `.spec.mts`.
+- `review` đọc được cả báo cáo cũ schema 1 và báo cáo mới schema 2 (kèm `project`, `env`, `revision`, `producer`, `trust`, `payload_digest`, `attempts` từng ca và `runner_duration_ms` tách riêng khỏi thời lượng JUnit).
+- `history` xem lịch sử chạy và độ ổn định từng ca. Thao tác đọc không tạo thư mục `.synapse/` và không chạy test. Hỗ trợ `--case`, `--env`, `--limit` và đường dẫn tùy chọn.
 
-## Ghi nhận nguyên nhân
+## Ghi nhận nguyên nhân và ví dụ bị từ chối
 
-Thay `RUN_ID` và đường dẫn bằng dữ liệu từ báo cáo. Chỉ phân loại tệp lỗi hoặc bị chặn.
+Thay `RUN_ID`, đường dẫn và mã `CASE_ID` bằng dữ liệu thật từ báo cáo.
 
 ```sh
 synapse-hub qa feedback RUN_ID --test tests/test_cart.py --label defect
-synapse-hub qa plan tests
-synapse-hub qa run tests/test_cart.py
+synapse-hub qa feedback RUN_ID --test tests/test_cart.py --case CASE_ID --label defect --json
+synapse-hub qa plan tests --env linux-py312
+synapse-hub qa run tests/test_cart.py --env linux-py312
 ```
 
-Chọn `defect` cho lỗi cần sửa, `flaky` cho lỗi chập chờn, `environment` cho lỗi môi trường. Mỗi tệp trong một lần chạy chỉ có một nhãn. Gửi lại cùng nhãn không tạo bản sao. Phản hồi ảnh hưởng đến thứ tự kiểm thử tiếp theo và giữ nguyên kết quả cũ.
+Chọn `defect` (+100), `flaky` (+20) hoặc `environment` (+10). Thay đổi liên quan cộng 50, tệp/ca lỗi cộng 40, bị chặn cộng 15 trong cửa sổ 30 lần chạy gần nhất. Gửi lại cùng nhãn là idempotent và không ghi đè kết quả gốc.
 
-Hub xét kết quả mới nhất của mỗi đường dẫn trong 30 lần chạy gần nhất. Tệp liên quan đến thay đổi được cộng 50 điểm, tệp từng lỗi cộng 40, tệp bị chặn cộng 15. Ba nhãn trên lần lượt cộng 100, 20 và 10 điểm. Khi chạy lại đạt, tệp sẽ hết điểm ưu tiên do lỗi cũ.
+Ví dụ bị từ chối: truyền `--case fake_case_123`, chọn ca đã đạt, gửi nhãn xung đột, đường dẫn thoát dự án (`../escape.py`), hoặc `--limit 0` đều trả mã thoát `2` kèm thông báo lỗi rõ ràng và không thay đổi dữ liệu đã lưu.
 
-## Dùng trong CI và với AI
+## Cách đọc định danh ca và chỉ số ổn định
 
-Cả bốn lệnh đều hỗ trợ `--json`. Mã thoát của `run` và `review` là 0 khi đạt, 1 khi có lỗi và 2 khi bị chặn hoặc dữ liệu không hợp lệ. Nếu có cả lỗi và tệp bị chặn, mã thoát là 1. Báo cáo rỗng, thiếu, không nhất quán hoặc có ca bỏ qua không được tính đạt.
+- **Định danh ca (`v1`).** Kết hợp dự án, engine, đường dẫn tương đối chuẩn hóa, suite/class, tên test, token tham số ẩn danh và `repeat_index`. Tham số trong ngoặc vuông `[...]` được băm bằng HMAC-SHA256 với khóa dự án (`.synapse/runtime/qa/.identity.key`) trước khi rút gọn nhãn hiển thị để không lộ dữ liệu nhạy cảm hay log lỗi trong JSON và SQLite.
+- **Nhóm so sánh và ngưỡng.** Độ ổn định tính trên các lượt chạy đầu (`attempt == 1`) trong cùng nhóm `(case_id, env, revision, trust)`. Cần ít nhất **10** lượt đầu hợp lệ: 9 lượt vẫn là `insufficient`; 10 lượt lỗi liên tiếp là `persistent_failure`; từ 2 lỗi và 2 lần đảo trạng thái trên 10+ lượt là `suspected_flaky`; 1 lần chuyển đạt sang lỗi là `deterministic_regression`. Kết quả luôn kèm `support`, `flips`, khoảng tin cậy Wilson 95% (`wilson_low`, `wilson_high`), `p50_ms`, `p95_ms`, `timing_samples` và `retry_conflicts`.
+- **Retry và chống bỏ test.** Một lần lỗi luôn thắng dù lần thử lại sau đạt hay mã thoát tiến trình bằng `0`. Lượt retry không làm tăng `support`. Hệ thống không tự quarantine hay ẩn test (`quarantined` luôn là `false`).
+- **Dữ liệu thiếu hoặc sai.** Thiếu `time` được giữ là `null`; `NaN`, `Inf`, thời gian âm, XML quá 8 MiB hoặc ca trùng không phân biệt được bị đánh dấu `blocked`.
 
-AI có thể gọi `synapse_qa_review` với `{}` hoặc `{"run_id":"RUN_ID"}` để đọc kết quả trong dự án hiện tại. Công cụ này không chạy test hay thay đổi nhãn.
+## Tích hợp quy trình hợp nhất (`/manual` và `/solo`)
 
-Giữ riêng tư thư mục `.synapse/runtime/qa/`. Hub lưu kết quả đã chuẩn hóa và nhãn riêng, không lưu nhật ký thô. Tránh ghi bí mật trong tên test và đường dẫn. Mỗi báo cáo XML và bản tổng hợp JSON có giới hạn 8 MiB. Chia nhỏ phạm vi khi vượt giới hạn.
+Các workflow dùng chung `.synapse/runtime/qa/` và một cơ sở dữ liệu SQLite duy nhất qua `tools/orchestration/qa_workflow_bridge.py` với phân quyền rõ ràng (`read`, `link`, `ingest`, `annotate`, `execute`):
+
+- **`/manual`:** Liên kết hai chiều yêu cầu và mã test thủ công với các `CaseKey` automation (kể cả biến thể tham số) sau khi được phê duyệt. Báo cáo rõ liên kết chưa khớp, mơ hồ hoặc khác dự án. Kết quả automation đạt không tự đổi kết quả kiểm thử thủ công.
+- **`/solo`:** Tự động ghi nhận bằng chứng JUnit có cấu trúc từ lần chạy Green vào lịch sử mà không chạy lại test lần hai. Các pha `red`, `mutation`, `control`, `diagnostic` được gắn cờ loại trừ để không làm sai thống kê lỗi sản phẩm. Nếu thiếu hoặc hỏng artifact JUnit, hệ thống ghi `evidence_gap` rõ ràng.
+
+## Khôi phục, CI và AI
+
+Nếu tệp chỉ mục `.synapse/runtime/qa/history.sqlite3` bị xóa hoặc hỏng, dựng lại nguyên tử từ các báo cáo JSON hợp lệ, tệp `.label` và `trace_links.json`:
+
+```sh
+synapse-hub qa history --rebuild --json
+```
+
+Báo cáo cũ schema 1 vẫn đọc được trực tiếp ở cấp tệp. Khi cần quay về chế độ cũ, có thể xóa chỉ mục SQLite tạm thời và dùng `qa review` trên các báo cáo đã lưu.
+
+Cả năm lệnh (`plan`, `run`, `review`, `feedback`, `history`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history` trả `0` khi thành công và `2` khi lỗi đầu vào.
+
+Công cụ MCP chỉ đọc `synapse_qa_review` nhận `{}` hoặc `{"run_id":"RUN_ID"}` và hỗ trợ cả schema 1 lẫn schema 2 trong phạm vi workspace hiện tại (`SYNAPSE_PROJECT_ROOT`), không chạy test, không dựng lại chỉ mục và không sửa nhãn.

@@ -120,6 +120,33 @@ parser.add_argument("--verbose", action="store_true", help="Verbose logging")
         assert "--verbose" in updated_args
         assert "--old-flag" not in updated_args
 
+    def test_sync_writes_lf_utf8_no_bom(self, tmp_path):
+        script_file = tmp_path / "lf_tool.py"
+        script_file.write_text(
+            "import argparse\np = argparse.ArgumentParser()\np.add_argument('--flag', action='store_true')\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        schema_file = tmp_path / "schema.json"
+        schema_file.write_text(
+            json.dumps({"version": "1.0.0", "tools": {"lf_tool": {"path": str(script_file), "args": {}}}}),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        report, exit_code = validate_schema_drift(
+            schema_path=str(schema_file),
+            tool_scope="lf_tool",
+            sync=True,
+        )
+
+        assert exit_code == 0
+        assert report["drift_count"] == 1
+        raw = schema_file.read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf")
+        assert b"\r\n" not in raw
+        assert raw.endswith(b"\n")
+
 
 class TestCLISchemaSentinelNegative:
     """Scenario B: Drift detection (missing flags, phantom flags, missing scripts)."""

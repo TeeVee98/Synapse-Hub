@@ -630,25 +630,124 @@ def _manual_lookup(
     }
 
 
-def run_manual_workflow(
+def _classify_manual_trace_entry(
+    entry: Dict[str, Any],
+    local_project: str,
+    safe_id_re: re.Pattern[str],
+    trace_cls: Any,
+    links: List[Any],
+    unmapped: List[Dict[str, Any]],
+    ambiguous: List[Dict[str, Any]],
+    rejected: List[Dict[str, Any]],
+) -> None:
+    req_id = str(entry.get("requirement_id") or "").strip()
+    manual_id = str(entry.get("manual_case_id") or "").strip()
+    if not req_id or not manual_id:
+        rejected.append({"requirement_id": req_id, "manual_case_id": manual_id, "reason": "missing_identifier"})
+        return
+    candidates = entry.get("candidates")
+    if isinstance(candidates, (list, tuple)) and len(candidates) > 1:
+        ambiguous.append({"requirement_id": req_id, "manual_case_id": manual_id, "candidates": list(candidates)})
+        return
+    keys = entry.get("case_keys") or []
+    if not keys:
+        unmapped.append({"requirement_id": req_id, "manual_case_id": manual_id, "reason": "missing_case_key"})
+        return
+    for key in keys:
+        proj = str(getattr(key, "project", ""))
+        cid = str(getattr(key, "case_id", ""))
+        rev = str(getattr(key, "revision", "") or "unknown")
+        if proj != local_project:
+            rejected.append({"requirement_id": req_id, "manual_case_id": manual_id, "case_id": cid, "reason": "foreign_project"})
+        elif not safe_id_re.fullmatch(cid):
+            rejected.append({"requirement_id": req_id, "manual_case_id": manual_id, "case_id": cid, "reason": "invalid_case_id"})
+        else:
+            links.append(trace_cls(project=proj, manual_case_id=manual_id, case_id=cid, requirement_id=req_id, revision=rev))
+
+
+def reconcile_manual_automation_links(
     repo_root: str = ".",
-    spec_path: Optional[str] = None,
+    *,
+    mapping: Optional[Sequence[Dict[str, Any]]] = None,
+    approved: bool = False,
+    principal: Optional[Any] = None,
+    lookup: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Validate, optionally persist approved trace links, and query bidirectionally without changing manual verdicts."""
+    from pathlib import Path
+    from tools.orchestration import qa_workflow_bridge as bridge
+    from tools.orchestration.qa_case import canonical_project_id
+
+    root = Path(repo_root or ".").resolve()
+    local_project = canonical_project_id(root)
+    eff_principal = principal or bridge.WorkflowPrincipal(workflow="manual", rights=frozenset({"read"}))
+    safe_id_re = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+    links: List[Any] = []
+    unmapped: List[Dict[str, Any]] = []
+    ambiguous: List[Dict[str, Any]] = []
+    rejected: List[Dict[str, Any]] = []
+    for entry in mapping or ():
+        _classify_manual_trace_entry(
+            entry, local_project, safe_id_re, bridge.TraceLink, links, unmapped, ambiguous, rejected,
+        )
+
+    inserted = 0
+    persisted = False
+    if approved and links:
+        saved = bridge.save_trace_links(root, principal=eff_principal, links=links, approved=True)
+        inserted = int(saved["inserted"])
+        persisted = True
+    elif approved:
+        bridge.check_right(eff_principal, "link")
+
+    found: List[Dict[str, str]] = []
+    if lookup:
+        rows = bridge.lookup_trace_links(
+            root,
+            principal=eff_principal,
+            project=lookup.get("project"),
+            manual_case_id=lookup.get("manual_case_id"),
+            case_id=lookup.get("case_id"),
+            requirement_id=lookup.get("requirement_id"),
+        )
+        found = [asdict(row) for row in rows]
+    return {
+        "project": local_project,
+        "persisted": persisted,
+        "inserted": inserted,
+        "links_valid": len(links),
+        "unmapped": unmapped,
+        "ambiguous": ambiguous,
+        "rejected": rejected,
+        "lookup": found,
+        "runner_invocations": bridge.get_runner_invocations(),
+    }
+
+
+def _attach_manual_trace(
+    payload: Dict[str, Any], abs_root: str, mapping: Optional[Sequence[Dict[str, Any]]],
+    approved: bool, lookup: Optional[Dict[str, str]], principal: Optional[Any],
+) -> Dict[str, Any]:
+    if mapping is not None or lookup is not None:
+        payload["qa_traceability"] = reconcile_manual_automation_links(
+            abs_root, mapping=mapping, approved=approved, principal=principal, lookup=lookup,
+        )
+    return payload
+
+
+def run_manual_workflow(
+    repo_root: str = ".", spec_path: Optional[str] = None,
     target_path: Optional[Union[str, Sequence[str]]] = None,
-    fields_csv: str = "",
-    invariants_csv: str = "",
-    mode: str = "audit",
-    milestone_id: str = "M1",
-    threshold: float = 80.0,
-    linter_profile: Optional[str] = None,
-    strict_semantic: bool = False,
-    plan_path: Optional[str] = None,
-    strict_solo: bool = False,
-    enforce_brd_score: bool = False,
-    openapi_path: Optional[str] = None,
-    export_xlsx_path: Optional[str] = None,
-    template_path: Optional[str] = None,
-    sheet_name: Optional[str] = None,
-    run_review: bool = False,
+    fields_csv: str = "", invariants_csv: str = "", mode: str = "audit",
+    milestone_id: str = "M1", threshold: float = 80.0, linter_profile: Optional[str] = None,
+    strict_semantic: bool = False, plan_path: Optional[str] = None, strict_solo: bool = False,
+    enforce_brd_score: bool = False, openapi_path: Optional[str] = None,
+    export_xlsx_path: Optional[str] = None, template_path: Optional[str] = None,
+    sheet_name: Optional[str] = None, run_review: bool = False,
+    trace_mapping: Optional[Sequence[Dict[str, Any]]] = None,
+    approve_trace_links: bool = False, trace_lookup: Optional[Dict[str, str]] = None,
+    qa_principal: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Runs Manual QA BRD audit, 25-field/invariant checklist query, OpenAPI reconciliation, RTM audit, spec mutation, XLSX export & manual review."""
     from tools.manual.manual_pipeline_adapter import audit_manual_delivery
@@ -666,7 +765,8 @@ def run_manual_workflow(
         checklist_fields or invalid_fields or checklist_invariants or invalid_invariants
     )
     if norm_mode == "audit" and not spec_path and not target_files and has_checklist_query:
-        return _manual_lookup(abs_root, norm_mode, checklist_fields, checklist_invariants, invalid_fields, invalid_invariants)
+        lookup_payload = _manual_lookup(abs_root, norm_mode, checklist_fields, checklist_invariants, invalid_fields, invalid_invariants)
+        return _attach_manual_trace(lookup_payload, abs_root, trace_mapping, approve_trace_links, trace_lookup, qa_principal)
 
     inputs = _prepare_manual_inputs(
         abs_root, norm_mode, spec_path, target_files, openapi_path, checklist_fields,
@@ -726,6 +826,7 @@ def run_manual_workflow(
         payload["manual_review"] = _record_manual_review(cached_audit_dto or audit_delivery(spec_path), abs_root, target_files)
         overall_passed = overall_passed and payload["manual_review"]["passed"]
 
+    _attach_manual_trace(payload, abs_root, trace_mapping, approve_trace_links, trace_lookup, qa_principal)
     payload["passed"] = overall_passed
     return payload
 

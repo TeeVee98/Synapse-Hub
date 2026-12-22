@@ -1058,7 +1058,7 @@ def validate_schema_drift(
 
     if sync and drifts:
         os.makedirs(os.path.dirname(os.path.abspath(schema_path)), exist_ok=True)
-        with open(schema_path, "w", encoding="utf-8") as f:
+        with open(schema_path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(schema_data, f, indent=2, ensure_ascii=False)
             f.write("\n")
 

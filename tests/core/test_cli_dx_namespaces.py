@@ -354,3 +354,57 @@ def test_positive_cli_discovery_and_execution(tmp_path: Path) -> None:
     assert data["counts"]["passed"] == 1
     assert json.loads(invoke("qa", "review", data["run_id"]).stdout) == data
     assert invoke("qa", "review", "../invalid").returncode == 2
+
+
+def test_m6_node_cli_schema1_and_schema2_compat_and_m7_commands(tmp_path: Path) -> None:
+    import hashlib
+
+    (tmp_path / "test_ok.py").write_text("def test_ok() -> None: assert 4 * 5 == 20\n", encoding="utf-8")
+
+    def invoke(*args: str, json_mode: bool = True) -> subprocess.CompletedProcess[str]:
+        cmd = ["node", str(AGENT_QA_JS), *args, *(["--json"] if json_mode else [])]
+        return subprocess.run(cmd, cwd=tmp_path,
+                              env={**os.environ, "SYNAPSE_API_OFFLINE": "1", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+                              capture_output=True, text=True, encoding="utf-8", timeout=40)
+
+    # Help mentions history subcommand
+    help_res = invoke("qa", "--help", json_mode=False)
+    assert help_res.returncode == 0
+    assert "history" in help_res.stdout
+
+    # Empty history is read-only (zero files created under .synapse)
+    empty_hist = invoke("qa", "history")
+    assert empty_hist.returncode == 0
+    assert json.loads(empty_hist.stdout) == {"runs": [], "cases": []}
+    assert not (tmp_path / ".synapse").exists()
+
+    # Seed schema 1 legacy report and confirm Node CLI reads it unchanged
+    store = tmp_path / ".synapse/runtime/qa"
+    store.mkdir(parents=True)
+    legacy = {
+        "schema": 1, "started_ns": 1700000000000000007, "status": "passed",
+        "counts": {"passed": 1, "failed": 0, "skipped": 0},
+        "results": [{"path": "test_ok.py", "status": "passed", "exit_code": 0, "trend": "first_run",
+                     "cases": [{"name": "test_ok", "status": "passed"}]}],
+    }
+    raw_v1 = json.dumps(legacy).encode("utf-8")
+    v1_id = f"{legacy['started_ns']}-{hashlib.sha256(raw_v1).hexdigest()[:20]}"
+    (store / f"{v1_id}.json").write_bytes(raw_v1)
+    rev_v1 = invoke("qa", "review", v1_id)
+    assert rev_v1.returncode == 0 and json.loads(rev_v1.stdout)["schema"] == 1
+
+    # Run schema 2 via Node CLI, query history, reject invalid args/case/paths with exit code 2
+    plan_res = invoke("qa", "plan", "test_ok.py", "--env", "node-win")
+    assert plan_res.returncode == 0 and json.loads(plan_res.stdout)["plan"][0]["path"] == "test_ok.py"
+    run_res = invoke("qa", "run", "test_ok.py", "--env", "node-win")
+    assert run_res.returncode == 0, run_res.stdout + run_res.stderr
+    run_data = json.loads(run_res.stdout)
+    assert run_data["schema"] == 2 and run_data["env"] == "node-win"
+    hist_res = invoke("qa", "history", "--env", "node-win", "--limit", "5")
+    assert hist_res.returncode == 0
+    hist_data = json.loads(hist_res.stdout)
+    assert len(hist_data["runs"]) == 1 and len(hist_data["cases"]) == 1
+    assert invoke("qa", "history", "--limit", "0").returncode == 2
+    assert invoke("qa", "plan", "../escape.py").returncode == 2
+    assert invoke("qa", "feedback", run_data["run_id"], "--test", "test_ok.py", "--case", "fake_case", "--label", "defect").returncode == 2
+    assert invoke("qa", "unknown-subcmd", json_mode=False).returncode == 2

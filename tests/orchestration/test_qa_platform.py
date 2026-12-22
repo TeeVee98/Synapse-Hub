@@ -194,3 +194,321 @@ def test_cli_json_full_flow_and_errors(tmp_path: Path, monkeypatch: pytest.Monke
     assert json.loads(capsys.readouterr().out)["feedback"] == {"tests/test_skip.py": "environment"}
     assert qa.main(["run", "--timeout", "0", "--json"]) == 2
     assert "timeout" in json.loads(capsys.readouterr().out)["error"].lower()
+
+
+# ---------------------------------------------------------------------------
+# M5: Case history, case-level feedback, BaselineRisk roll-up, and qa_routes
+# ---------------------------------------------------------------------------
+
+
+def _qa_routes_mod() -> Any:
+    import importlib
+    routes_file = Path(__file__).resolve().parents[2] / "tools" / "orchestration" / "qa_routes.py"
+    assert routes_file.is_file(), "tools/orchestration/qa_routes.py is not implemented yet"
+    return importlib.import_module("tools.orchestration.qa_routes")
+
+
+def test_positive_m5_case_history_feedback_and_baseline_risk(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from dataclasses import FrozenInstanceError
+    from tools.orchestration import qa_execution
+
+    assert hasattr(qa, "BaselineRisk"), "qa_platform.BaselineRisk not implemented yet"
+    assert hasattr(qa, "history"), "qa_platform.history not implemented yet"
+    routes = _qa_routes_mod()
+    sample(tmp_path, "test_a.py", "def test_a() -> None: assert True")
+    sample(tmp_path, "test_b.py", "def test_b() -> None: assert True")
+
+    def fake_invoke(argv: list[str], cwd: Path, env: dict[str, str], timeout: int) -> int:
+        junit = Path(next(a for a in argv if a.startswith("--junitxml=")).split("=", 1)[1])
+        target = Path(argv[-1]).name
+        if target == "test_b.py":
+            junit.write_text(
+                '<testsuite tests="2" failures="1">'
+                '<testcase classname="test_b" name="test_tax[p1]" time="0.1"/>'
+                '<testcase classname="test_b" name="test_tax[p2]" time="0.2"><failure type="AssertionError">secret</failure></testcase>'
+                '</testsuite>',
+                encoding="utf-8",
+            )
+            return 1
+        junit.write_text('<testsuite tests="1"><testcase classname="test_a" name="test_a" time="0.05"/></testsuite>', encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(qa_execution, "invoke", fake_invoke)
+    monkeypatch.chdir(tmp_path)
+    assert qa.main(["run", "tests", "--env", "linux-ci", "--json"]) == 1
+    run_data = json.loads(capsys.readouterr().out)
+    run_id = run_data["run_id"]
+    row_b = next(r for r in run_data["results"] if r["path"] == "tests/test_b.py")
+    failed_case_id = next(a["case_id"] for a in row_b["attempts"] if a["outcome"] == "failed")
+    passed_case_id = next(a["case_id"] for a in row_b["attempts"] if a["outcome"] == "passed")
+
+    # Case-level feedback does not rewrite run verdict and raises case priority rolled up to file
+    assert qa.main(["feedback", run_id, "--test", "tests/test_b.py", "--case", failed_case_id, "--label", "defect", "--json"]) == 0
+    fb_out = json.loads(capsys.readouterr().out)
+    assert fb_out["status"] == "failed"
+    assert fb_out["case_feedback"] == {failed_case_id: "defect"}
+    assert qa.review(tmp_path, run_id)["case_feedback"] == {failed_case_id: "defect"}
+
+    # Re-applying identical case feedback is idempotent
+    assert qa.feedback(tmp_path, run_id, "tests/test_b.py", "defect", case_id=failed_case_id)["case_feedback"] == {failed_case_id: "defect"}
+
+    # qa plan exposes per-case BaselineRisk and aggregates by max to file without dropping unknown files
+    sample(tmp_path, "test_new.py", "def test_new() -> None: assert True")
+    planned = qa.plan(tmp_path, ["tests"], [], env="linux-ci")
+    assert [p["path"] for p in planned] == ["tests/test_b.py", "tests/test_a.py", "tests/test_new.py"]
+    assert planned[0]["priority"] >= 140
+    case_entries = planned[0]["cases"]
+    failed_entry = next(c for c in case_entries if c["case_id"] == failed_case_id)
+    passed_entry = next(c for c in case_entries if c["case_id"] == passed_case_id)
+    assert failed_entry["priority"] > passed_entry["priority"]
+    assert "defect" in failed_entry["reasons"]
+    assert failed_entry["p50_ms"] == 200
+    assert failed_entry["p95_ms"] == 200
+    assert failed_entry["impact_source"] == "file_baseline"
+    risk_obj = qa.BaselineRisk(case_id=failed_case_id, priority=140.0, reasons=("defect", "failed"))
+    with pytest.raises(FrozenInstanceError):
+        risk_obj.priority = 0.0  # type: ignore[misc]
+
+    # qa history --json returns runs and case stability metrics, supports --case, --env, --limit, --rebuild
+    assert qa.main(["history", "--case", failed_case_id, "--env", "linux-ci", "--limit", "5", "--json"]) == 0
+    hist = json.loads(capsys.readouterr().out)
+    assert len(hist["runs"]) == 1
+    assert len(hist["cases"]) == 1
+    assert hist["cases"][0]["case_id"] == failed_case_id
+    assert hist["cases"][0]["support"] == 1
+    assert hist["cases"][0]["state"] == "insufficient"
+
+    # Text rendering for history
+    assert qa.main(["history", "--env", "linux-ci"]) == 0
+    hist_txt = capsys.readouterr().out
+    assert "runs=" in hist_txt
+
+    # Rebuild via CLI
+    assert qa.main(["history", "--rebuild", "--json"]) == 0
+    rebuilt_out = json.loads(capsys.readouterr().out)
+    assert rebuilt_out["rebuilt"]["runs_indexed"] == 1
+
+    # Passing case feedback is rejected
+    with pytest.raises(ValueError):
+        qa.feedback(tmp_path, run_id, "tests/test_b.py", "defect", case_id=passed_case_id)
+    # Conflicting case feedback is rejected
+    with pytest.raises(ValueError):
+        qa.feedback(tmp_path, run_id, "tests/test_b.py", "flaky", case_id=failed_case_id)
+    assert "dispatch" in dir(routes) and "ROUTES" in dir(routes)
+
+
+def test_negative_m5_fabricated_case_invalid_env_and_limit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sample(tmp_path, "test_neg.py", "def test_neg() -> None: assert 1 == 2")
+    monkeypatch.chdir(tmp_path)
+    assert qa.main(["run", "tests", "--json"]) == 1
+    run_data = json.loads(capsys.readouterr().out)
+    assert qa.main(["feedback", run_data["run_id"], "--test", "tests/test_neg.py", "--case", "fake_case_123", "--label", "defect", "--json"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+    assert qa.main(["history", "--limit", "0", "--json"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+    assert qa.main(["plan", "--env", "bad\nenv", "--json"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+    assert qa.main(["run", "--env", "bad env!", "--json"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+
+
+def test_boundary_m5_empty_history_read_only_and_mixed_schemas(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert qa.main(["history", "--json"]) == 0
+    empty_hist = json.loads(capsys.readouterr().out)
+    assert empty_hist["runs"] == [] and empty_hist["cases"] == []
+    assert not (tmp_path / ".synapse").exists()
+
+    # Mixed schema 1 + schema 2 + changed file preserves 100% file selection
+    sample(tmp_path, "test_old.py", "def test_old() -> None: assert True")
+    sample(tmp_path, "test_new.py", "def test_new() -> None: assert True")
+    legacy = {
+        "schema": 1, "started_ns": 1700000000000000010, "status": "passed",
+        "counts": {"passed": 1, "failed": 0, "skipped": 0},
+        "results": [{"path": "tests/test_old.py", "status": "passed", "exit_code": 0, "trend": "first_run",
+                     "cases": [{"name": "test_old", "status": "passed"}]}],
+    }
+    raw = json.dumps(legacy).encode("utf-8")
+    store = tmp_path / ".synapse/runtime/qa"
+    store.mkdir(parents=True)
+    key = f"{legacy['started_ns']}-{hashlib.sha256(raw).hexdigest()[:20]}"
+    (store / f"{key}.json").write_bytes(raw)
+    planned = qa.plan(tmp_path, ["tests"], ["tests/test_new.py"])
+    assert {p["path"] for p in planned} == {"tests/test_old.py", "tests/test_new.py"}
+    assert planned[0]["path"] == "tests/test_new.py"
+
+
+def test_resilience_m5_routes_dispatcher_contract(tmp_path: Path) -> None:
+    import argparse
+    routes = _qa_routes_mod()
+    assert set(("plan", "run", "review", "feedback", "history")).issubset(routes.ROUTES.keys())
+    with pytest.raises(ValueError, match="Unknown QA action"):
+        routes.dispatch("nonexistent", argparse.Namespace(), tmp_path)
+    with pytest.raises(ValueError, match="Route name"):
+        routes.register_route("", lambda a, r: ({}, 0))
+    with pytest.raises(ValueError, match="Route name"):
+        routes.register_route("   ", lambda a, r: ({}, 0))
+    # History route default omits rebuild key when not explicitly requested
+    hist_out, hist_code = routes.dispatch("history", argparse.Namespace(), tmp_path)
+    assert hist_code == 0 and "rebuilt" not in hist_out
+    # Internal payload digest and revision helpers stay deterministic and ignore payload_digest
+    assert qa._payload_digest({"b": 1, "a": 2, "payload_digest": "ignored"}) == qa._payload_digest({"a": 2, "b": 1})
+    assert qa._payload_digest({"k": "\u00e9"}) == hashlib.sha256(b'{"k":"\\u00e9"}').hexdigest()
+    assert qa._resolve_revision(tmp_path) == "untracked"
+    from types import SimpleNamespace
+    seen_kwargs: dict[str, Any] = {}
+    def fake_run_ok(cmd: Any, **kwargs: Any) -> Any:
+        seen_kwargs.update(kwargs)
+        return SimpleNamespace(returncode=0, stdout="deadbee\n")
+    orig_run = qa.subprocess.run
+    qa.subprocess.run = fake_run_ok  # type: ignore[assignment]
+    try:
+        assert qa._resolve_revision(tmp_path) == "deadbee"
+        assert seen_kwargs.get("text") is True and seen_kwargs.get("check") is False
+        qa.subprocess.run = lambda *a, **kw: SimpleNamespace(returncode=1, stdout="badrev\n")  # type: ignore[assignment]
+        assert qa._resolve_revision(tmp_path) == "untracked"
+    finally:
+        qa.subprocess.run = orig_run  # type: ignore[assignment]
+    # Invalid report schema and mismatched started_ns are rejected cleanly
+    store = tmp_path / ".synapse/runtime/qa"
+    store.mkdir(parents=True, exist_ok=True)
+    bad_schema = json.dumps({"schema": 99, "started_ns": 1700000000000000099, "status": "passed", "counts": {"passed": 0, "failed": 0, "skipped": 0}, "results": []}).encode("utf-8")
+    bad_key = f"1700000000000000099-{hashlib.sha256(bad_schema).hexdigest()[:20]}"
+    (store / f"{bad_key}.json").write_bytes(bad_schema)
+    with pytest.raises(ValueError, match="Invalid QA report"):
+        qa.review(tmp_path, bad_key)
+    bad_ts = json.dumps({"schema": 2, "started_ns": 1700000000000000000, "status": "passed", "counts": {"passed": 0, "failed": 0, "skipped": 0}, "results": []}).encode("utf-8")
+    bad_ts_key = f"1700000000000000098-{hashlib.sha256(bad_ts).hexdigest()[:20]}"
+    (store / f"{bad_ts_key}.json").write_bytes(bad_ts)
+    with pytest.raises(ValueError, match="Invalid QA report"):
+        qa.review(tmp_path, bad_ts_key)
+    # Register custom test route cleanly and verify exit code mapping
+    seen: list[str] = []
+    def _dummy(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+        seen.append(str(root))
+        return {"ok": True}, 0
+    routes.register_route("_test_probe", _dummy)
+    try:
+        payload, code = routes.dispatch("_test_probe", argparse.Namespace(), tmp_path)
+        assert payload == {"ok": True} and code == 0 and seen == [str(tmp_path)]
+    finally:
+        routes.ROUTES.pop("_test_probe", None)
+
+
+def test_m6_v710_exit_conditions_two_runners_canaries_idempotency_and_flaky_boundary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Full v7.1.0 exit condition: pytest + Playwright fixtures, canary redaction, schema 1+2, 9 vs 10."""
+    from tools.orchestration import qa_execution, qa_history, qa_stability
+
+    canary_py_1 = "CANARY_SECRET_PY_ALPHA_901"
+    canary_py_2 = "CANARY_SECRET_PY_BETA_902"
+    canary_pw_1 = "CANARY_SECRET_PW_ALPHA_903"
+    canary_pw_2 = "CANARY_SECRET_PW_BETA_904"
+    msg_canary = "CANARY_FAIL_TRACE_905"
+
+    # Seed schema 1 legacy report alongside schema 2 runs
+    store = tmp_path / ".synapse/runtime/qa"
+    store.mkdir(parents=True)
+    legacy = {
+        "schema": 1, "started_ns": 1700000000000000002, "status": "passed",
+        "counts": {"passed": 1, "failed": 0, "skipped": 0},
+        "results": [{"path": "tests/test_legacy.py", "status": "passed", "exit_code": 0, "trend": "first_run",
+                     "cases": [{"name": "test_legacy", "status": "passed"}]}],
+    }
+    raw_legacy = json.dumps(legacy).encode("utf-8")
+    legacy_id = f"{legacy['started_ns']}-{hashlib.sha256(raw_legacy).hexdigest()[:20]}"
+    (store / f"{legacy_id}.json").write_bytes(raw_legacy)
+
+    # Create pytest and Playwright fixture files
+    sample(tmp_path, "test_suite.py", "def test_tax() -> None: assert True")
+    sample(tmp_path, "checkout.spec.ts", "test('checkout', async () => {});")
+    cli = tmp_path / "node_modules/@playwright/test/cli.js"
+    cli.parent.mkdir(parents=True)
+    cli.write_text("// Local CLI stub", encoding="utf-8")
+
+    def fake_invoke(argv: list[str], cwd: Path, env: dict[str, str], timeout: int) -> int:
+        if "PLAYWRIGHT_JUNIT_OUTPUT_FILE" in env:
+            pw_xml = (
+                '<testsuites tests="4"><testsuite name="chromium" tests="4">'
+                '<testsuite name="Checkout" tests="3">'
+                f'<testcase name="pays[{canary_pw_1}]" time="0.2"/>'
+                f'<testcase name="pays[{canary_pw_2}]"/>'
+                f'<testcase name="same label" time="0.3"><flakyFailure type="TimeoutError">{msg_canary}</flakyFailure></testcase>'
+                '</testsuite>'
+                '<testsuite name="Billing" tests="1">'
+                '<testcase name="same label" time="0.1"/>'
+                '</testsuite></testsuite></testsuites>'
+            )
+            Path(env["PLAYWRIGHT_JUNIT_OUTPUT_FILE"]).write_text(pw_xml, encoding="utf-8")
+            return 0
+        junit_arg = next(a for a in argv if a.startswith("--junitxml="))
+        py_xml = (
+            '<testsuite tests="5" failures="1">'
+            f'<testcase classname="T.Tax" name="test_tax[{canary_py_1}]" time="0.12"/>'
+            f'<testcase classname="T.Tax" name="test_tax[{canary_py_2}]"/>'
+            '<testcase classname="T.Bill" name="test_same" time="0.05"/>'
+            f'<testcase classname="T.Tax" name="test_same" time="0.08"><failure type="AssertionError">{msg_canary}</failure></testcase>'
+            '<testcase classname="T.Tax" name="test_same" time="0.04"/>'
+            '</testsuite>'
+        )
+        Path(junit_arg.split("=", 1)[1]).write_text(py_xml, encoding="utf-8")
+        return 1
+
+    monkeypatch.setattr(qa_execution, "invoke", fake_invoke)
+    res = qa.execute(tmp_path, qa.plan(tmp_path, ["tests"], []), 30, env="ci-linux", revision="sha-exit")
+    assert res["status"] == "failed"
+    assert qa.review(tmp_path, legacy_id)["schema"] == 1
+
+    # Zero canary leaks across JSON report and SQLite index bytes
+    report_bytes = (store / f"{res['run_id']}.json").read_bytes()
+    db_bytes = qa_history.index_path(tmp_path).read_bytes()
+    for canary in (canary_py_1, canary_py_2, canary_pw_1, canary_pw_2, msg_canary):
+        assert canary.encode("utf-8") not in report_bytes
+        assert canary.encode("utf-8") not in db_bytes
+
+    # Every unambiguous case maps once; retries share case_id; missing time stays None; runner_duration_ms separated
+    py_row = next(r for r in res["results"] if r["engine"] == "pytest")
+    pw_row = next(r for r in res["results"] if r["engine"] == "playwright")
+    assert len({a["case_id"] for a in py_row["attempts"]}) == 4
+    assert len({a["case_id"] for a in pw_row["attempts"]}) == 4
+    assert any(a["duration_ms"] is None for a in py_row["attempts"])
+    assert any(a["duration_ms"] is None for a in pw_row["attempts"])
+    assert isinstance(py_row["runner_duration_ms"], int)
+    assert isinstance(pw_row["runner_duration_ms"], int)
+
+    # Double import yields identical attempt counts
+    before_count = len(qa_history.load_attempts(tmp_path))
+    qa_history.record_run(tmp_path, res, res["run_id"], hashlib.sha256(report_bytes).hexdigest())
+    assert len(qa_history.load_attempts(tmp_path)) == before_count
+
+    # 9 vs 10 comparable first runs and 10 consecutive failures boundary
+    seq = ["passed", "failed", "passed", "failed", "passed", "passed", "passed", "passed", "passed", "passed"]
+    obs10 = [
+        {"case_id": "c_bnd", "env": "ci-linux", "revision": "sha-exit", "trust": "local",
+         "run_id": f"{1700000000000009000 + i}-{'b' * 20}", "started_ns": 1700000000000009000 + i,
+         "attempt": 1, "outcome": o, "duration_ms": 100}
+        for i, o in enumerate(seq)
+    ]
+    assert qa_stability.evaluate_case_stability("c_bnd", obs10[:9]).state == "insufficient"
+    st10 = qa_stability.evaluate_case_stability("c_bnd", obs10)
+    assert st10.state == "suspected_flaky" and st10.support == 10 and st10.failures == 2 and st10.flips >= 2
+    assert 0.0 < st10.wilson_low < 0.2 < st10.wilson_high < 1.0
+    obs_fail = [{**r, "outcome": "failed"} for r in obs10]
+    assert qa_stability.evaluate_case_stability("c_bnd", obs_fail).state == "persistent_failure"
+
+    # Forbidden paths and fabricated case IDs rejected
+    with pytest.raises(ValueError):
+        qa.plan(tmp_path, ["../outside.py"], [])
+    with pytest.raises(ValueError):
+        qa.feedback(tmp_path, res["run_id"], "tests/test_suite.py", "defect", case_id="fabricated_999")
+

@@ -1,0 +1,594 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""Disposable SQLite history index derived from verified immutable QA reports."""
+from __future__ import annotations
+
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+from typing import Any
+
+from tools.orchestration.qa_case import canonical_project_id
+
+SCHEMA_USER_VERSION = 1
+_INDEX_REL = ".synapse/runtime/qa/history.sqlite3"
+_STORE_REL = ".synapse/runtime/qa"
+_TRACE_FILE_REL = ".synapse/runtime/qa/trace_links.json"
+_RUN_RE = re.compile(r"^[0-9]{19}-[a-f0-9]{20}$")
+_MAX_REPORT = 8 * 1024 * 1024
+_VALID_OUTCOMES = frozenset({"passed", "failed", "skipped"})
+_LABELS = frozenset({"defect", "flaky", "environment"})
+
+
+@dataclass(frozen=True)
+class HistoryBatch:
+    """Summary receipt for one indexed QA run report."""
+
+    run_id: str
+    schema: int
+    digest: str
+    complete: bool
+
+
+def index_path(root: Path) -> Path:
+    """Return the single project-local SQLite history index path."""
+    return Path(root).resolve() / _INDEX_REL
+
+
+def _digest_obj(obj: Any) -> str:
+    raw = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _connect(db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(db_path), timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def init_db(db: sqlite3.Connection, project_id: str) -> None:
+    """Initialize schema version 1 inside the single project SQLite index."""
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version == 0:
+        db.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        db.execute("INSERT INTO meta VALUES('project_id', ?)", (project_id,))
+        db.execute(
+            "CREATE TABLE runs("
+            "run_id TEXT PRIMARY KEY, project TEXT NOT NULL, schema_ver INTEGER NOT NULL, "
+            "started_ns INTEGER NOT NULL, started_utc TEXT NOT NULL, env TEXT NOT NULL, "
+            "revision TEXT NOT NULL, producer TEXT NOT NULL, trust TEXT NOT NULL, "
+            "phase TEXT NOT NULL, purpose TEXT NOT NULL, receipt_ref TEXT NOT NULL, "
+            "binding_digest TEXT NOT NULL, exclude_from_product_stats INTEGER NOT NULL, "
+            "status TEXT NOT NULL, payload_digest TEXT NOT NULL, report_sha256 TEXT NOT NULL, "
+            "complete INTEGER NOT NULL)"
+        )
+        db.execute(
+            "CREATE TABLE attempts("
+            "project TEXT NOT NULL, revision TEXT NOT NULL, "
+            "run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE, "
+            "case_id TEXT NOT NULL, env TEXT NOT NULL, attempt INTEGER NOT NULL, "
+            "file_path TEXT NOT NULL, suite TEXT NOT NULL, name TEXT NOT NULL, "
+            "param_token TEXT NOT NULL, outcome TEXT NOT NULL, duration_ms INTEGER, "
+            "ordinal INTEGER NOT NULL, error_kind TEXT NOT NULL, payload_digest TEXT NOT NULL, "
+            "PRIMARY KEY(project, revision, run_id, case_id, env, attempt))"
+        )
+        db.execute("CREATE INDEX idx_attempts_case ON attempts(case_id, env, revision)")
+        db.execute(
+            "CREATE TABLE file_outcomes("
+            "run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE, "
+            "file_path TEXT NOT NULL, status TEXT NOT NULL, duration_ms INTEGER, "
+            "junit_sha256 TEXT NOT NULL, PRIMARY KEY(run_id, file_path))"
+        )
+        db.execute(
+            "CREATE TABLE feedback("
+            "run_id TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, "
+            "label TEXT NOT NULL, recorded_at TEXT NOT NULL, "
+            "PRIMARY KEY(run_id, target_type, target_id))"
+        )
+        db.execute(
+            "CREATE TABLE trace_links("
+            "project TEXT NOT NULL, manual_case_id TEXT NOT NULL, case_id TEXT NOT NULL, "
+            "requirement_id TEXT NOT NULL, revision TEXT NOT NULL, "
+            "PRIMARY KEY(project, manual_case_id, case_id, requirement_id))"
+        )
+        db.execute(f"PRAGMA user_version={SCHEMA_USER_VERSION}")
+    elif version != SCHEMA_USER_VERSION:
+        raise ValueError(f"Unsupported QA history schema version: {version}")
+
+
+def _extract_run_fields(report: dict[str, Any], run_id: str, report_sha256: str) -> dict[str, Any]:
+    schema = report.get("schema")
+    if schema not in (1, 2):
+        raise ValueError(f"Unsupported report schema: {schema}")
+    started_ns = int(report["started_ns"])
+    started_utc = str(report.get("started_utc") or datetime.fromtimestamp(started_ns / 1e9, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    status = str(report["status"])
+    results = report.get("results") or []
+    complete = status in ("passed", "failed") and all(row.get("status") in ("passed", "failed") for row in results)
+    payload_digest = str(report.get("payload_digest") or report_sha256)
+    return {
+        "run_id": run_id,
+        "project": str(report.get("project") or ""),
+        "schema_ver": int(schema),
+        "started_ns": started_ns,
+        "started_utc": started_utc,
+        "env": str(report.get("env") or "legacy"),
+        "revision": str(report.get("revision") or "unknown"),
+        "producer": str(report.get("producer") or "local"),
+        "trust": str(report.get("trust") or "local"),
+        "phase": str(report.get("phase") or "run"),
+        "purpose": str(report.get("purpose") or "verification"),
+        "receipt_ref": str(report.get("receipt_ref") or ""),
+        "binding_digest": str(report.get("binding_digest") or ""),
+        "exclude_from_product_stats": 1 if report.get("exclude_from_product_stats") else 0,
+        "status": status,
+        "payload_digest": payload_digest,
+        "report_sha256": report_sha256,
+        "complete": 1 if complete else 0,
+    }
+
+
+def _store_feedback_rows(
+    db: sqlite3.Connection,
+    run_id: str,
+    target_type: str,
+    mapping: dict[str, str] | None,
+) -> None:
+    if not mapping:
+        return
+    now = _utc_now()
+    for target_id, label in mapping.items():
+        if label not in _LABELS:
+            raise ValueError(f"Invalid feedback label: {label}")
+        existing = db.execute(
+            "SELECT label FROM feedback WHERE run_id=? AND target_type=? AND target_id=?",
+            (run_id, target_type, target_id),
+        ).fetchone()
+        if existing:
+            if existing["label"] != label:
+                raise ValueError("Conflicting feedback label")
+            continue
+        db.execute(
+            "INSERT INTO feedback(run_id, target_type, target_id, label, recorded_at) VALUES(?,?,?,?,?)",
+            (run_id, target_type, target_id, label, now),
+        )
+
+
+def ingest_report(
+    db: sqlite3.Connection,
+    report: dict[str, Any],
+    run_id: str,
+    report_sha256: str,
+    *,
+    feedback_map: dict[str, str] | None = None,
+    case_feedback_map: dict[str, str] | None = None,
+) -> HistoryBatch:
+    """Idempotently ingest one verified schema 1 or schema 2 report into SQLite."""
+    meta = _extract_run_fields(report, run_id, report_sha256)
+    prior = db.execute("SELECT payload_digest, report_sha256, schema_ver, complete FROM runs WHERE run_id=?", (run_id,)).fetchone()
+    if prior is not None:
+        if prior["payload_digest"] != meta["payload_digest"] or prior["report_sha256"] != meta["report_sha256"]:
+            raise ValueError(f"Conflicting replay payload for run {run_id}")
+        _store_feedback_rows(db, run_id, "file", feedback_map)
+        _store_feedback_rows(db, run_id, "case", case_feedback_map)
+        return HistoryBatch(run_id=run_id, schema=int(prior["schema_ver"]), digest=str(prior["payload_digest"]), complete=bool(prior["complete"]))
+
+    db.execute(
+        "INSERT INTO runs VALUES("
+        ":run_id,:project,:schema_ver,:started_ns,:started_utc,:env,:revision,"
+        ":producer,:trust,:phase,:purpose,:receipt_ref,:binding_digest,"
+        ":exclude_from_product_stats,:status,:payload_digest,:report_sha256,:complete)",
+        meta,
+    )
+    for row in report.get("results") or []:
+        file_path = str(row["path"])
+        db.execute(
+            "INSERT INTO file_outcomes(run_id, file_path, status, duration_ms, junit_sha256) VALUES(?,?,?,?,?)",
+            (run_id, file_path, str(row["status"]), row.get("duration_ms"), str(row.get("junit_sha256") or "")),
+        )
+        for att in row.get("attempts") or []:
+            att_outcome = str(att["outcome"])
+            if att_outcome not in _VALID_OUTCOMES:
+                raise ValueError(f"Invalid attempt outcome: {att_outcome}")
+            att_digest = _digest_obj(att)
+            key = (meta["project"], meta["revision"], run_id, str(att["case_id"]), meta["env"], int(att["attempt"]))
+            existing_att = db.execute(
+                "SELECT payload_digest FROM attempts "
+                "WHERE project=? AND revision=? AND run_id=? AND case_id=? AND env=? AND attempt=?",
+                key,
+            ).fetchone()
+            if existing_att is not None:
+                if existing_att["payload_digest"] != att_digest:
+                    raise ValueError(f"Conflicting replay attempt for case {att['case_id']}")
+                continue
+            db.execute(
+                "INSERT INTO attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    meta["project"],
+                    meta["revision"],
+                    run_id,
+                    str(att["case_id"]),
+                    meta["env"],
+                    int(att["attempt"]),
+                    file_path,
+                    str(att.get("suite") or ""),
+                    str(att.get("name") or ""),
+                    str(att.get("param_token") or ""),
+                    att_outcome,
+                    att.get("duration_ms"),
+                    int(att.get("ordinal") or 0),
+                    str(att.get("error_kind") or ""),
+                    att_digest,
+                ),
+            )
+    _store_feedback_rows(db, run_id, "file", feedback_map)
+    _store_feedback_rows(db, run_id, "case", case_feedback_map)
+    return HistoryBatch(run_id=run_id, schema=meta["schema_ver"], digest=meta["payload_digest"], complete=bool(meta["complete"]))
+
+
+def record_run(root: Path, report: dict[str, Any], run_id: str, report_sha256: str) -> HistoryBatch:
+    """Persist one verified report into the project SQLite history index."""
+    db_path = index_path(root)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    project_id = str(report.get("project") or canonical_project_id(root))
+    with closing(_connect(db_path)) as db, db:
+        init_db(db, project_id)
+        return ingest_report(db, report, run_id, report_sha256)
+
+
+def record_feedback(root: Path, run_id: str, target_type: str, target_id: str, label: str) -> None:
+    """Project one feedback label into the index if it already exists."""
+    db_path = index_path(root)
+    if not db_path.is_file():
+        return
+    with closing(_connect(db_path)) as db, db:
+        _store_feedback_rows(db, run_id, target_type, {target_id: label})
+
+
+def store_trace_links_db(db: sqlite3.Connection, links: list[dict[str, str]]) -> int:
+    """Idempotently store reviewed manual-to-automation trace links in the shared DB."""
+    inserted = 0
+    for link in links:
+        key = (link["project"], link["manual_case_id"], link["case_id"], link["requirement_id"])
+        existing = db.execute(
+            "SELECT revision FROM trace_links WHERE project=? AND manual_case_id=? AND case_id=? AND requirement_id=?",
+            key,
+        ).fetchone()
+        if existing is not None:
+            continue
+        db.execute("INSERT INTO trace_links VALUES(?,?,?,?,?)", (*key, link["revision"]))
+        inserted += 1
+    return inserted
+
+
+def query_trace_links_db(
+    db: sqlite3.Connection,
+    *,
+    project: str | None = None,
+    manual_case_id: str | None = None,
+    case_id: str | None = None,
+    requirement_id: str | None = None,
+) -> list[dict[str, str]]:
+    """Query trace links bidirectionally from the shared SQLite index."""
+    clauses: list[str] = []
+    params: list[str] = []
+    for col, val in (
+        ("project", project),
+        ("manual_case_id", manual_case_id),
+        ("case_id", case_id),
+        ("requirement_id", requirement_id),
+    ):
+        if val is not None:
+            clauses.append(f"{col}=?")
+            params.append(val)
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = db.execute(
+        f"SELECT project, manual_case_id, case_id, requirement_id, revision FROM trace_links{where} "
+        "ORDER BY project, requirement_id, manual_case_id, case_id",
+        params,
+    ).fetchall()
+    cols = ("project", "manual_case_id", "case_id", "requirement_id", "revision")
+    return [dict(zip(cols, row)) for row in rows]
+
+
+def _verify_report_file(path: Path, run_id: str) -> tuple[dict[str, Any], str]:
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > _MAX_REPORT:
+        raise ValueError("Missing or oversized QA report")
+    raw = path.read_bytes()
+    sha256 = hashlib.sha256(raw).hexdigest()
+    if run_id.split("-")[1] != sha256[:20]:
+        raise ValueError("QA report integrity check failed")
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get("schema") not in (1, 2):
+        raise ValueError("Invalid QA report schema")
+    if str(data.get("started_ns")) != run_id.split("-")[0]:
+        raise ValueError("Mismatched report timestamp")
+    results = data.get("results")
+    if not isinstance(results, list) or not results:
+        raise ValueError("Invalid QA report results")
+    return data, sha256
+
+
+def _read_label_if_valid(lbl_path: Path) -> str | None:
+    if not lbl_path.is_file() or lbl_path.is_symlink() or lbl_path.stat().st_size > 32:
+        return None
+    val = lbl_path.read_text(encoding="utf-8")
+    return val if val in _LABELS else None
+
+
+def _read_feedback_maps(store_dir: Path, run_id: str, data: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    file_fb: dict[str, str] = {}
+    case_fb: dict[str, str] = {}
+    for row in data.get("results") or []:
+        path_name = row.get("path")
+        if isinstance(path_name, str):
+            digest = hashlib.sha256(path_name.encode("utf-8")).hexdigest()[:20]
+            val = _read_label_if_valid(store_dir / f"{run_id}-{digest}.label")
+            if val is not None:
+                file_fb[path_name] = val
+        for att in row.get("attempts") or []:
+            cid = att.get("case_id")
+            if not isinstance(cid, str):
+                continue
+            cdigest = hashlib.sha256(cid.encode("utf-8")).hexdigest()[:20]
+            cval = _read_label_if_valid(store_dir / f"{run_id}-case-{cdigest}.label")
+            if cval is not None:
+                case_fb[cid] = cval
+    return file_fb, case_fb
+
+
+def _ingest_report_path(db: sqlite3.Connection, store_dir: Path, path: Path) -> HistoryBatch:
+    run_id = path.stem
+    data, sha256 = _verify_report_file(path, run_id)
+    file_fb, case_fb = _read_feedback_maps(store_dir, run_id, data)
+    return ingest_report(db, data, run_id, sha256, feedback_map=file_fb, case_feedback_map=case_fb)
+
+
+def _restore_trace_file(db: sqlite3.Connection, resolved: Path, rejected: list[str]) -> None:
+    trace_file = resolved / _TRACE_FILE_REL
+    if not trace_file.is_file() or trace_file.is_symlink():
+        return
+    try:
+        trace_data = json.loads(trace_file.read_text(encoding="utf-8"))
+        if isinstance(trace_data, list):
+            store_trace_links_db(db, trace_data)
+    except (OSError, ValueError, KeyError, TypeError):
+        rejected.append("trace_links.json")
+
+
+def rebuild_index(root: Path) -> dict[str, Any]:
+    """Reconstruct history.sqlite3 atomically from verified JSON reports, labels and trace links."""
+    resolved = Path(root).resolve()
+    store_dir = resolved / _STORE_REL
+    project_id = canonical_project_id(resolved)
+    rejected: list[str] = []
+    runs_indexed = 0
+    schema1_runs = 0
+    schema2_runs = 0
+    store_dir.mkdir(parents=True, exist_ok=True)
+    db_path = index_path(resolved)
+
+    with tempfile.TemporaryDirectory(dir=store_dir) as staging:
+        tmp_db = Path(staging) / "history.sqlite3"
+        with closing(_connect(tmp_db)) as db, db:
+            init_db(db, project_id)
+            for path in sorted(store_dir.glob("*.json")):
+                if not _RUN_RE.fullmatch(path.stem):
+                    continue
+                try:
+                    batch = _ingest_report_path(db, store_dir, path)
+                except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+                    rejected.append(path.stem)
+                    continue
+                runs_indexed += 1
+                if batch.schema == 1:
+                    schema1_runs += 1
+                else:
+                    schema2_runs += 1
+            _restore_trace_file(db, resolved, rejected)
+        os.replace(tmp_db, db_path)
+    return {
+        "runs_indexed": runs_indexed,
+        "schema1_runs": schema1_runs,
+        "schema2_runs": schema2_runs,
+        "rejected": rejected,
+    }
+
+
+def _scan_reports_readonly(
+    resolved: Path,
+    *,
+    case_id: str | None = None,
+    env: str | None = None,
+    revision: str | None = None,
+    trust: str | None = None,
+    include_excluded: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    store_dir = resolved / _STORE_REL
+    if not store_dir.is_dir():
+        return [], []
+    runs: list[dict[str, Any]] = []
+    attempts: list[dict[str, Any]] = []
+    for path in sorted(store_dir.glob("*.json")):
+        run_id = path.stem
+        if not _RUN_RE.fullmatch(run_id):
+            continue
+        try:
+            data, sha256 = _verify_report_file(path, run_id)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        meta = _extract_run_fields(data, run_id, sha256)
+        if not include_excluded and meta["exclude_from_product_stats"]:
+            continue
+        if env is not None and meta["env"] != env:
+            continue
+        if revision is not None and meta["revision"] != revision:
+            continue
+        if trust is not None and meta["trust"] != trust:
+            continue
+        runs.append(meta)
+        for row in data.get("results") or []:
+            for att in row.get("attempts") or []:
+                if case_id is not None and att.get("case_id") != case_id:
+                    continue
+                attempts.append({
+                    "project": meta["project"],
+                    "revision": meta["revision"],
+                    "run_id": run_id,
+                    "started_ns": meta["started_ns"],
+                    "started_utc": meta["started_utc"],
+                    "env": meta["env"],
+                    "trust": meta["trust"],
+                    "producer": meta["producer"],
+                    "phase": meta["phase"],
+                    "exclude_from_product_stats": bool(meta["exclude_from_product_stats"]),
+                    "file_path": str(row["path"]),
+                    "case_id": str(att["case_id"]),
+                    "suite": str(att.get("suite") or ""),
+                    "name": str(att.get("name") or ""),
+                    "param_token": str(att.get("param_token") or ""),
+                    "attempt": int(att["attempt"]),
+                    "outcome": str(att["outcome"]),
+                    "duration_ms": att.get("duration_ms"),
+                    "ordinal": int(att.get("ordinal") or 0),
+                    "error_kind": str(att.get("error_kind") or ""),
+                })
+    runs.sort(key=lambda r: (r["started_ns"], r["run_id"]), reverse=True)
+    attempts.sort(key=lambda a: (a["started_ns"], a["run_id"], a["attempt"], a["ordinal"]))
+    return runs, attempts
+
+
+def load_attempts(
+    root: Path,
+    *,
+    case_id: str | None = None,
+    env: str | None = None,
+    revision: str | None = None,
+    trust: str | None = None,
+    include_excluded: bool = False,
+) -> list[dict[str, Any]]:
+    """Read normalized attempt observations without creating any files."""
+    resolved = Path(root).resolve()
+    db_path = index_path(resolved)
+    if not db_path.is_file():
+        _, rows = _scan_reports_readonly(
+            resolved,
+            case_id=case_id,
+            env=env,
+            revision=revision,
+            trust=trust,
+            include_excluded=include_excluded,
+        )
+        return rows
+    clauses: list[str] = []
+    params: list[Any] = []
+    if not include_excluded:
+        clauses.append("r.exclude_from_product_stats=0")
+    for col, val in (("a.case_id", case_id), ("a.env", env), ("a.revision", revision), ("r.trust", trust)):
+        if val is not None:
+            clauses.append(f"{col}=?")
+            params.append(val)
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    sql = (
+        "SELECT a.project, a.revision, a.run_id, r.started_ns, r.started_utc, a.env, r.trust, "
+        "r.producer, r.phase, r.exclude_from_product_stats, a.file_path, a.case_id, a.suite, "
+        "a.name, a.param_token, a.attempt, a.outcome, a.duration_ms, a.ordinal, a.error_kind "
+        "FROM attempts a JOIN runs r ON r.run_id = a.run_id"
+        f"{where} ORDER BY r.started_ns, a.run_id, a.attempt, a.ordinal"
+    )
+    try:
+        with closing(_connect(db_path)) as db:
+            return [
+                {**dict(row), "exclude_from_product_stats": bool(row["exclude_from_product_stats"])}
+                for row in db.execute(sql, params).fetchall()
+            ]
+    except sqlite3.Error:
+        _, rows = _scan_reports_readonly(
+            resolved,
+            case_id=case_id,
+            env=env,
+            revision=revision,
+            trust=trust,
+            include_excluded=include_excluded,
+        )
+        return rows
+
+
+def list_runs(
+    root: Path,
+    *,
+    limit: int = 50,
+    env: str | None = None,
+    trust: str | None = None,
+    include_excluded: bool = False,
+) -> list[dict[str, Any]]:
+    """Read indexed or verified report run summaries without creating any files."""
+    if limit <= 0:
+        raise ValueError("limit must be a positive integer")
+    resolved = Path(root).resolve()
+    db_path = index_path(resolved)
+    if not db_path.is_file():
+        runs, _ = _scan_reports_readonly(
+            resolved, env=env, trust=trust, include_excluded=include_excluded
+        )
+        return runs[:limit]
+    clauses: list[str] = []
+    params: list[Any] = []
+    if not include_excluded:
+        clauses.append("exclude_from_product_stats=0")
+    if env is not None:
+        clauses.append("env=?")
+        params.append(env)
+    if trust is not None:
+        clauses.append("trust=?")
+        params.append(trust)
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    params.append(limit)
+    try:
+        with closing(_connect(db_path)) as db:
+            return [
+                dict(row)
+                for row in db.execute(
+                    f"SELECT * FROM runs{where} ORDER BY started_ns DESC, run_id DESC LIMIT ?",
+                    params,
+                ).fetchall()
+            ]
+    except sqlite3.Error:
+        runs, _ = _scan_reports_readonly(
+            resolved, env=env, trust=trust, include_excluded=include_excluded
+        )
+        return runs[:limit]
+
+
+def query_stability_observations(
+    root: Path,
+    *,
+    case_id: str | None = None,
+    env: str | None = None,
+    revision: str | None = None,
+    trust: str | None = None,
+    include_excluded: bool = False,
+) -> list[dict[str, Any]]:
+    """Return read-only ordered attempt observations for stability evaluation."""
+    return load_attempts(
+        root,
+        case_id=case_id,
+        env=env,
+        revision=revision,
+        trust=trust,
+        include_excluded=include_excluded,
+    )

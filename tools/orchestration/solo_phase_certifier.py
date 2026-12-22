@@ -22,7 +22,9 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -746,6 +748,120 @@ def _certify_witnessed_green(root: Any, test_cmd: Any, red: Any, red_path: Any, 
         return {"status": "GREEN_EVIDENCE_ERROR", "passed": False, "error": str(err)}
 
 
+SOLO_EXCLUDED_PHASES = frozenset({"red", "mutation", "control", "diagnostic", "retry_probe"})
+
+
+@dataclass(frozen=True)
+class SoloObservation:
+    """Link between a /solo certification receipt and its shared QA history entry."""
+
+    run_id: str
+    milestone: str
+    phase: str
+    receipt_digest: str
+    imported: bool
+
+
+def _detect_junit_xml_path(test_cmd: str, base_dir: str, explicit_path: Optional[str]) -> Optional[str]:
+    if explicit_path:
+        return explicit_path if os.path.isabs(explicit_path) else os.path.join(base_dir, explicit_path)
+    for token in split_cmd_portable(test_cmd or ""):
+        if token.startswith("--junitxml=") and len(token) > len("--junitxml="):
+            rel = token.split("=", 1)[1].strip("\"'")
+            return rel if os.path.isabs(rel) else os.path.join(base_dir, rel)
+    env_junit = os.environ.get("PLAYWRIGHT_JUNIT_OUTPUT_FILE", "").strip()
+    if env_junit:
+        return env_junit if os.path.isabs(env_junit) else os.path.join(base_dir, env_junit)
+    return None
+
+
+def _infer_solo_test_file(test_cmd: str, engine: str) -> str:
+    for token in split_cmd_portable(test_cmd or ""):
+        cleaned = token.replace("\\", "/")
+        if cleaned.endswith((".py", ".spec.ts", ".spec.js", ".spec.mjs", ".spec.mts")) and "::" not in cleaned:
+            return cleaned
+    return "tests/solo_suite.spec.ts" if engine == "playwright" else "tests/solo_suite.py"
+
+
+def ingest_solo_observation(
+    working_dir: str,
+    *,
+    milestone: str,
+    phase: str,
+    receipt_digest: str,
+    test_cmd: str,
+    junit_xml_path: Optional[str] = None,
+    junit_bytes: Optional[bytes] = None,
+    engine: str = "pytest",
+    file_path: str = "",
+    exit_code: int = 0,
+    env: str = "local",
+    revision: Optional[str] = None,
+    started_ns: Optional[int] = None,
+    trust: str = "local",
+) -> Tuple[SoloObservation, Dict[str, Any]]:
+    """Ingest one structured /solo JUnit artifact via qa_workflow_bridge without rerunning tests."""
+    from tools.orchestration import qa_evidence, qa_workflow_bridge as bridge
+    from tools.orchestration.qa_case import canonical_project_id, project_secret
+
+    raw_xml = junit_bytes
+    if raw_xml is None:
+        resolved_xml = _detect_junit_xml_path(test_cmd, working_dir, junit_xml_path)
+        if not resolved_xml or os.path.islink(resolved_xml) or not os.path.isfile(resolved_xml):
+            obs = SoloObservation("", milestone, phase, receipt_digest, False)
+            return obs, {**asdict(obs), "evidence_gap": "missing_structured_junit_artifact", "runner_invocations": 0}
+        raw_xml = Path(resolved_xml).read_bytes()
+
+    root = Path(working_dir).resolve()
+    project_id = canonical_project_id(root)
+    secret = project_secret(root, create=False)
+    target_rel = file_path or _infer_solo_test_file(test_cmd, engine)
+    parsed = qa_evidence.extract_attempts(
+        raw_xml, exit_code, project=project_id, engine=engine, file_path=target_rel, secret=secret,
+    )
+    if parsed["status"] == "blocked" and not parsed["attempts"]:
+        gap = str(parsed.get("reason") or "incomplete_evidence")
+        obs = SoloObservation("", milestone, phase, receipt_digest, False)
+        return obs, {**asdict(obs), "evidence_gap": gap, "runner_invocations": 0}
+
+    excluded = phase in SOLO_EXCLUDED_PHASES
+    principal = bridge.WorkflowPrincipal(workflow="solo", rights=frozenset({"read", "ingest"}))
+    eff_rev = revision or _resolve_git_head(working_dir)
+    result_row = {
+        "path": target_rel,
+        "engine": engine,
+        "sha256": hashlib.sha256(raw_xml).hexdigest(),
+        "junit_sha256": hashlib.sha256(raw_xml).hexdigest(),
+        "status": parsed["status"],
+        "exit_code": exit_code,
+        "cases": parsed["cases"],
+        "attempts": parsed["attempts"],
+    }
+    ingested = bridge.ingest_workflow_evidence(
+        root,
+        principal=principal,
+        project=project_id,
+        env=env,
+        revision=eff_rev,
+        producer="solo",
+        trust=trust,
+        phase=phase,
+        purpose="verification" if not excluded else f"solo_{phase}",
+        receipt_ref=receipt_digest,
+        results=[result_row],
+        started_ns=started_ns,
+        exclude_from_product_stats=excluded,
+    )
+    obs = SoloObservation(ingested["run_id"], milestone, phase, receipt_digest, True)
+    return obs, {
+        **asdict(obs),
+        "duplicate": ingested["duplicate"],
+        "excluded_from_product_stats": excluded,
+        "evidence_gap": "",
+        "runner_invocations": 0,
+    }
+
+
 def certify_green_phase(
     test_cmd: str,
     receipt_path: Optional[str] = None,
@@ -760,6 +876,7 @@ def certify_green_phase(
     milestone_id: Optional[str] = None,
     allow_commit_progression: Optional[bool] = None,
     plan_slug: Optional[str] = None,
+    junit_xml_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Weapon 2: Execute test_cmd and verify that tests now PASS (Green Phase).
@@ -1111,6 +1228,19 @@ def certify_green_phase(
     # Reset circuit breaker consecutive failure counter on pass
     breaker.record_success(breaker_target)
 
+    # M5C: Ingest structured JUnit artifact produced by this Green run without launching a second runner
+    _, qa_obs_info = ingest_solo_observation(
+        working_dir,
+        milestone=milestone_id or "",
+        phase="green",
+        receipt_digest=str(red_data.get("receipt_hmac") or ""),
+        test_cmd=test_cmd,
+        junit_xml_path=junit_xml_path,
+        engine="playwright" if adapter.name == "playwright" else "pytest",
+        exit_code=0,
+        revision=current_head,
+    )
+
     # Subagent Skill: event-stream-qa-orchestrator (cryptographic hash-chaining)
     record_solo_swarm_event(
         event_type="GREEN_CERTIFIED",
@@ -1144,5 +1274,6 @@ def certify_green_phase(
         "commit_progressed": commit_progressed,
         "circuit_breaker": breaker.evaluate_retry_guard(breaker_target),
         "sandbox": sandbox_info,
+        "qa_observation": qa_obs_info,
         "message": f"✅ Green Phase Certified ({sbx_backend.name} sandbox): All tests pass with zero exceptions.",
     }

@@ -1949,7 +1949,8 @@
         "synapse-hub qa plan tests --changed src/cart.py",
         "synapse-hub qa run tests --json",
         "synapse-hub qa review --json",
-        "synapse-hub qa feedback RUN_ID --test tests/test_cart.py --label defect"
+        "synapse-hub qa feedback RUN_ID --test tests/test_cart.py --label defect",
+        "synapse-hub qa history --json"
       ],
       "engine": "python"
     },
