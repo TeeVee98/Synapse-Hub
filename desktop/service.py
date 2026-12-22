@@ -6,8 +6,12 @@ import os
 from pathlib import Path
 import sys
 
-from desktop.storage import decrypt, encrypt as encrypt, locked, offline, private as private, settings, vault
+from desktop.storage import decrypt, encrypt, locked, offline, private, settings, vault
 from scripts import m23s_control as control, m23s_offline as off, m23s_review as review
+
+
+__all__ = ["dashboard", "decrypt", "encrypt", "home", "locked", "main", "offline", "private",
+           "queue", "request", "settings", "vault"]
 
 
 def queue(root, cfg, db, query):
