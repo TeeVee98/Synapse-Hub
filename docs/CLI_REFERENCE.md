@@ -9,9 +9,9 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 
 ## 1. Tổng Quan Bề Mặt CLI
 
-### Danh Mục Lệnh (175 Lệnh Chuẩn, 252 Tên Khả Dụng (Gồm Bí Danh) xem qua `synapse-hub --help --all`)
+### Danh Mục Lệnh (176 Lệnh Chuẩn, 253 Tên Khả Dụng (Gồm Bí Danh) xem qua `synapse-hub --help --all`)
 
-- **Core CLI**: `14` lệnh (`lint, fix, verify, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
+- **Core CLI**: `15` lệnh (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
 - **Nhóm lệnh**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`95`)
 
 ---
@@ -23,6 +23,7 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `lint` | `native-js` | Quét AST phát hiện test pass ảo (0 assert, try-catch rỗng, sleep cứng) | `synapse-hub lint ./tests` |
 | `fix` | `native-js` | Tự động sửa lỗi kiểm thử phổ biến (sleep cứng, thiếu await, try-catch rỗng) | `synapse-hub fix ./tests --dry-run` |
 | `verify` | `python` | Kiểm tra toàn diện 11 Cổng Chất Lượng DoD (Definition of Done) | `synapse-hub verify` |
+| `qa` | `python` | Lập kế hoạch kiểm thử, chạy pytest hoặc Playwright, xem bằng chứng và ghi nhận phản hồi | `synapse-hub qa plan tests --changed src/cart.py` |
 | `mutate` | `python` | Kiểm thử đột biến (AST Mutation) — đo độ nhạy câu lệnh assert (Min Score >= 80%) | `synapse-hub mutate ./tests --min-score 80` |
 | `distill` | `python` | Cô đọng và tinh lọc log dài dòng giảm nhiễu | `synapse-hub distill --file build.log` |
 | `analyze` | `python` | Phân tích tổng thể sức khỏe dự án và xây dựng bản đồ tri thức AST | `synapse-hub analyze .` |

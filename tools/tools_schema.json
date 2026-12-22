@@ -6347,6 +6347,116 @@
         }
       }
     },
+    "qa_platform": {
+      "path": "tools/orchestration/qa_platform.py",
+      "command": "python -m tools.orchestration.qa_platform",
+      "summary": "Plan, execute, review and classify local pytest and Playwright results.",
+      "risk_level": "modifying",
+      "category": "Core Orchestration & Platform",
+      "inputs": [
+        "plan",
+        "run",
+        "review",
+        "feedback"
+      ],
+      "outputs": [
+        "QA plan, normalized report or classification"
+      ],
+      "args": {},
+      "subcommands": {
+        "plan": {
+          "args": {
+            "paths": {
+              "type": "array",
+              "required": false,
+              "help": "Project-relative test targets"
+            },
+            "--changed": {
+              "type": "array",
+              "required": false,
+              "help": "Prioritize impacted tests (repeatable)"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "run": {
+          "args": {
+            "paths": {
+              "type": "array",
+              "required": false,
+              "help": "Project-relative test targets"
+            },
+            "--changed": {
+              "type": "array",
+              "required": false,
+              "help": "Prioritize impacted tests (repeatable)"
+            },
+            "--timeout": {
+              "type": "integer",
+              "default": 120,
+              "required": false,
+              "help": "Seconds per test file"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "review": {
+          "args": {
+            "run_id": {
+              "type": "string",
+              "required": false,
+              "help": "Defaults to the latest local run"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "feedback": {
+          "args": {
+            "run_id": {
+              "type": "string",
+              "required": true,
+              "help": "Run identifier"
+            },
+            "--test": {
+              "type": "string",
+              "required": true,
+              "help": "Relative test file recorded in the report"
+            },
+            "--label": {
+              "type": "string",
+              "choices": [
+                "defect",
+                "flaky",
+                "environment"
+              ],
+              "required": true,
+              "help": "Failure classification"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        }
+      }
+    },
     "fsm_middleware": {
       "path": "tools/core/fsm_enforcer.py",
       "entrypoint": "fsm_middleware_main",

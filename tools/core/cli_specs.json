@@ -480,6 +480,11 @@
       "main",
       "core"
     ],
+    "cmd_qa": [
+      "tools.orchestration.qa_platform",
+      "main",
+      "core"
+    ],
     "cmd_qa_bench": [
       "tools.orchestration.synapse_qa_bench",
       "main",
@@ -753,6 +758,10 @@
     [
       "verify",
       "cmd_verify"
+    ],
+    [
+      "qa",
+      "cmd_qa"
     ],
     [
       "mutate",
@@ -1917,6 +1926,30 @@
       "summary_vi": "Đồng bộ hóa JSON schema sang models Python và TypeScript (chống schema drift)",
       "examples": [
         "synapse-hub hub sync-schemas --check"
+      ],
+      "engine": "python"
+    },
+    {
+      "name": "qa",
+      "group": "testing_and_execution",
+      "args": [],
+      "help": {
+        "$en": "Plan and run pytest or Playwright, review evidence and classify failures",
+        "$vi": "Lập kế hoạch và chạy pytest hoặc Playwright, xem bằng chứng và phân loại lỗi"
+      },
+      "handler": "cmd_qa",
+      "namespace": "core",
+      "domain_group": "test",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Plan tests, run pytest or Playwright, review evidence and record feedback",
+      "summary_vi": "Lập kế hoạch kiểm thử, chạy pytest hoặc Playwright, xem bằng chứng và ghi nhận phản hồi",
+      "examples": [
+        "synapse-hub qa plan tests --changed src/cart.py",
+        "synapse-hub qa run tests --json",
+        "synapse-hub qa review --json",
+        "synapse-hub qa feedback RUN_ID --test tests/test_cart.py --label defect"
       ],
       "engine": "python"
     },
@@ -8071,6 +8104,7 @@
     "pstate",
     "publish",
     "push-hub",
+    "qa",
     "qa-bench",
     "qa-broker",
     "qa-events",
@@ -8186,6 +8220,7 @@
       "setup": ["cai dat du an", "thiet lap du an", "set up project"],
       "doctor": ["kiem tra moi truong", "check project health", "check environment"],
       "verify": ["kiem tra du an", "check project", "quality gates"],
+      "qa": ["lap ke hoach kiem thu", "chay kiem thu", "xem bang chung", "run tests", "review evidence"],
       "lint": ["tim loi kiem thu", "find test issues"],
       "fix": ["sua loi tu dong", "auto fix"],
       "distill": ["tom tat log", "summarize ci logs"],

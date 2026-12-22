@@ -72,6 +72,7 @@
   "adr:ADR-0080-codex-instructions-and-skill-ownership": "265fce098636d5b418533ce6f31d3a1edb1950c5b9ab7e274573a4d188c24714",
   "adr:ADR-0081-rattle-inspired-contracts-native-accel-and-formal-skill": "22fed3a0b0432269888c694ddeadf1359cedba7eae6463a8a81fba34d368b0b6",
   "adr:ADR-0082-command-discovery": "d2bccdee0a779283b17793f4be2cedc1858f9d991b23570da903c379e35da1f2",
+  "adr:ADR-0083-project-qa-workflow": "81dff20a768ce39cd036649d8ac0cbe4dc85f7e758b0a0588ec6a1623e4b753c",
   "adr:ADR-packaged-qa-evidence": "a3f083636b02f8dbe7541e87cecc07a861ed560fbd02b4d43f759b3032c0baf3",
   "skill:actor-qa-swarm": "19067b47882d797ca2c35918759425ea03f7e0a0df338a10676c9df15275e559",
   "skill:agent-orchestration-multi-agent-optimize": "d287c137746950696479d73d3370a154771a10ed42a81bf1ec199012e34e9c3f",

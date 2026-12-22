@@ -389,7 +389,7 @@ Remove `--dry-run` only after reviewing the target list (may include `synapse.co
 <details>
 <summary><b>Release inventory & log distillation for bug reports</b></summary>
 
-> **Version:** `v6.1.0` | **Scale:** 52 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 175 CLI Commands (252 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
+> **Version:** `v6.1.0` | **Scale:** 52 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 176 CLI Commands (253 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
 
 Include the version, command, exit code, and a minimal reproducer when filing an issue. For long CI logs, distill them first and redact sensitive data:
 

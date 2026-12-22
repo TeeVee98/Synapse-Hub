@@ -32,16 +32,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 # ---------------------------------------------------------------------------
-# 1. POSITIVE: Full Compilation of 51 Skills, 14 Core CLI, Bilingual Guides & ADRs
+# 1. POSITIVE: Full Compilation of 52 Skills, 15 Core CLI, Bilingual Guides & ADRs
 # ---------------------------------------------------------------------------
 
 
-def test_positive_compiles_51_skills_14_core_cli_and_zero_broken_links(tmp_path: Path) -> None:
+def test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links(tmp_path: Path) -> None:
     manifest = compile_docs_site(str(REPO_ROOT), str(tmp_path))
     with pytest.raises(FrozenInstanceError):
         manifest.skills_count = 0  # type: ignore[misc]
     assert manifest.skills_count == 52
-    assert manifest.core_cli_count == 14
+    assert manifest.core_cli_count == 15
     assert manifest.namespaces_count == 4
     assert manifest.docs_pages_count >= 14
     expected_adrs = len(list((REPO_ROOT / "docs" / "adr").glob("ADR-*.md")))
@@ -54,12 +54,17 @@ def test_positive_compiles_51_skills_14_core_cli_and_zero_broken_links(tmp_path:
     assert (gen / "sidebar.json").is_file()
     assert (gen / "skills" / "index.md").is_file()
     assert (gen / "cli" / "index.md").is_file()
+    assert (gen / "guide" / "qa-workflow.md").is_file()
+    assert (gen / "vi" / "guide" / "qa-workflow.md").is_file()
     assert (gen / "adr" / "index.md").is_file()
 
     skills_data = json.loads((gen / "skills-catalog.json").read_text(encoding="utf-8"))
     assert len(skills_data) == 52
     cli_data = json.loads((gen / "cli-catalog.json").read_text(encoding="utf-8"))
-    assert len(cli_data["core_commands"]) == 14
+    assert len(cli_data["core_commands"]) == 15
+    qa = next(item for item in cli_data["core_commands"] if item["name"] == "qa")
+    assert qa["command"] == "synapse-hub qa"
+    assert set(qa["flags"]) == {"--changed", "--timeout", "--json", "--test", "--label"}
     assert len(cli_data["namespaces"]) == 4
 
     # Localized Vietnamese portal catalogs and sidebar parity
@@ -244,7 +249,7 @@ def test_negative_missing_inputs_fail_closed(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     cli_items = _extract_cli_catalog(empty_repo)
-    assert len(cli_items) == 14
+    assert len(cli_items) == 15
     assert cli_items[0]["description"] == "Custom lint desc"
 
 
@@ -334,7 +339,7 @@ def test_resilience_cli_check_json_does_not_mutate_output_dir(tmp_path: Path) ->
     assert proc.returncode == 0
     payload = json.loads(proc.stdout)
     assert payload["skills_count"] == 52
-    assert payload["core_cli_count"] == 14
+    assert payload["core_cli_count"] == 15
     assert payload["domains_count"] == 11
     assert payload["quality_gates_count"] == 11
     assert payload["version"] == pkg_version
@@ -359,7 +364,7 @@ def test_positive_emits_live_site_stats_json_and_dynamic_synthetic_counts(tmp_pa
     assert stats["major_version"] == pkg_version.split(".")[0]
     assert stats["skills_count"] == manifest.skills_count == 52
     assert stats["domains_count"] == manifest.domains_count == 11
-    assert stats["core_cli_count"] == manifest.core_cli_count == 14
+    assert stats["core_cli_count"] == manifest.core_cli_count == 15
     assert stats["namespaces_count"] == manifest.namespaces_count == 4
     assert stats["quality_gates_count"] == manifest.quality_gates_count == 11
     assert stats["adr_count"] == manifest.adr_count
@@ -505,12 +510,12 @@ def test_negative_and_boundary_version_gate_and_template_fallbacks(tmp_path: Pat
     )
     assert count_gates(empty) == 2
 
-    # Malformed core_commands in cli_specs.json falls back to default 14 commands
+    # Malformed core_commands in cli_specs.json falls back to default 15 commands
     (empty / "tools" / "core" / "cli_specs.json").write_text(
         json.dumps({"core_commands": "not-a-list", "commands": []}),
         encoding="utf-8",
     )
-    assert len(_extract_cli_catalog(empty)) == 14
+    assert len(_extract_cli_catalog(empty)) == 15
 
     # Mixed valid/invalid core_commands entries filter strictly to valid command names (list pairs + plain strings)
     (empty / "tools" / "core" / "cli_specs.json").write_text(
@@ -603,7 +608,7 @@ def test_positive_cross_page_navigation_edit_links_cli_flags_and_svg_diagrams(tm
     assert manifest.broken_links == ()
     gen = tmp_path / "generated"
 
-    # 1. All 14 Core CLI commands expose real flags (zero bare --help-only entries) & no stale pip install
+    # 1. All 15 Core CLI commands expose real flags (zero bare --help-only entries) & no stale pip install
     for rel in ("cli/index.md", "vi/cli/index.md"):
         cli_md = (gen / rel).read_text(encoding="utf-8")
         assert "| `--help` |" not in cli_md, f"Bare --help flag row in {rel}"

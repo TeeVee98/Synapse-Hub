@@ -9,9 +9,9 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 
 ## 1. Surface Overview
 
-### Command Inventory (175 Canonical Commands, 252 Names Including Aliases via `synapse-hub --help --all`)
+### Command Inventory (176 Canonical Commands, 253 Names Including Aliases via `synapse-hub --help --all`)
 
-- **Core CLI**: `14` commands (`lint, fix, verify, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
+- **Core CLI**: `15` commands (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
 - **Namespaces**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`95`)
 
 ---
@@ -23,6 +23,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `lint` | `native-js` | AST scan catching fake-passes (0 assert, try-catch swallow, hard sleeps) | `synapse-hub lint ./tests` |
 | `fix` | `native-js` | Auto-fix common test defects (hard sleep, unawaited expect, swallowed catch) | `synapse-hub fix ./tests --dry-run` |
 | `verify` | `python` | Execute 11 Quality Gates Definition of Done (DoD) verification | `synapse-hub verify` |
+| `qa` | `python` | Plan tests, run pytest or Playwright, review evidence and record feedback | `synapse-hub qa plan tests --changed src/cart.py` |
 | `mutate` | `python` | Syntactic micro-mutation testing measuring assertion sensitivity (Kill Score >= 80%) | `synapse-hub mutate ./tests --min-score 80` |
 | `distill` | `python` | Distill and filter verbose CLI logs by 95 percent | `synapse-hub distill --file build.log` |
 | `analyze` | `python` | Execute comprehensive project health & AST knowledge graph analysis | `synapse-hub analyze .` |

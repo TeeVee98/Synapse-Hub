@@ -5,7 +5,7 @@
 
 """
 4-Scenario & Golden UX Contract Suite for Milestone 8 (DX 10/10 Gates):
-  - 14 Core CLI commands + 4 Namespaces (hub, admin, eval, lab)
+  - 15 Core CLI commands + 4 Namespaces (hub, admin, eval, lab)
   - Canonical-only --help --all (isolating 77 aliases to --legacy & per-command Also accepted)
   - Task search (`help --search`, `help --group`) & bilingual VI/EN parity
   - Zero hardcoded "~180" count drift & 100% auto-generated CLI_REFERENCE parity
@@ -334,3 +334,23 @@ def test_legacy_compat_alias_soft_hint_and_json_silence(capsys: object) -> None:
         if old_no is not None:
             os.environ["SYNAPSE_NO_ALIAS_HINT"] = old_no
 
+
+def test_positive_cli_discovery_and_execution(tmp_path: Path) -> None:
+    (tmp_path / "test_cart.py").write_text("def test_total() -> None: assert 3 * 7 == 21\n", encoding="utf-8")
+
+    def invoke(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["node", str(AGENT_QA_JS), *args, "--json"], cwd=tmp_path,
+                              env={**os.environ, "SYNAPSE_API_OFFLINE": "1", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+                              capture_output=True, text=True, encoding="utf-8", timeout=40)
+
+    lookup = invoke("help", "qa")
+    assert lookup.returncode == 0 and json.loads(lookup.stdout)[0]["name"] == "qa"
+    preview = invoke("qa", "plan", "test_cart.py")
+    assert preview.returncode == 0 and json.loads(preview.stdout)["plan"][0]["path"] == "test_cart.py"
+    assert not (tmp_path / ".synapse/runtime/qa").exists()
+    run = invoke("qa", "run", "test_cart.py")
+    assert run.returncode == 0, run.stdout + run.stderr
+    data = json.loads(run.stdout)
+    assert data["counts"]["passed"] == 1
+    assert json.loads(invoke("qa", "review", data["run_id"]).stdout) == data
+    assert invoke("qa", "review", "../invalid").returncode == 2

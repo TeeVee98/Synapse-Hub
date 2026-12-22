@@ -461,6 +461,7 @@ CORE_12_COMMANDS: tuple[str, ...] = (
 )
 
 CORE_CLI_COMMANDS: tuple[str, ...] = CORE_12_COMMANDS + (
+    "qa",
     "init",
     "roi",
 )

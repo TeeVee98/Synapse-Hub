@@ -9,7 +9,7 @@ tools/report/generate_docs_site.py — Deterministic VitePress Docs & Catalog Co
 Compiles Single-Source-of-Truth repository artifacts into VitePress Markdown routes,
 navigation sidebars, and JSON catalogs for the Interactive Playground:
   - 52 Skills from `skills_index.json` + `skills/**/SKILL.md`
-  - 14 Core CLI commands + 4 Namespace Gateways from `tools/core/cli_specs.json` & `cli.py`
+  - 15 Core CLI commands + 4 Namespace Gateways from `tools/core/cli_specs.json` & `cli.py`
   - Bilingual guides from `docs/*.md` & `docs/*.en.md`
   - Architecture Decision Records from `docs/adr/ADR-*.md`
 
@@ -41,6 +41,7 @@ CORE_CLI_COMMANDS: Tuple[str, ...] = (
     "lint",
     "fix",
     "verify",
+    "qa",
     "mutate",
     "distill",
     "analyze",
@@ -67,6 +68,7 @@ CURATED_DOCS: Tuple[Tuple[str, str, str, str], ...] = (
     ("quality-gates", "11 DoD Quality Gates", "docs/reference/QUALITY_GATES.en.md", "docs/reference/QUALITY_GATES.md"),
     ("ci-cd-integration", "CI/CD & SARIF", "docs/guides/CI_CD_INTEGRATION.en.md", "docs/guides/CI_CD_INTEGRATION.md"),
     ("cli-reference", "CLI Reference", "docs/CLI_REFERENCE.en.md", "docs/CLI_REFERENCE.md"),
+    ("qa-workflow", "QA Workflow", "docs/guides/QA_WORKFLOW.en.md", "docs/guides/QA_WORKFLOW.vi.md"),
     ("mcp-setup", "MCP Server Setup", "docs/guides/MCP_SETUP.en.md", "docs/guides/MCP_SETUP.md"),
     ("contributing", "Contributing", "docs/CONTRIBUTING.en.md", "docs/CONTRIBUTING.md"),
     ("invariants", "Universal Invariants", "docs/INVARIANTS.md", "website/i18n/guides-vi/invariants.md"),
@@ -238,7 +240,7 @@ def _extract_spec_flags(spec: Dict[str, Any]) -> List[str]:
 
 
 def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
-    """Loads 14 Core CLI specs from tools/core/cli_specs.json with deterministic metadata."""
+    """Loads 15 Core CLI specs from tools/core/cli_specs.json with deterministic metadata."""
     specs_path = repo_root / "tools" / "core" / "cli_specs.json"
     if not specs_path.is_file():
         raise ValueError(f"Missing CLI specification file: {specs_path}")
@@ -253,6 +255,7 @@ def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
     default_descriptions: Dict[str, str] = {
         "lint": "Run Meta Infer-style AST static defect & fake-pass linter",
         "fix": "Auto-fix common test anti-patterns and encoding issues",
+        "qa": "Plan tests, run selected files and review local QA evidence",
         "verify": "Execute all 11 Definition-of-Done Quality Gates (with SARIF/JUnit/JSON)",
         "mutate": "Run live dynamic AST mutation testing sentinel (>= 80% threshold)",
         "distill": "Compress verbose CI/test logs preserving head/tail failure tracebacks",
@@ -270,6 +273,7 @@ def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
     default_flags: Dict[str, List[str]] = {
         "lint": ["--dir", "--format", "--baseline", "--out", "--repo"],
         "fix": ["--dir", "--repo", "--format"],
+        "qa": ["--changed", "--timeout", "--json", "--test", "--label"],
         "verify": ["--mode", "--config", "--tier", "--sarif-out", "--format"],
         "mutate": ["--test-cmd", "--min-score", "--dry-run", "--timeout"],
         "distill": ["--file", "--max-lines", "--token-budget", "--save-raw"],
@@ -374,6 +378,8 @@ def _rewrite_internal_doc_links(md_text: str, is_vi: bool) -> str:
         "CI_CD_INTEGRATION.md": "/vi/guide/ci-cd-integration",
         "CLI_REFERENCE.en.md": "/guide/cli-reference",
         "CLI_REFERENCE.md": "/vi/guide/cli-reference",
+        "../guides/QA_WORKFLOW.en.md": "/guide/qa-workflow",
+        "../guides/QA_WORKFLOW.vi.md": "/vi/guide/qa-workflow",
         "MCP_SETUP.en.md": "/guide/mcp-setup",
         "MCP_SETUP.md": "/vi/guide/mcp-setup",
         "QC_QUICKSTART.en.md": "/guide/quickstart",
@@ -781,7 +787,7 @@ def compile_docs_site(
     output_dir: str,
     check_only: bool = False,
 ) -> DocsBuildManifestDTO:
-    """Compiles 52 skills, 14 Core CLI specs, bilingual docs, and ADRs into VitePress sources + JSON catalogs."""
+    """Compiles 52 skills, 15 Core CLI specs, bilingual docs, and ADRs into VitePress sources + JSON catalogs."""
     root = Path(repo_root).resolve()
     if not root.is_dir():
         raise ValueError(f"Repository root does not exist: {repo_root}")
@@ -1128,7 +1134,7 @@ def compile_docs_site(
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Compile Synapse Hub Docs, 52 Skills & 14 Core CLI for VitePress")
+    parser = argparse.ArgumentParser(description="Compile Synapse Hub Docs, 52 Skills & 15 Core CLI for VitePress")
     parser.add_argument("--repo-root", default=_REPO_ROOT, help="Repository root directory")
     parser.add_argument("--output", default=os.path.join(_REPO_ROOT, "website"), help="Target VitePress directory")
     parser.add_argument("--check", action="store_true", help="Validate compilation and link integrity without writing")

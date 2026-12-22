@@ -72,6 +72,7 @@
     "architecture": "Tổng quan kiến trúc",
     "quality-gates": "{gates_count} cổng kiểm định DoD",
     "ci-cd-integration": "Tích hợp CI/CD & SARIF",
+    "qa-workflow": "Quy trình kiểm thử tự động",
     "cli-reference": "Cẩm nang lệnh CLI",
     "mcp-setup": "Kết nối MCP Server",
     "contributing": "Hướng dẫn đóng góp",
@@ -195,6 +196,7 @@
       "lint": "Quét tĩnh AST để bắt test pass ảo (0 assert), sleep cứng và khối try-catch nuốt lỗi",
       "fix": "Tự động sửa một số lỗi viết test phổ biến và xóa ký tự UTF-8 BOM",
       "verify": "Chạy đầy đủ {gates_count} cổng kiểm định DoD (hỗ trợ xuất báo cáo SARIF, JUnit và JSON)",
+      "qa": "Lập kế hoạch, chạy kiểm thử, xem bằng chứng và phân loại lỗi",
       "mutate": "Chạy mutation testing trực tiếp trên AST để kiểm tra độ nhạy của assert (yêu cầu >= 80%)",
       "distill": "Rút gọn log CI/test dài dòng nhưng vẫn giữ nguyên stack trace báo lỗi",
       "analyze": "Quét tech stack của repo, đánh giá mức độ phủ test và gợi ý kỹ năng phù hợp",
@@ -299,7 +301,8 @@
     "ADR-0079-repair-learning": "ADR-0079 | Học từ kết quả sửa lỗi",
     "ADR-0080-codex-instructions-and-skill-ownership": "ADR-0080 | Hướng dẫn Codex và quyền quản lý tệp của skill",
     "ADR-0081-rattle-inspired-contracts-native-accel-and-formal-skill": "ADR-0081 | Hợp đồng lấy cảm hứng từ Rattle, lớp tăng tốc native tùy chọn và kỹ năng kiểm chứng hình thức",
-    "ADR-0082-command-discovery": "ADR-0082 | Tra cứu lệnh bằng tiếng Việt và tiếng Anh"
+    "ADR-0082-command-discovery": "ADR-0082 | Tra cứu lệnh bằng tiếng Việt và tiếng Anh",
+    "ADR-0083-project-qa-workflow": "ADR-0083 | Lập kế hoạch và xem bằng chứng kiểm thử trong dự án"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",

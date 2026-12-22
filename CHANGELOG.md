@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Planned
-- **v7.0.0 · Intelligent QA automation platform** — The next major milestone is reserved for a unified workflow spanning test planning, automated execution, evidence review and feedback. This milestone is separate from the v6.1.0 CLI changes.
+### Added
+- **v7.0.0 · Intelligent QA automation platform** — Use [the QA workflow](docs/guides/QA_WORKFLOW.en.md) to prioritize pytest and Playwright files by impact and recent outcomes, run them locally, compare results and classify failures. Read the same evidence through the read-only `synapse_qa_review` MCP tool.
 
 ## [6.1.0] - 2026-12-22
 

@@ -715,7 +715,22 @@ def _handle_synapse_update_status(arguments: Dict[str, Any]) -> str:
     return json.dumps(payload, indent=2)
 
 
+def _handle_qa_review(arguments: Dict[str, Any]) -> str:
+    from tools.orchestration.qa_platform import review
+
+    if not isinstance(arguments, dict) or set(arguments) - {"run_id"} or not isinstance(arguments.get("run_id", ""), str):
+        raise ValueError("QA review accepts only an optional run_id string")
+    server = sys.modules.get("tools.mcp.mcp_server") or sys.modules.get("mcp_server") or sys.modules.get("__main__")
+    resolve = getattr(server, "_resolve_active_workspace_root", None)
+    workspace = resolve() if callable(resolve) else os.getenv("SYNAPSE_PROJECT_ROOT")
+    root = validate_workspace_cwd_arg(workspace or os.getcwd())
+    if not root:
+        raise ValueError("No active QA workspace")
+    return json.dumps(review(Path(root).resolve(), arguments.get("run_id")), ensure_ascii=False)
+
+
 TOOL_DISPATCH_TABLE: Dict[str, Any] = {
+    "synapse_qa_review": _handle_qa_review,
     "synapse_lint": _handle_synapse_lint,
     "synapse_verify": _handle_verify_all_gates,
     "synapse_lsp_health": _handle_synapse_lsp_health,
