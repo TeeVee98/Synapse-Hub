@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 // SPDX-License-Identifier: MIT
 import AppKit
+import CryptoKit
 import SwiftUI
 
 private func tr(_ key: String) -> String {
@@ -380,26 +381,33 @@ struct Home: View {
             }
             if !model.error.isEmpty { Text(model.error).foregroundStyle(.red) }
             if let d = model.data {
-                Label(tr(d.enabled ? "On • New local reports • GitHub daily at 10 AM" : "Paused • History retained"),
-                      systemImage: d.enabled ? "bolt.fill" : "pause.circle")
-                    .foregroundStyle(d.enabled ? Color.teal : Color.secondary)
-                HStack { metric("Results", d.observations); metric("CI archives", d.archives); Button { page = 3 } label: { metric("Awaiting review", d.unreviewed_failures) }.buttonStyle(.plain).help(tr("Review")) }
-                HStack {
-                    ProgressView(value: min(1, Double(d.used)/Double(d.limit))).tint(d.level == "ok" ? .teal : .orange)
-                    Text(String(format: "%.1f / %.0f MiB", Double(d.used)/1048576, Double(d.limit)/1048576)).monospacedDigit()
-                    Button(tr("Storage limit")) { sheet = .limit }
+                if page != 3 {
+                    Label(tr(d.enabled ? "On • New local reports • GitHub daily at 10 AM" : "Paused • History retained"),
+                          systemImage: d.enabled ? "bolt.fill" : "pause.circle")
+                        .foregroundStyle(d.enabled ? Color.teal : Color.secondary)
+                    HStack { metric("Results", d.observations); metric("CI archives", d.archives); Button { page = 3 } label: { metric("Awaiting review", d.unreviewed_failures) }.buttonStyle(.plain).help(tr("Review")) }
+                    HStack {
+                        ProgressView(value: min(1, Double(d.used)/Double(d.limit))).tint(d.level == "ok" ? .teal : .orange)
+                        Text(String(format: "%.1f / %.0f MiB", Double(d.used)/1048576, Double(d.limit)/1048576)).monospacedDigit()
+                        Button(tr("Storage limit")) { sheet = .limit }
+                    }
                 }
                 if d.level != "ok" {
                     Text(tr(d.level == "full" ? "At capacity. Raise the limit to resume." : "Storage is at least 80% full."))
                         .foregroundStyle(.orange)
                 }
                 HStack {
-                    Button(tr("Detect project")) { model.preview = nil; sheet = .project }
-                        .buttonStyle(.borderedProminent)
-                    Menu(tr("More sources")) {
-                        Button(tr("Add report folder")) { sheet = .local }
-                        Button(tr("Add GitHub source")) { sheet = .github }
-                    }.fixedSize()
+                    if page == 3 {
+                        Label("\(tr("Awaiting review"))  \(d.unreviewed_failures)", systemImage: "tray.full")
+                            .font(.headline).foregroundStyle(.teal)
+                    } else {
+                        Button(tr("Detect project")) { model.preview = nil; sheet = .project }
+                            .buttonStyle(.borderedProminent)
+                        Menu(tr("More sources")) {
+                            Button(tr("Add report folder")) { sheet = .local }
+                            Button(tr("Add GitHub source")) { sheet = .github }
+                        }.fixedSize()
+                    }
                     Spacer()
                     Picker("", selection: $page) {
                         Text(tr("Sources")).tag(0)
@@ -409,7 +417,10 @@ struct Home: View {
                     }.pickerStyle(.segmented).frame(width: 374)
                 }
                 Group {
-                    if page == 3 { ReviewPane(queue: queue, dashboard: d) }
+                    if page == 3 { ReviewPane(queue: queue, dashboard: d).onDisappear {
+                        queue.result = nil
+                        queue.select(nil)
+                    } }
                     else if page == 2 { reports(d) }
                     else if page == 0 { sourceList(d) } else { samples(d) }
                 }.background(.background, in: RoundedRectangle(cornerRadius: 12))
@@ -448,7 +459,24 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 }
 
+private struct LocalDetail: Decodable {
+    let title, message: String
+
+    static func open(_ box: String?, id: String, using key: SymmetricKey) -> LocalDetail? {
+        guard let box, let bytes = Data(base64Encoded: box),
+              let sealed = try? AES.GCM.SealedBox(combined: bytes),
+              let plain = try? AES.GCM.open(sealed, using: key, authenticating: Data(id.utf8)) else { return nil }
+        return try? JSONDecoder().decode(LocalDetail.self, from: plain)
+    }
+}
+
 private struct Failure: Decodable, Identifiable {
+    let box: String?
+    var detail: LocalDetail?
+    var displayTitle: String {
+        guard let title = detail?.title, !title.isEmpty else { return tr("Test name unavailable") }
+        return title
+    }
     let id, token, origin, label, outcome: String
     let version, source, day, duration, occurrences, position: Int
     let retry: String?
@@ -463,7 +491,21 @@ private struct Failure: Decodable, Identifiable {
 }
 
 private struct ReviewPage: Decodable {
-    let rows: [Failure]
+    var rows: [Failure]
+
+    static func read(_ bytes: Data) -> ReviewPage? {
+        guard var page = try? JSONDecoder().decode(ReviewPage.self, from: bytes) else { return nil }
+        let file = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/share/m23s-collector/private/review.key")
+        if let material = try? Data(contentsOf: file), material.count == 32 {
+            let key = SymmetricKey(data: material)
+            for i in page.rows.indices {
+                let row = page.rows[i]
+                page.rows[i].detail = LocalDetail.open(row.box, id: row.id, using: key)
+            }
+        }
+        return page
+    }
     let sources: [Int]
     let pending, classified, total, page, page_size, matches, used: Int
     var more: Bool { (page + 1) * page_size < matches }
@@ -532,7 +574,7 @@ private final class ReviewQueue: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             let bytes = output.fileHandleForReading.readDataToEndOfFile()
             proc.waitUntilExit()
-            let data = try? JSONDecoder().decode(ReviewPage.self, from: bytes)
+            let data = ReviewPage.read(bytes)
             DispatchQueue.main.async {
                 guard proc.terminationStatus == 0, let data else { self.fail(proc.terminationStatus); return }
                 self.result = data
@@ -558,6 +600,7 @@ private final class ReviewQueue: ObservableObject {
 private struct ReviewPane: View {
     @ObservedObject var queue: ReviewQueue
     let dashboard: Snapshot
+    @State private var expanded = false
     private let kinds = ["product", "automation", "environment", "data"]
     private let names = ["product": "Product", "automation": "Automation", "environment": "Environment",
                          "data": "Data", "pending": "Awaiting review", "reviewed": "Reviewed", "all": "All failures"]
@@ -613,13 +656,14 @@ private struct ReviewPane: View {
                         ForEach(page.rows) { row in
                             Button { queue.select(row.id) } label: {
                                 VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: row.displayTitle).font(.body.weight(.medium))
+                                        .lineLimit(2).multilineTextAlignment(.leading)
+                                        .frame(maxWidth: .infinity, alignment: .leading).privacySensitive()
                                     HStack {
-                                        Text(row.token).font(.body.monospaced().bold())
+                                        Text(dashboard.project(row.source)).lineLimit(1).truncationMode(.middle)
                                         Spacer()
-                                        Text(name(row.label)).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Text(dashboard.project(row.source)).font(.callout.weight(.medium))
-                                        .lineLimit(1).truncationMode(.middle).help(dashboard.project(row.source))
+                                        Text(name(row.label)).foregroundStyle(.secondary)
+                                    }.font(.caption)
                                     Text(row.reference).font(.caption).foregroundStyle(.secondary)
                                 }.padding(9).contentShape(Rectangle())
                                     .background(queue.current == row.id ? Color.accentColor.opacity(0.16) : .clear,
@@ -642,8 +686,46 @@ private struct ReviewPane: View {
         }
     }
 
+    private func evidence(_ row: Failure) -> some View {
+        let text = row.detail?.message ?? ""
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(verbatim: row.displayTitle).font(.headline).lineLimit(2)
+                Spacer()
+                Button(tr("View details")) { expanded = true }.disabled(row.detail == nil)
+            }
+            ScrollView {
+                Text(verbatim: text.isEmpty ? tr("No error message in the available report.") : text)
+                    .font(.system(.callout, design: .monospaced))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.id(row.id).padding(9).frame(minHeight: 70, maxHeight: .infinity)
+                .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }.privacySensitive()
+            .sheet(isPresented: $expanded) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text(dashboard.project(row.source)).font(.headline)
+                        Spacer()
+                        Button(tr("Close")) { expanded = false }.keyboardShortcut(.cancelAction)
+                    }
+                    Text(row.reference).foregroundStyle(.secondary)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text(verbatim: row.displayTitle).font(.title3.bold())
+                            Divider()
+                            Text(verbatim: text.isEmpty ? tr("No error message in the available report.") : text)
+                                .font(.system(.body, design: .monospaced))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Text(tr("Limited to 2,400 characters. Sensitive values may be masked."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(22).frame(width: 660, height: 480).privacySensitive()
+            }
+    }
+
     private func details(_ row: Failure, _ page: ReviewPage) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(dashboard.project(row.source)).font(.title3.bold()).lineLimit(1)
                     .truncationMode(.middle).help(dashboard.project(row.source))
@@ -660,6 +742,7 @@ private struct ReviewPane: View {
                     .foregroundStyle(row.retry == "pass" ? Color.teal : Color.secondary)
             }.font(.callout)
             Divider()
+            evidence(row)
             Text(tr("What caused this failure?")).font(.headline)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(kinds, id: \.self) { key in
@@ -677,8 +760,7 @@ private struct ReviewPane: View {
                     }.buttonStyle(.plain).accessibilityAddTraits(queue.draft == key ? .isSelected : [])
                 }
             }
-            Text(tr("Raw logs are not stored. Skip if unsure.")).font(.caption).foregroundStyle(.secondary)
-            Spacer(minLength: 0)
+            Text(tr("Private excerpt on this Mac. Skip if unsure.")).font(.caption).foregroundStyle(.secondary)
             HStack {
                 if row.label != "pending" {
                     Button(tr("Return to queue")) { queue.load(page.page, saving: "pending") }

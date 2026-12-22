@@ -149,6 +149,21 @@ def handle(db, request):
         return snapshot(db, request)
 
 
+def attach_boxes(db, page, entries):
+    """Expose only sealed cells for visible rows with a current source grant."""
+    if not entries or not db.execute("SELECT 1 FROM sqlite_master WHERE name='local_context'").fetchone():
+        return
+    active = {(int(slot), "ci") for slot, entry in entries.items() if entry.get("repo")}
+    active.update((int(item.get("scope", slot)), "local") for slot, item in entries.items() if item.get("folder"))
+    for row in page["rows"]:
+        if (row["source"], row["origin"]) not in active:
+            continue
+        batch, position = row["id"].split(".")
+        cell = db.execute("SELECT box FROM local_context WHERE batch=? AND position=?", (batch, int(position))).fetchone()
+        if cell:
+            row["box"] = cell[0]
+
+
 def main():
     import fcntl
     # No report files, source credentials, free text or command-line identifiers.
@@ -167,13 +182,15 @@ def main():
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA temp_store=MEMORY")
             db.execute("PRAGMA foreign_keys=ON")
+            config = json.loads((root / "sources.json").read_bytes())
             if write:
-                limit = json.loads((root / "sources.json").read_bytes())["limit"]
+                limit = config["limit"]
                 page_size = db.execute("PRAGMA page_size").fetchone()[0]
                 if type(limit) is not int or limit < file.stat().st_size:
                     return 5
                 db.execute(f"PRAGMA max_page_count={limit // page_size}")
             result = handle(db, request)
+            attach_boxes(db, result, config.get("sources", {}))
             result["used"] = file.stat().st_size
             print(json.dumps(result))
             return 0
