@@ -44,3 +44,18 @@ The macOS retry remains disabled unless `MACOS_CAPACITY_RECOVERY=true`. Only one
 ## Dependency checks and security
 
 [CI / Skills & Tests](workflows/validate_skills.yml) checks dependency pins once per commit before starting the matrix. Every runner still installs with `--require-hashes`. For main pushes and PRs targeting main, the required `validate-skills` check includes [Security / Audit](workflows/security_audit.yml), which runs the fast gates and uploads SARIF. Develop and manual validation run the fast gates in the static job. The standalone Monday and manual security audits still check the lockfile and run all security steps.
+
+## Distributed execution proof
+
+On a trusted revision, dispatch **CI / Quality Gates** with `distributed_proof=true` and `release_candidate=false`.
+The three additional jobs run only on explicit dispatch. They prepare a signed
+40-file pytest fixture, run two isolated Ubuntu slots and compare all 80
+parameterized attempts with a serial reference. The verifier also withholds one
+delivery and requires a blocked verdict. It checks distinct VM boot IDs, checkout
+bytes, revision, dependency lock and installed package versions.
+
+The handoff contains a disposable fixture key. Never use project credentials.
+Artifacts expire after one day. Read `proof.json` in the shadow-proof artifact.
+For an expired lease or a missing delivery, rerun all jobs together. A successful
+proof covers correctness only. It neither measures release throughput nor changes
+M23S. Recovery automation stays off on this diagnostic dispatch.

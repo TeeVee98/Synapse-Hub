@@ -169,3 +169,142 @@ def test_worker_preserves_installed_python_packages_with_isolated_home(api, tmp_
     row = qa_workers._pytest(tmp_path, Work(path.name, qa_execution.digest(path), 1, 0),
                              data, "one", "demo", KEY, 1)
     assert row["status"] == "passed"
+
+
+def test_positive_dispatch_only_two_host_proof():
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    path = root / ".github/workflows/ci_quality_gates.yml"
+    workflow = yaml.load(path.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
+    inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+    assert "distributed_proof" in inputs and inputs["distributed_proof"]["default"] == "false"
+    jobs = workflow["jobs"]
+    assert jobs["shadow-workers"]["strategy"]["matrix"]["slot"] == ["1", "2"]
+    assert jobs["shadow-workers"]["needs"] == "shadow-plan"
+    assert jobs["shadow-proof"]["needs"] == ["shadow-plan", "shadow-workers"]
+    for job in ("shadow-plan", "shadow-workers", "shadow-proof"):
+        steps = json.dumps(jobs[job]["steps"])
+        assert "github.event_name == 'workflow_dispatch' && inputs.distributed_proof" in jobs[job]["if"]
+        assert "--require-hashes -r requirements.lock" in steps and "host_phase" in steps
+        assert "secrets." not in steps and "persist-credentials" in steps
+    assert "distributed_proof" in (root / ".github/WORKFLOWS.md").read_text(encoding="utf8")
+
+
+def test_negative_host_identity_dependency_and_source_mismatch():
+    assert "verify_hosts" in globals()
+    expected = dict(revision=REV, source=TREE, lock="f" * 64, packages="a" * 64)
+    a, b = [dict(expected, host=value) for value in ("one", "two")]
+    assert verify_hosts(expected, [a, b]) == 2
+    for change in (dict(host="one"), dict(host=""), dict(revision="other"), dict(source="foreign"),
+                   dict(lock="unlocked"), dict(packages="drift")):
+        with pytest.raises(ValueError):
+            verify_hosts(expected, [a, {**b, **change}])
+    with pytest.raises(ValueError):
+        verify_hosts(expected, [a])
+
+
+def verify_hosts(expected, receipts):
+    hosts = {r["host"] for r in receipts}
+    if len(receipts) != 2 or len(hosts) != 2 or not all(hosts):
+        raise ValueError("Two independent hosts required")
+    for row in receipts:
+        if any(row.get(key) != value for key, value in expected.items()):
+            raise ValueError("Runner checkout or locked dependencies differ")
+    return len(hosts)
+
+
+def _proof_files(root):
+    fixture = root / ".synapse/runtime/host-fixture"
+    fixture.mkdir(parents=True, exist_ok=True)
+    files = []
+    for index in range(40):
+        path = fixture / f"test_shadow_{index:02}.py"
+        path.write_text(
+            'import pytest\n@pytest.mark.parametrize("n", [1, 2])\n'
+            'def test_square(n): assert n * n in (1, 4)\n', encoding="utf8")
+        files.append(path.relative_to(root).as_posix())
+    return files
+
+
+def host_phase(stage):
+    """Run only under explicit workflow dispatch. Use a disposable fixture key per attempt."""
+    import hashlib
+    import importlib.metadata
+    import os
+    import shutil
+    import time
+    from tools.orchestration import qa_merge
+    from tools.orchestration.qa_shards import sign
+
+    root = Path.cwd().resolve()
+    exchange = Path(os.environ["RUNNER_TEMP"]) / "shadow"
+    exchange.mkdir(exist_ok=True)
+    files = _proof_files(root)
+    revision, tree = qa_workers.checkout(root)
+    assert revision == os.environ["GITHUB_SHA"]
+    packages = sorted((p.metadata["Name"], p.version) for p in importlib.metadata.distributions())
+    binding = dict(revision=revision, source=tree, lock=qa_execution.digest(root / "requirements.lock"),
+                   packages=hashlib.sha256(json.dumps(packages).encode()).hexdigest())
+    run = "proof-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+    folder = root / ".synapse/runtime/distributed" / run
+    common = ["--distributed", run, "--project", "fixture", "--json"]
+    if stage == "plan":
+        (exchange / "fixture.hex").write_text(secrets.token_hex(32), encoding="ascii")
+    key = bytes.fromhex((exchange / "fixture.hex").read_text(encoding="ascii"))
+    if stage == "plan":
+        os.environ["SYNAPSE_QA_KEY"] = key.hex()
+        assert qa_platform.main(["run", *files, "--workers", "2", *common]) == 0
+        shutil.copyfile(folder / "state.json", exchange / "state.json")
+        return
+    scope = dict(project="fixture", revision=revision, source_digest=tree, key=key)
+    state = json.loads((exchange / "state.json").read_bytes())
+    coordinator = qa_workers.Coordinator.restore(state, now=time.time(), **scope)
+    assert coordinator.plan.run_id == run and coordinator.plan.units == tuple(files)
+    if stage == "worker":
+        slot = int(os.environ["SLOT"])
+        folder.mkdir(parents=True)
+        shutil.copyfile(exchange / "state.json", folder / "state.json")
+        os.environ["SYNAPSE_QA_KEY"] = key.hex()
+        assert qa_platform.main(["worker", "--slot", str(slot), *common]) == 0
+        raw = (folder / f"worker-{slot}.json").read_text(encoding="utf8")
+        receipt = dict(binding, slot=slot, host=Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                       delivery=raw)
+        (exchange / f"slot-{slot}.json").write_text(
+            json.dumps([receipt, sign(key, "host-proof", receipt)]), encoding="utf8")
+        return
+    assert stage == "verify"
+    receipts = []
+    for slot in (1, 2):
+        row, signature = json.loads((exchange / f"slot-{slot}.json").read_bytes())
+        assert signature == sign(key, "host-proof", row) and row["slot"] == slot
+        assert json.loads(row["delivery"])[0]["lease"]["worker"] == f"worker-{slot}"
+        receipts.append(row)
+    distinct = verify_hosts(binding, receipts)
+    raw_rows = [r["delivery"].encode() for r in receipts]
+    lost = qa_merge.merge(coordinator, raw_rows[:1], now=time.time(), **scope)
+    assert lost.verdict == "blocked" and lost.missing == 20
+    bundle = qa_merge.merge(coordinator, raw_rows, now=time.time(), **scope)
+    reference = []
+    for item in qa_platform.plan(root, files, []):
+        result = qa_execution.run_file(root, item, 120, project_id="fixture", secret=key)
+        assert result["status"] == "passed"
+        reference.extend((item["path"], a["case_id"], a["param_token"], a["attempt"], a["outcome"])
+                         for a in result["attempts"])
+    assert bundle.verdict == "passed" and bundle.received == 40 and len(reference) == 80
+    assert tuple(sorted(reference)) == bundle.attempts
+    assert qa_workers.checkout(root) == (revision, tree)
+    proof = dict(binding, plan_id=bundle.manifest_id, distinct_hosts=distinct, parity=True,
+                 lost_delivery=lost.verdict, files=bundle.received, attempts=len(reference))
+    (exchange / "proof.json").write_text(json.dumps(proof), encoding="utf8")
+
+
+def test_negative_no_release_or_recovery_during_proof():
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    path = root / ".github/workflows/ci_quality_gates.yml"
+    jobs = yaml.load(path.read_text(encoding="utf8"), Loader=yaml.BaseLoader)["jobs"]
+    for name in ("shadow-plan", "shadow-workers", "shadow-proof"):
+        assert "!inputs.release_candidate" in jobs[name]["if"]
+    assert "!inputs.distributed_proof" in jobs["request-recovery"]["if"]
