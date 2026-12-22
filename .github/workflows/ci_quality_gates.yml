@@ -180,6 +180,7 @@ jobs:
           else
             python -m pip install --require-hashes -r requirements.lock
           fi
+          python tools/security/build_pillow_backport.py --apply
       - name: Check maintainability and CLI contracts
         shell: bash
         env:
@@ -268,6 +269,7 @@ jobs:
           else
             python -m pip install --require-hashes -r requirements.lock
           fi
+          python tools/security/build_pillow_backport.py --apply
 
       - name: Author Attribution & Cryptographic Provenance Sentinel
         run: python tools/core/author_integrity.py
@@ -854,6 +856,7 @@ jobs:
       - name: Install test dependencies and maturin
         run: |
           python -m pip install --require-hashes -r requirements.lock
+          python tools/security/build_pillow_backport.py --apply
           python -m pip install maturin
 
       - name: Build and load the Rust/PyO3 wheel

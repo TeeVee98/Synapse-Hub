@@ -93,6 +93,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --require-hashes -r requirements.lock
+          python tools/security/build_pillow_backport.py --apply
 
       - name: Validate SKILL.md Schema and Synapse Policies
         shell: bash
@@ -116,7 +117,21 @@ jobs:
         run: |
           # Zero global skips: every audited exception is scoped per-line via `# nosec Bxxx` with owner & review date.
           bandit -r tools/ -ll -q
-          pip-audit -r requirements.lock
+          report="$RUNNER_TEMP/locked-dependencies.json"
+          rc=0
+          pip-audit -r requirements.lock --format json > "$report" || rc=$?
+          if [[ "$rc" -ne 0 ]]; then
+            [[ "$rc" -eq 1 ]] || exit "$rc"
+            python tools/security/pillow_backport.py < "$report"
+          fi
+
+      - name: Retain original dependency findings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: locked-dependencies
+          path: ${{ runner.temp }}/locked-dependencies.json
+          retention-days: 7
 
       # Main pushes and PRs export SARIF from the same gates in Security / Audit.
       - name: Verify 11 DoD Quality Gates (including Gate 4 documentation lint)
@@ -230,6 +245,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --require-hashes -r requirements.lock
+          python tools/security/build_pillow_backport.py --apply
 
       - name: Run Cross-Platform CLI Tools Smoke Test Matrix
         if: matrix.shard_index == 1

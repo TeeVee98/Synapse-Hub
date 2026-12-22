@@ -108,10 +108,14 @@ def audit_python_dependencies(repo_root: str, strict: Optional[bool] = None) -> 
                 if s_idx != -1 and e_idx != -1:
                     try:
                         data = json.loads(audit_res.stdout[s_idx : e_idx + 1])
+                        from tools.security.pillow_backport import remediated
+
                         for vuln in data.get("dependencies", []):
                             for v in vuln.get("vulns", []):
                                 v_id = v.get("id", "")
                                 if v_id in DOCUMENTED_PYPI_SUPPRESSIONS:
+                                    continue
+                                if remediated(vuln, v):
                                     continue
                                 findings.append(f"PyPI Vulnerability: {vuln.get('name')} {v_id}: {v.get('description', '')}")
                     except (json.JSONDecodeError, KeyError) as err:
