@@ -73,7 +73,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
     except Exception:
         pass
 
-SERVER_VERSION = "7.2.0"
+SERVER_VERSION = "7.3.0"
 MAX_XLSX_SIZE = 50 * 1024 * 1024          # 50 MB
 MAX_UNCOMPRESSED_SIZE = 200 * 1024 * 1024  # 200 MB
 MAX_RATIO = 100                            # 100:1 compression ratio limit

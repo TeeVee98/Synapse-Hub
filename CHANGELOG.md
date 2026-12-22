@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.3.0] - 2026-12-22
+
+### Added
+- Extract redacted, allowlisted diagnostic signals (`FailureSignal`, `normalize_volatile_tokens`, `extract_failure_signal`) in `qa_evidence.py` and `qa_execution.py` before discarding ephemeral JUnit XML, eliminating raw test names, messages, HTML, URLs, credentials, and headers.
+- Add deterministic failure clustering and non-blaming cause attribution (`qa_diagnosis.py`: `Diagnosis`, `FailureCluster`, `diagnose`, `cluster_failures`, `split_cluster`, `merge_clusters`, `evaluate_diagnosis_quality`) across `product`, `automation`, `environment`, `data`, and `unknown` with orthogonal flakiness, correlated outage merging, and Wilson 95% intervals.
+- Add append-only triage correction chains (`.synapse/runtime/qa/triage_ledger.jsonl`, `Triage`, `record_triage`, `load_triage_ledger`), `qa feedback --cluster/--reviewer/--supersedes`, `qa_routes.route_contract()`, and read-only `diagnoses`/`triage`/`diagnosis_quality` projections in `qa review` while keeping schema 1 untouched.
+- Integrate `/debug` confirmed feedback (`workflow_cli.submit_debug_qa_feedback`, `DiagnosticFeedback`, optional `qa_*` params on `run_debug_workflow`) and `/review` read-only QA evidence attachment (`senior_code_review.collect_qa_review_attachment`, `ReviewAttachment`, optional `qa_*` params on `evaluate_review`) without widening approval authority or invoking implicit test runs.
+- Publish the v7.3.0 CLI contract (`cli_specs.json`, `tools_schema.json`, 17 `qa` flags in `generate_docs_site.py`) and extend bilingual `QA_WORKFLOW` guides (`docs/guides/QA_WORKFLOW.en.md`, `docs/guides/QA_WORKFLOW.vi.md`).
+
+### Fixed
+- Preserve the `env` parameter in `qa_execution._run` without shadowing by process environment mapping, and guard missing `trend` keys in `qa_platform._next_action` for bridge-ingested workflow reports.
+
 ## [7.2.0] - 2026-12-22
 
 ### Added
