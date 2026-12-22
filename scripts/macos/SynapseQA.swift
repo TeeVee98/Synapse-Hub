@@ -20,7 +20,8 @@ struct Sample: Decodable {
 
 struct Snapshot: Decodable {
     let enabled: Bool
-    let used, limit, observations, unreviewed_failures, archives: Int
+    var used, unreviewed_failures: Int
+    let limit, observations, archives: Int
     let level: String
     let entries: [Source]
     let recent: [Sample]
@@ -146,6 +147,7 @@ struct SettingsForm: View {
 
 struct Home: View {
     @StateObject var model = Dashboard()
+    @StateObject private var queue = ReviewQueue()
     @State private var sheet: Panel?
     @State private var pending: Source?
     private func metric(_ name: String, _ value: Int) -> some View {
@@ -216,8 +218,11 @@ struct Home: View {
                 Image(systemName: "checkmark.shield.fill").font(.largeTitle).foregroundStyle(.teal)
                 Text("Synapse QA").font(.title.bold())
                 Spacer()
-                if model.busy { ProgressView().controlSize(.small) }
-                Button { model.send() } label: { Image(systemName: "arrow.clockwise") }.help(tr("Refresh"))
+                if model.busy || queue.busy { ProgressView().controlSize(.small) }
+                Button {
+                    if page == 3 { queue.load(queue.result?.page ?? 0) }
+                    else { model.send() }
+                } label: { Image(systemName: "arrow.clockwise") }.help(tr("Refresh"))
                 if let d = model.data {
                     Button(tr(d.enabled ? "Pause collection" : "Resume collection")) {
                         model.send(["op": d.enabled ? "pause" : "resume"])
@@ -229,7 +234,7 @@ struct Home: View {
                 Label(tr(d.enabled ? "On • New local reports • GitHub daily at 10 AM" : "Paused • History retained"),
                       systemImage: d.enabled ? "bolt.fill" : "pause.circle")
                     .foregroundStyle(d.enabled ? Color.teal : Color.secondary)
-                HStack { metric("Results", d.observations); metric("CI archives", d.archives); metric("Awaiting review", d.unreviewed_failures) }
+                HStack { metric("Results", d.observations); metric("CI archives", d.archives); Button { page = 3 } label: { metric("Awaiting review", d.unreviewed_failures) }.buttonStyle(.plain).help(tr("Review")) }
                 HStack {
                     ProgressView(value: min(1, Double(d.used)/Double(d.limit))).tint(d.level == "ok" ? .teal : .orange)
                     Text(String(format: "%.1f / %.0f MiB", Double(d.used)/1048576, Double(d.limit)/1048576)).monospacedDigit()
@@ -246,16 +251,24 @@ struct Home: View {
                     Picker("", selection: $page) {
                         Text(tr("Sources")).tag(0)
                         Text(tr("Results")).tag(1)
-                    }.pickerStyle(.segmented).frame(width: 210)
+                        Text(tr("Review")).tag(3)
+                    }.pickerStyle(.segmented).frame(width: 350)
                 }
                 Group {
-                    if page == 0 { sourceList(d) } else { samples(d) }
+                    if page == 3 { ReviewPane(queue: queue) }
+                    else if page == 0 { sourceList(d) } else { samples(d) }
                 }.background(.background, in: RoundedRectangle(cornerRadius: 12))
                 Text(tr("Local processing • No automatic approvals • Close this window at any time."))
                     .font(.caption).foregroundStyle(.secondary)
             } else { Spacer() }
-        }.padding(24).frame(minWidth: 690, idealWidth: 780, minHeight: 510, idealHeight: 630)
-            .disabled(model.busy)
+        }.padding(24).frame(minWidth: 900, idealWidth: 980, minHeight: 692, idealHeight: 742)
+            .disabled(model.busy || queue.busy)
+            .onReceive(queue.$result) { data in
+                if let data {
+                    model.data?.unreviewed_failures = data.pending
+                    model.data?.used = data.used
+                }
+            }
             .onAppear { model.send() }
             .onChange(of: model.selected) { _, id in if id != "0" { page = 1 } }
             .sheet(item: $sheet) { SettingsForm(model: model, panel: $0) }
@@ -273,6 +286,245 @@ final class Delegate: NSObject, NSApplicationDelegate {
 @main struct SynapseQA: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     var body: some Scene {
-        Window("Synapse QA", id: "dashboard") { Home() }.defaultSize(width: 780, height: 630)
+        Window("Synapse QA", id: "dashboard") { Home() }.defaultSize(width: 980, height: 742)
+    }
+}
+
+private struct Failure: Decodable, Identifiable {
+    let id, token, origin, label, outcome: String
+    let version, source, day, duration, occurrences, position: Int
+    let retry: String?
+
+    var date: String {
+        guard day > 0 else { return "—" }
+        var style = Date.FormatStyle.dateTime.day().month().year()
+        style.timeZone = .gmt
+        return Date(timeIntervalSince1970: Double(day) * 86400).formatted(style)
+    }
+    var reference: String { "#\(source) · \(origin.uppercased()) · \(date) · \(id.prefix(5))/\(position + 1)" }
+}
+
+private struct ReviewPage: Decodable {
+    let rows: [Failure]
+    let sources: [Int]
+    let pending, classified, total, page, page_size, matches, used: Int
+    var more: Bool { (page + 1) * page_size < matches }
+}
+
+private final class ReviewQueue: ObservableObject {
+    @Published var result: ReviewPage?
+    @Published var current: String?
+    @Published var draft: String?
+    @Published var busy = false
+    @Published var error = ""
+    @Published var filter = "pending"
+    @Published var source = 0
+    @Published var notice = ""
+
+    var selected: Failure? { result?.rows.first { $0.id == current } }
+    func select(_ id: String?) {
+        current = id
+        draft = nil
+        notice = ""
+    }
+    func skip() {
+        guard let page = result, let index = page.rows.firstIndex(where: { $0.id == current }) else { return }
+        if index + 1 < page.rows.count { select(page.rows[index + 1].id) }
+        else if page.more || page.page > 0 { load(page.more ? page.page + 1 : 0) }
+        else { select(page.rows.first?.id) }
+    }
+
+    func load(_ page: Int = 0, saving label: String? = nil) {
+        guard !busy else { return }
+        var request: [String: Any] = ["op": "list", "filter": filter, "source": source, "page": page]
+        var next: String?
+        if let label {
+            guard let row = selected, let rows = result?.rows, let index = rows.firstIndex(where: { $0.id == row.id }),
+                  label != row.label, error.isEmpty else { return }
+            request["op"] = "set"
+            request["id"] = row.id
+            request["version"] = row.version
+            request["label"] = label
+            next = rows[(index + 1) % rows.count].id
+        }
+        let nextID = next
+        busy = true
+        error = ""
+        notice = ""
+        draft = nil
+        let worker = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/share/m23s-collector/m23s_review.py")
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+        proc.arguments = ["-p", "(version 1)(allow default)(deny network*)", "/opt/homebrew/bin/python3", "-IB", worker.path]
+        proc.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
+        let input = Pipe(), output = Pipe()
+        proc.standardInput = input
+        proc.standardOutput = output
+        proc.standardError = FileHandle.nullDevice
+        do {
+            let bytes = try JSONSerialization.data(withJSONObject: request)
+            try proc.run()
+            defer { try? input.fileHandleForWriting.close() }
+            try input.fileHandleForWriting.write(contentsOf: bytes)
+        } catch {
+            fail(2)
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let bytes = output.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            let data = try? JSONDecoder().decode(ReviewPage.self, from: bytes)
+            DispatchQueue.main.async {
+                guard proc.terminationStatus == 0, let data else { self.fail(proc.terminationStatus); return }
+                self.result = data
+                self.select(data.rows.first { $0.id == nextID }?.id ?? data.rows.first?.id)
+                if let label { self.notice = tr(label == "pending" ? "Returned to queue" : "Saved locally") }
+                self.busy = false
+            }
+        }
+    }
+    private func fail(_ status: Int32) {
+        result = nil
+        select(nil)
+        busy = false
+        switch status {
+        case 3: error = tr("Busy. Try again shortly.")
+        case 4: error = tr("This review has changed. Reload before editing.")
+        case 5: error = tr("Insufficient space to save this review.")
+        default: error = tr("Review unavailable. Reload to check the saved status.")
+        }
+    }
+}
+
+private struct ReviewPane: View {
+    @ObservedObject var queue: ReviewQueue
+    private let kinds = ["product", "automation", "environment", "data"]
+    private let names = ["product": "Product", "automation": "Automation", "environment": "Environment",
+                         "data": "Data", "pending": "Awaiting review", "reviewed": "Reviewed", "all": "All failures"]
+    private let hints = ["product": "The app behaves incorrectly.", "automation": "Test script or selector problem.",
+                         "environment": "Service, device or network issue.", "data": "Missing or incorrect test data."]
+    private func name(_ key: String) -> String { tr(names[key] ?? key) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let page = queue.result {
+                filters(page)
+                Divider()
+                if page.rows.isEmpty {
+                    ContentUnavailableView(tr("No failures in this view."), systemImage: "tray",
+                        description: Text(tr("Change the filters to see other reviews.")))
+                } else {
+                    HStack(spacing: 16) {
+                        rows(page).frame(minWidth: 255, idealWidth: 280, maxWidth: 310)
+                        Divider()
+                        if let row = queue.selected { details(row, page) }
+                    }
+                }
+            } else if !queue.error.isEmpty {
+                Label(queue.error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                Button(tr("Reload")) { queue.load() }
+            } else { ProgressView() }
+        }.padding(14).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear { queue.load() }
+    }
+
+    private func filters(_ page: ReviewPage) -> some View {
+        HStack {
+            Picker(tr("Status"), selection: Binding(get: { queue.filter }, set: { queue.filter = $0; queue.load() })) {
+                ForEach(["pending", "reviewed", "all"] + kinds, id: \.self) { key in Text(name(key)).tag(key) }
+            }.labelsHidden().frame(width: 160)
+            Picker(tr("Source"), selection: Binding(get: { queue.source }, set: { queue.source = $0; queue.load() })) {
+                Text(tr("All sources")).tag(0)
+                ForEach(page.sources, id: \.self) { n in Text("\(tr("Source")) #\(n)").tag(n) }
+            }.labelsHidden().frame(width: 152)
+            Spacer()
+            if !queue.notice.isEmpty {
+                Label(queue.notice, systemImage: "checkmark.circle.fill").foregroundStyle(.teal)
+            }
+            Text("\(tr("Reviewed"))  \(page.classified)/\(page.total)").monospacedDigit().bold()
+        }
+    }
+
+    private func rows(_ page: ReviewPage) -> some View {
+        VStack(spacing: 6) {
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(page.rows) { row in
+                            Button { queue.select(row.id) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(row.token).font(.body.monospaced().bold())
+                                        Spacer()
+                                        Text(name(row.label)).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Text(row.reference).font(.caption).foregroundStyle(.secondary)
+                                }.padding(9).contentShape(Rectangle())
+                                    .background(queue.current == row.id ? Color.accentColor.opacity(0.16) : .clear,
+                                                in: RoundedRectangle(cornerRadius: 8))
+                            }.buttonStyle(.plain).id(row.id)
+                        }
+                    }
+                }.onChange(of: queue.current) { _, id in if let id { reader.scrollTo(id) } }
+            }
+            HStack {
+                Button { queue.load(page.page - 1) } label: { Image(systemName: "chevron.left") }
+                    .disabled(page.page == 0).help(tr("Previous page"))
+                Spacer()
+                Text("\(page.page * page.page_size + 1)–\(page.page * page.page_size + page.rows.count) / \(page.matches)")
+                    .font(.caption.monospacedDigit())
+                Spacer()
+                Button { queue.load(page.page + 1) } label: { Image(systemName: "chevron.right") }
+                    .disabled(!page.more).help(tr("Next page"))
+            }
+        }
+    }
+
+    private func details(_ row: Failure, _ page: ReviewPage) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(row.token).font(.title3.monospaced().bold()).textSelection(.enabled)
+                Spacer()
+                Text(name(row.label)).font(.headline).foregroundStyle(.teal)
+            }
+            Text("\(row.reference)   ·   \(row.outcome.uppercased())   ·   \(row.duration) ms")
+            HStack {
+                Text("\(tr("Failures for this test"))  \(row.occurrences)")
+                Spacer()
+                Text(row.retry == "pass" ? tr("Passed on retry") :
+                    row.retry.map { "\(tr("Retry")) · \($0.uppercased())" } ?? tr("No retry recorded"))
+                    .foregroundStyle(row.retry == "pass" ? Color.teal : Color.secondary)
+            }.font(.callout)
+            Divider()
+            Text(tr("What caused this failure?")).font(.headline)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(kinds, id: \.self) { key in
+                    Button { queue.draft = key } label: {
+                        HStack {
+                            Image(systemName: queue.draft == key ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(queue.draft == key ? Color.accentColor : .secondary)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(name(key)).bold()
+                                Text(tr(hints[key] ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.padding(10).frame(minHeight: 60).contentShape(Rectangle())
+                            .background(queue.draft == key ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.08),
+                                        in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain).accessibilityAddTraits(queue.draft == key ? .isSelected : [])
+                }
+            }
+            Text(tr("Raw logs are not stored. Skip if unsure.")).font(.caption).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            HStack {
+                if row.label != "pending" {
+                    Button(tr("Return to queue")) { queue.load(page.page, saving: "pending") }
+                }
+                Spacer()
+                Button(tr("Skip")) { queue.skip() }.disabled(page.matches < 2)
+                Button(tr("Save and next")) { if let choice = queue.draft { queue.load(page.page, saving: choice) } }
+                    .buttonStyle(.borderedProminent).disabled(queue.draft == nil || queue.draft == row.label)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -93,7 +93,10 @@ def snapshot(db, req):
     # Only failure candidates enter the window, never the complete observation history.
     base = candidate_sql(db)
     counts = dict.fromkeys((*LABELS, "pending"), 0)
-    counts.update(db.execute("SELECT label, count(*) FROM (" + base + ") GROUP BY label"))
+    sources = set()
+    for label, source, count in db.execute("SELECT label, source, count(*) FROM (" + base + ") GROUP BY label, source"):
+        counts[label] += count
+        sources.add(source)
     total, pending = sum(counts.values()), counts["pending"]
     predicate = """ WHERE (?=0 OR source=?) AND
                     (?='all' OR label=? OR (?='reviewed' AND label!='pending'))"""
@@ -116,7 +119,7 @@ def snapshot(db, req):
     cur = db.execute(sql, (*params, PAGE_SIZE, page * PAGE_SIZE))
     names = [col[0] for col in cur.description]
     rows = [dict(zip(names, row)) for row in cur]
-    return dict(rows=rows, counts=counts, matches=matches, total=total, pending=pending,
+    return dict(rows=rows, sources=sorted(sources), counts=counts, matches=matches, total=total, pending=pending,
                 classified=total - pending, page=page, page_size=PAGE_SIZE)
 
 

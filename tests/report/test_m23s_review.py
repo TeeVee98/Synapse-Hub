@@ -130,7 +130,8 @@ def test_boundary_reject_invalid_payloads_without_mutation(db, fields):
 
 
 def test_cli_paged_source_filter_empty_and_last_page(db):
-    assert api().handle(db, query(source=9))["matches"] == 0
+    empty = api().handle(db, query(source=9))
+    assert empty["matches"] == 0 and empty["sources"] == [1]
     with pytest.raises(ValueError):
         api().handle(db, None)
     with pytest.raises(ValueError):
@@ -143,14 +144,16 @@ def test_cli_paged_source_filter_empty_and_last_page(db):
 def test_boundary_more_than_one_page_and_new_batch(tmp_path):
     with offline.Store(tmp_path / "vault") as store:
         page = api().handle(store.db, query())
-        assert page["total"] == 0 and page["rows"] == []
+        assert page["total"] == 0 and page["rows"] == [] and page["sources"] == []
         for i in range(101):
             store.record(2, "local", i, None, 0, 0, i, i, [(1, [(i, 0, "fail", 9, "live")])])
-        page = api().handle(store.db, query())
+        store.record(5, "local", "older", None, 0, 0, 0, "older", [(1, [("older", 0, "fail", 9, "live")])])
+        page = api().handle(store.db, query(source=2))
+        assert page["sources"] == [2, 5] and page["total"] == 102
         assert len(page["rows"]) == 100 and page["rows"][0]["day"] == 100
-        last = api().handle(store.db, query(page=1))
+        last = api().handle(store.db, query(page=1, source=2))
         assert last["page"] == 1 and len(last["rows"]) == 1
-        updated = api().handle(store.db, change(last["rows"][0], "product", page=1))
+        updated = api().handle(store.db, change(last["rows"][0], "product", page=1, source=2))
         assert updated["page"] == 0 and updated["matches"] == 100 and updated["counts"]["product"] == 1
 
 
