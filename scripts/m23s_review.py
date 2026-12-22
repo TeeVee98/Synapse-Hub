@@ -164,6 +164,14 @@ def attach_boxes(db, page, entries):
             row["box"] = cell[0]
 
 
+def storage_exit_code(exc):
+    """Keep the standalone review CLI independent of the collector on Python 3.10."""
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is None:
+        return 5 if exc.args == ("database or disk is full",) else 2
+    return 5 if code == getattr(sqlite3, "SQLITE_FULL", 13) else 2
+
+
 def main():
     import fcntl
     # No report files, source credentials, free text or command-line identifiers.
@@ -204,6 +212,6 @@ if __name__ == "__main__":
     except BlockingIOError:
         raise SystemExit(3) from None
     except sqlite3.Error as exc:
-        raise SystemExit(5 if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL else 2) from None
+        raise SystemExit(storage_exit_code(exc)) from None
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         raise SystemExit(2) from None

@@ -62,6 +62,14 @@ def intake():
     return m23s_intake
 
 
+def is_storage_full(exc):
+    """Python 3.10 only exposes SQLite's error message, newer versions expose result code 13."""
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is None:
+        return exc.args == ("database or disk is full",)
+    return code == getattr(sqlite3, "SQLITE_FULL", 13)
+
+
 class Capacity(Exception):
     """A transaction exceeded the private database budget."""
 
@@ -164,7 +172,7 @@ class Store:
                     self.db.execute("INSERT INTO report_details VALUES(?,?,?,?,?,?,?)",
                                     (token, report.framework, report.format, *(report.load or (None,) * 4)))
         except sqlite3.OperationalError as exc:
-            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+            if is_storage_full(exc):
                 raise Capacity() from exc
             raise
 

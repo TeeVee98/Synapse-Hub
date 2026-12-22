@@ -104,9 +104,11 @@ def test_negative_stale_double_click_same_label_and_aba(db):
 
 
 def test_negative_reject_non_candidates_and_unknown_batch(db):
-    for batch, position in db.execute("select batch,position from observations where case_id in "
+    rows = db.execute("select batch,position from observations where case_id in "
                                       "(select case_id from observations where outcome='skip' or tier='stub' "
-                                      "or attempt>1) and position>0"):
+                                      "or attempt>1) and position>0").fetchall()
+    assert sorted(position for _, position in rows) == [1, 3, 4, 5]
+    for batch, position in rows:
         with pytest.raises(ValueError):
             api().handle(db, change({"id": f"{batch}.{position}", "version": 0}, "data"))
     with pytest.raises(ValueError):
@@ -163,3 +165,33 @@ def test_resilience_transaction_rolls_back_on_storage_error(db):
     with pytest.raises(sqlite3.OperationalError):
         api().handle(db, change(row, "environment"))
     assert not db.in_transaction and api().handle(db, query())["pending"] == 2
+
+
+def test_positive_legacy_sqlite_full_without_error_code():
+    exc = sqlite3.OperationalError("database or disk is full")
+    assert offline.is_storage_full(exc)
+    assert api().storage_exit_code(exc) == 5
+
+
+def test_negative_unrelated_sqlite_errors_are_preserved():
+    for text in ("database is locked", "database or disk is full\n", "disk I/O error"):
+        exc = sqlite3.OperationalError(text)
+        assert not offline.is_storage_full(exc)
+        assert api().storage_exit_code(exc) == 2
+
+
+def test_boundary_empty_sqlite_error_is_not_capacity():
+    exc = sqlite3.OperationalError()
+    assert not offline.is_storage_full(exc)
+    assert api().storage_exit_code(exc) == 2
+
+
+def test_resilience_sqlite_result_code_precedes_message():
+    exc = sqlite3.OperationalError("database or disk is full")
+    exc.sqlite_errorcode = 5
+    assert not offline.is_storage_full(exc)
+    assert api().storage_exit_code(exc) == 2
+    exc = sqlite3.OperationalError("custom message")
+    exc.sqlite_errorcode = 13
+    assert offline.is_storage_full(exc)
+    assert api().storage_exit_code(exc) == 5
