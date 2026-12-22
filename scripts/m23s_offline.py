@@ -128,10 +128,17 @@ def paths(source, root):
             yield html
 
 
+class Capacity(Exception):
+    """A transaction exceeded the private database budget."""
+
+
+PATTERNS = {"allure": "*-result.json", "junit": "*.xml", "playwright": "index.html", "mac": "mac-*.xml"}
+
+
 class Store:
     """Project-scoped keyed tokens. SQLite receives only whitelisted fields."""
 
-    def __init__(self, root):
+    def __init__(self, root, limit_bytes=256 * 1024 * 1024):
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         require(root == root.resolve() and root.stat().st_uid == os.getuid())
         root.chmod(0o700)
@@ -145,6 +152,11 @@ class Store:
         require(len(self.key) == 32)
         self.db = sqlite3.connect(db)
         db.chmod(0o600)
+        page = self.db.execute("PRAGMA page_size").fetchone()[0]
+        if type(limit_bytes) is not int or limit_bytes < max(db.stat().st_size, page):
+            self.db.close()
+            raise Capacity()
+        self.db.execute(f"PRAGMA max_page_count={limit_bytes // page}")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS batches (
                 id TEXT PRIMARY KEY, source INTEGER, origin TEXT, run TEXT, revision TEXT,
@@ -167,14 +179,16 @@ class Store:
         return [bool(self.db.execute("SELECT 1 FROM batches WHERE id=?", (self.identity(0, h),)).fetchone())
                 for h in handles]
 
-    def archive(self, source, run, rev, execution, shard, handle, raw, day=0):
-        require(source in (1, 2) and run and rev and handle)
+    def archive(self, source, run, rev, execution, shard, handle, raw, day=0, kind=None):
+        if kind is None:
+            kind = {1: "junit", 2: "playwright"}.get(source)
+        require(type(source) is int and source > 0 and kind in ("junit", "playwright") and run and rev and handle)
         z = unpack(raw)
         pieces = []
         for name in sorted(z.namelist()):
-            if source == 1 and name.endswith(".xml"):
+            if kind == "junit" and name.endswith(".xml"):
                 pieces.extend(junit(member(z, name)))
-            if source == 2 and name.split("/")[-1] == "index.html":
+            if kind == "playwright" and name.split("/")[-1] == "index.html":
                 data = member(z, name)
                 if b"UEsDB" in data:
                     pieces.append(browser(data))
@@ -195,14 +209,57 @@ class Store:
             for key, att, state, duration, tier in rows:
                 require(type(duration) is int and 0 <= duration <= 86400000 and 0 <= att <= 100)
                 data.append((token, len(data), self.identity(source, ("case", key)), att, state, duration, tier))
-        with self.db:
-            self.db.execute("INSERT INTO batches VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
-                token, source, origin, self.identity(source, ("run", run)), self.identity(source, ("rev", rev))
-                if rev else None, execution, shard, day, declared, observed, declared - observed))
-            self.db.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?)", data)
+        try:
+            with self.db:
+                self.db.execute("INSERT INTO batches VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
+                    token, source, origin, self.identity(source, ("run", run)), self.identity(source, ("rev", rev))
+                    if rev else None, execution, shard, day, declared, observed, declared - observed))
+                self.db.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?)", data)
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+                raise Capacity() from exc
+            raise
+
+    def recent(self, source):
+        cursor = self.db.execute("""
+            SELECT source, origin, day, substr(case_id, 1, 10) AS token, outcome, duration, attempt, tier
+            FROM batches b JOIN observations o ON o.batch=b.id
+            WHERE (?=0 OR source=?) ORDER BY b.rowid DESC, o.position DESC LIMIT 100
+        """, (source, source))
+        keys = [field[0] for field in cursor.description]
+        return [dict(zip(keys, row)) for row in cursor]
+
+    def changed(self, source, folder, kind, since):
+        require(type(source) is int and source > 0 and kind in PATTERNS)
+        counts = Counter(read=0, excluded=0, invalid=0, missing=0, not_executed=0)
+        if folder.resolve() != folder or not folder.is_dir():
+            counts["missing"] = 1
+            return dict(counts)
+        for path in folder.iterdir():
+            if not path.match(PATTERNS[kind]):
+                continue
+            try:
+                info = path.lstat()
+                if info.st_mtime_ns <= since:
+                    continue
+                if info.st_nlink != 1 or not resident(path):
+                    counts["excluded"] += 1
+                    continue
+                self.local_file(source, path)
+                counts["read"] += 1
+            except NoAttempts as exc:
+                counts["not_executed"] += exc.args[0]
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,
+                    ParseError, zipfile.BadZipFile, RuntimeError, RecursionError):
+                counts["invalid"] += 1
+        return dict(counts)
 
     def local_file(self, source, f):
-        raw = f.read_bytes()
+        with os.fdopen(os.open(f, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= LIMIT)
+            raw = stream.read(LIMIT + 1)
+            require(len(raw) == info.st_size and info.st_mtime_ns == os.fstat(stream.fileno()).st_mtime_ns)
         uid = hashlib.sha256(raw).hexdigest()
         if f.suffix == ".json":
             uid, pieces = allure(raw)
@@ -210,7 +267,7 @@ class Store:
             pieces = list(junit(raw))
         else:
             pieces = [browser(raw)]
-        self.record(source, "local", uid, None, 0, 0, int(f.stat().st_mtime // 86400),
+        self.record(source, "local", uid, None, 0, 0, int(info.st_mtime // 86400),
                     ["local", source, uid], pieces)
 
     def scan(self, roots):
@@ -251,17 +308,25 @@ class Store:
 def worker():
     os.umask(0o077)
     request = json.loads(sys.stdin.buffer.readline())
-    with Store(ROOT / "private") as store:
-        if "roots" in request:
+    with Store(ROOT / "private", request.get("limit", 256 * 1024 * 1024)) as store:
+        if "changed" in request:
+            source, folder, kind, since = request["changed"]
+            result = store.changed(source, Path(folder), kind, since)
+        elif "view" in request:
+            result = dict(store.summary(), recent=store.recent(int(request["view"])))
+        elif "roots" in request:
             result = store.scan({int(k): Path(v) for k, v in request["roots"].items()})
             result.update(store.summary())
         elif "handles" in request:
             result = store.known(request["handles"])
         else:
-            store.archive(*request["archive"], sys.stdin.buffer.read(LIMIT + 1), request["day"])
+            store.archive(*request["archive"], sys.stdin.buffer.read(LIMIT + 1), request["day"], request.get("kind"))
             result = {"stored": True}
         print(json.dumps(result))
 
 
 if __name__ == "__main__":
-    worker()
+    try:
+        worker()
+    except Capacity:
+        print(json.dumps({"full": True}))
