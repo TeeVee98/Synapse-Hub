@@ -103,3 +103,76 @@ def test_resilience_nested_export_or_direct_project_root():
                "3": {"folder": "/work/C", "kind": "auto", "folders": {"/work/C": []}},
                "4": {"folder": "/work/D/reports", "folders": {"/work/D/reports": []}}}
     assert c.project_names(entries) == {"1": "A", "2": "B", "3": "C", "4": "D"}
+
+
+@pytest.mark.parametrize("read,wait", [(True, False), (False, True)])
+def test_positive_native_cycle_lock(tmp_path, read, wait):
+    with (tmp_path / "cycle.lock").open("a+b") as lock:
+        c.lock_cycle(lock, read, wait)
+        assert not lock.closed
+    assert lock.closed
+
+
+def test_negative_and_boundary_windows_lock_contention(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    locking = Mock(side_effect=OSError("busy"))
+    api = SimpleNamespace(LK_LOCK=1, LK_NBLCK=2, LK_RLCK=3, LK_NBRLCK=4, locking=locking)
+    monkeypatch.setitem(sys.modules, "msvcrt", api)
+    monkeypatch.setattr(c, "os", SimpleNamespace(name="nt"))
+    with (tmp_path / "cycle.lock").open("a+b") as lock:
+        lock.write(b"nonempty")
+        for read, wait, mode in [(True, False, 4), (True, True, 3), (False, True, 1), (False, False, 2)]:
+            with pytest.raises(BlockingIOError):
+                c.lock_cycle(lock, read, wait)
+            locking.assert_called_with(lock.fileno(), mode, 1)
+            assert lock.tell() == 0
+
+
+def test_resilience_windows_lock_keeps_handle_alive(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    api = SimpleNamespace(LK_LOCK=1, LK_NBLCK=2, LK_RLCK=3, LK_NBRLCK=4, locking=Mock())
+    monkeypatch.setitem(sys.modules, "msvcrt", api)
+    monkeypatch.setattr(c, "os", SimpleNamespace(name="nt"))
+    with (tmp_path / "cycle.lock").open("a+b") as lock:
+        c.lock_cycle(lock, False, False)
+        api.locking.assert_called_once_with(lock.fileno(), 2, 1)
+        assert not lock.closed
+
+
+def test_posix_shared_exclusive_and_contention_flags(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    api = SimpleNamespace(LOCK_SH=1, LOCK_EX=2, LOCK_NB=4, flock=Mock())
+    monkeypatch.setitem(sys.modules, "fcntl", api)
+    monkeypatch.setattr(c, "os", SimpleNamespace(name="posix"))
+    with (tmp_path / "cycle.lock").open("a+b") as lock:
+        for read, wait, mode in [(True, False, 5), (True, True, 1), (False, True, 2), (False, False, 6)]:
+            c.lock_cycle(lock, read, wait)
+            api.flock.assert_called_with(lock, mode)
+
+
+def test_main_rejects_changed_root_and_locks_before_settings(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(c, "ROOT", tmp_path)
+    monkeypatch.setattr(c, "SETTINGS", tmp_path / "not-read")
+    monkeypatch.setattr(sys, "argv", ["agent", "view"])
+    acquire = Mock(side_effect=BlockingIOError)
+    monkeypatch.setattr(c, "lock_cycle", acquire)
+    old = os.umask(0o077)
+    try:
+        with pytest.raises(BlockingIOError):
+            c.main()
+        assert acquire.call_args.args[1:] == (True, False)
+        assert acquire.call_args.args[0].closed
+        monkeypatch.setattr(c.discovery, "stamp", lambda path: None)
+        with pytest.raises(ValueError):
+            c.main()
+        assert acquire.call_count == 1
+    finally:
+        os.umask(old)

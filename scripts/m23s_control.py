@@ -313,20 +313,34 @@ def view(cfg, history, key):
                 entries=entries, projects=project_names(cfg["sources"]))
 
 
-def main():
-    import fcntl
+def lock_cycle(lock, read, wait):
+    """Keep the lock until the calling context closes the file."""
+    if os.name == "nt":
+        import msvcrt
+        lock.seek(0)
+        mode = (msvcrt.LK_RLCK if wait else msvcrt.LK_NBRLCK) if read else (
+            msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK)
+        try:
+            msvcrt.locking(lock.fileno(), mode, 1)
+        except OSError as exc:
+            raise BlockingIOError from exc
+    else:
+        import fcntl
+        flags = fcntl.LOCK_SH if read else fcntl.LOCK_EX
+        fcntl.flock(lock, flags if wait else flags | fcntl.LOCK_NB)
 
+
+def main():
     os.umask(0o077)
-    check(ROOT.resolve() == ROOT and ROOT.stat().st_uid == os.getuid())
+    check(discovery.stamp(ROOT) is not None)
     action, *args = sys.argv[1:]
     if action == "run" and args[0] != "daily":
         # Coalesce bursts of new files before inspecting completed reports.
         import select
         select.select([], [], [], 3)
-    with (ROOT / "cycle.lock").open("a") as lock:
+    with (ROOT / "cycle.lock").open("a+b") as lock:
         read = action in ("view", "preview")
-        flags = fcntl.LOCK_SH if read else fcntl.LOCK_EX
-        fcntl.flock(lock, flags if action == "run" else flags | fcntl.LOCK_NB)
+        lock_cycle(lock, read, action == "run")
         cfg = json.loads(SETTINGS.read_bytes())
         history = json.loads(STATE.read_bytes()) if STATE.exists() else {}
         if action == "preview":
