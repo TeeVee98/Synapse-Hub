@@ -82,6 +82,8 @@ synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label automation --reviewe
 
 ## Tự động sửa lỗi định vị có kiểm soát (v7.4.0)
 
+Nếu cài từ các gói tách riêng, hãy giải nén `optional.zip` vào cùng thư mục với `core.zip` trước khi dùng `--heal`. Bản cài đầy đủ đã bao gồm tính năng này.
+
 ```sh
 synapse-hub qa run tests --heal local --heal-authority local-only --json
 synapse-hub qa run tests --heal draft-pr --heal-authority none --json
@@ -112,7 +114,7 @@ python tools/report/qa_readiness.py --evidence .synapse/runtime/qa-readiness/man
 
 [English](../guides/QA_WORKFLOW.en.md)
 
-Mặc định các tệp vẫn chạy tuần tự. Chế độ `shadow` trên nhánh này giúp đối chiếu kết quả pytest có chữ ký giữa các máy tin cậy. M23S phải đạt READY trước khi kích hoạt chính thức hoặc phát hành. Kết quả thử nghiệm không cấp quyền phê duyệt, không ghi vào lịch sử chạy tuần tự và không bật tự sửa lỗi.
+Mặc định các tệp vẫn chạy tuần tự. Ngoại lệ phát hành v7.5.0 chỉ áp dụng cho chế độ `shadow` khi người dùng chủ động đối chiếu kết quả pytest có chữ ký giữa các máy tin cậy. M23S vẫn ở trạng thái HOLD và phải đạt READY trước khi dùng kết quả phân tán làm kết quả chính thức. Kết quả thử nghiệm không cấp quyền phê duyệt, không ghi vào lịch sử chạy tuần tự và không bật tự sửa lỗi.
 
 ### Chuẩn bị lượt chạy
 

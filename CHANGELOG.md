@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.5.0] - 2026-12-22
+
+### Release scope
+- Distributed pytest execution ships only as an explicit shadow comparison. Serial execution remains the default. M23S remains on HOLD pending field validation for learning and diagnosis and independent approvals from the QA lead and service owner. This release exception does not authorize activation.
+- Shadow runs use signed manifests, scoped worker leases and verified merges. They cannot enable healing or write to serial run history.
+
+### Added
+- Add isolated, opt-in locator repair proposals with negative controls and original verdict preservation. Split archive users install optional.zip over core.zip to use --heal. Full installations include the feature.
+- Add readiness validators for learning, diagnosis and repair pilots. Keep approval and field evidence separate from automated tests.
+- Include the local Synapse QA Desktop sources and offline report collection tools in the repository. Desktop bundles are built separately from the Hub CLI packages.
+
+### Fixed
+- Preserve case identities and retry history across QA imports and reject mismatched review evidence.
+- Keep the core tool archive within its existing size budget and report missing optional healing support before running tests.
+
 ## [7.3.0] - 2026-12-22
 
 ### Added

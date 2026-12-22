@@ -88,6 +88,8 @@ synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label automation --reviewe
 
 ## Autonomous Test Healing (v7.4.0)
 
+For split archives, extract `optional.zip` over `core.zip` before requesting `--heal`. Full installations already include healing support.
+
 ```sh
 synapse-hub qa run tests --heal local --heal-authority local-only --json
 synapse-hub qa run tests --heal draft-pr --heal-authority none --json
@@ -118,7 +120,7 @@ python tools/report/qa_readiness.py --evidence .synapse/runtime/qa-readiness/man
 
 [Vietnamese guide](../guides/QA_WORKFLOW.vi.md)
 
-Serial execution remains the default. This branch lets you compare signed pytest results across trusted checkouts. M23S must be READY for activation or release. A successful shadow merge cannot grant approval, publish results to serial history or enable healing.
+Serial execution remains the default. The v7.5.0 release exception covers only explicit shadow comparisons of signed pytest results across trusted checkouts. M23S remains on HOLD. A READY decision is still required before distributed execution can become authoritative. Shadow results grant no approval, do not enter serial history and cannot enable healing.
 
 ### Prepare a trusted run
 
