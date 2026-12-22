@@ -16,8 +16,14 @@ import secrets
 import sqlite3
 import stat
 import sys
-import xml.etree.ElementTree as ET
 import zipfile
+
+if not __package__:
+    # The installed worker includes the Hub parser in its own private directory.
+    here = Path(__file__).resolve().parent
+    sys.path.insert(0, str(here.parent if here.name == "scripts" else here))
+
+from tools.core.safe_xml import ParseError, safe_fromstring
 
 LIMIT = 48 * 1024 * 1024
 ROOT = Path.home() / ".local/share/m23s-collector"
@@ -45,8 +51,8 @@ def unpack(raw):
 
 
 def junit(raw):
-    require(b"<!DOCTYPE" not in raw and b"<!ENTITY" not in raw and b"\x00" not in raw)
-    root = ET.fromstring(raw)
+    require(b"\x00" not in raw)
+    root = safe_fromstring(raw)
     for suite in root.iter("testsuite"):
         rows = []
         for case in suite.findall("testcase"):
@@ -63,18 +69,28 @@ def junit(raw):
         yield int(suite.attrib["tests"]), rows
 
 
+class NoAttempts(ValueError):
+    """A valid local summary with no attempts to import."""
+
+
 def browser(raw):
     match = re.search(rb"UEsDB[A-Za-z0-9+/=]{64,}", raw)
     require(match)
     z = unpack(base64.b64decode(match[0], validate=True))
     info = json.loads(member(z, "report.json"))
     rows = []
+    empty = 0
     for group in info["files"]:
         for test in json.loads(member(z, group["fileId"] + ".json"))["tests"]:
-            require(test["testId"] and test["results"])
+            require(test["testId"] and isinstance(test["results"], list))
+            if not test["results"]:
+                empty += 1
             for i, attempt in enumerate(test["results"]):
                 require(attempt["retry"] == i)
                 rows.append((test["testId"], i + 1, STATES[attempt["status"]], attempt["duration"], "unknown"))
+    if empty and not rows and empty == info["stats"]["total"] == info["stats"]["skipped"]:
+        raise NoAttempts(empty)
+    require(not empty)
     return info["stats"]["total"], rows
 
 
@@ -210,8 +226,10 @@ class Store:
                         counts["excluded"] += 1
                         continue
                     self.local_file(source, f)
+                except NoAttempts as exc:
+                    counts["not_executed"] += exc.args[0]
                 except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,
-                        ET.ParseError, zipfile.BadZipFile, RuntimeError, RecursionError):
+                        ParseError, zipfile.BadZipFile, RuntimeError, RecursionError):
                     counts["invalid"] += 1
         return dict(counts)
 
