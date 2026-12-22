@@ -698,3 +698,19 @@ def test_positive_round3_playwright_storage_state_macos_2shard_and_parallel_bina
 
 
 
+
+
+def test_desktop_impact_job_installs_the_shared_watcher_before_collection() -> None:
+    import yaml
+
+    workflow = REPO_ROOT / ".github/workflows/ci_quality_gates.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["static-gates"]["steps"]
+    commands = [step.get("run", "") for step in steps]
+    gate = next(i for i, cmd in enumerate(commands) if "verify_all.py --mode hub --tier impact" in cmd)
+    pin = "watchdog-requirements.txt"
+    install = f"python -m pip install --require-hashes --only-binary=:all: -r desktop/{pin}"
+    assert any(install in cmd.splitlines() for cmd in commands[:gate])
+    assert any("python -m pytest -q tests/desktop/*_contract.py" in cmd.splitlines() for cmd in commands[:gate])
+    assert f"-r {pin}" in (REPO_ROOT / "desktop/requirements.txt").read_text(encoding="utf-8").splitlines()
+    lock = (REPO_ROOT / "desktop" / pin).read_text(encoding="utf-8")
+    assert lock.startswith("watchdog==") and "--hash=sha256:" in lock

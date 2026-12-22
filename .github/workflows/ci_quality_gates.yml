@@ -284,6 +284,11 @@ jobs:
         shell: bash
         run: docker info --format '{{.OSType}}' | grep -Fx linux
 
+      - name: Verify desktop contracts with the pinned filesystem watcher
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r desktop/watchdog-requirements.txt
+          python -m pytest -q tests/desktop/*_contract.py
+
       - name: Run 11 Quality Gates with affected tests
         env:
           SYNAPSE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
