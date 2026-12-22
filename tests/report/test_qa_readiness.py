@@ -297,3 +297,35 @@ def test_cli_exit_codes_for_ready_hold_deny_and_invalid(tmp_path: Path, capsys: 
     missing = tmp_path / "missing.json"
     assert qr.main(["--evidence", str(missing), "--json"]) == 2
     assert any(r.startswith("invalid_manifest:") for r in json.loads(capsys.readouterr().out)["reasons"])
+
+
+def test_standalone_script_bootstraps_repo_root_and_prints_help(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import importlib
+    import runpy
+    import sys
+
+    script_path = Path(__file__).resolve().parents[2] / "tools" / "report" / "qa_readiness.py"
+    repo_root = str(script_path.parents[2])
+    cleaned_path = [p for p in sys.path if p != repo_root]
+
+    # Reload via import system (compatible with shadow-loader mutation testing).
+    monkeypatch.setattr(sys, "path", list(cleaned_path))
+    importlib.reload(qr)
+    assert sys.path[0] == repo_root
+
+    # Reloading when repo_root is already present must not insert a duplicate.
+    monkeypatch.setattr(sys, "path", ["sentinel", repo_root])
+    importlib.reload(qr)
+    assert sys.path == ["sentinel", repo_root]
+
+    # Executing directly as __main__ without repo_root on sys.path prints --help cleanly.
+    monkeypatch.setattr(sys, "path", list(cleaned_path))
+    monkeypatch.setattr(sys, "argv", [str(script_path), "--help"])
+    with pytest.raises(SystemExit) as exc_info:
+        runpy.run_path(str(script_path), run_name="__main__")
+    assert exc_info.value.code == 0
+    assert sys.path[0] == repo_root
+    assert "--evidence" in capsys.readouterr().out
