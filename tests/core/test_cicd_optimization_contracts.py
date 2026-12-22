@@ -460,6 +460,7 @@ def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
     assert 'if [[ "$RUNNER_OS" == "macOS" ]]' in macos
     for path in (
         "tests/core/test_cli_daemon.py",
+        "tests/core/test_cli_contracts.py",
         "tests/core/test_ai_agent_eval_hardening.py",
         "tests/core/test_core_type_safety_and_win32_guards.py",
         "tests/general/test_real_world_fpr_runner.py",

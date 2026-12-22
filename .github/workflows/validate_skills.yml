@@ -279,6 +279,7 @@ jobs:
             # Keep daemon recycling, nested repository scans, cold mypy and latency probes off competing Intel workers (run once on shard 1).
             serial_suites=(
               tests/core/test_cli_daemon.py
+              tests/core/test_cli_contracts.py
               tests/core/test_ai_agent_eval_hardening.py
               tests/core/test_core_type_safety_and_win32_guards.py
               tests/general/test_real_world_fpr_runner.py
