@@ -409,7 +409,9 @@ def evaluate_promotion(
     approver: str = "",
 ) -> GovernedShip:
     """Evaluate a PromotionDraft read-only inside qa_policy before any /ship side effects."""
-    from tools.harness.promotion_bridge import verify_promotion_draft
+    import importlib
+
+    verify_promotion_draft = importlib.import_module("tools.harness.promotion_bridge").verify_promotion_draft
 
     reasons: list[str] = []
     if eligibility.outcome != "ALLOW":

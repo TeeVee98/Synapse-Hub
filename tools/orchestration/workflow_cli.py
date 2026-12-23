@@ -1363,7 +1363,9 @@ def _evaluate_ship_promotion_draft(
     hmac_key_env: str,
 ) -> Dict[str, Any]:
     from dataclasses import asdict
-    from tools.harness.promotion_bridge import PromotionDraft
+    import importlib
+
+    PromotionDraft = importlib.import_module("tools.harness.promotion_bridge").PromotionDraft
     from tools.orchestration.qa_policy import ShipEligibility, evaluate_promotion
 
     with open(promotion_draft_path, "r", encoding="utf-8") as fh:

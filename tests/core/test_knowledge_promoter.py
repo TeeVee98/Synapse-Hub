@@ -8,9 +8,10 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
+
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILLS_INDEX_PATH = REPO_ROOT / "skills_index.json"
@@ -197,7 +198,7 @@ def test_promoter_cli_json_output(tmp_path: Path) -> None:
     db_path = tmp_path / "federated.db"
     _seed_lake(db_path)
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             str(PROMOTER_SCRIPT),

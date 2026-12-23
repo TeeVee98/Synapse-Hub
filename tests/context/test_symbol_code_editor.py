@@ -9,10 +9,11 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
-import subprocess
 import sys
 
 import pytest
+
+from tests.helpers.cli_harness import run_cli_inprocess
 
 from tools.context.symbol_code_editor import (
     NamePathMatcher,
@@ -286,7 +287,7 @@ def test_symbol_editor_cli_json_contract(tmp_path: Path) -> None:
     worktree_root = Path(__file__).resolve().parents[2]
     script = str(worktree_root / "tools" / "context" / "symbol_code_editor.py")
 
-    r = subprocess.run(
+    r = run_cli_inprocess(
         [
             sys.executable,
             script,

@@ -220,7 +220,9 @@ class SelfImproveHarness:
         min_mutation: float = 80.0,
     ) -> Any:
         """Delegate Two-Tier deterministic-first blind selection keeping base eligible."""
-        from tools.harness.selection import select_best_candidate
+        import importlib
+
+        select_best_candidate = importlib.import_module("tools.harness.selection").select_best_candidate
 
         return select_best_candidate(candidates, seed=seed, min_mutation=min_mutation)
 

@@ -281,6 +281,18 @@ def resume_shadow(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     return result, exit_for_status(result)
 
 
+def _optional_module(dotted: str, feature: str) -> Any:
+    """Import an optional/specialist module lazily so core.zip stays lean."""
+    import importlib
+
+    try:
+        return importlib.import_module(dotted)
+    except ModuleNotFoundError as exc:
+        if exc.name != dotted and not (exc.name and dotted.startswith(exc.name + ".")):
+            raise
+        raise ValueError(f"{feature} requires optional.zip over core.zip or the full Synapse Hub installation") from exc
+
+
 def _load_hex_key(env_name: str, fallback_env: str | None = None) -> bytes:
     import os
 
@@ -296,7 +308,8 @@ def _load_hex_key(env_name: str, fallback_env: str | None = None) -> bytes:
 def run_sync(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     """Dispatch `qa sync` operations with read-only unbound status."""
     from dataclasses import asdict
-    from tools.orchestration import qa_service, qa_sync
+    qa_service = _optional_module("tools.orchestration.qa_service", "qa sync")
+    qa_sync = _optional_module("tools.orchestration.qa_sync", "qa sync")
 
     action = getattr(args, "sync_op", "status")
     if action == "status":
@@ -335,7 +348,9 @@ def run_dashboard(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     from dataclasses import asdict
     import os
     from tools.dashboard.serve_dashboard import DashboardResult, render_quality_command_center_html
-    from tools.orchestration import qa_service, qa_sync, qa_view
+    qa_service = _optional_module("tools.orchestration.qa_service", "qa dashboard")
+    qa_sync = _optional_module("tools.orchestration.qa_sync", "qa dashboard")
+    qa_view = _optional_module("tools.orchestration.qa_view", "qa dashboard")
 
     page = int(getattr(args, "page", 1))
     page_size = int(getattr(args, "page_size", 50))
@@ -389,7 +404,8 @@ def run_defects(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     """Inspect, pause, resume, reconcile or sync Jira defect lifecycle state."""
     from dataclasses import asdict
     from tools.contrib.jira_sync import JiraClient, JiraConfig
-    from tools.orchestration import qa_issues, qa_lifecycle
+    qa_issues = _optional_module("tools.orchestration.qa_issues", "qa defects")
+    qa_lifecycle = _optional_module("tools.orchestration.qa_lifecycle", "qa defects")
 
     poll_limit = int(getattr(args, "poll_limit", 50))
     if poll_limit < 1:
@@ -425,7 +441,8 @@ def run_incident(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     """Manage sanitized production incident intake, regression drafts, merges and kill switches."""
     from dataclasses import asdict
     import json
-    from tools.orchestration import qa_incidents, qa_proposal
+    qa_incidents = _optional_module("tools.orchestration.qa_incidents", "qa incident")
+    qa_proposal = _optional_module("tools.orchestration.qa_proposal", "qa incident")
 
     action = str(getattr(args, "incident_op", "status"))
     project = getattr(args, "project", None)
@@ -474,7 +491,7 @@ def run_incident(args: Any, root: Path) -> tuple[dict[str, Any], int]:
 
 def run_cycle(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     """Inspect, start or resume a persisted closed-loop QA orchestration cycle."""
-    from tools.orchestration import qa_cycle
+    qa_cycle = _optional_module("tools.orchestration.qa_cycle", "qa cycle")
 
     action = str(getattr(args, "cycle_op", "status"))
     project = getattr(args, "project", None)
@@ -488,7 +505,7 @@ def run_gate(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     """Inspect, evaluate or verify release-policy decisions deterministically."""
     from dataclasses import asdict
     import json
-    from tools.orchestration import qa_policy
+    qa_policy = _optional_module("tools.orchestration.qa_policy", "qa gate")
 
     action = str(getattr(args, "gate_op", "status"))
     project = getattr(args, "project", None)
@@ -554,7 +571,11 @@ def _collect_harness_tree(surface_dir: Path, *, max_files: int = 200, max_bytes:
 def _run_harness_evolve(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     from dataclasses import asdict
     import os
-    from tools.harness import budget_ledger, evidence_tree, loop, selection, surface
+    budget_ledger = _optional_module("tools.harness.budget_ledger", "qa harness evolve")
+    evidence_tree = _optional_module("tools.harness.evidence_tree", "qa harness evolve")
+    loop = _optional_module("tools.harness.loop", "qa harness evolve")
+    selection = _optional_module("tools.harness.selection", "qa harness evolve")
+    surface = _optional_module("tools.harness.surface", "qa harness evolve")
 
     k = int(getattr(args, "k", 1))
     if isinstance(getattr(args, "k", 1), bool) or not (1 <= k <= 4):
@@ -622,7 +643,11 @@ def _run_harness_evolve(args: Any, root: Path) -> tuple[dict[str, Any], int]:
 def _run_harness_library(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     from dataclasses import asdict
     import tempfile
-    from tools.harness import causal_reflector, experience_library, loop, prompt_packs, surface
+    causal_reflector = _optional_module("tools.harness.causal_reflector", "qa harness library")
+    experience_library = _optional_module("tools.harness.experience_library", "qa harness library")
+    loop = _optional_module("tools.harness.loop", "qa harness library")
+    prompt_packs = _optional_module("tools.harness.prompt_packs", "qa harness library")
+    surface = _optional_module("tools.harness.surface", "qa harness library")
     from tools.orchestration.qa_execution import confined
 
     action = str(getattr(args, "library_action", "list") or "list")
@@ -803,7 +828,7 @@ def _run_harness_report(args: Any, root: Path) -> tuple[dict[str, Any], int]:
 def _run_harness_promote(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     import json
     import os
-    from tools.harness import promotion_bridge
+    promotion_bridge = _optional_module("tools.harness.promotion_bridge", "qa harness promote")
     from tools.orchestration.qa_execution import confined
 
     draft_rel = getattr(args, "draft_file", None)
@@ -846,7 +871,8 @@ def _run_harness_promote(args: Any, root: Path) -> tuple[dict[str, Any], int]:
 def _run_harness_federate(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     from dataclasses import asdict
     import json
-    from tools.harness import federation, surface
+    federation = _optional_module("tools.harness.federation", "qa harness federate")
+    surface = _optional_module("tools.harness.surface", "qa harness federate")
     from tools.orchestration.qa_execution import confined
 
     if not bool(getattr(args, "opt_in", False)):
@@ -874,7 +900,7 @@ def _run_harness_pilot(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     from dataclasses import asdict
     import json
     from tools.orchestration.qa_execution import confined
-    from tools.report import harness_pilot
+    harness_pilot = _optional_module("tools.report.harness_pilot", "qa harness pilot")
 
     manifest_rel = getattr(args, "manifest_file", None)
     if not manifest_rel:
@@ -899,8 +925,10 @@ def run_harness(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     from tools.orchestration.qa_execution import confined
 
     try:
-        from tools.harness import leak_tripwire, runmark, surface
-    except ModuleNotFoundError as exc:
+        leak_tripwire = _optional_module("tools.harness.leak_tripwire", "qa harness")
+        runmark = _optional_module("tools.harness.runmark", "qa harness")
+        surface = _optional_module("tools.harness.surface", "qa harness")
+    except ValueError as exc:
         raise ValueError("qa harness requires the full Synapse Hub installation with tools/harness") from exc
 
     op = str(getattr(args, "harness_op", "inspect") or "inspect")
@@ -1008,7 +1036,7 @@ def _render_network(net: dict[str, Any]) -> str:
 
 def _load_network_policy(args: Any, root: Path) -> Any:
     import json
-    from tools.orchestration import network_policy
+    network_policy = _optional_module("tools.orchestration.network_policy", "qa network")
     from tools.orchestration.qa_execution import confined
 
     pol_rel = getattr(args, "policy_file", None)
@@ -1023,7 +1051,8 @@ def _load_network_policy(args: Any, root: Path) -> Any:
 
 def _run_network_preview(args: Any, pol: Any) -> tuple[dict[str, Any], int]:
     from dataclasses import asdict
-    from tools.orchestration import network_bundle, network_consent
+    network_bundle = _optional_module("tools.orchestration.network_bundle", "qa network preview")
+    network_consent = _optional_module("tools.orchestration.network_consent", "qa network preview")
 
     try:
         card = network_bundle.LessonCard(
@@ -1072,7 +1101,8 @@ def _run_network_preview(args: Any, pol: Any) -> tuple[dict[str, Any], int]:
 
 def run_network(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     """Explicit Global Knowledge Network CLI dispatcher keeping Private defaults offline."""
-    from tools.orchestration import network_client, network_policy
+    network_client = _optional_module("tools.orchestration.network_client", "qa network")
+    network_policy = _optional_module("tools.orchestration.network_policy", "qa network")
 
     op = str(getattr(args, "network_op", "status") or "status")
     pol = _load_network_policy(args, root)
