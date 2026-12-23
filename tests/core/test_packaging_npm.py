@@ -241,3 +241,26 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
         assert extras_res.returncode == 2
         assert "OPTIONAL EXTRAS" in extras_res.stderr
         assert "Traceback" not in extras_res.stderr
+
+
+def test_m92_npm_tarball_ships_network_signature_excludes_hub_and_status_offline():
+    """TC-58: Packed npm ships tools/network_signature.js, keeps tools/hub excluded, and runs qa network status offline."""
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
+        tarball = _pack_npm_tarball(pack_dir)
+        with tarfile.open(tarball, "r:gz") as tf:
+            names = set(tf.getnames())
+        assert "package/tools/network_signature.js" in names
+        assert not any(n.startswith("package/tools/hub/") for n in names)
+        _install_npm_tarball_locked(tarball, client_dir)
+        cli_bin = _resolve_local_cli_bin(client_dir)
+        res = subprocess.run(
+            [cli_bin, "qa", "network", "status", "--json"],
+            cwd=client_dir,
+            env={**os.environ, "PATH": os.path.dirname(shutil.which("node") or "") + os.pathsep + os.environ.get("PATH", ""), "SYNAPSE_OFFLINE": "1"},
+            capture_output=True, encoding="utf-8", text=True, timeout=30,
+        )
+        assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"
+        payload = json.loads(res.stdout)
+        assert payload["network_v1"]["mode"] == "private"
+        assert payload["network_v1"]["provider"] == "local"
+        assert not (Path(client_dir) / ".synapse").exists()

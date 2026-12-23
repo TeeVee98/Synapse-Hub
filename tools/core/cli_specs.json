@@ -1992,7 +1992,12 @@
         "synapse-hub qa harness report --json",
         "synapse-hub qa harness promote --draft-file draft.json --policy-hash HASH --json",
         "synapse-hub qa harness federate --bundle-file bundle.json --opt-in --project local --json",
-        "synapse-hub qa harness pilot --manifest-file pilot.json --json"
+        "synapse-hub qa harness pilot --manifest-file pilot.json --json",
+        "synapse-hub qa network status --json",
+        "synapse-hub qa network preview --domain web_pom --trigger after_list_refresh --check repeat_permission_check --expected forbidden_action_stays_denied --json",
+        "synapse-hub qa network subscribe --audience community --domain web_pom --json",
+        "synapse-hub qa network withdraw --receipt RECEIPT_ID --json",
+        "synapse-hub qa network disable --json"
       ],
       "engine": "python"
     },

@@ -775,3 +775,38 @@ def test_m60_harness_evolution_bilingual_guides_and_links() -> None:
                 continue
             resolved = (doc.parent / target).resolve()
             assert resolved.exists(), f"Broken link {target} in {rel}"
+
+
+def test_m94_global_knowledge_network_bilingual_guides_and_links() -> None:
+    """TC-59: Verify v9.1.0 bilingual network guides, UTF-8 no BOM, CLI parity, and template links."""
+    import re
+
+    specs = json.loads((REPO_ROOT / "tools" / "core" / "cli_specs.json").read_text(encoding="utf-8"))
+    qa_examples = set(next(c for c in specs["commands"] if c["name"] == "qa")["examples"])
+    required_cmds = {
+        "synapse-hub qa network status --json",
+        "synapse-hub qa network subscribe --audience community --domain web_pom --json",
+        "synapse-hub qa network withdraw --receipt RECEIPT_ID --json",
+        "synapse-hub qa network disable --json",
+    }
+    assert required_cmds.issubset(qa_examples)
+
+    link_re = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+    for rel in ("docs/guides/GLOBAL_KNOWLEDGE_NETWORK.en.md", "docs/guides/GLOBAL_KNOWLEDGE_NETWORK.vi.md"):
+        doc = REPO_ROOT / rel
+        assert doc.is_file()
+        raw = doc.read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf")
+        text = raw.decode("utf-8")
+        for token in (
+            "ADR-0088", "Private", "Organization", "Community", "gh auth login",
+            "validate.yml", "release.yml", "CODEOWNERS", "knowledge-release-approval",
+            "tools/network_signature.js", "tools/hub/", "unverified",
+        ):
+            assert token in text, f"Missing {token} in {rel}"
+        for cmd in required_cmds:
+            assert cmd in text
+        for target in link_re.findall(text):
+            if target.startswith(("http://", "https://")):
+                continue
+            assert (doc.parent / target).resolve().exists(), f"Broken link {target} in {rel}"

@@ -1,0 +1,262 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""Contribution PR submission/reconciliation, withdrawal requests, and signed release pulls."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+from tools.orchestration.network_bundle import LessonCard, canonical_card_bytes, card_digest
+from tools.orchestration.network_consent import ContributionGrant, authorize_card
+from tools.orchestration.network_github import GitHubProvider
+from tools.orchestration.network_inbox import QuarantineBatch, QuarantineInbox
+from tools.orchestration.network_policy import FeedCursor, SharingPolicy, can_contribute
+from tools.orchestration.network_trust import verify_signed_manifest
+
+
+@dataclass(frozen=True)
+class DeliveryStatus:
+    """Reconciled status of one approved contribution PR submission."""
+
+    request_id: str
+    state: str
+    pr_number: int
+    head_sha: str
+    branch: str = ""
+    card_digest: str = ""
+    reconciled: bool = False
+
+
+@dataclass(frozen=True)
+class WithdrawalReceipt:
+    """Separate tracking for withdrawal requests and recall sequences (never claims erasure)."""
+
+    card_digest: str
+    sequence: int
+    state: str
+    pr_number: int = 0
+    reason: str = ""
+
+
+def _write_receipt(path: Path, data: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes((json.dumps(dict(data), sort_keys=True, indent=2, ensure_ascii=True) + "\n").encode("utf-8"))
+
+
+def _find_matching_pr(provider: GitHubProvider, branch: str) -> dict[str, Any] | None:
+    url = f"https://api.github.com/repos/{provider.expected_owner}/{provider.expected_repo}/pulls?state=all"
+    raw = provider.request_bytes(url, send_auth=True)
+    items = json.loads(raw.decode("utf-8"))
+    if not isinstance(items, list):
+        return None
+    for pr in items:
+        if isinstance(pr, Mapping) and (pr.get("head") or {}).get("ref") == branch:
+            return dict(pr)
+    return None
+
+
+def submit_approved_contribution(
+    card: LessonCard,
+    grant: ContributionGrant,
+    *,
+    policy: SharingPolicy,
+    provider: GitHubProvider,
+    receipt_dir: Path,
+    now_utc: str,
+    branch: str,
+) -> DeliveryStatus:
+    """Submit exactly one approved LessonCard PR with durable receipt and timeout reconciliation."""
+    if not can_contribute(policy):
+        raise PermissionError("Sharing policy forbids contribute operations")
+    if not authorize_card(card, grant, now_utc, policy=policy):
+        raise PermissionError("Contribution grant expired, mismatched, or unauthorized")
+
+    binding = provider.resolve_binding()
+    if binding.visibility != grant.visibility:
+        raise PermissionError("Remote repository visibility changed after grant approval")
+    dig = card_digest(card)
+    req_seed = f"{binding.repository_id}:{binding.account}:{dig}:{branch}"
+    request_id = "sub-" + hashlib.sha256(req_seed.encode("utf-8")).hexdigest()[:16]
+    rcpt_path = Path(receipt_dir) / f"submit-{request_id}.json"
+
+    # Durable local receipt persisted BEFORE any remote write
+    _write_receipt(rcpt_path, {"request_id": request_id, "state": "pending", "card_digest": dig, "branch": branch})
+
+    existing = _find_matching_pr(provider, branch)
+    if existing is not None:
+        status = DeliveryStatus(
+            request_id=request_id,
+            state=str(existing.get("state", "open")),
+            pr_number=int(existing.get("number", 0)),
+            head_sha=str((existing.get("head") or {}).get("sha", "")),
+            branch=branch,
+            card_digest=dig,
+            reconciled=True,
+        )
+        _write_receipt(rcpt_path, asdict(status))
+        return status
+
+    payload = {
+        "title": f"knowledge({card.domain}): add card {dig[:12]}",
+        "head": branch,
+        "base": "main",
+        "body": f"Bounded schema-v{card.schema} lesson card ({dig}).",
+        "card_path": f"knowledge/{card.domain}/{dig}.json",
+        "card_content": canonical_card_bytes(card).decode("utf-8"),
+    }
+    url = f"https://api.github.com/repos/{provider.expected_owner}/{provider.expected_repo}/pulls"
+    try:
+        raw = provider.request_bytes(url, method="POST", body=json.dumps(payload).encode("utf-8"), send_auth=True)
+        pr = json.loads(raw.decode("utf-8"))
+        status = DeliveryStatus(
+            request_id=request_id,
+            state=str(pr.get("state", "open")),
+            pr_number=int(pr.get("number", 0)),
+            head_sha=str((pr.get("head") or {}).get("sha", "")),
+            branch=branch,
+            card_digest=dig,
+            reconciled=False,
+        )
+    except (TimeoutError, OSError):
+        reconciled_pr = _find_matching_pr(provider, branch)
+        if reconciled_pr is None:
+            _write_receipt(rcpt_path, {"request_id": request_id, "state": "uncertain_timeout", "card_digest": dig, "branch": branch})
+            raise
+        status = DeliveryStatus(
+            request_id=request_id,
+            state=str(reconciled_pr.get("state", "open")),
+            pr_number=int(reconciled_pr.get("number", 0)),
+            head_sha=str((reconciled_pr.get("head") or {}).get("sha", "")),
+            branch=branch,
+            card_digest=dig,
+            reconciled=True,
+        )
+    _write_receipt(rcpt_path, asdict(status))
+    return status
+
+
+def request_withdrawal(
+    card_digest_hex: str,
+    *,
+    policy: SharingPolicy,
+    owner_authorized: bool,
+    sequence: int,
+    pr_number: int = 0,
+    remote_pr_state: str = "",
+) -> WithdrawalReceipt:
+    """Handle withdrawal requests separately from effective signed recall (never claims erasure)."""
+    if policy.mode == "private" or policy.managed_disabled:
+        return WithdrawalReceipt(
+            card_digest=card_digest_hex,
+            sequence=int(sequence),
+            state="offline_instructions",
+            pr_number=int(pr_number),
+            reason="Private mode active; contact maintainer privately for manual recall instructions.",
+        )
+    if owner_authorized is not True:
+        raise PermissionError("Withdrawal requires explicit owner authorization")
+    state_low = remote_pr_state.strip().lower()
+    if state_low == "merged":
+        return WithdrawalReceipt(
+            card_digest=card_digest_hex,
+            sequence=int(sequence),
+            state="merged_recall_required",
+            pr_number=int(pr_number),
+            reason="PR already merged; maintainer must publish a higher signed revocation sequence (cannot erase prior copies).",
+        )
+    if state_low in ("open", "closed"):
+        return WithdrawalReceipt(
+            card_digest=card_digest_hex,
+            sequence=int(sequence),
+            state="closed",
+            pr_number=int(pr_number),
+            reason="Unmerged PR closed or already closed; prior public fork commits cannot be guaranteed erased.",
+        )
+    return WithdrawalReceipt(
+        card_digest=card_digest_hex,
+        sequence=int(sequence),
+        state="requested",
+        pr_number=int(pr_number),
+        reason="Withdrawal request recorded; await maintainer review and signed recall release.",
+    )
+
+
+def pull_signed_release(
+    *,
+    manifest_bytes: bytes,
+    signature_b64: str,
+    revoked_bytes: bytes,
+    domain_assets: Mapping[str, bytes],
+    subscribed_domains: Sequence[str],
+    pinned_keys: Mapping[str, str],
+    cursor: FeedCursor,
+    inbox: QuarantineInbox,
+    now_utc: str,
+    node_bin: str | None = None,
+) -> QuarantineBatch:
+    """Verify signed manifest and cumulative revocations BEFORE decoding subscribed domain packs."""
+    verified = verify_signed_manifest(
+        manifest_bytes,
+        signature_b64,
+        pinned_keys=pinned_keys,
+        expected_repo_id=cursor.repository_id,
+        expected_audience=cursor.audience,
+        min_sequence=cursor.sequence,
+        now_utc=now_utc,
+        revoked_bytes=revoked_bytes,
+        node_bin=node_bin,
+    )
+    revoked_list = json.loads(revoked_bytes.decode("utf-8"))
+    if not isinstance(revoked_list, list):
+        raise ValueError("Invalid revoked.json payload: expected JSON array")
+    # Apply verified revocations FIRST even if pack downloads fail
+    revoked_added = inbox.apply_revocations(revoked_list)
+
+    asset_index = {str(a.get("name", "")): a for a in verified.assets}
+    accepted_total = 0
+    rejected_total = 0
+    all_packs_ok = True
+    for dom in sorted(set(subscribed_domains)):
+        asset_name = f"{dom}.json"
+        meta = asset_index.get(asset_name)
+        pack_bytes = domain_assets.get(asset_name)
+        if meta is None or pack_bytes is None:
+            rejected_total += 1
+            all_packs_ok = False
+            continue
+        acc, rej = inbox.stage_pack(
+            dom,
+            pack_bytes,
+            expected_sha256=str(meta.get("sha256", "")),
+            sequence=verified.sequence,
+            expires_utc=verified.expires_utc,
+        )
+        accepted_total += acc
+        rejected_total += rej
+
+    if all_packs_ok:
+        new_cursor = FeedCursor(
+            audience=verified.audience,
+            repository_id=verified.repository_id,
+            domain=cursor.domain,
+            sequence=verified.sequence,
+            checkpoint_digest=verified.digest,
+        )
+        inbox.save_cursor(new_cursor)
+        c_digest = verified.digest
+    else:
+        c_digest = cursor.checkpoint_digest
+
+    return QuarantineBatch(
+        audience=verified.audience,
+        accepted=accepted_total,
+        rejected=rejected_total,
+        sequence=verified.sequence,
+        revoked_applied=revoked_added,
+        cursor_digest=c_digest,
+    )

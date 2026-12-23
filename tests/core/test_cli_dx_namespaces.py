@@ -1036,4 +1036,35 @@ def test_m78_v90_harness_governance_cli_parity(tmp_path: Path) -> None:
     assert not (ws / ".synapse").exists()
 
 
+def test_m91_qa_network_cli_parity(tmp_path: Path) -> None:
+    """Verify Python and Node parity for qa network status/preview from disposable root."""
+    node_bin = shutil.which("node")
+    assert node_bin, "node runtime required for CLI parity test"
+    ws = tmp_path / "m91_ws"
+    ws.mkdir()
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1")
+
+    def run_cli(runner: list[str], *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*runner, "qa", *extra],
+            cwd=str(ws), env=env, capture_output=True, text=True, encoding="utf-8", timeout=20,
+        )
+
+    py_st = run_cli([sys.executable, str(CLI_PY)], "network", "status", "--json")
+    nd_st = run_cli([node_bin, str(AGENT_QA_JS)], "network", "status", "--json")
+    assert py_st.returncode == 0 and nd_st.returncode == 0
+    assert json.loads(py_st.stdout) == json.loads(nd_st.stdout)
+    assert json.loads(py_st.stdout)["network_v1"]["mode"] == "private"
+
+    prev_args = (
+        "network", "preview", "--domain", "web_pom", "--trigger", "after_list_refresh",
+        "--check", "repeat_permission_check", "--expected", "forbidden_action_stays_denied", "--json",
+    )
+    py_pr = run_cli([sys.executable, str(CLI_PY)], *prev_args)
+    nd_pr = run_cli([node_bin, str(AGENT_QA_JS)], *prev_args)
+    assert py_pr.returncode == 0 and nd_pr.returncode == 0
+    assert json.loads(py_pr.stdout) == json.loads(nd_pr.stdout)
+    assert not (ws / ".synapse").exists()
+
+
 

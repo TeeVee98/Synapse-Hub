@@ -1,0 +1,209 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""Bounded LessonCard catalog schema and shared anti-leak/executable validators."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+import re
+from typing import Any, Mapping
+
+from tools.core import repair_memory
+from tools.orchestration.network_policy import SharingPolicy
+from tools.orchestration.qa_case import _PRIVATE_NAME_RE
+
+CATALOG_VERSION = 1
+MAX_CARD_BYTES = 4096
+ALLOWED_CARD_KEYS: frozenset[str] = frozenset({
+    "schema",
+    "domain",
+    "trigger",
+    "check",
+    "expected",
+    "support_band",
+})
+ALLOWED_DOMAINS: frozenset[str] = frozenset({
+    "web_pom",
+    "api_contract",
+    "flaky_triage",
+    "manual_rbt",
+    "security_dast",
+})
+ALLOWED_TRIGGERS: frozenset[str] = frozenset({
+    "after_list_refresh",
+    "after_form_submit",
+    "on_retry_transition",
+    "on_schema_update",
+    "on_auth_expiry",
+})
+ALLOWED_CHECKS: frozenset[str] = frozenset({
+    "repeat_permission_check",
+    "assert_visible_outcome",
+    "validate_error_envelope",
+    "isolate_shared_fixture",
+    "verify_boundary_payload",
+})
+ALLOWED_EXPECTEDS: frozenset[str] = frozenset({
+    "forbidden_action_stays_denied",
+    "state_matches_backend",
+    "deterministic_pass_without_sleep",
+    "schema_contract_preserved",
+    "boundary_rejected_cleanly",
+})
+ALLOWED_SUPPORT_BANDS: frozenset[str] = frozenset({"single", "multiple"})
+
+_EXEC_EXTS: tuple[str, ...] = (".py", ".sh", ".ps1", ".bat", ".cmd", ".js", ".mjs", ".ts", ".exe")
+_HOOK_EXACT: frozenset[str] = frozenset({"hooks.json", ".codex/hooks.json"})
+_SECRET_LEAK_RE = re.compile(
+    r"(?:\b(?:CUSTOMER_DEMO_|CANARY_)[A-Za-z0-9_-]+\b|\bsk-[A-Za-z0-9_-]{12,}\b|\bghp_[A-Za-z0-9]{20,}\b|\bBearer\s+[A-Za-z0-9._-]{8,})"
+)
+_WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+
+
+@dataclass(frozen=True)
+class LessonCard:
+    """Closed-schema portable QA lesson card allowed to cross repository boundaries."""
+
+    schema: int
+    domain: str
+    trigger: str
+    check: str
+    expected: str
+    support_band: str
+
+    def __post_init__(self) -> None:
+        if isinstance(self.schema, bool) or self.schema != CATALOG_VERSION:
+            raise ValueError(f"Unsupported LessonCard schema version: {self.schema}")
+        for field_name, allowed in (
+            ("domain", ALLOWED_DOMAINS),
+            ("trigger", ALLOWED_TRIGGERS),
+            ("check", ALLOWED_CHECKS),
+            ("expected", ALLOWED_EXPECTEDS),
+            ("support_band", ALLOWED_SUPPORT_BANDS),
+        ):
+            val = getattr(self, field_name)
+            if not isinstance(val, str) or val not in allowed:
+                raise ValueError(f"Invalid LessonCard {field_name}: {val!r}")
+
+
+def _normalize_rel(raw: str) -> str:
+    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
+        raise ValueError("Invalid path: empty or contains NUL")
+    posix = raw.replace("\\", "/").strip()
+    if posix.startswith("/") or _WIN_DRIVE_RE.match(posix):
+        raise ValueError("Absolute path rejected")
+    parts = [p for p in posix.split("/") if p != ""]
+    if not parts or any(p in (".", "..") for p in parts):
+        raise ValueError("Path traversal rejected")
+    return "/".join(parts)
+
+
+def is_plugin_or_hook_path(raw: str) -> bool:
+    """Return True when path targets a hook config or executable plugin file."""
+    posix = _normalize_rel(raw).lower()
+    if posix in _HOOK_EXACT or posix.endswith("/hooks.json"):
+        return True
+    if posix.startswith("plugins/") and posix.endswith((".ts", ".js", ".mjs", ".py", ".sh")):
+        return True
+    return posix.endswith(".plugin.ts") or posix.endswith(".plugin.js")
+
+
+def is_executable_or_hook_path(raw: str) -> bool:
+    """Shared portable check rejecting executable scripts, plugins, hooks, and unsafe paths."""
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    try:
+        posix = _normalize_rel(raw).lower()
+    except ValueError:
+        return True
+    if is_plugin_or_hook_path(posix):
+        return True
+    return posix.endswith(_EXEC_EXTS)
+
+
+def validate_no_protected_markers(text: str) -> str:
+    """Fail closed when text contains credential, canary, or protected marker patterns."""
+    sample = str(text)
+    if _SECRET_LEAK_RE.search(sample) or repair_memory._SENSITIVE.search(sample) or _PRIVATE_NAME_RE.search(sample):
+        raise ValueError("Content contains protected marker or secret pattern")
+    return sample
+
+
+def canonical_card_bytes(card: LessonCard) -> bytes:
+    """Serialize a LessonCard into deterministic UTF-8 canonical JSON bytes."""
+    raw = json.dumps(asdict(card), sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    if len(raw) > MAX_CARD_BYTES:
+        raise ValueError(f"LessonCard exceeds {MAX_CARD_BYTES} bytes")
+    return raw
+
+
+def card_digest(card: LessonCard) -> str:
+    """Compute SHA-256 hex digest of a canonical LessonCard."""
+    return hashlib.sha256(canonical_card_bytes(card)).hexdigest()
+
+
+def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"JSON contains duplicate key: {k}")
+        obj[k] = v
+    return obj
+
+
+def parse_card_json_bytes(raw_bytes: bytes) -> LessonCard:
+    """Parse raw UTF-8 JSON bytes into a validated LessonCard rejecting anomalies."""
+    if not isinstance(raw_bytes, (bytes, bytearray)) or len(raw_bytes) > MAX_CARD_BYTES:
+        raise ValueError(f"LessonCard payload must be bytes <= {MAX_CARD_BYTES} bytes")
+    text = raw_bytes.decode("utf-8")
+    validate_no_protected_markers(text)
+    try:
+        parsed = json.loads(text, object_pairs_hook=_reject_duplicate_pairs)
+    except ValueError as exc:
+        if "duplicate key" in str(exc):
+            raise
+        raise ValueError(f"Invalid JSON LessonCard: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("LessonCard JSON must be an object")
+    if set(parsed.keys()) != ALLOWED_CARD_KEYS:
+        raise ValueError(f"LessonCard fields must exactly match {sorted(ALLOWED_CARD_KEYS)}")
+    for field_name in ("domain", "trigger", "check", "expected", "support_band"):
+        if not isinstance(parsed[field_name], str):
+            raise ValueError(f"LessonCard field '{field_name}' must be a flat string (nested payloads forbidden)")
+    return LessonCard(
+        schema=parsed["schema"],
+        domain=parsed["domain"],
+        trigger=parsed["trigger"],
+        check=parsed["check"],
+        expected=parsed["expected"],
+        support_band=parsed["support_band"],
+    )
+
+
+def project_lesson(
+    lesson_ref: str,
+    policy: SharingPolicy,
+    *,
+    local_lesson: Mapping[str, Any] | None = None,
+) -> tuple[LessonCard | None, str]:
+    """Map one local verified observation onto a bounded LessonCard tuple or return a refusal reason."""
+    _ = (lesson_ref, policy)
+    if not isinstance(local_lesson, Mapping):
+        return None, "missing_local_lesson"
+    if str(local_lesson.get("verdict", "") or "") == "confounded":
+        return None, "confounded_not_exportable"
+    try:
+        card = LessonCard(
+            schema=CATALOG_VERSION,
+            domain=str(local_lesson.get("domain", "")),
+            trigger=str(local_lesson.get("trigger", "")),
+            check=str(local_lesson.get("check", "")),
+            expected=str(local_lesson.get("expected", "")),
+            support_band=str(local_lesson.get("support_band", "single")),
+        )
+    except ValueError:
+        return None, "unmapped_catalog_tuple"
+    return card, "ok"

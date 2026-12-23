@@ -7171,6 +7171,102 @@
             }
           }
         },
+        "network": {
+          "args": {
+            "network_op": {
+              "type": "string",
+              "choices": [
+                "status",
+                "preview",
+                "subscribe",
+                "submit",
+                "pull",
+                "verify",
+                "withdraw",
+                "disable"
+              ],
+              "default": "status",
+              "required": false,
+              "help": "Network operation"
+            },
+            "--lesson": {
+              "type": "string",
+              "required": false,
+              "help": "Local lesson identifier for preview"
+            },
+            "--audience": {
+              "type": "string",
+              "choices": [
+                "private",
+                "organization",
+                "community"
+              ],
+              "default": "community",
+              "required": false,
+              "help": "Target sharing audience"
+            },
+            "--domain": {
+              "type": "string",
+              "default": "web_pom",
+              "required": false,
+              "help": "QA domain filter or preview domain"
+            },
+            "--trigger": {
+              "type": "string",
+              "default": "after_list_refresh",
+              "required": false,
+              "help": "Catalog trigger enum for preview"
+            },
+            "--check": {
+              "type": "string",
+              "default": "repeat_permission_check",
+              "required": false,
+              "help": "Catalog check enum for preview"
+            },
+            "--expected": {
+              "type": "string",
+              "default": "forbidden_action_stays_denied",
+              "required": false,
+              "help": "Catalog expected enum for preview"
+            },
+            "--support-band": {
+              "type": "string",
+              "choices": [
+                "single",
+                "multiple"
+              ],
+              "default": "single",
+              "required": false,
+              "help": "Support band for preview"
+            },
+            "--preview": {
+              "type": "string",
+              "required": false,
+              "help": "Preview ID required for submit"
+            },
+            "--item": {
+              "type": "string",
+              "required": false,
+              "help": "Quarantined item digest for local verify"
+            },
+            "--receipt": {
+              "type": "string",
+              "required": false,
+              "help": "Contribution receipt or card digest for withdraw"
+            },
+            "--policy-file": {
+              "type": "string",
+              "required": false,
+              "help": "Optional project-relative trusted sharing policy JSON"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
         "plan": {
           "args": {
             "paths": {

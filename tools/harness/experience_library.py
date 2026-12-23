@@ -188,7 +188,15 @@ class ExperienceLibrary:
         self._index_file = self.root_dir / "INDEX.md"
         self._experience_file = self.root_dir / "EXPERIENCE.md"
         self._telemetry_file = self.root_dir / "telemetry" / "confounded.jsonl"
+        self._network_refs_file = self.root_dir / "network_refs.json"
         self._entries: list[LibraryEntry] = self._load_entries()
+
+    def network_refs_count(self) -> int:
+        """Return count of bounded local-verified network references without affecting offline entries."""
+        if not self._network_refs_file.is_file():
+            return 0
+        raw = json.loads(self._network_refs_file.read_text(encoding="utf-8"))
+        return len(raw) if isinstance(raw, list) else 0
 
     def _load_entries(self) -> list[LibraryEntry]:
         if not self._entries_file.is_file():

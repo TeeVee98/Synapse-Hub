@@ -50,6 +50,8 @@ def render_qa_output(data: dict[str, Any]) -> str:
     """Render concise human-readable text output for qa CLI results."""
     import json
 
+    if "network_v1" in data:
+        return _render_network(data["network_v1"])
     if "guide_v1" in data:
         return _render_guide(data["guide_v1"])
     if data.get("shadow"):
@@ -994,6 +996,180 @@ def _validate_guide_args(args: Any) -> str:
     if runs and (not goals or len(runs) > len(goals)):
         raise ValueError("--monthly-runs/--minutes pairs must correspond to --goal entries")
     return "intake"
+
+
+def _render_network(net: dict[str, Any]) -> str:
+    return (
+        f"QA network {net.get('operation', 'status')}  "
+        f"mode={net.get('mode', 'private')}  provider={net.get('provider', 'local')}  "
+        f"state={net.get('state', 'private')}  reason={net.get('reason_code', 'ok')}"
+    )
+
+
+def _load_network_policy(args: Any, root: Path) -> Any:
+    import json
+    from tools.orchestration import network_policy
+    from tools.orchestration.qa_execution import confined
+
+    pol_rel = getattr(args, "policy_file", None)
+    if not pol_rel:
+        return network_policy.resolve_sharing_policy(None)
+    pol_path = confined(root, str(pol_rel))
+    if not pol_path.is_file():
+        return network_policy.resolve_sharing_policy(None)
+    raw = json.loads(pol_path.read_text(encoding="utf-8"))
+    return network_policy.resolve_sharing_policy(raw if isinstance(raw, dict) else None)
+
+
+def _run_network_preview(args: Any, pol: Any) -> tuple[dict[str, Any], int]:
+    from dataclasses import asdict
+    from tools.orchestration import network_bundle, network_consent
+
+    try:
+        card = network_bundle.LessonCard(
+            schema=network_bundle.CATALOG_VERSION,
+            domain=str(getattr(args, "domain", "web_pom") or "web_pom"),
+            trigger=str(getattr(args, "trigger", "after_list_refresh") or "after_list_refresh"),
+            check=str(getattr(args, "check", "repeat_permission_check") or "repeat_permission_check"),
+            expected=str(getattr(args, "expected", "forbidden_action_stays_denied") or "forbidden_action_stays_denied"),
+            support_band=str(getattr(args, "support_band", "single") or "single"),
+        )
+        audience = str(getattr(args, "audience", "community") or "community")
+        vis = "private" if audience == "organization" else "public"
+        preview = network_consent.build_disclosure_preview(
+            card,
+            pol,
+            repository_full_name="TeeVee98/Synapse-Knowledge" if vis == "public" else "org/private-knowledge",
+            visibility=vis,
+            account="local-user",
+            attribution="local-user",
+            branch="contrib/card-preview",
+        )
+    except ValueError:
+        return {
+            "network_v1": {
+                "operation": "preview",
+                "mode": pol.mode,
+                "provider": pol.provider,
+                "state": "rejected",
+                "reason_code": "invalid_or_unmapped_card",
+            }
+        }, 2
+    return {
+        "network_v1": {
+            "operation": "preview",
+            "mode": pol.mode,
+            "provider": pol.provider,
+            "state": "preview_only",
+            "reason_code": "offline_preview",
+            "card": asdict(card),
+            "digest": preview.digest,
+            "visibility_warning": preview.visibility_warning,
+            "persistence_notice": preview.persistence_notice,
+        }
+    }, 0
+
+
+def run_network(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    """Explicit Global Knowledge Network CLI dispatcher keeping Private defaults offline."""
+    from tools.orchestration import network_client, network_policy
+
+    op = str(getattr(args, "network_op", "status") or "status")
+    pol = _load_network_policy(args, root)
+    if op == "status":
+        return {
+            "network_v1": {
+                "operation": "status",
+                "mode": pol.mode,
+                "provider": pol.provider,
+                "receive": pol.receive,
+                "contribute": pol.contribute,
+                "state": pol.mode,
+                "reason_code": "private_default" if pol.mode == "private" else "policy_loaded",
+            }
+        }, 0
+    if op == "preview":
+        return _run_network_preview(args, pol)
+    if op == "subscribe":
+        return {
+            "network_v1": {
+                "operation": "subscribe",
+                "mode": str(getattr(args, "audience", "community") or "community"),
+                "provider": pol.provider,
+                "domain": str(getattr(args, "domain", "web_pom") or "web_pom"),
+                "receive": True,
+                "contribute": False,
+                "state": "subscribed_receive_only",
+                "reason_code": "receive_only_preference",
+            }
+        }, 0
+    if op == "submit":
+        return {
+            "network_v1": {
+                "operation": "submit",
+                "mode": pol.mode,
+                "provider": pol.provider,
+                "state": "denied",
+                "reason_code": "consent_or_policy_required",
+            }
+        }, 2
+    if op == "pull":
+        if not network_policy.can_receive(pol):
+            return {
+                "network_v1": {
+                    "operation": "pull",
+                    "mode": pol.mode,
+                    "provider": pol.provider,
+                    "state": "denied",
+                    "reason_code": "policy_receive_disabled",
+                }
+            }, 2
+        return {
+            "network_v1": {
+                "operation": "pull",
+                "mode": pol.mode,
+                "provider": pol.provider,
+                "state": "unavailable",
+                "reason_code": "transport_not_configured",
+            }
+        }, 2
+    if op == "verify":
+        return {
+            "network_v1": {
+                "operation": "verify",
+                "mode": pol.mode,
+                "provider": pol.provider,
+                "state": "unverified",
+                "reason_code": "not_in_quarantine",
+            }
+        }, 1
+    if op == "withdraw":
+        rcpt = network_client.request_withdrawal(
+            str(getattr(args, "receipt", "") or ""),
+            policy=pol,
+            owner_authorized=False,
+            sequence=0,
+        )
+        return {
+            "network_v1": {
+                "operation": "withdraw",
+                "mode": pol.mode,
+                "provider": pol.provider,
+                "state": rcpt.state,
+                "reason_code": rcpt.reason,
+            }
+        }, 0
+    if op == "disable":
+        return {
+            "network_v1": {
+                "operation": "disable",
+                "mode": "private",
+                "provider": "local",
+                "state": "disabled",
+                "reason_code": "network_disabled",
+            }
+        }, 0
+    raise ValueError(f"Unsupported network operation: {op}")
 
 
 def run_guide(

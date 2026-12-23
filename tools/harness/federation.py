@@ -14,14 +14,12 @@ from typing import Any, Mapping, Sequence
 from tools.core import repair_memory
 from tools.harness import leak_tripwire
 from tools.harness.experience_library import LibraryEntry
-from tools.harness.promotion_bridge import is_plugin_or_hook_path
-from tools.harness.surface import SurfaceSpec, SurfaceViolationError, _normalize_rel_path
 from tools.hub.federated_knowledge_lake import FederatedKnowledgeLake
+from tools.orchestration.network_bundle import is_executable_or_hook_path
 from tools.orchestration.qa_case import _PRIVATE_NAME_RE
 
 _WIN_ABS_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s,;\"']+")
 _POSIX_ABS_PATH_RE = re.compile(r"(?<!\w)/(?:home|Users|root|tmp|var|opt|etc)/[^\s,;\"']+")
-_EXEC_EXTS: tuple[str, ...] = (".py", ".sh", ".ps1", ".bat", ".cmd", ".js", ".mjs", ".ts", ".exe")
 
 
 @dataclass(frozen=True)
@@ -54,16 +52,7 @@ def _scrub_text(text: str) -> tuple[str, bool]:
 
 def is_executable_or_hook_entry(item: Mapping[str, Any]) -> bool:
     """Return True when an external lesson references executable code, plugins, or hooks."""
-    raw_comp = str(item.get("component", "") or "").strip()
-    if not raw_comp:
-        return False
-    try:
-        norm = _normalize_rel_path(raw_comp).lower()
-    except SurfaceViolationError:
-        return True
-    if is_plugin_or_hook_path(norm):
-        return True
-    return norm.endswith(_EXEC_EXTS)
+    return is_executable_or_hook_path(str(item.get("component", "") or ""))
 
 
 def export_anonymized_bundle(
@@ -120,7 +109,7 @@ def export_anonymized_bundle(
 def import_anonymized_bundle(
     bundle_payload: Mapping[str, Any],
     *,
-    surface: SurfaceSpec,
+    surface: Any,
     target_project: str,
     opt_in: bool = False,
     verify_digest: bool = True,

@@ -137,3 +137,19 @@ def test_m60g_guided_qa_bilingual_discovery_and_stable_start_tracks(
     tracks = lookup(capsys, show_start=True, machine=True)
     assert [t["id"] for t in tracks] == ["automation", "assistant", "manual"]
     assert all(len(t["steps"]) >= 2 for t in tracks)
+
+
+def test_m93_network_docs_reference_and_zero_dispatch() -> None:
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    for rel in ("docs/CLI_REFERENCE.md", "docs/CLI_REFERENCE.en.md"):
+        txt = (root / rel).read_text(encoding="utf-8")
+        assert "| `qa` |" in txt
+        assert "synapse-hub qa plan tests --changed src/cart.py" in txt
+    specs = json.loads((root / "tools" / "core" / "cli_specs.json").read_text(encoding="utf-8"))
+    qa_examples = set(next(c for c in specs["commands"] if c["name"] == "qa")["examples"])
+    assert "synapse-hub qa network status --json" in qa_examples
+    assert "synapse-hub qa network disable --json" in qa_examples
+    hits = cli.resolve_namespace_commands(search_term="qa")
+    assert any(h["name"] == "qa" for h in hits)

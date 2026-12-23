@@ -12,6 +12,7 @@ import zipfile
 import tempfile
 import subprocess
 import shutil
+from pathlib import Path
 
 import pytest
 from tools.core.file_lock import FileLock
@@ -275,3 +276,31 @@ def test_wheel_from_plan_resolves_client_git_root_from_subdir_worktree_and_rejec
 
     # 4. Wheel package directory checksums must remain completely untouched
     assert _tree_checksums(site_dir) == before_pkg_sums
+
+
+def test_m92_wheel_ships_network_signature_and_runs_qa_network_status_offline(built_wheel):
+    """TC-58: Built wheel ships tools/network_signature.js and runs qa network status offline."""
+    _res, wheels = built_wheel
+    wheel_path = wheels[0]
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        names = set(zf.namelist())
+        assert "tools/network_signature.js" in names
+    with tempfile.TemporaryDirectory() as isolated_env:
+        with zipfile.ZipFile(wheel_path, "r") as zf:
+            zf.extractall(isolated_env)
+        runner = (
+            "import sys; "
+            f"sys.path.insert(0, r'{isolated_env}'); "
+            "from tools.core.cli import main; "
+            "sys.argv = ['agent-qa', 'qa', 'network', 'status', '--json']; "
+            "raise SystemExit(main())"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-S", "-c", runner],
+            cwd=isolated_env,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8", "SYNAPSE_OFFLINE": "1", "PYTHONPATH": ""},
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
+        assert json.loads(proc.stdout)["network_v1"]["mode"] == "private"
+        assert not (Path(isolated_env) / ".synapse").exists()

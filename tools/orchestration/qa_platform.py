@@ -872,6 +872,31 @@ def _add_v81_parsers(commands: Any) -> None:
     guide.add_argument("--locale", choices=("en", "vi"), default="en", help="Output language")
     guide.add_argument("--json", action="store_true", help="Print JSON")
 
+    _add_v91_parsers(commands)
+
+
+def _add_v91_parsers(commands: Any) -> None:
+    net = commands.add_parser("network", help="Manage Global Knowledge Network policy, preview, quarantine, and opt-in exchange")
+    net.add_argument(
+        "network_op",
+        nargs="?",
+        choices=("status", "preview", "subscribe", "submit", "pull", "verify", "withdraw", "disable"),
+        default="status",
+        help="Network operation",
+    )
+    net.add_argument("--lesson", default=None, help="Local lesson identifier for preview")
+    net.add_argument("--audience", choices=("private", "organization", "community"), default="community", help="Target sharing audience")
+    net.add_argument("--domain", default="web_pom", help="QA domain filter or preview domain")
+    net.add_argument("--trigger", default="after_list_refresh", help="Catalog trigger enum for preview")
+    net.add_argument("--check", default="repeat_permission_check", help="Catalog check enum for preview")
+    net.add_argument("--expected", default="forbidden_action_stays_denied", help="Catalog expected enum for preview")
+    net.add_argument("--support-band", choices=("single", "multiple"), default="single", help="Support band for preview")
+    net.add_argument("--preview", default=None, help="Preview ID required for submit")
+    net.add_argument("--item", default=None, help="Quarantined item digest for local verify")
+    net.add_argument("--receipt", default=None, help="Contribution receipt or card digest for withdraw")
+    net.add_argument("--policy-file", default=None, help="Optional project-relative trusted sharing policy JSON")
+    net.add_argument("--json", action="store_true", help="Print JSON")
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="synapse-hub qa", description="Plan, run and review trusted local test suites.")
@@ -999,7 +1024,7 @@ def _register_default_routes() -> None:
         ("learn", _route_learn), ("sync", qa_routes.run_sync), ("dashboard", qa_routes.run_dashboard),
         ("defects", qa_routes.run_defects), ("incident", qa_routes.run_incident),
         ("cycle", qa_routes.run_cycle), ("gate", qa_routes.run_gate),
-        ("harness", qa_routes.run_harness), ("guide", _route_guide),
+        ("harness", qa_routes.run_harness), ("guide", _route_guide), ("network", qa_routes.run_network),
     ):
         qa_routes.register_route(name, fn)
 

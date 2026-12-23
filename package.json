@@ -57,6 +57,7 @@
     "bin",
     "tools/__init__.py",
     "tools/browser_helpers.js",
+    "tools/network_signature.js",
     "tools/TOOL_CATALOG.json",
     "tools/TOOL_CORE_PROFILE.json",
     "tools/TOOL_INDEX.json",
