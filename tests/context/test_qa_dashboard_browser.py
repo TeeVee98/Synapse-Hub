@@ -15,6 +15,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.parse
@@ -51,8 +52,13 @@ def _find_chrome() -> str:
     for candidate in (
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
         "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
         shutil.which("chromium") or "",
+        shutil.which("chromium-browser") or "",
         shutil.which("google-chrome") or "",
+        shutil.which("chrome") or "",
+        shutil.which("msedge") or "",
     ):
         if candidate and Path(candidate).is_file():
             return candidate
@@ -172,18 +178,21 @@ class _CdpClient:
 
 
 def _launch_chrome(chrome_bin: str, user_data: Path) -> tuple[subprocess.Popen, str]:
+    args = [
+        chrome_bin,
+        "--headless=new",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-gpu",
+        "--disable-extensions",
+        "--remote-debugging-port=0",
+        f"--user-data-dir={user_data}",
+    ]
+    if sys.platform.startswith("linux"):
+        args.append("--no-sandbox")
+    args.append("about:blank")
     proc = subprocess.Popen(
-        [
-            chrome_bin,
-            "--headless=new",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-gpu",
-            "--disable-extensions",
-            "--remote-debugging-port=0",
-            f"--user-data-dir={user_data}",
-            "about:blank",
-        ],
+        args,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,

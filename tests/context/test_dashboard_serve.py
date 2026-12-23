@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from tests.helpers.cli_harness import run_cli_inprocess
 
 from tools.hub.check_version_sync import extract_versions
 from tools.dashboard.serve_dashboard import collect_hub_telemetry, generate_dashboard_html
@@ -188,7 +189,7 @@ def test_dashboard_export_file_and_cli_json() -> None:
         if os.path.exists(temp_path):
             os.remove(temp_path)
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, str(REPO_ROOT / "tools" / "dashboard" / "serve_dashboard.py"), "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,
