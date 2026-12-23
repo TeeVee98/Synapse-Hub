@@ -723,3 +723,54 @@ def test_codex_removal_preserves_surrounding_bytes(tmp_path):
     assert hs._uninstall_codex(tmp_path, dry_run=True).detected
     assert hs._uninstall_codex(tmp_path, dry_run=False).status == "uninstalled"
     assert path.read_bytes() == prefix + suffix
+
+
+def test_m60h_guided_qa_hints_antigravity_codex_claude_disposable_home():
+    """Verify Guided QA bridge hints deploy idempotently across Codex, Claude, and Antigravity."""
+    from tools.core import setup_project
+
+    hs = _load_host_sync()
+    agents_tpl = (REPO_ROOT / "templates/ai_bridges/AGENTS.md").read_text(encoding="utf-8")
+    claude_tpl = (REPO_ROOT / "templates/ai_bridges/CLAUDE.md").read_text(encoding="utf-8")
+    header = "## 6. GUIDED QA (NATURAL-LANGUAGE INTAKE)"
+    assert agents_tpl.count(header) == 1
+    assert claude_tpl.count(header) == 1
+    agents_hint = agents_tpl.split(header, 1)[1].strip()
+    claude_hint = claude_tpl.split(header, 1)[1].strip()
+    assert agents_hint == claude_hint
+    for token in ("synapse-hub qa guide", "help --start", "qa review", "unverified", "/solo", "/manual", "private user goal text"):
+        assert token in agents_hint
+
+    # Immutable prefix (sections 0 through 1.1 before section 2) stays intact
+    assert "## 0. PRECEDENCE" in agents_tpl.split("## 2. RECOMMENDED", 1)[0]
+    assert header not in agents_tpl.split("## 2. RECOMMENDED", 1)[0]
+    assert "## 0. PRECEDENCE" in claude_tpl.split("## 2. RECOMMENDED", 1)[0]
+    assert header not in claude_tpl.split("## 2. RECOMMENDED", 1)[0]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        (home / ".codex").mkdir()
+        (home / ".claude").mkdir()
+        (home / ".claude" / "CLAUDE.md").write_text("# Personal Claude Note\n", encoding="utf-8")
+        (home / ".gemini").mkdir()
+
+        first = hs.sync_global_hosts(home_dir=home, mcp_source="local")
+        for outcome in first.hosts:
+            assert outcome.status in ("synced", "up_to_date")
+        second = hs.sync_global_hosts(home_dir=home, mcp_source="local")
+        for outcome in second.hosts:
+            assert outcome.status == "up_to_date"
+
+        codex_md = (home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
+        claude_md = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+        assert codex_md.count(header) == 1
+        assert claude_md.count(header) == 1
+        assert "# Personal Claude Note" in claude_md
+
+        # Verify Antigravity global plugin copies CLAUDE.md into rules/AGENTS.md cleanly
+        assert setup_project.inject_antigravity_global_plugin(home_dir=home) is True
+        assert setup_project.inject_antigravity_global_plugin(home_dir=home) is True
+        ag_rules = home / ".gemini/config/plugins/synapse-hub/rules/AGENTS.md"
+        assert ag_rules.is_file()
+        assert ag_rules.read_bytes() == (REPO_ROOT / "templates/ai_bridges/CLAUDE.md").read_bytes()
+        assert ag_rules.read_text(encoding="utf-8").count(header) == 1

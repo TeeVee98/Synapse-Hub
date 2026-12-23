@@ -344,6 +344,13 @@ def build_client_bridge_bundle(mode: str = "client") -> ClientBridgeRuleBundleDT
     )
 
 
+CLIENT_GUIDED_QA_HINT_MD = """## 6. GUIDED QA (NATURAL-LANGUAGE INTAKE)
+For open-ended QA requests without an explicit slash command (keep `/solo`, `/manual`, `/debug`, `/review`, `/super-plan`, `/teamwork`, `/ship` and inquiry-only questions on their existing paths):
+- Prefer the read-only offline guide: `synapse-hub qa guide` (zero LLM tokens, zero runner execution, zero workspace writes).
+- Ask only missing intake facts together in one turn (up to 5 questions: role, task, access scope, desired result, optional effort estimates), present a workflow preview with explicit approval boundaries, and delegate execution only to authorized workflows (`qa plan`, `qa run`, `qa review`, `/manual`).
+- Never interpolate private user goal text into suggested shell commands. If the installed CLI lacks `qa guide`, fall back to `synapse-hub help --start` and `synapse-hub qa review`, or present a proposed checklist explicitly labeled `unverified`."""
+
+
 def generate_claude_md(is_template: bool=False) -> Any:
     """Generates the unified CLAUDE.md file compiling agent rules and standards."""
     header = CLIENT_HEADER_TEMPLATE if is_template else HEADER_TEMPLATE
@@ -372,6 +379,7 @@ def generate_claude_md(is_template: bool=False) -> Any:
 - Hub checkout only: `verify_all.py --mode hub`, `bump_version.py` + `hub_publisher.py -y` (no `git push`), `sync_agent_rules.py`, `tools/tools_schema.json`. Target projects use native runners (`npm test`, `pytest`).
 
 """
+    guided_qa_suffix = f"\n{CLIENT_GUIDED_QA_HINT_MD}\n" if is_template else ""
 
     return f"""# CLAUDE.md — Synapse-Hub Guidelines for Claude Code
 
@@ -405,7 +413,7 @@ Sections 0 through 1.1 form an immutable anchor prefix (>= 1,024 tokens) for pro
 
 ## 5. SPEC-DRIVEN PLANNING (/plan & /super-plan)
 {super_plan}
-"""
+{guided_qa_suffix}"""
 
 
 def generate_cursorrules() -> Any:
@@ -652,6 +660,7 @@ def generate_codex_agents_md(is_template: bool = True) -> str:
     checklist = CLIENT_CHECKLIST_MD if hub_bundle is None else hub_bundle.checklist_markdown
     super_plan = CLIENT_SUPER_PLAN_MD if is_template else CANONICAL_SUPER_PLAN_MD
     telemetry_cmd = "npx @teevee98/synapse-hub verify" if is_template else "verify_all.py"
+    guided_qa_suffix = f"\n---\n\n{CLIENT_GUIDED_QA_HINT_MD}\n" if is_template else ""
 
     return f"""# AGENTS.md — Synapse-Hub Enterprise QA Guidelines for OpenAI Codex
 
@@ -722,7 +731,7 @@ Sections 0 through 1.1 constitute an immutable anchor prefix engineered for >= 9
 
 ## 5. SPEC-DRIVEN PLANNING & EXECUTION PROTOCOL (/plan & /super-plan)
 {super_plan}
-"""
+{guided_qa_suffix}"""
 
 
 def generate_codex_config_toml(is_template: bool = True) -> str:

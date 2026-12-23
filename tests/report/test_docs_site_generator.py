@@ -695,10 +695,12 @@ def test_m29_positive_bilingual_cli_examples_negative_empty_and_recovery(tmp_pat
         assert f"]({link})" in text
         for token in ("SYNAPSE_QA_KEY", "manifest_id", "missing", "worker-1.json", "state.json",
                       "qa-shadow-v1", "stale_base", "M23S", "shadow", "--slot 0",
-                      "v7.9.0", "qa incident", "RegressionProof", "CoverageLink", "quarantine", "revoke"):
+                      "v7.9.0", "qa incident", "RegressionProof", "CoverageLink", "quarantine", "revoke",
+                      "v8.0.0", "qa cycle", "qa gate", "ShipEligibility", "GateReceipt", "ReleaseReceipt"):
             assert token in text
         if prefix == "":
             assert "Production Learning (v7.9.0)" in text
+            assert "Autonomous Quality Engineering (v8.0.0)" in text
         lines = [line for line in text.splitlines() if line.startswith("synapse-hub qa ")]
         assert [line for line in lines if "--distributed" in line and "--slot 0" not in line] == advertised
         with monkeypatch.context() as local:
@@ -716,3 +718,46 @@ def test_m29_positive_bilingual_cli_examples_negative_empty_and_recovery(tmp_pat
                 schema = extract_ast_arguments(str(REPO_ROOT / script))
                 assert schema and {arg for arg in args if arg.startswith("--")} <= set(schema)
     assert not (tmp_path / ".synapse/runtime/distributed").exists()
+
+
+def test_m60_harness_evolution_bilingual_guides_and_links() -> None:
+    """Verify v8.1.0 bilingual harness guides, UTF-8 no BOM, CLI parity, and valid relative links."""
+    import re
+
+    specs = json.loads((REPO_ROOT / "tools" / "core" / "cli_specs.json").read_text(encoding="utf-8"))
+    qa_examples = set(next(c for c in specs["commands"] if c["name"] == "qa")["examples"])
+    required_cmds = {
+        "synapse-hub qa harness inspect --json",
+        "synapse-hub qa harness validate --json",
+        "synapse-hub qa harness evolve --dry-run --k 1 --json",
+    }
+    assert required_cmds.issubset(qa_examples)
+
+    link_re = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+    for rel in ("docs/guides/HARNESS_EVOLUTION.en.md", "docs/guides/HARNESS_EVOLUTION.vi.md"):
+        doc = REPO_ROOT / rel
+        assert doc.is_file(), f"Missing guide: {rel}"
+        raw = doc.read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf"), f"BOM found in {rel}"
+        text = raw.decode("utf-8")
+        for token in (
+            "ADR-0085",
+            "author_integrity.py",
+            "verify_all.py",
+            "qa_policy.py",
+            "RUBRICS.json",
+            "pass_rate",
+            "SYNAPSE_HARNESS_EVOLVE=0",
+            "SYNAPSE_HARNESS_EVOLVE=1",
+            "R=4k",
+            "P=3k",
+            "KEEP_BASE",
+        ):
+            assert token in text, f"Missing {token} in {rel}"
+        for cmd in required_cmds:
+            assert cmd in text, f"Missing {cmd} in {rel}"
+        for target in link_re.findall(text):
+            if target.startswith(("http://", "https://")):
+                continue
+            resolved = (doc.parent / target).resolve()
+            assert resolved.exists(), f"Broken link {target} in {rel}"

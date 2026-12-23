@@ -21,8 +21,9 @@ END = setup_project._MD_BRIDGE_END
 # Unmarked Codex templates shipped before sync-hosts (line count, SHA-256 of LF text
 # without the final newline). Never adopt a user's edits based on a heading alone.
 _LEGACY_CODEX_TEMPLATES = {
-    94: "6e6d688525e37cac9b8e20978fb4561ec55f9ab3eba21b7407c66a2bbd7a7118",  # 7eb72082
+    103: "b84bf997a46525d49eba1598ee460b06f49cc23c752a784281f1855e90d65422",  # v8.1.0 Guided QA
     95: "b43102769f3d80f4ab3ecc2cbb2cc47a47b4ba14ad7dc433ef1bc041d0905243",  # 6379090c
+    94: "6e6d688525e37cac9b8e20978fb4561ec55f9ab3eba21b7407c66a2bbd7a7118",  # 7eb72082
 }
 
 

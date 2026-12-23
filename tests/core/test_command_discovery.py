@@ -118,3 +118,22 @@ def test_human_output_by_default(capsys: pytest.CaptureFixture[str]) -> None:
 
     assert discover(cli._get_cli_bundle(), SimpleNamespace(topic=["verify"]), "en") == 0
     assert "synapse-hub verify --help" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("query", [
+    "h\u01b0\u1edbng d\u1eabn qa",
+    "t\u01b0 v\u1ea5n ki\u1ec3m th\u1eed",
+    "huong dan qa",
+    "tong ket tuan",
+    "guided qa",
+    "weekly qa review",
+])
+def test_m60g_guided_qa_bilingual_discovery_and_stable_start_tracks(
+    query: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hits = cli.resolve_namespace_commands(search_term=query)
+    assert hits and hits[0]["name"] == "qa"
+    tracks = lookup(capsys, show_start=True, machine=True)
+    assert [t["id"] for t in tracks] == ["automation", "assistant", "manual"]
+    assert all(len(t["steps"]) >= 2 for t in tracks)

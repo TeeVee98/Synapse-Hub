@@ -39,7 +39,7 @@ def registered_routes() -> tuple[str, ...]:
 
 def route_contract() -> dict[str, dict[str, bool]]:
     """Return read-only metadata describing registered qa CLI route contracts."""
-    read_only = {"plan", "review", "history", "dashboard"}
+    read_only = {"plan", "review", "history", "dashboard", "harness", "guide"}
     return {
         name: {"registered": True, "read_only": name in read_only, "opt_in_heal": name == "run"}
         for name in registered_routes()
@@ -50,6 +50,8 @@ def render_qa_output(data: dict[str, Any]) -> str:
     """Render concise human-readable text output for qa CLI results."""
     import json
 
+    if "guide_v1" in data:
+        return _render_guide(data["guide_v1"])
     if data.get("shadow"):
         return json.dumps(data, indent=2, ensure_ascii=False)
     if "plan" in data:
@@ -92,6 +94,31 @@ def render_qa_output(data: dict[str, Any]) -> str:
         return (
             f"QA incident  project={data.get('project', 'all')}  incidents={data['incidents']}  "
             f"drafts={data.get('drafts', 0)}  merged={data['merged_cases']}  intake={data.get('intake_enabled', True)}"
+        )
+    if "cycles" in data and "by_state" in data:
+        return f"QA cycle  project={data.get('project', 'all')}  cycles={data['cycles']}"
+    if "decisions" in data and "allow_count" in data:
+        return (
+            f"QA gate  project={data.get('project', 'all')}  decisions={data['decisions']}  "
+            f"allow={data['allow_count']}  hold={data['hold_count']}  deny={data['deny_count']}"
+        )
+    if "decision_id" in data and "outcome" in data and "reasons" in data:
+        return f"QA gate  {data['outcome']}  {data['decision_id']}  reasons={','.join(data['reasons'])}"
+    if "evolution_run" in data:
+        ev = data["evolution_run"]
+        bl = data["budget_ledger"]
+        sv = data["selection_verdict"]
+        return (
+            f"QA harness evolve  dry_run={data['dry_run']}  mode={ev['mode']}  k={ev['k']}  "
+            f"R={bl['rollouts']}  P={bl['sessions']}  chosen={sv['chosen_label']}"
+        )
+    if "harness_surface" in data:
+        hs = data["harness_surface"]
+        lk = data["leak_verdict"]
+        return (
+            f"QA harness {data['op']}  valid={data['valid']}  files={hs['files']}  "
+            f"always_on_chars={hs['always_on_chars']}  leak_clean={lk['clean']}  "
+            f"run_id={data['run_identity']['run_id'][:12]}"
         )
     if "case_count" in data and "watermark" in data:
         return (
@@ -402,3 +429,291 @@ def run_incident(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     if action == "propose":
         raise ValueError("propose requires verified snapshot runner invocation via qa_regression")
     raise ValueError(f"Unsupported incident action: {action}")
+
+
+def run_cycle(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    """Inspect, start or resume a persisted closed-loop QA orchestration cycle."""
+    from tools.orchestration import qa_cycle
+
+    action = str(getattr(args, "cycle_op", "status"))
+    project = getattr(args, "project", None)
+    cycle_id = getattr(args, "cycle_id", None)
+    if action == "status":
+        return qa_cycle.cycle_status(root, cycle_id=cycle_id, project=project), 0
+    raise ValueError(f"Action '{action}' requires programmatic evidence_provider via qa_cycle")
+
+
+def run_gate(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    """Inspect, evaluate or verify release-policy decisions deterministically."""
+    from dataclasses import asdict
+    import json
+    from tools.orchestration import qa_policy
+
+    action = str(getattr(args, "gate_op", "status"))
+    project = getattr(args, "project", None)
+    if action == "status":
+        return qa_policy.gate_status(root, project=project), 0
+    if action == "evaluate":
+        pol_path = getattr(args, "policy", None)
+        ev_path = getattr(args, "evidence", None)
+        if not pol_path or not ev_path:
+            raise ValueError("evaluate requires --policy and --evidence")
+        pol_raw = json.loads(Path(str(pol_path)).read_text(encoding="utf-8"))
+        ev_raw = json.loads(Path(str(ev_path)).read_text(encoding="utf-8"))
+        if not isinstance(pol_raw, dict) or not isinstance(ev_raw, dict):
+            raise ValueError("policy and evidence JSON files must be objects")
+        pol = qa_policy.policy_from_dict(pol_raw)
+        ev = qa_policy.evidence_from_dict(ev_raw)
+        dec = qa_policy.evaluate_release_policy(pol, ev, shadow=bool(getattr(args, "shadow", False)))
+        qa_policy.persist_decision(root, dec)
+        code = 0 if (dec.outcome == "ALLOW" or dec.shadow) else (1 if dec.outcome == "DENY" else 2)
+        return asdict(dec), code
+    if action == "verify-decision":
+        dec_id = str(getattr(args, "decision_id", "") or "")
+        if not dec_id:
+            raise ValueError("verify-decision requires --decision-id")
+        loaded = qa_policy.load_decision(root, dec_id)
+        if loaded is None:
+            raise ValueError(f"Unknown decision: {dec_id}")
+        exp_sha = str(getattr(args, "build_sha", None) or loaded.build_sha)
+        exp_dig = str(getattr(args, "artifact_digest", None) or loaded.artifact_digest)
+        exp_tgt = str(getattr(args, "target", None) or loaded.target)
+        dest = str(getattr(args, "destination", None) or exp_tgt)
+        rec = qa_policy.verify_decision_for_destination(
+            loaded, expected_build_sha=exp_sha, expected_artifact_digest=exp_dig,
+            expected_target=exp_tgt, expected_policy_hash=loaded.policy_hash, destination=dest,
+        )
+        return asdict(rec), (0 if rec.allowed else 2)
+    raise ValueError(f"Unsupported gate action: {action}")
+
+
+def _collect_harness_tree(surface_dir: Path, *, max_files: int = 200, max_bytes: int = 1024 * 1024) -> dict[str, str]:
+    import os
+
+    skip = {".git", ".synapse", "node_modules", "__pycache__", ".venv", "venv"}
+    tree: dict[str, str] = {}
+    total_bytes = 0
+    for base, dirs, files in os.walk(surface_dir):
+        dirs[:] = sorted(d for d in dirs if d not in skip and not d.startswith("."))
+        for fname in sorted(files):
+            if len(tree) >= max_files:
+                raise ValueError(f"Harness surface exceeds file limit ({max_files})")
+            full = Path(base) / fname
+            if full.is_symlink() or not full.is_file():
+                continue
+            raw = full.read_bytes()
+            total_bytes += len(raw)
+            if total_bytes > max_bytes:
+                raise ValueError(f"Harness surface exceeds byte limit ({max_bytes})")
+            rel = full.relative_to(surface_dir).as_posix()
+            tree[rel] = raw.decode("utf-8", errors="replace")
+    return tree
+
+
+def _run_harness_evolve(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    from dataclasses import asdict
+    import os
+    from tools.harness import budget_ledger, evidence_tree, loop, selection, surface
+
+    k = int(getattr(args, "k", 1))
+    if isinstance(getattr(args, "k", 1), bool) or not (1 <= k <= 4):
+        raise ValueError("k must be an integer between 1 and 4")
+    loop_mode = str(getattr(args, "loop_mode", "agg") or "agg")
+    if loop_mode not in ("agg", "seq"):
+        raise ValueError(f"Unsupported loop mode: {loop_mode}")
+    max_cost = float(getattr(args, "max_cost_usd", 1.0))
+    if max_cost < 0.0:
+        raise ValueError("max_cost_usd must be non-negative")
+    seed = int(getattr(args, "seed", 42))
+    want_live = bool(getattr(args, "live", False))
+    want_dry = bool(getattr(args, "dry_run", False))
+    if want_live and want_dry:
+        raise ValueError("Cannot combine --live and --dry-run")
+    if want_live:
+        if os.environ.get("SYNAPSE_HARNESS_EVOLVE", "").strip() != "1":
+            raise ValueError("Live harness evolution requires both --live and SYNAPSE_HARNESS_EVOLVE=1")
+        raise ValueError("Live harness evolution requires a configured provider adapter")
+
+    pack = evidence_tree.EvidencePack(task_id="dry-run", root_path=str(root), deliverables_mode="full", redacted=True)
+    spec = surface.SurfaceSpec(
+        name="dry-run-surface",
+        always_on_paths=("AGENTS.md",),
+        skill_roots=("skills",),
+        script_roots=("tools/harness",),
+        always_on_max=4096,
+    )
+    base_tree = {
+        "AGENTS.md": "## 0. PRECEDENCE\nRules.\n\n## 2. RECOMMENDED\nUse skill alpha.\n",
+        "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: Smoke.\n---\nUse tools/harness/helper.py.\n",
+        "tools/harness/helper.py": "def ok() -> bool:\n    return True\n",
+    }
+    tracker = budget_ledger.BudgetTracker(loop_mode, k=k, max_cost_usd=max_cost)
+    ev = loop.propose_probe_compose(pack, tracker, spec, base_tree=base_tree, mode=loop_mode, k=k)
+    scores = [
+        selection.CandidateScore(
+            label=lbl,
+            is_base=lbl.startswith("base-"),
+            verify_ok=pr.verify_ok,
+            pytest_ok=pr.pytest_ok,
+            mutation_score=pr.mutation_score,
+        )
+        for lbl, pr in sorted((ev.probes or {}).items())
+    ]
+    verdict = selection.select_best_candidate(scores, seed=seed, min_mutation=80.0)
+    payload: dict[str, Any] = {
+        "op": "evolve",
+        "dry_run": True,
+        "valid": True,
+        "evolution_run": {
+            "mode": ev.mode,
+            "k": ev.k,
+            "finals": list(ev.finals),
+            "fell_back": list(ev.fell_back),
+            "diversity_jaccard": ev.diversity_jaccard,
+            "retries_preserved": ev.retries_preserved,
+        },
+        "budget_ledger": asdict(ev.budget) if ev.budget is not None else {},
+        "selection_verdict": asdict(verdict),
+    }
+    return payload, 0
+
+
+def run_harness(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    """Read-only inspection, validation, and dry-run evolution of editable harness surfaces."""
+    from dataclasses import asdict
+    from tools.orchestration.qa_execution import confined
+
+    try:
+        from tools.harness import leak_tripwire, runmark, surface
+    except ModuleNotFoundError as exc:
+        raise ValueError("qa harness requires the full Synapse Hub installation with tools/harness") from exc
+
+    op = str(getattr(args, "harness_op", "inspect") or "inspect")
+    if op == "evolve":
+        return _run_harness_evolve(args, root)
+    if op not in ("inspect", "validate"):
+        raise ValueError(f"Unsupported harness operation: {op}")
+    rel_root = str(getattr(args, "surface_root", ".") or ".")
+    target_dir = root.resolve() if rel_root in (".", "") else confined(root, rel_root)
+    if not target_dir.is_dir():
+        raise ValueError(f"Missing harness surface directory: {rel_root}")
+    policy_hash = str(getattr(args, "policy_hash", "v8.1.0-default") or "").strip()
+    mode = str(getattr(args, "mode", "full") or "full")
+    tree = _collect_harness_tree(target_dir)
+    ident = runmark.compute_run_identity(tree, {"op": op, "surface_root": rel_root}, policy_hash)
+    leak = leak_tripwire.scan_tree_for_leaks(tree, mode=mode)
+    hs_contract = surface.HarnessSurface(name=target_dir.name or "surface", always_on_max=8192)
+    surface_errors: list[str] = []
+    census: dict[str, int] = {"files": len(tree), "always_on_chars": 0, "skills": 0, "scripts": 0}
+    try:
+        census = surface.validate_surface(hs_contract, tree)
+    except surface.SurfaceViolationError as exc:
+        surface_errors.append(str(exc))
+    valid = not surface_errors and leak.clean
+    payload: dict[str, Any] = {
+        "op": op,
+        "valid": valid,
+        "harness_surface": {**census, "errors": surface_errors},
+        "run_identity": asdict(ident),
+        "leak_verdict": asdict(leak),
+    }
+    return payload, (0 if (valid or op == "inspect") else 2)
+
+
+def _render_guide(guide: dict[str, Any]) -> str:
+    if "lines" in guide:
+        return "\n".join(guide["lines"])
+    if "windows_utc" in guide:
+        lines = [
+            f"QA weekly  env={guide['env']}  windows={guide['windows_utc'][0]} vs {guide['windows_utc'][1]}",
+            f"Support    prev={guide['support'][0]}  curr={guide['support'][1]}  incomplete={guide['incomplete']}  truncated={guide['truncated']}",
+        ]
+        lines.extend(f"Proposal   {p}" for p in guide.get("proposals") or ())
+        return "\n".join(lines)
+    if guide.get("state") == "needs_input":
+        return "\n".join(guide.get("questions") or ())
+    parts = list(guide.get("rationale") or ())
+    if guide.get("graph"):
+        parts.append(guide["graph"])
+    parts.append(f"Next: {guide.get('next_action', '')}")
+    return "\n".join(parts)
+
+
+def _validate_guide_args(args: Any) -> str:
+    goals = list(getattr(args, "goal", None) or [])
+    run_id = getattr(args, "run_id", None)
+    weekly = bool(getattr(args, "weekly", False))
+    env = getattr(args, "env", None)
+    active = sum((bool(goals), run_id is not None, weekly))
+    if active > 1:
+        raise ValueError("Choose at most one guide mode: --goal, --run-id, or --weekly")
+    intake_opts = (
+        getattr(args, "role", None) is not None
+        or getattr(args, "scope", None) is not None
+        or getattr(args, "desired_result", None) is not None
+        or bool(getattr(args, "monthly_runs", None))
+        or bool(getattr(args, "minutes", None))
+    )
+    if (run_id is not None or weekly) and intake_opts:
+        raise ValueError("Intake flags (--role, --scope, --desired-result, --monthly-runs, --minutes) cannot be combined with --run-id or --weekly")
+    if weekly:
+        if not env:
+            raise ValueError("--weekly requires --env")
+        return "weekly"
+    if env is not None:
+        raise ValueError("--env is valid only with --weekly")
+    if run_id is not None:
+        return "run_id"
+    runs = list(getattr(args, "monthly_runs", None) or [])
+    mins = list(getattr(args, "minutes", None) or [])
+    if bool(runs) != bool(mins) or len(runs) != len(mins):
+        raise ValueError("--monthly-runs and --minutes must be provided in matching pairs")
+    if runs and (not goals or len(runs) > len(goals)):
+        raise ValueError("--monthly-runs/--minutes pairs must correspond to --goal entries")
+    return "intake"
+
+
+def run_guide(
+    args: Any,
+    root: Path,
+    *,
+    review_fn: Callable[[Path, str], dict[str, Any]],
+) -> tuple[dict[str, Any], int]:
+    """Read-only Guided QA dispatcher returning a tagged guide_v1 envelope."""
+    from dataclasses import asdict
+    import time
+
+    mode = _validate_guide_args(args)
+    locale = str(getattr(args, "locale", "en") or "en")
+    if mode == "run_id":
+        from tools.orchestration import qa_brief
+
+        brief = qa_brief.summarize_run(root, str(args.run_id), locale=locale, review_fn=review_fn)
+        return {"guide_v1": asdict(brief)}, {"passed": 0, "failed": 1, "blocked": 2}[brief.verdict]
+    if mode == "weekly":
+        from tools.orchestration import qa_brief
+
+        weekly_brief = qa_brief.compare_weeks(root, str(args.env), time.time_ns(), review_fn=review_fn, locale=locale)
+        return {"guide_v1": asdict(weekly_brief)}, 0
+    from tools.core import qa_guide
+
+    raw_goals = list(getattr(args, "goal", None) or [])
+    runs = list(getattr(args, "monthly_runs", None) or [])
+    mins = list(getattr(args, "minutes", None) or [])
+    goals = tuple(
+        qa_guide.Goal(
+            task=text,
+            monthly_runs=runs[i] if i < len(runs) else None,
+            minutes=mins[i] if i < len(mins) else None,
+        )
+        for i, text in enumerate(raw_goals)
+    )
+    req = qa_guide.GuideRequest(
+        goals=goals,
+        role=getattr(args, "role", None),
+        locale=locale,  # type: ignore[arg-type]
+        scope=getattr(args, "scope", None),
+        desired_result=getattr(args, "desired_result", None),
+    )
+    res = qa_guide.preview(req)
+    return {"guide_v1": asdict(res)}, 0

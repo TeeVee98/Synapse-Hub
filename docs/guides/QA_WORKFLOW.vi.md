@@ -234,6 +234,49 @@ Chạy `synapse-hub qa incident --action ingest --json` khi thiếu `--project` 
 
 Phân biệt rõ `incidents`, `needs_oracle`, `drafts`, `merged_cases`, `quarantined`, `revoked` và `intake_enabled` cùng danh sách lý do không hỗ trợ. Bản nháp không cập nhật `trace_links.json` hay `coverage_summary.json` trước khi người duyệt xác nhận merge. Khi cần dừng khẩn cấp, chạy `qa incident --action disable --json`, sau đó `qa incident --action quarantine --incident-id INC_ID --json` hoặc `--action revoke` để thu hồi bản nháp và trace link phái sinh mà vẫn giữ nguyên báo cáo chạy bất biến.
 
+## Kỹ thuật chất lượng tự chủ (v8.0.0)
+
+[English](../guides/QA_WORKFLOW.en.md)
+
+Dùng `qa cycle` và `qa gate` để điều phối chu trình QA khép kín có thể khôi phục (`tools/orchestration/qa_cycle.py`) và đánh giá quyết định phát hành tất định `ALLOW`, `HOLD`, hoặc `DENY` (`tools/orchestration/qa_policy.py`). Mọi `Decision`, `ShipEligibility`, `GateReceipt` và `ReleaseReceipt` đều gắn chặt với `build_sha`, `source_ref`, `artifact_digest`, `target`, `attempt` và `policy_hash`. Trong `/ship` (`workflow_cli.py`), tham số `--release-policy-input` gọi cùng bộ đánh giá với CI trước khi dọn dẹp và tuyệt đối không tự động xuất bản.
+
+### Điều kiện tiên quyết và ví dụ chạy
+
+Lệnh đọc trạng thái `cycle` và `gate` chạy ngoại tuyến và không tạo tệp dưới `.synapse/`. Trong giai đoạn diễn tập CI, luôn chạy chế độ bóng (`--shadow`) trước và giữ độc lập các bước phê duyệt thủ công (`inputs.publish == true`, OIDC, SLSA).
+
+```sh
+synapse-hub qa cycle --action status --json
+synapse-hub qa gate --action status --json
+```
+
+### Trường hợp bị từ chối, diễn giải bằng chứng và khôi phục
+
+Chạy `synapse-hub qa gate --action evaluate --json` khi thiếu `--policy` và `--evidence` trả mã thoát `2`. Thiếu trường ràng buộc, đích không hợp lệ, bằng chứng bị sửa đổi, yêu cầu override, case trọng yếu fail, retest bị mở lại hoặc còn lỗi nghiêm trọng mở sẽ trả `DENY`; thiếu môi trường, shard chưa đủ, replica chưa đồng bộ, bằng chứng quá hạn hoặc thiếu duyệt sẽ trả `HOLD`. Ngoại lệ `PolicyException` có chữ ký sẽ tự hết hạn và không thể miễn trừ lỗi giả mạo hay override.
+
+Kiểm tra `decision_id`, `policy_hash`, `outcome`, `reasons`, `binding_digest`, `exceptions_applied` và `shadow`. Toàn bộ job fan-out phát hành trong `release.yml` đều yêu cầu `decision_outcome == 'ALLOW'`. Khi cần khôi phục, giữ chặn các job xuất bản, quay lại `policy_hash` hoặc quy trình thủ công đã được duyệt, và không bao giờ tự động phát hành lại một tag đã tồn tại.
+
+## Guided QA (v8.1.0)
+
+[English guide](../guides/QA_WORKFLOW.en.md) | [Hướng dẫn tiến hóa harness](HARNESS_EVOLUTION.vi.md) | [ADR-0087](../adr/ADR-0087-guided-qa.md)
+
+Sử dụng `synapse-hub qa guide` làm tuyến tư vấn chỉ đọc, chạy ngoại tuyến với 0 LLM token để đi từ câu hỏi ngôn ngữ tự nhiên tới bản xem trước quy trình, báo cáo tóm tắt 5 dòng từ bằng chứng xác thực hoặc so sánh 2 tuần UTC theo yêu cầu. Lệnh không bao giờ tự chạy test, không gọi mạng, không chờ stdin và không tạo tệp dưới `.synapse/`.
+
+### Ví dụ sử dụng
+
+```sh
+synapse-hub qa guide --goal "Reduce daily checkout regression work" --locale en --json
+synapse-hub qa guide --run-id RUN_ID --locale en
+synapse-hub qa guide --weekly --env staging --json
+```
+
+### Trường hợp bị từ chối, chế độ không chạy test và bàn giao
+
+- **Trường hợp bị từ chối (mã thoát `2`, không sửa dữ liệu):** kết hợp `--goal`, `--run-id` và `--weekly`; gọi `--weekly` thiếu `--env`; truyền `--env` ngoài `--weekly`; lệch cặp `--monthly-runs`/`--minutes`; quá 5 mục tiêu; mục tiêu quá 512 ký tự; hoặc `--run-id` sai/thiếu (không bao giờ tự chọn lần chạy mới nhất).
+- **Chế độ không chạy test:** với phạm vi `chat-only` hoặc `files-only`, `qa guide` chỉ xuất checklist ghi rõ `unverified` và đánh dấu `runner`/`checker` chưa khả dụng. Công cụ đã cài không tự cấp quyền thực thi hoặc ghi dữ liệu.
+- **Giới hạn so sánh tuần:** so sánh hai cửa sổ UTC liền kề `[now-14d, now-7d)` và `[now-7d, now)` theo `started_ns` đã xác minh (không dùng mtime tệp), giới hạn tối đa 200 lần chạy kèm cờ cắt bớt, chỉ đối chiếu cùng bộ suite và engine, và chỉ trả số liệu mô tả (`proposals` rỗng) khi một trong hai tuần có dưới 5 lần chạy tương thích hoặc bằng chứng không đầy đủ. Không tự đổi trọng số xếp hạng.
+- **Bàn giao Manual và Playwright:** yêu cầu kiểm thử thủ công chuyển sang `/manual` với tiêu chí nghiệm thu truy vết được và không tự bịa độ phủ automation; tác vụ Playwright hoặc pytest chuyển tường minh sang `qa plan`, `qa run` và `qa review` khi đã được cấp quyền.
+- **Hoàn tác:** gỡ bỏ các mô-đun Guided QA, mục catalog và gợi ý cầu nối cùng lúc, giữ nguyên báo cáo QA bất biến và lệnh cũ (`help --start`, `qa review`).
+
 ## Khôi phục, CI và AI
 
 Nếu tệp chỉ mục `.synapse/runtime/qa/history.sqlite3` bị xóa hoặc hỏng, dựng lại nguyên tử từ các báo cáo JSON hợp lệ, tệp `.label` và `trace_links.json`:
@@ -244,6 +287,6 @@ synapse-hub qa history --rebuild --json
 
 Báo cáo cũ schema 1 vẫn đọc được trực tiếp ở cấp tệp. Khi cần quay về chế độ cũ, có thể xóa chỉ mục SQLite tạm thời và dùng `qa review` trên các báo cáo đã lưu.
 
-Cả mười một lệnh (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects`, `incident`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects` và `incident` trả `0` khi thành công và `2` khi lỗi đầu vào.
+Cả mười lăm lệnh (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects`, `incident`, `cycle`, `gate`, `harness`, `guide`) đều hỗ trợ `--json`. `run`, `review`, `guide --run-id` và `gate --action evaluate` ở chế độ thực thi trả `0` khi đạt/`ALLOW`, `1` khi lỗi/`DENY`, `2` khi bị chặn/`HOLD` hoặc đầu vào sai. `harness validate` trả `0` khi hợp lệ và `2` khi vi phạm bề mặt hoặc rò rỉ. `plan`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects`, `incident`, `cycle`, `harness inspect`, `guide` intake/preview và `guide --weekly` trả `0` khi thành công và `2` khi lỗi đầu vào.
 
 Công cụ MCP chỉ đọc `synapse_qa_review` nhận `{}` hoặc `{"run_id":"RUN_ID"}` và hỗ trợ cả schema 1 lẫn schema 2 trong phạm vi workspace hiện tại (`SYNAPSE_PROJECT_ROOT`), không chạy test, không dựng lại chỉ mục và không sửa nhãn.

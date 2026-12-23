@@ -774,6 +774,54 @@ jobs:
         if: github.event_name == 'pull_request' && needs.scope.outputs.docs_only == 'true'
         run: python tools/report/ci_summary_generator.py --docs-only --platform-result "${{ needs.workflow-release-acceptance.result }}" --output "$GITHUB_STEP_SUMMARY"
 
+      - name: Record shadow release-policy rehearsal decision
+        if: always()
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          HEAD_SHA: ${{ github.sha }}
+          SOURCE_REF: ${{ github.ref }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          mkdir -p reports
+          python - <<'PY'
+          import hashlib, json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from tools.orchestration.qa_platform import main as qa_main
+
+          needs = json.loads(os.environ.get("NEEDS_JSON", "{}"))
+          ok = all(
+              not isinstance(v, dict) or v.get("result") in ("success", "skipped")
+              for v in needs.values()
+          )
+          now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          digest = hashlib.sha256(f"{os.environ['HEAD_SHA']}|{os.environ['RUN_ATTEMPT']}|shadow".encode()).hexdigest()
+          Path("reports/shadow_policy.json").write_text(
+              json.dumps({"project": "synapse-hub", "required_environments": ["ci"], "allowed_targets": ["shadow"], "require_review_approval": False}),
+              encoding="utf-8",
+          )
+          Path("reports/shadow_evidence.json").write_text(
+              json.dumps({
+                  "project": "synapse-hub",
+                  "build_sha": os.environ["HEAD_SHA"],
+                  "source_ref": os.environ["SOURCE_REF"],
+                  "artifact_digest": digest if ok else "",
+                  "target": "shadow",
+                  "attempt": os.environ["RUN_ATTEMPT"],
+                  "recorded_utc": now_iso,
+                  "environments_passed": ["ci"] if ok else [],
+                  "review_approved": ok,
+              }),
+              encoding="utf-8",
+          )
+          qa_main(["gate", "--action", "evaluate", "--policy", "reports/shadow_policy.json", "--evidence", "reports/shadow_evidence.json", "--shadow", "--json"])
+          Path("reports/shadow_gate_receipt.json").write_text(
+              json.dumps({"event": os.environ["EVENT_NAME"], "shadow": True, "artifact_digest": digest if ok else "", "attempt": os.environ["RUN_ATTEMPT"]}),
+              encoding="utf-8",
+          )
+          PY
+
       - name: Reject failed or cancelled prerequisites even if reports exist
         if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
         run: |

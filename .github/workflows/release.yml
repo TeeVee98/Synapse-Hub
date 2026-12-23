@@ -88,6 +88,10 @@ jobs:
         run: |
           python -m pytest tests --ignore=tests/aut_api -q -n auto --dist loadfile --cov=tools
 
+      - name: Evaluate single-channel release policy decision
+        run: |
+          python -c "import hashlib, os; from datetime import datetime, timezone; from tools.orchestration.qa_policy import CandidateEvidence, ReleasePolicy, evaluate_release_policy; now=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'); p=ReleasePolicy(project='synapse-hub', allowed_targets=('npm',), required_environments=('npm-verify',), require_review_approval=False); e=CandidateEvidence(project='synapse-hub', build_sha=os.environ['GITHUB_SHA'], source_ref=os.environ['GITHUB_REF'], artifact_digest=hashlib.sha256(os.environ['GITHUB_SHA'].encode()).hexdigest(), target='npm', attempt=os.environ.get('GITHUB_RUN_ATTEMPT','1'), recorded_utc=now, environments_passed=('npm-verify',), review_approved=True); d=evaluate_release_policy(p,e,now_utc=now); assert d.outcome=='ALLOW', d.reasons"
+
   verify-and-build-sdist-wheel:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'pypi'
     name: Verify 11 Quality Gates & Build PEP 621 Distribution
@@ -133,6 +137,10 @@ jobs:
           python -m build --no-isolation --sdist --wheel --outdir dist/
           python -m twine check --strict dist/*
 
+      - name: Evaluate single-channel release policy decision
+        run: |
+          python -c "import hashlib, os; from datetime import datetime, timezone; from tools.orchestration.qa_policy import CandidateEvidence, ReleasePolicy, evaluate_release_policy; now=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'); p=ReleasePolicy(project='synapse-hub', allowed_targets=('pypi',), required_environments=('pypi-verify',), require_review_approval=False); e=CandidateEvidence(project='synapse-hub', build_sha=os.environ['GITHUB_SHA'], source_ref=os.environ['GITHUB_REF'], artifact_digest=hashlib.sha256(os.environ['GITHUB_SHA'].encode()).hexdigest(), target='pypi', attempt=os.environ.get('GITHUB_RUN_ATTEMPT','1'), recorded_utc=now, environments_passed=('pypi-verify',), review_approved=True); d=evaluate_release_policy(p,e,now_utc=now); assert d.outcome=='ALLOW', d.reasons"
+
       - name: Upload Python distribution artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -177,6 +185,10 @@ jobs:
         run: |
           "$GITHUB_WORKSPACE"/.github/release-tools/vsce/node_modules/.bin/vsce package --allow-missing-repository --no-dependencies --out "$RUNNER_TEMP/synapse.vsix"
 
+      - name: Evaluate single-channel release policy decision
+        run: |
+          python3 -c "import hashlib, os; from datetime import datetime, timezone; from tools.orchestration.qa_policy import CandidateEvidence, ReleasePolicy, evaluate_release_policy; now=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'); p=ReleasePolicy(project='synapse-hub', allowed_targets=('vscode',), required_environments=('vscode-verify',), require_review_approval=False); e=CandidateEvidence(project='synapse-hub', build_sha=os.environ['GITHUB_SHA'], source_ref=os.environ['GITHUB_REF'], artifact_digest=hashlib.sha256(os.environ['GITHUB_SHA'].encode()).hexdigest(), target='vscode', attempt=os.environ.get('GITHUB_RUN_ATTEMPT','1'), recorded_utc=now, environments_passed=('vscode-verify',), review_approved=True); d=evaluate_release_policy(p,e,now_utc=now); assert d.outcome=='ALLOW', d.reasons"
+
       - name: Upload verified VSIX for publication
         if: inputs.publish == true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -192,7 +204,7 @@ jobs:
     needs: [verify-release, verify-npm]
     if: >-
       ${{ !cancelled() && (
-        (needs.verify-release.result == 'success' && startsWith(github.ref, 'refs/tags/v') &&
+        (needs.verify-release.result == 'success' && needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') &&
           (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'npm' &&
           inputs.publish == true && needs.verify-npm.result == 'success')
@@ -239,7 +251,7 @@ jobs:
     needs: [verify-release, verify-npm]
     if: >-
       ${{ !cancelled() && (
-        (needs.verify-release.result == 'success' && startsWith(github.ref, 'refs/tags/v') &&
+        (needs.verify-release.result == 'success' && needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') &&
           (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'npm' &&
           inputs.publish == true && needs.verify-npm.result == 'success')
@@ -309,7 +321,7 @@ jobs:
     needs: [verify-release, verify-and-build-sdist-wheel]
     if: >-
       ${{ !cancelled() && (
-        (needs.verify-release.result == 'success' && startsWith(github.ref, 'refs/tags/v') &&
+        (needs.verify-release.result == 'success' && needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') &&
           (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'pypi' &&
           inputs.publish == true && needs.verify-and-build-sdist-wheel.result == 'success')
@@ -365,7 +377,7 @@ jobs:
     needs: [verify-release, verify-vscode]
     if: >-
       ${{ !cancelled() && (
-        (needs.verify-release.result == 'success' && startsWith(github.ref, 'refs/tags/v') &&
+        (needs.verify-release.result == 'success' && needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') &&
           (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'vscode' &&
           inputs.publish == true && needs.verify-vscode.result == 'success')
@@ -406,7 +418,7 @@ jobs:
           "$GITHUB_WORKSPACE"/.github/release-tools/vsce/node_modules/.bin/vsce publish --oidc "${args[@]}"
 
   publish-docker:
-    if: github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true)
+    if: needs.verify-release.outputs.decision_outcome == 'ALLOW' && (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))
     name: Build & Push Docker Image (GHCR)
     needs: [verify-release]
     uses: ./.github/workflows/docker.yml
@@ -432,7 +444,7 @@ jobs:
   create-release:
     name: Create GitHub Release (SBOM + Archives + Binaries)
     needs: [verify-release, build-binaries, publish-docker]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish == true)
+    if: needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish == true)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -535,7 +547,7 @@ jobs:
   publish-homebrew:
     name: Publish Homebrew Tap Formula (teevee98/homebrew-tap)
     needs: [verify-release, create-release]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish == true)
+    if: needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish == true)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

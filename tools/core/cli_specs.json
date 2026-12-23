@@ -1978,7 +1978,15 @@
         "synapse-hub qa defects --action status --json",
         "synapse-hub qa defects --action sync --project demo --json",
         "synapse-hub qa incident --action status --json",
-        "synapse-hub qa incident --action disable --json"
+        "synapse-hub qa incident --action disable --json",
+        "synapse-hub qa cycle --action status --json",
+        "synapse-hub qa gate --action status --json",
+        "synapse-hub qa harness inspect --json",
+        "synapse-hub qa harness validate --json",
+        "synapse-hub qa guide --goal \"Reduce daily checkout regression work\" --locale en --json",
+        "synapse-hub qa guide --run-id RUN_ID --locale en",
+        "synapse-hub qa guide --weekly --env staging --json",
+        "synapse-hub qa harness evolve --dry-run --k 1 --json"
       ],
       "engine": "python"
     },
@@ -8297,7 +8305,13 @@
         "chay kiem thu",
         "xem bang chung",
         "run tests",
-        "review evidence"
+        "review evidence",
+        "huong dan qa",
+        "tu van kiem thu",
+        "guided qa",
+        "tong ket tuan",
+        "weekly qa review",
+        "giam thoi gian kiem thu hoi quy"
       ],
       "lint": [
         "tim loi kiem thu",

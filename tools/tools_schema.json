@@ -5262,6 +5262,18 @@
           "required": false,
           "help": "Skip verify_all gate step"
         },
+        "--release-policy-input": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Optional JSON policy/evidence bundle for qa_policy /ship eligibility"
+        },
+        "--release-target": {
+          "type": "string",
+          "default": "staging",
+          "required": false,
+          "help": "Target environment or channel for --release-policy-input"
+        },
         "--dod-evidence": {
           "type": "string",
           "default": "",
@@ -6553,7 +6565,9 @@
         "sync",
         "dashboard",
         "defects",
-        "incident"
+        "incident",
+        "cycle",
+        "gate"
       ],
       "outputs": [
         "QA plan, normalized report or classification",
@@ -6561,295 +6575,11 @@
         "Replica sync status, projection or reviewed knowledge view",
         "Read-only Quality Command Center receipt and view",
         "Deduplicated Jira IssueLink, RetestReceipt or lifecycle sync summary",
-        "Sanitized Incident, RegressionProof draft, CoverageLink or kill-switch status"
+        "Sanitized Incident, RegressionProof draft, CoverageLink or kill-switch status",
+        "Resumable Cycle state or deterministic release-policy Decision / ReleaseReceipt"
       ],
       "args": {},
       "subcommands": {
-        "plan": {
-          "args": {
-            "paths": {
-              "type": "array",
-              "required": false,
-              "help": "Project-relative test targets"
-            },
-            "--changed": {
-              "type": "array",
-              "required": false,
-              "help": "Prioritize impacted tests (repeatable)"
-            },
-            "--env": {
-              "type": "string",
-              "required": false,
-              "help": "Filter history by execution environment"
-            },
-            "--json": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Print JSON"
-            }
-          }
-        },
-        "run": {
-          "args": {
-            "paths": {
-              "type": "array",
-              "required": false,
-              "help": "Project-relative test targets"
-            },
-            "--changed": {
-              "type": "array",
-              "required": false,
-              "help": "Prioritize impacted tests (repeatable)"
-            },
-            "--env": {
-              "type": "string",
-              "required": false,
-              "help": "Execution environment label"
-            },
-            "--timeout": {
-              "type": "integer",
-              "default": 120,
-              "required": false,
-              "help": "Seconds per test file"
-            },
-            "--heal": {
-              "type": "string",
-              "choices": [
-                "off",
-                "local",
-                "draft-pr"
-              ],
-              "default": "off",
-              "required": false,
-              "help": "Opt-in isolated locator healing mode"
-            },
-            "--heal-authority": {
-              "type": "string",
-              "choices": [
-                "none",
-                "local-only",
-                "draft-pr"
-              ],
-              "default": "none",
-              "required": false,
-              "help": "Explicit healing proposal authority"
-            },
-            "--json": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Print JSON"
-            },
-            "--distributed": {
-              "type": "string",
-              "required": false,
-              "help": "Create or merge a named shadow run"
-            },
-            "--project": {
-              "type": "string",
-              "required": false,
-              "help": "Allowed project for shadow evidence"
-            },
-            "--workers": {
-              "type": "integer",
-              "required": false,
-              "help": "Shadow worker budget (default 2)"
-            },
-            "--merge": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Verify delivered shadow evidence"
-            }
-          }
-        },
-        "review": {
-          "args": {
-            "run_id": {
-              "type": "string",
-              "required": false,
-              "help": "Defaults to the latest local run"
-            },
-            "--json": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Print JSON"
-            }
-          }
-        },
-        "feedback": {
-          "args": {
-            "run_id": {
-              "type": "string",
-              "required": true,
-              "help": "Run identifier"
-            },
-            "--test": {
-              "type": "string",
-              "required": false,
-              "help": "Relative test file recorded in the report"
-            },
-            "--case": {
-              "type": "string",
-              "required": false,
-              "help": "Optional native case_id recorded in the report"
-            },
-            "--cluster": {
-              "type": "string",
-              "required": false,
-              "help": "Optional failure cluster_id reported by qa review"
-            },
-            "--label": {
-              "type": "string",
-              "choices": [
-                "defect",
-                "flaky",
-                "environment",
-                "product",
-                "automation",
-                "data",
-                "unknown"
-              ],
-              "required": true,
-              "help": "Failure classification"
-            },
-            "--reviewer": {
-              "type": "string",
-              "default": "local",
-              "required": false,
-              "help": "Reviewer identity for triage provenance"
-            },
-            "--supersedes": {
-              "type": "string",
-              "required": false,
-              "help": "Prior triage_id being explicitly corrected"
-            },
-            "--json": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Print JSON"
-            }
-          }
-        },
-        "history": {
-          "args": {
-            "paths": {
-              "type": "array",
-              "required": false,
-              "help": "Optional project-relative test targets"
-            },
-            "--case": {
-              "type": "string",
-              "required": false,
-              "help": "Filter by logical case_id"
-            },
-            "--env": {
-              "type": "string",
-              "required": false,
-              "help": "Filter by execution environment"
-            },
-            "--limit": {
-              "type": "integer",
-              "default": 30,
-              "required": false,
-              "help": "Maximum number of runs to return"
-            },
-            "--rebuild": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Rebuild disposable SQLite index from verified reports"
-            },
-            "--json": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Print JSON"
-            }
-          }
-        },
-        "learn": {
-          "args": {
-            "--env": {
-              "type": "string",
-              "required": false,
-              "help": "Filter training history by execution environment"
-            },
-            "--mode": {
-              "type": "string",
-              "choices": [
-                "shadow",
-                "active",
-                "disabled"
-              ],
-              "default": "shadow",
-              "required": false,
-              "help": "Target ranking mode"
-            },
-            "--min-samples": {
-              "type": "integer",
-              "required": false,
-              "help": "Minimum labeled attempts"
-            },
-            "--min-positives": {
-              "type": "integer",
-              "required": false,
-              "help": "Minimum confirmed defect positives"
-            },
-            "--promote": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Promote to active mode if all forward gates pass"
-            },
-            "--rollback": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Roll back to previous valid model or rules baseline"
-            },
-            "--json": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Print JSON"
-            }
-          }
-        },
-        "worker": {
-          "args": {
-            "--distributed": {
-              "type": "string",
-              "required": true,
-              "help": "Shadow run identifier"
-            },
-            "--project": {
-              "type": "string",
-              "required": true,
-              "help": "Allowed project for shadow evidence"
-            },
-            "--slot": {
-              "type": "integer",
-              "required": true,
-              "help": "One-based worker slot"
-            },
-            "--timeout": {
-              "type": "integer",
-              "default": 120,
-              "required": false,
-              "help": "Seconds per test file"
-            },
-            "--json": {
-              "type": "boolean",
-              "default": false,
-              "required": false,
-              "help": "Print JSON"
-            }
-          }
-        },
         "sync": {
           "args": {
             "--action": {
@@ -7083,6 +6813,570 @@
               "type": "string",
               "required": false,
               "help": "Reviewed merge commit SHA"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "cycle": {
+          "args": {
+            "--action": {
+              "type": "string",
+              "choices": [
+                "status",
+                "start",
+                "resume"
+              ],
+              "default": "status",
+              "required": false,
+              "help": "Cycle operation"
+            },
+            "--project": {
+              "type": "string",
+              "required": false,
+              "help": "Project scope identifier"
+            },
+            "--cycle-id": {
+              "type": "string",
+              "required": false,
+              "help": "Cycle identifier"
+            },
+            "--build-sha": {
+              "type": "string",
+              "required": false,
+              "help": "Candidate build SHA"
+            },
+            "--target": {
+              "type": "string",
+              "required": false,
+              "help": "Target environment or channel"
+            },
+            "--max-attempts": {
+              "type": "integer",
+              "default": 2,
+              "required": false,
+              "help": "Maximum retry attempts"
+            },
+            "--shadow": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Evaluate gate in shadow mode"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "gate": {
+          "args": {
+            "--action": {
+              "type": "string",
+              "choices": [
+                "status",
+                "evaluate",
+                "verify-decision"
+              ],
+              "default": "status",
+              "required": false,
+              "help": "Gate operation"
+            },
+            "--project": {
+              "type": "string",
+              "required": false,
+              "help": "Project scope identifier"
+            },
+            "--build-sha": {
+              "type": "string",
+              "required": false,
+              "help": "Candidate build SHA"
+            },
+            "--artifact-digest": {
+              "type": "string",
+              "required": false,
+              "help": "Candidate artifact SHA-256 digest"
+            },
+            "--source-ref": {
+              "type": "string",
+              "required": false,
+              "help": "Source Git ref"
+            },
+            "--target": {
+              "type": "string",
+              "required": false,
+              "help": "Target release channel or environment"
+            },
+            "--attempt": {
+              "type": "string",
+              "required": false,
+              "help": "Run attempt identifier"
+            },
+            "--evidence": {
+              "type": "string",
+              "required": false,
+              "help": "CandidateEvidence JSON path"
+            },
+            "--policy": {
+              "type": "string",
+              "required": false,
+              "help": "ReleasePolicy JSON path"
+            },
+            "--decision-id": {
+              "type": "string",
+              "required": false,
+              "help": "Persisted decision identifier"
+            },
+            "--destination": {
+              "type": "string",
+              "required": false,
+              "help": "Destination publisher identifier"
+            },
+            "--shadow": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Record shadow decision without blocking"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "harness": {
+          "args": {
+            "harness_op": {
+              "type": "string",
+              "choices": [
+                "inspect",
+                "validate",
+                "evolve"
+              ],
+              "default": "inspect",
+              "required": false,
+              "help": "Harness operation"
+            },
+            "--surface-root": {
+              "type": "string",
+              "default": ".",
+              "required": false,
+              "help": "Project-relative directory to inspect"
+            },
+            "--policy-hash": {
+              "type": "string",
+              "default": "v8.1.0-default",
+              "required": false,
+              "help": "Active policy hash binding"
+            },
+            "--mode": {
+              "type": "string",
+              "choices": [
+                "full",
+                "names"
+              ],
+              "default": "full",
+              "required": false,
+              "help": "Leak scan mode"
+            },
+            "--k": {
+              "type": "integer",
+              "default": 1,
+              "required": false,
+              "help": "Replica count for evolve (R=4k, P=3k)"
+            },
+            "--loop-mode": {
+              "type": "string",
+              "choices": [
+                "agg",
+                "seq"
+              ],
+              "default": "agg",
+              "required": false,
+              "help": "Evolution topology mode"
+            },
+            "--dry-run": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Run deterministic zero-token dry-run evolution (default)"
+            },
+            "--live": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Opt into live model-backed evolution (requires SYNAPSE_HARNESS_EVOLVE=1)"
+            },
+            "--seed": {
+              "type": "integer",
+              "default": 42,
+              "required": false,
+              "help": "Seed for blind Tier-2 anonymized shuffling"
+            },
+            "--max-cost-usd": {
+              "type": "number",
+              "default": 1.0,
+              "required": false,
+              "help": "Hard USD ceiling for evolution budget ledger"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "guide": {
+          "args": {
+            "--goal": {
+              "type": "array",
+              "required": false,
+              "help": "Repeatable natural-language QA goal (max 5)"
+            },
+            "--role": {
+              "type": "string",
+              "required": false,
+              "help": "Optional QA role (manual, starter, sdet, architect)"
+            },
+            "--scope": {
+              "type": "string",
+              "required": false,
+              "help": "Optional access/tool scope (chat-only, files-only, execution-authorized)"
+            },
+            "--desired-result": {
+              "type": "string",
+              "required": false,
+              "help": "Optional desired outcome"
+            },
+            "--monthly-runs": {
+              "type": "array",
+              "required": false,
+              "help": "Optional monthly runs per goal in goal order"
+            },
+            "--minutes": {
+              "type": "array",
+              "required": false,
+              "help": "Optional minutes per run in goal order"
+            },
+            "--run-id": {
+              "type": "string",
+              "required": false,
+              "help": "Explicit saved run ID for 5-line verified brief"
+            },
+            "--weekly": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Compare the last two UTC weeks on demand"
+            },
+            "--env": {
+              "type": "string",
+              "required": false,
+              "help": "Target environment (required for --weekly)"
+            },
+            "--locale": {
+              "type": "string",
+              "choices": [
+                "en",
+                "vi"
+              ],
+              "default": "en",
+              "required": false,
+              "help": "Output language"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "plan": {
+          "args": {
+            "paths": {
+              "type": "array",
+              "required": false,
+              "help": "Project-relative test targets"
+            },
+            "--changed": {
+              "type": "array",
+              "required": false,
+              "help": "Prioritize impacted tests (repeatable)"
+            },
+            "--env": {
+              "type": "string",
+              "required": false,
+              "help": "Filter history by execution environment"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "run": {
+          "args": {
+            "paths": {
+              "type": "array",
+              "required": false,
+              "help": "Project-relative test targets"
+            },
+            "--changed": {
+              "type": "array",
+              "required": false,
+              "help": "Prioritize impacted tests (repeatable)"
+            },
+            "--env": {
+              "type": "string",
+              "required": false,
+              "help": "Execution environment label"
+            },
+            "--timeout": {
+              "type": "integer",
+              "default": 120,
+              "required": false,
+              "help": "Seconds per test file"
+            },
+            "--heal": {
+              "type": "string",
+              "choices": [
+                "off",
+                "local",
+                "draft-pr"
+              ],
+              "default": "off",
+              "required": false,
+              "help": "Opt-in isolated locator healing mode"
+            },
+            "--heal-authority": {
+              "type": "string",
+              "choices": [
+                "none",
+                "local-only",
+                "draft-pr"
+              ],
+              "default": "none",
+              "required": false,
+              "help": "Explicit healing proposal authority"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            },
+            "--distributed": {
+              "type": "string",
+              "required": false,
+              "help": "Create or merge a named shadow run"
+            },
+            "--project": {
+              "type": "string",
+              "required": false,
+              "help": "Allowed project for shadow evidence"
+            },
+            "--workers": {
+              "type": "integer",
+              "required": false,
+              "help": "Shadow worker budget (default 2)"
+            },
+            "--merge": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Verify delivered shadow evidence"
+            }
+          }
+        },
+        "worker": {
+          "args": {
+            "--distributed": {
+              "type": "string",
+              "required": true,
+              "help": "Shadow run identifier"
+            },
+            "--project": {
+              "type": "string",
+              "required": true,
+              "help": "Allowed project for shadow evidence"
+            },
+            "--slot": {
+              "type": "integer",
+              "required": true,
+              "help": "One-based worker slot"
+            },
+            "--timeout": {
+              "type": "integer",
+              "default": 120,
+              "required": false,
+              "help": "Seconds per test file"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "review": {
+          "args": {
+            "run_id": {
+              "type": "string",
+              "required": false,
+              "help": "Defaults to the latest local run"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "feedback": {
+          "args": {
+            "run_id": {
+              "type": "string",
+              "required": true,
+              "help": "Run identifier"
+            },
+            "--test": {
+              "type": "string",
+              "required": false,
+              "help": "Relative test file recorded in the report"
+            },
+            "--case": {
+              "type": "string",
+              "required": false,
+              "help": "Optional native case_id recorded in the report"
+            },
+            "--cluster": {
+              "type": "string",
+              "required": false,
+              "help": "Optional failure cluster_id reported by qa review"
+            },
+            "--label": {
+              "type": "string",
+              "choices": [
+                "defect",
+                "flaky",
+                "environment",
+                "product",
+                "automation",
+                "data",
+                "unknown"
+              ],
+              "required": true,
+              "help": "Failure classification"
+            },
+            "--reviewer": {
+              "type": "string",
+              "default": "local",
+              "required": false,
+              "help": "Reviewer identity for triage provenance"
+            },
+            "--supersedes": {
+              "type": "string",
+              "required": false,
+              "help": "Prior triage_id being explicitly corrected"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "history": {
+          "args": {
+            "paths": {
+              "type": "array",
+              "required": false,
+              "help": "Optional project-relative test targets"
+            },
+            "--case": {
+              "type": "string",
+              "required": false,
+              "help": "Filter by logical case_id"
+            },
+            "--env": {
+              "type": "string",
+              "required": false,
+              "help": "Filter by execution environment"
+            },
+            "--limit": {
+              "type": "integer",
+              "default": 30,
+              "required": false,
+              "help": "Maximum number of runs to return"
+            },
+            "--rebuild": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Rebuild disposable SQLite index from verified reports"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "learn": {
+          "args": {
+            "--env": {
+              "type": "string",
+              "required": false,
+              "help": "Filter training history by execution environment"
+            },
+            "--mode": {
+              "type": "string",
+              "choices": [
+                "shadow",
+                "active",
+                "disabled"
+              ],
+              "default": "shadow",
+              "required": false,
+              "help": "Target ranking mode"
+            },
+            "--min-samples": {
+              "type": "integer",
+              "required": false,
+              "help": "Minimum labeled attempts"
+            },
+            "--min-positives": {
+              "type": "integer",
+              "required": false,
+              "help": "Minimum confirmed defect positives"
+            },
+            "--promote": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Promote to active mode if all forward gates pass"
+            },
+            "--rollback": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Roll back to previous valid model or rules baseline"
             },
             "--json": {
               "type": "boolean",

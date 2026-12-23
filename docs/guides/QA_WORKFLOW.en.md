@@ -240,6 +240,49 @@ Running `synapse-hub qa incident --action ingest --json` without `--project` and
 
 Interpret `incidents`, `needs_oracle`, `drafts`, `merged_cases`, `quarantined`, `revoked` and `intake_enabled` separately from unsupported pattern reasons. Draft proposals never increment `trace_links.json` or `coverage_summary.json` until human review records the merge. To recover or halt learning immediately, run `qa incident --action disable --json`, then `qa incident --action quarantine --incident-id INC_ID --json` or `--action revoke` to delete derived drafts and trace links while preserving immutable QA run reports.
 
+## Autonomous Quality Engineering (v8.0.0)
+
+[Vietnamese guide](../guides/QA_WORKFLOW.vi.md)
+
+Use `qa cycle` and `qa gate` to orchestrate resumable closed-loop QA cycles (`tools/orchestration/qa_cycle.py`) and evaluate deterministic `ALLOW`, `HOLD`, or `DENY` release decisions (`tools/orchestration/qa_policy.py`). Every `Decision`, `ShipEligibility`, `GateReceipt` and `ReleaseReceipt` binds to candidate `build_sha`, `source_ref`, `artifact_digest`, `target`, `attempt` and `policy_hash`. In `/ship` (`workflow_cli.py`), passing `--release-policy-input` runs the exact same policy engine as CI before harvesting or cleanup and never triggers publication.
+
+### Preconditions and working example
+
+Reading cycle and gate status works offline without creating `.synapse/` files. During CI and release rehearsals, evaluate policies in shadow mode (`--shadow`) first and keep human release approvals (`inputs.publish == true`, OIDC, SLSA) independent.
+
+```sh
+synapse-hub qa cycle --action status --json
+synapse-hub qa gate --action status --json
+```
+
+### Denied case, evidence interpretation and recovery
+
+Running `synapse-hub qa gate --action evaluate --json` without `--policy` and `--evidence` returns exit code `2`. Missing binding fields, disallowed targets, tampered evidence, override attempts, failed critical cases, reopened retests and severe open issues yield `DENY`; missing environments, incomplete shards, unsynced replicas, stale evidence or missing review approvals yield `HOLD`. Valid signed `PolicyException` waivers expire automatically and cannot waive tampering or override attempts.
+
+Inspect `decision_id`, `policy_hash`, `outcome`, `reasons`, `binding_digest`, `exceptions_applied` and `shadow` before relying on a verdict. All release fan-out jobs in `release.yml` require `decision_outcome == 'ALLOW'`. To recover from an unexpected policy change or failed integration, keep publishers blocked, restore the last approved policy hash or manual workflow under change control, and never republish an existing tag automatically.
+
+## Guided QA (v8.1.0)
+
+[Vietnamese guide](../guides/QA_WORKFLOW.vi.md) | [Harness evolution guide](HARNESS_EVOLUTION.en.md) | [ADR-0087](../adr/ADR-0087-guided-qa.md)
+
+Use `synapse-hub qa guide` as the single read-only, zero-token offline advisor from natural-language intake to a prioritized workflow preview, a 5-line verified run brief, or an on-demand two-week UTC comparison. It never executes runners, opens network connections, prompts on stdin, or creates `.synapse/` files.
+
+### Working examples
+
+```sh
+synapse-hub qa guide --goal "Reduce daily checkout regression work" --locale en --json
+synapse-hub qa guide --run-id RUN_ID --locale en
+synapse-hub qa guide --weekly --env staging --json
+```
+
+### Denied cases, no-run behavior, and handoffs
+
+- **Denied cases (exit `2`, zero mutations):** combining `--goal`, `--run-id`, and `--weekly`; passing `--weekly` without `--env`; passing `--env` outside `--weekly`; unpaired `--monthly-runs`/`--minutes`; more than 5 goals; goals over 512 characters; or an invalid/missing `--run-id` (never defaults to the newest run).
+- **No-run behavior:** with `chat-only` or `files-only` scope, `qa guide` outputs a proposed checklist explicitly labeled `unverified` and marks `runner` and `checker` nodes unavailable. Installed tools never imply execution or write permission.
+- **Weekly limits:** compares adjacent UTC windows `[now-14d, now-7d)` and `[now-7d, now)` strictly by verified `started_ns` (never file mtime), capped at 200 runs with truncation signaling, matched suites and engines only, and returns descriptive counts with empty `proposals` when either window has fewer than 5 comparable runs or evidence is incomplete. Never modifies ranking weights.
+- **Manual and Playwright handoffs:** manual requirement goals route to `/manual` with traceable acceptance criteria and never invent automated runner coverage; Playwright and pytest execution goals delegate explicitly to authorized `qa plan`, `qa run`, and `qa review`.
+- **Rollback:** revert the Guided QA modules, catalog entries, and bridge hints together while keeping original immutable QA reports and legacy commands (`help --start`, `qa review`) intact.
+
 ## Recovery, CI and AI tools
 
 If `.synapse/runtime/qa/history.sqlite3` is deleted or corrupted, rebuild it atomically from verified JSON reports, `.label` files and `trace_links.json`:
@@ -250,7 +293,7 @@ synapse-hub qa history --rebuild --json
 
 Legacy schema 1 reports remain readable as file-only evidence without migration or mutation. If you must fall back to file review, delete the disposable SQLite index and inspect reports directly with `qa review`.
 
-All eleven actions (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects`, `incident`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects` and `incident` return `0` on success and `2` on invalid input.
+All fifteen actions (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects`, `incident`, `cycle`, `gate`, `harness`, `guide`) support `--json`. `run`, `review`, `guide --run-id` and enforcement `gate --action evaluate` return `0` for passed/`ALLOW`, `1` for failed/`DENY` and `2` for blocked/`HOLD` or invalid input. `harness validate` returns `0` when clean and `2` on surface or leak violations. `plan`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects`, `incident`, `cycle`, `harness inspect`, `guide` intake/preview and `guide --weekly` return `0` on success and `2` on invalid input.
 
 The read-only MCP tool `synapse_qa_review` accepts `{}` or `{"run_id":"RUN_ID"}` for both schema 1 and schema 2 reports. Use the active workspace or set `SYNAPSE_PROJECT_ROOT` in the server environment. The tool cannot run tests, rebuild indexes or change classifications.
 

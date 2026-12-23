@@ -1,0 +1,344 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""Tests for v8.0.0 M49 deterministic release policy evaluation and replay."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tools.orchestration.qa_lifecycle import RetestReceipt
+from tools.orchestration.qa_merge import RunBundle
+from tools.orchestration.qa_policy import (
+    CandidateEvidence,
+    Decision,
+    PolicyException,
+    ReleasePolicy,
+    ReleaseReceipt,
+    evaluate_release_policy,
+    gate_status,
+    load_decision,
+    load_policy_with_pack,
+    persist_decision,
+    replay_adjudicated_builds,
+    sign_policy_exception,
+    verify_decision_for_destination,
+    verify_rc_evidence_manifest,
+)
+from tools.orchestration.qa_sync import ReplicaState
+from tools.orchestration.qa_view import QualityView
+
+_NOW = "2026-12-23T02:00:00Z"
+_FRESH = "2026-12-23T01:58:00Z"
+_STALE = "2026-12-23T00:30:00Z"
+_SHA = "a" * 40
+_DIGEST = "b" * 64
+_KEY = b"synapse-release-policy-key-32byt"
+
+
+def _base_policy(**overrides: Any) -> ReleasePolicy:
+    data: dict[str, Any] = {
+        "project": "demo",
+        "policy_version": "v1",
+        "required_environments": ("staging",),
+        "critical_cases": ("case_checkout", "case_login"),
+        "allowed_targets": ("staging", "npm", "pypi", "vscode", "release"),
+        "max_staleness_s": 300,
+        "require_review_approval": True,
+        "max_open_severe_issues": 0,
+    }
+    data.update(overrides)
+    return ReleasePolicy(**data)
+
+
+def _base_evidence(**overrides: Any) -> CandidateEvidence:
+    bundle = RunBundle(
+        manifest_id="man-1",
+        received=2,
+        missing=0,
+        verdict="passed",
+        workers=("worker-1",),
+        attempts=(),
+    )
+    replica = ReplicaState(
+        project="demo",
+        cursor="10",
+        watermark=10,
+        pending=0,
+        conflicts=0,
+        lag_ms=0,
+        stale=False,
+    )
+    view = QualityView(project="demo", watermark="10", incomplete=0, stale=False)
+    data: dict[str, Any] = {
+        "project": "demo",
+        "build_sha": _SHA,
+        "source_ref": "refs/heads/main",
+        "artifact_digest": _DIGEST,
+        "target": "staging",
+        "attempt": "1",
+        "recorded_utc": _FRESH,
+        "environments_passed": ("staging",),
+        "critical_results": (("case_checkout", "passed"), ("case_login", "passed")),
+        "run_bundle": bundle,
+        "replica_state": replica,
+        "quality_view": view,
+        "retest_receipts": (),
+        "open_severe_issues": 0,
+        "review_approved": True,
+        "tampered": False,
+        "override_requested": False,
+        "exceptions": (),
+        "evidence_links": ("runs/r1.json",),
+    }
+    data.update(overrides)
+    return CandidateEvidence(**data)
+
+
+def test_positive_allow_is_deterministic_and_persists_cleanly(tmp_path: Path) -> None:
+    policy = _base_policy()
+    evidence = _base_evidence()
+
+    d1 = evaluate_release_policy(policy, evidence, now_utc=_NOW)
+    d2 = evaluate_release_policy(policy, evidence, now_utc=_NOW)
+    assert isinstance(d1, Decision)
+    assert d1 == d2
+    assert d1.outcome == "ALLOW"
+    assert d1.build_sha == _SHA
+    assert d1.policy_hash == policy.policy_hash()
+    assert d1.binding_digest
+    assert d1.reasons == ("policy_satisfied",)
+
+    # Read-only status on empty workspace creates no .synapse files
+    empty = gate_status(tmp_path)
+    assert empty["decisions"] == 0
+    assert not (tmp_path / ".synapse").exists()
+
+    saved = persist_decision(tmp_path, d1)
+    assert saved.is_file()
+    loaded = load_decision(tmp_path, d1.decision_id)
+    assert loaded == d1
+    assert gate_status(tmp_path, project="demo")["allow_count"] == 1
+
+    receipt = verify_decision_for_destination(
+        d1,
+        expected_build_sha=_SHA,
+        expected_artifact_digest=_DIGEST,
+        expected_target="staging",
+        expected_policy_hash=policy.policy_hash(),
+        destination="staging",
+    )
+    assert isinstance(receipt, ReleaseReceipt)
+    assert receipt.allowed is True
+
+    mismatch = verify_decision_for_destination(
+        d1,
+        expected_build_sha="c" * 40,
+        expected_artifact_digest=_DIGEST,
+        expected_target="staging",
+        expected_policy_hash=policy.policy_hash(),
+        destination="staging",
+    )
+    assert mismatch.allowed is False
+    assert mismatch.reason == "decision_binding_mismatch"
+
+
+@pytest.mark.parametrize(
+    ("ev_overrides", "expected_outcome", "expected_reason"),
+    [
+        ({"artifact_digest": ""}, "DENY", "missing_binding"),
+        ({"target": "prod-unlisted"}, "DENY", "disallowed_target"),
+        ({"tampered": True}, "DENY", "tampered_evidence"),
+        ({"override_requested": True}, "DENY", "override_rejected"),
+        ({"open_severe_issues": 1}, "DENY", "severe_issue_open"),
+        (
+            {"critical_results": (("case_checkout", "failed"), ("case_login", "passed"))},
+            "DENY",
+            "critical_case_failed",
+        ),
+        (
+            {
+                "retest_receipts": (
+                    RetestReceipt(issue_key="DEMO-1", fix_sha=_SHA, run_id="r1", outcome="reopened"),
+                )
+            },
+            "DENY",
+            "retest_reopened",
+        ),
+        (
+            {
+                "run_bundle": RunBundle(
+                    manifest_id="m", received=1, missing=0, verdict="failed", workers=("w1",), attempts=(),
+                )
+            },
+            "DENY",
+            "run_bundle_failed",
+        ),
+        ({"environments_passed": ()}, "HOLD", "missing_environment"),
+        ({"recorded_utc": _STALE}, "HOLD", "stale_evidence"),
+        ({"review_approved": False}, "HOLD", "missing_review_approval"),
+        ({"critical_results": (("case_checkout", "passed"),)}, "HOLD", "critical_case_missing"),
+        (
+            {
+                "run_bundle": RunBundle(
+                    manifest_id="m", received=1, missing=1, verdict="blocked", workers=("w1",), attempts=(),
+                )
+            },
+            "HOLD",
+            "incomplete_shards",
+        ),
+        (
+            {
+                "replica_state": ReplicaState(
+                    project="demo", cursor="9", watermark=10, pending=1, conflicts=0, lag_ms=50, stale=False,
+                )
+            },
+            "HOLD",
+            "replica_not_synced",
+        ),
+        (
+            {"quality_view": QualityView(project="demo", watermark="10", incomplete=1, stale=False)},
+            "HOLD",
+            "quality_view_incomplete",
+        ),
+        (
+            {
+                "retest_receipts": (
+                    RetestReceipt(issue_key="DEMO-2", fix_sha=_SHA, run_id="r2", outcome="blocked_for_review"),
+                )
+            },
+            "HOLD",
+            "retest_blocked",
+        ),
+    ],
+)
+def test_negative_and_hold_paths_fail_closed(
+    ev_overrides: dict[str, Any],
+    expected_outcome: str,
+    expected_reason: str,
+) -> None:
+    d = evaluate_release_policy(_base_policy(), _base_evidence(**ev_overrides), now_utc=_NOW)
+    assert d.outcome == expected_outcome
+    assert expected_reason in d.reasons
+
+
+def test_boundary_signed_exceptions_cannot_waive_tamper_or_expired_waiver() -> None:
+    policy = _base_policy()
+    valid_exc = PolicyException(
+        exception_id="EXC-1",
+        reason_code="missing_environment",
+        build_sha=_SHA,
+        target="staging",
+        approved_by="release-owner",
+        expires_utc="2026-12-24T00:00:00Z",
+    )
+    signed_valid = PolicyException(**{**valid_exc.__dict__, "signature": sign_policy_exception(valid_exc, _KEY)})
+    allowed = evaluate_release_policy(
+        policy,
+        _base_evidence(environments_passed=(), exceptions=(signed_valid,)),
+        now_utc=_NOW,
+        exception_key=_KEY,
+    )
+    assert allowed.outcome == "ALLOW"
+    assert "EXC-1" in allowed.exceptions_applied
+
+    # Expired exception rejected
+    expired_exc = PolicyException(
+        exception_id="EXC-EXP",
+        reason_code="missing_environment",
+        build_sha=_SHA,
+        target="staging",
+        approved_by="release-owner",
+        expires_utc="2026-12-22T00:00:00Z",
+    )
+    signed_exp = PolicyException(**{**expired_exc.__dict__, "signature": sign_policy_exception(expired_exc, _KEY)})
+    held = evaluate_release_policy(
+        policy,
+        _base_evidence(environments_passed=(), exceptions=(signed_exp,)),
+        now_utc=_NOW,
+        exception_key=_KEY,
+    )
+    assert held.outcome == "HOLD"
+    assert "exception_expired" in held.reasons
+
+    # Tampered evidence CANNOT be waived even by a validly signed exception
+    tamper_exc = PolicyException(
+        exception_id="EXC-NOPE",
+        reason_code="tampered_evidence",
+        build_sha=_SHA,
+        target="staging",
+        approved_by="release-owner",
+        expires_utc="2026-12-24T00:00:00Z",
+    )
+    signed_tamper = PolicyException(**{**tamper_exc.__dict__, "signature": sign_policy_exception(tamper_exc, _KEY)})
+    denied = evaluate_release_policy(
+        policy,
+        _base_evidence(tampered=True, exceptions=(signed_tamper,)),
+        now_utc=_NOW,
+        exception_key=_KEY,
+    )
+    assert denied.outcome == "DENY"
+    assert "tampered_evidence" in denied.reasons
+
+
+def test_adapters_policy_pack_and_rc_evidence_manifest(tmp_path: Path) -> None:
+    from tools.core.policy_pack import GATES
+
+    parent = {
+        "pack_version": "1.0.0",
+        "quality_gates": {
+            "mutation_min_score": 85,
+            "gates": {g: True for g in GATES},
+        },
+    }
+    child = {"version": "1.0.0", "extends": "base_pack.json"}
+    (tmp_path / "base_pack.json").write_text(json.dumps(parent), encoding="utf-8")
+    cfg = tmp_path / "synapse.config.json"
+    cfg.write_text(json.dumps(child), encoding="utf-8")
+
+    policy = load_policy_with_pack(tmp_path, cfg, project="demo")
+    assert policy.policy_pack_digest
+    assert policy.min_mutation_score == 85.0
+    assert len(policy.policy_hash()) == 64
+
+    # Missing RC manifest returns False
+    assert verify_rc_evidence_manifest(tmp_path, {"run_attempt": "1"}, "1") is False
+
+
+def test_replay_30_adjudicated_builds_with_zero_false_allows() -> None:
+    policy = _base_policy()
+    cases: list[tuple[CandidateEvidence, str]] = []
+    # 20 clean allows (including 10 consecutive shadow builds)
+    for i in range(20):
+        cases.append((_base_evidence(attempt=str(i + 1), build_sha=f"{i:040x}"), "ALLOW"))
+    # 10 known rejects / holds
+    reject_specs = [
+        {"artifact_digest": ""},
+        {"tampered": True},
+        {"override_requested": True},
+        {"open_severe_issues": 2},
+        {"critical_results": (("case_checkout", "failed"), ("case_login", "passed"))},
+        {"environments_passed": ()},
+        {"recorded_utc": _STALE},
+        {"review_approved": False},
+        {"critical_results": (("case_checkout", "passed"),)},
+        {
+            "run_bundle": RunBundle(
+                manifest_id="m", received=1, missing=1, verdict="blocked", workers=("w1",), attempts=(),
+            )
+        },
+    ]
+    for idx, spec in enumerate(reject_specs):
+        exp = "DENY" if idx < 5 else "HOLD"
+        cases.append((_base_evidence(attempt=f"rej-{idx}", build_sha=f"{100 + idx:040x}", **spec), exp))
+
+    summary = replay_adjudicated_builds(policy, cases, now_utc=_NOW, shadow=True)
+    assert summary["total"] == 30
+    assert summary["known_rejects"] == 10
+    assert summary["false_allows"] == 0
+    assert summary["matched"] == 30
+    assert summary["shadow_consecutive_clean"] >= 10

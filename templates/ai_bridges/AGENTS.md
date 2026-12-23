@@ -93,3 +93,11 @@ Verify before emitting your final response:
 1. **Strict Grounding ("Read First – Plan Later"):** Always read target files and existing symbols before proposing edits.
 2. **Structured Plan:** List Affected Files & Blast Radius, Interfaces/Data Flow, Atomic Milestones (`<= 3` files per milestone with rollback hook), and Verification Matrix (concrete test commands).
 3. **Test-First Sequential Execution (`/solo` vs `/teamwork`):** Default to sequential Single-Agent `/solo` execution in one session (no `swarm` workers or parallel subagents unless `/teamwork` is explicitly invoked); define failing scenarios upfront and verify with native test runners (`npm test`, `pytest`, `npx playwright test`) or `npx @teevee98/synapse-hub verify`.
+
+---
+
+## 6. GUIDED QA (NATURAL-LANGUAGE INTAKE)
+For open-ended QA requests without an explicit slash command (keep `/solo`, `/manual`, `/debug`, `/review`, `/super-plan`, `/teamwork`, `/ship` and inquiry-only questions on their existing paths):
+- Prefer the read-only offline guide: `synapse-hub qa guide` (zero LLM tokens, zero runner execution, zero workspace writes).
+- Ask only missing intake facts together in one turn (up to 5 questions: role, task, access scope, desired result, optional effort estimates), present a workflow preview with explicit approval boundaries, and delegate execution only to authorized workflows (`qa plan`, `qa run`, `qa review`, `/manual`).
+- Never interpolate private user goal text into suggested shell commands. If the installed CLI lacks `qa guide`, fall back to `synapse-hub help --start` and `synapse-hub qa review`, or present a proposed checklist explicitly labeled `unverified`.

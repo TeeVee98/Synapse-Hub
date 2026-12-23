@@ -303,7 +303,9 @@
     "ADR-0081-rattle-inspired-contracts-native-accel-and-formal-skill": "ADR-0081 | Hợp đồng lấy cảm hứng từ Rattle, lớp tăng tốc native tùy chọn và kỹ năng kiểm chứng hình thức",
     "ADR-0082-command-discovery": "ADR-0082 | Tra cứu lệnh bằng tiếng Việt và tiếng Anh",
     "ADR-0083-project-qa-workflow": "ADR-0083 | Lập kế hoạch và xem bằng chứng kiểm thử trong dự án",
-    "ADR-0084-case-evidence-and-release-decisions": "ADR-0084 | Định danh ca kiểm thử, lịch sử bằng chứng và quyết định phát hành"
+    "ADR-0084-case-evidence-and-release-decisions": "ADR-0084 | Định danh ca kiểm thử, lịch sử bằng chứng và quyết định phát hành",
+    "ADR-0085-recursive-harness-evolution-boundaries": "ADR-0085 | Bề mặt harness có thể chỉnh sửa, quy tắc clean-room và ranh giới bất biến",
+    "ADR-0087-guided-qa": "ADR-0087 | Guided QA chỉ đọc, ranh giới tư vấn và quyền sở hữu bằng chứng"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",

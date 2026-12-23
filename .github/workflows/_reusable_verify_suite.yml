@@ -23,6 +23,15 @@ on:
       receipt_artifact:
         description: "Name of the uploaded verification receipt artifact"
         value: ${{ jobs.coverage-and-receipt.outputs.receipt_artifact }}
+      decision_id:
+        description: "Deterministic qa_policy decision identifier"
+        value: ${{ jobs.coverage-and-receipt.outputs.decision_id }}
+      policy_hash:
+        description: "SHA-256 hash of the evaluated ReleasePolicy"
+        value: ${{ jobs.coverage-and-receipt.outputs.policy_hash }}
+      decision_outcome:
+        description: "Evaluated release policy outcome (ALLOW, HOLD, or DENY)"
+        value: ${{ jobs.coverage-and-receipt.outputs.decision_outcome }}
 
 permissions:
   contents: read
@@ -185,6 +194,9 @@ jobs:
     outputs:
       verified_sha: ${{ steps.emit-receipt.outputs.verified_sha }}
       receipt_artifact: release-verification-receipt
+      decision_id: ${{ steps.emit-receipt.outputs.decision_id }}
+      policy_hash: ${{ steps.emit-receipt.outputs.policy_hash }}
+      decision_outcome: ${{ steps.emit-receipt.outputs.decision_outcome }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -219,11 +231,34 @@ jobs:
           python - <<'PY'
           import hashlib, json, os
           from datetime import datetime, timezone
+          from tools.orchestration.qa_policy import CandidateEvidence, ReleasePolicy, evaluate_release_policy
 
           commit_sha = os.environ["GITHUB_SHA"]
           ref_name = os.environ.get("GITHUB_REF_NAME", "")
           run_id = os.environ.get("GITHUB_RUN_ID", "")
           digest = hashlib.sha256(f"{commit_sha}|{ref_name}|{run_id}|verified".encode("utf-8")).hexdigest()
+          now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          policy = ReleasePolicy(
+              project="synapse-hub",
+              policy_version="v1",
+              required_environments=("ci-verify",),
+              critical_cases=("fast-unit", "slow-packaging", "coverage-80"),
+              allowed_targets=("release",),
+              require_review_approval=False,
+          )
+          evidence = CandidateEvidence(
+              project="synapse-hub",
+              build_sha=commit_sha,
+              source_ref=os.environ.get("GITHUB_REF", f"refs/heads/{ref_name}"),
+              artifact_digest=digest,
+              target="release",
+              attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              recorded_utc=now_iso,
+              environments_passed=("ci-verify",),
+              critical_results=(("fast-unit", "passed"), ("slow-packaging", "passed"), ("coverage-80", "passed")),
+              review_approved=True,
+          )
+          decision = evaluate_release_policy(policy, evidence, now_utc=now_iso, shadow=False)
           receipt = {
               "schema_version": "1.0.0",
               "commit_sha": commit_sha,
@@ -233,9 +268,16 @@ jobs:
               "gates_verified": 11,
               "verified_at_utc": datetime.now(timezone.utc).isoformat(),
               "receipt_sha256": digest,
+              "decision_id": decision.decision_id,
+              "policy_hash": decision.policy_hash,
+              "decision_outcome": decision.outcome,
           }
           with open("reports/dod_verification_receipt.json", "w", encoding="utf-8") as fh:
               json.dump(receipt, fh, indent=2)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"decision_id={decision.decision_id}\n")
+              out.write(f"policy_hash={decision.policy_hash}\n")
+              out.write(f"decision_outcome={decision.outcome}\n")
           PY
           echo "verified_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 

@@ -807,6 +807,61 @@ def _add_extended_parsers(commands: Any) -> None:
     incident.add_argument("--merge-sha", default=None, help="Reviewed merge commit SHA")
     incident.add_argument("--json", action="store_true", help="Print JSON")
 
+    cycle = commands.add_parser("cycle", help="Inspect, start or resume closed-loop QA orchestration cycles")
+    cycle.add_argument("--action", dest="cycle_op", choices=("status", "start", "resume"), default="status", help="Cycle operation")
+    cycle.add_argument("--project", default=None, help="Project scope identifier")
+    cycle.add_argument("--cycle-id", default=None, help="Cycle identifier")
+    cycle.add_argument("--build-sha", default=None, help="Candidate build SHA")
+    cycle.add_argument("--target", default=None, help="Target environment or channel")
+    cycle.add_argument("--max-attempts", type=int, default=2, help="Maximum retry attempts")
+    cycle.add_argument("--shadow", action="store_true", help="Evaluate gate in shadow mode")
+    cycle.add_argument("--json", action="store_true", help="Print JSON")
+
+    gate = commands.add_parser("gate", help="Evaluate and verify deterministic release-policy decisions")
+    gate.add_argument("--action", dest="gate_op", choices=("status", "evaluate", "verify-decision"), default="status", help="Gate operation")
+    gate.add_argument("--project", default=None, help="Project scope identifier")
+    gate.add_argument("--build-sha", default=None, help="Candidate build SHA")
+    gate.add_argument("--artifact-digest", default=None, help="Candidate artifact SHA-256 digest")
+    gate.add_argument("--source-ref", default=None, help="Source Git ref")
+    gate.add_argument("--target", default=None, help="Target release channel or environment")
+    gate.add_argument("--attempt", default=None, help="Run attempt identifier")
+    gate.add_argument("--evidence", default=None, help="CandidateEvidence JSON path")
+    gate.add_argument("--policy", default=None, help="ReleasePolicy JSON path")
+    gate.add_argument("--decision-id", default=None, help="Persisted decision identifier")
+    gate.add_argument("--destination", default=None, help="Destination publisher identifier")
+    gate.add_argument("--shadow", action="store_true", help="Record shadow decision without blocking")
+    gate.add_argument("--json", action="store_true", help="Print JSON")
+
+    _add_v81_parsers(commands)
+
+
+def _add_v81_parsers(commands: Any) -> None:
+    harness = commands.add_parser("harness", help="Inspect, validate, or dry-run evolve editable harness surfaces and anti-leak boundaries")
+    harness.add_argument("harness_op", nargs="?", choices=("inspect", "validate", "evolve"), default="inspect", help="Harness operation")
+    harness.add_argument("--surface-root", default=".", help="Project-relative directory to inspect")
+    harness.add_argument("--policy-hash", default="v8.1.0-default", help="Active policy hash binding")
+    harness.add_argument("--mode", choices=("full", "names"), default="full", help="Leak scan mode")
+    harness.add_argument("--k", type=int, default=1, help="Replica count for evolve (R=4k, P=3k)")
+    harness.add_argument("--loop-mode", choices=("agg", "seq"), default="agg", help="Evolution topology mode")
+    harness.add_argument("--dry-run", action="store_true", help="Run deterministic zero-token dry-run evolution (default)")
+    harness.add_argument("--live", action="store_true", help="Opt into live model-backed evolution (requires SYNAPSE_HARNESS_EVOLVE=1)")
+    harness.add_argument("--seed", type=int, default=42, help="Seed for blind Tier-2 anonymized shuffling")
+    harness.add_argument("--max-cost-usd", type=float, default=1.0, help="Hard USD ceiling for evolution budget ledger")
+    harness.add_argument("--json", action="store_true", help="Print JSON")
+
+    guide = commands.add_parser("guide", help="Advisory bilingual QA intake, workflow preview, 5-line run brief and weekly comparison")
+    guide.add_argument("--goal", action="append", default=[], help="Repeatable natural-language QA goal (max 5)")
+    guide.add_argument("--role", default=None, help="Optional QA role (manual, starter, sdet, architect)")
+    guide.add_argument("--scope", default=None, help="Optional access/tool scope (chat-only, files-only, execution-authorized)")
+    guide.add_argument("--desired-result", default=None, help="Optional desired outcome")
+    guide.add_argument("--monthly-runs", action="append", type=int, default=[], help="Optional monthly runs per goal in goal order")
+    guide.add_argument("--minutes", action="append", type=int, default=[], help="Optional minutes per run in goal order")
+    guide.add_argument("--run-id", default=None, help="Explicit saved run ID for 5-line verified brief")
+    guide.add_argument("--weekly", action="store_true", help="Compare the last two UTC weeks on demand")
+    guide.add_argument("--env", default=None, help="Target environment (required for --weekly)")
+    guide.add_argument("--locale", choices=("en", "vi"), default="en", help="Output language")
+    guide.add_argument("--json", action="store_true", help="Print JSON")
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="synapse-hub qa", description="Plan, run and review trusted local test suites.")
@@ -917,50 +972,24 @@ def _register_default_routes() -> None:
         return data, qa_routes.exit_for_status(data)
 
     def _route_feedback(args: Any, root: Path) -> tuple[Record, int]:
-        return feedback(
-            root,
-            args.run_id,
-            getattr(args, "test", None),
-            args.label,
-            case_id=getattr(args, "case", None),
-            cluster_id=getattr(args, "cluster", None),
-            reviewer=getattr(args, "reviewer", "local"),
-            supersedes=getattr(args, "supersedes", None),
-        ), 0
+        return feedback(root, args.run_id, getattr(args, "test", None), args.label, case_id=getattr(args, "case", None), cluster_id=getattr(args, "cluster", None), reviewer=getattr(args, "reviewer", "local"), supersedes=getattr(args, "supersedes", None)), 0
 
     def _route_history(args: Any, root: Path) -> tuple[Record, int]:
-        return history(
-            root,
-            getattr(args, "paths", None),
-            case_id=getattr(args, "case", None),
-            env=getattr(args, "env", None),
-            limit=getattr(args, "limit", 30),
-            rebuild=bool(getattr(args, "rebuild", False)),
-        ), 0
+        return history(root, getattr(args, "paths", None), case_id=getattr(args, "case", None), env=getattr(args, "env", None), limit=getattr(args, "limit", 30), rebuild=bool(getattr(args, "rebuild", False))), 0
 
     def _route_learn(args: Any, root: Path) -> tuple[Record, int]:
-        return learn(
-            root,
-            env=getattr(args, "env", None),
-            mode=getattr(args, "mode", "shadow"),
-            min_samples=getattr(args, "min_samples", qa_rank.MIN_LABELED_SAMPLES),
-            min_positives=getattr(args, "min_positives", qa_rank.MIN_POSITIVES),
-            promote=bool(getattr(args, "promote", False)),
-            rollback=bool(getattr(args, "rollback", False)),
-        ), 0
+        return learn(root, env=getattr(args, "env", None), mode=getattr(args, "mode", "shadow"), min_samples=getattr(args, "min_samples", qa_rank.MIN_LABELED_SAMPLES), min_positives=getattr(args, "min_positives", qa_rank.MIN_POSITIVES), promote=bool(getattr(args, "promote", False)), rollback=bool(getattr(args, "rollback", False))), 0
+
+    def _route_guide(args: Any, root: Path) -> tuple[Record, int]:
+        return qa_routes.run_guide(args, root, review_fn=review)
 
     for name, fn in (
-        ("plan", _route_plan),
-        ("run", _route_run),
-        ("worker", qa_routes.resume_shadow),
-        ("review", _route_review),
-        ("feedback", _route_feedback),
-        ("history", _route_history),
-        ("learn", _route_learn),
-        ("sync", qa_routes.run_sync),
-        ("dashboard", qa_routes.run_dashboard),
-        ("defects", qa_routes.run_defects),
-        ("incident", qa_routes.run_incident),
+        ("plan", _route_plan), ("run", _route_run), ("worker", qa_routes.resume_shadow),
+        ("review", _route_review), ("feedback", _route_feedback), ("history", _route_history),
+        ("learn", _route_learn), ("sync", qa_routes.run_sync), ("dashboard", qa_routes.run_dashboard),
+        ("defects", qa_routes.run_defects), ("incident", qa_routes.run_incident),
+        ("cycle", qa_routes.run_cycle), ("gate", qa_routes.run_gate),
+        ("harness", qa_routes.run_harness), ("guide", _route_guide),
     ):
         qa_routes.register_route(name, fn)
 

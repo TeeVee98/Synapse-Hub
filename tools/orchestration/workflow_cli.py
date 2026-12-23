@@ -1331,6 +1331,29 @@ def _harvest_ship_plan(
     }
 
 
+def _evaluate_ship_release_policy(
+    release_policy_input: str,
+    release_target: str,
+    review_gate: Dict[str, Any],
+    verify_summary: Dict[str, Any],
+) -> Dict[str, Any]:
+    from dataclasses import asdict
+    from tools.orchestration.qa_policy import evaluate_ship_eligibility, evidence_from_dict, policy_from_dict
+
+    with open(release_policy_input, "r", encoding="utf-8") as fh:
+        raw = json.load(fh)
+    if not isinstance(raw, dict):
+        raise ValueError("Release policy input must be a JSON object.")
+    pol = policy_from_dict(raw.get("policy") or {})
+    ev_raw = dict(raw.get("evidence") or {})
+    ev_raw.setdefault("target", release_target or "staging")
+    ev_raw.setdefault("artifact_digest", str(review_gate.get("snapshot_digest") or ""))
+    if verify_summary.get("passed") is False:
+        ev_raw["tampered"] = True
+    ev = evidence_from_dict(ev_raw)
+    return asdict(evaluate_ship_eligibility(pol, ev))
+
+
 def run_ship_workflow(
     repo_root: str = ".",
     plan_path: Optional[str] = None,
@@ -1345,6 +1368,8 @@ def run_ship_workflow(
     require_approval: bool = False,
     approver: str = "",
     approval_reason: str = "",
+    release_policy_input: str = "",
+    release_target: str = "staging",
 ) -> Dict[str, Any]:
     """Enforces APPROVED review receipt, DoD gates, SOP stage runtime, HITL approval, and cleanup."""
     from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime
@@ -1405,11 +1430,24 @@ def run_ship_workflow(
                 "error": sop_block.get("reason", "HITL approval required before shipping."),
             }
     sop_rt.advance("release_approval", {"dod_status": verify_summary["status"]}, approval_receipt=approval_obj)
+    ship_elig: Optional[Dict[str, Any]] = None
+    if release_policy_input:
+        ship_elig = _evaluate_ship_release_policy(release_policy_input, release_target, review_gate, verify_summary)
+        if ship_elig["outcome"] != "ALLOW":
+            return {
+                "workflow": "ship", "passed": False, "dry_run": bool(dry_run),
+                "review_gate": review_gate, "verify_summary": verify_summary,
+                "ship_eligibility": ship_elig,
+                "error": f"Release policy blocked /ship ({ship_elig['outcome']}: {', '.join(ship_elig['reasons'])}).",
+            }
 
-    return _harvest_ship_plan(
+    ship_result = _harvest_ship_plan(
         abs_root, plan_path, dry_run, cleanup_worktrees, approval_receipt_dict,
         review_gate, verify_summary, ship_sop, sop_rt,
     )
+    if ship_elig is not None:
+        ship_result["ship_eligibility"] = ship_elig
+    return ship_result
 
 
 def _canonicalize_write_set_path(raw_path: str, abs_root: str) -> Tuple[bool, str, str]:
@@ -1812,6 +1850,8 @@ def _add_ship_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--require-approval", action="store_true", help="Enforce SOP HITL ApprovalGate before shipping")
     p.add_argument("--approver", default="", help="Approver identity granting HITL sign-off when --require-approval is set")
     p.add_argument("--approval-reason", default="", help="Reason recorded on the HITL ApprovalReceiptDTO")
+    p.add_argument("--release-policy-input", default="", help="Optional JSON policy/evidence bundle for qa_policy /ship eligibility")
+    p.add_argument("--release-target", default="staging", help="Target environment or channel for --release-policy-input")
 
 
 def _add_teamwork_args(p: argparse.ArgumentParser) -> None:
@@ -1903,6 +1943,8 @@ def _dispatch_ship(args: argparse.Namespace) -> int:
         require_approval=bool(getattr(args, "require_approval", False)),
         approver=str(getattr(args, "approver", "") or ""),
         approval_reason=str(getattr(args, "approval_reason", "") or ""),
+        release_policy_input=str(getattr(args, "release_policy_input", "") or ""),
+        release_target=str(getattr(args, "release_target", "staging") or "staging"),
     )
     return _emit_output(payload, bool(args.json))
 

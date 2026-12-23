@@ -775,3 +775,128 @@ def test_m47_qa_incident_cli_schema_and_node_parity(tmp_path: Path) -> None:
     }
     assert expected == set(incident_args)
 
+
+def test_m53_qa_cycle_and_gate_cli_schema_and_node_parity(tmp_path: Path) -> None:
+    """Verify qa cycle and qa gate CLI schemas, read-only status and Node parity."""
+    node_bin = shutil.which("node")
+    assert node_bin, "node runtime required for CLI parity test"
+    ws = tmp_path / "gate_ws"
+    ws.mkdir()
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1")
+
+    def run_cli(runner: list[str], *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*runner, "qa", *extra],
+            cwd=str(ws),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+
+    for sub, key in (("cycle", "cycles"), ("gate", "decisions")):
+        py_res = run_cli([sys.executable, str(CLI_PY)], sub, "--action", "status", "--json")
+        node_res = run_cli([node_bin, str(AGENT_QA_JS)], sub, "--action", "status", "--json")
+        assert py_res.returncode == 0, py_res.stdout + py_res.stderr
+        assert node_res.returncode == 0, node_res.stdout + node_res.stderr
+        assert json.loads(py_res.stdout) == json.loads(node_res.stdout)
+        assert json.loads(py_res.stdout)[key] == 0
+    assert not (ws / ".synapse").exists()
+
+    bad_gate = run_cli([node_bin, str(AGENT_QA_JS)], "gate", "--action", "evaluate", "--json")
+    assert bad_gate.returncode == 2
+
+    schema = json.loads((REPO_ROOT / "tools" / "tools_schema.json").read_text(encoding="utf-8"))
+    qa_subs = schema["tools"]["qa_platform"]["subcommands"]
+    assert {"--action", "--project", "--cycle-id", "--build-sha", "--target", "--max-attempts", "--shadow", "--json"} == set(qa_subs["cycle"]["args"])
+    assert {
+        "--action", "--project", "--build-sha", "--artifact-digest", "--source-ref",
+        "--target", "--attempt", "--evidence", "--policy", "--decision-id", "--destination", "--shadow", "--json",
+    } == set(qa_subs["gate"]["args"])
+    wf_args = schema["tools"]["workflow_cli"]["args"]
+    assert "--release-policy-input" in wf_args and "--release-target" in wf_args
+
+
+def test_m59_qa_harness_cli_schema_and_node_parity(tmp_path: Path) -> None:
+    """Verify qa harness inspect/validate CLI schema, read-only guarantee, leak block, and Node parity."""
+    node_bin = shutil.which("node")
+    assert node_bin, "node runtime required for CLI parity test"
+    ws = tmp_path / "harness_ws"
+    ws.mkdir()
+    (ws / "AGENTS.md").write_text("## 0. RULES\nVerify.\n## 2. RECOMMENDED\nUse checks.\n", encoding="utf-8")
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1")
+
+    def run_cli(runner: list[str], *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*runner, "qa", *extra],
+            cwd=str(ws),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+
+    for op in ("inspect", "validate"):
+        py_res = run_cli([sys.executable, str(CLI_PY)], "harness", op, "--json")
+        node_res = run_cli([node_bin, str(AGENT_QA_JS)], "harness", op, "--json")
+        assert py_res.returncode == 0, py_res.stdout + py_res.stderr
+        assert node_res.returncode == 0, node_res.stdout + node_res.stderr
+        assert json.loads(py_res.stdout) == json.loads(node_res.stdout)
+        assert json.loads(py_res.stdout)["valid"] is True
+    assert not (ws / ".synapse").exists()
+
+    (ws / "RUBRICS.json").write_text("{\"pass_rate\": 1.0}\n", encoding="utf-8")
+    bad_val = run_cli([node_bin, str(AGENT_QA_JS)], "harness", "validate", "--json")
+    assert bad_val.returncode == 2
+    bad_payload = json.loads(bad_val.stdout)
+    assert bad_payload["valid"] is False and bad_payload["leak_verdict"]["clean"] is False
+
+    bad_mode = run_cli([sys.executable, str(CLI_PY)], "harness", "validate", "--mode", "bogus", "--json")
+    assert bad_mode.returncode == 2
+
+    schema = json.loads((REPO_ROOT / "tools" / "tools_schema.json").read_text(encoding="utf-8"))
+    harness_args = schema["tools"]["qa_platform"]["subcommands"]["harness"]["args"]
+    assert {
+        "harness_op", "--surface-root", "--policy-hash", "--mode",
+        "--k", "--loop-mode", "--dry-run", "--live", "--seed", "--max-cost-usd", "--json",
+    } == set(harness_args)
+
+
+def test_m65_qa_harness_evolve_cli_schema_and_node_parity(tmp_path: Path) -> None:
+    """Verify qa harness evolve dry-run default, live opt-in gate, zero writes, and Node parity."""
+    node_bin = shutil.which("node")
+    assert node_bin, "node runtime required for CLI parity test"
+    ws = tmp_path / "evolve_ws"
+    ws.mkdir()
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1")
+    env.pop("SYNAPSE_HARNESS_EVOLVE", None)
+
+    def run_cli(runner: list[str], *extra: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*runner, "qa", *extra],
+            cwd=str(ws),
+            env=extra_env or env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+
+    py_res = run_cli([sys.executable, str(CLI_PY)], "harness", "evolve", "--dry-run", "--k", "1", "--json")
+    node_res = run_cli([node_bin, str(AGENT_QA_JS)], "harness", "evolve", "--dry-run", "--k", "1", "--json")
+    assert py_res.returncode == 0, py_res.stdout + py_res.stderr
+    assert node_res.returncode == 0, node_res.stdout + node_res.stderr
+    payload = json.loads(py_res.stdout)
+    assert payload == json.loads(node_res.stdout)
+    assert payload["dry_run"] is True and payload["valid"] is True
+    assert payload["budget_ledger"]["rollouts"] == 4 and payload["budget_ledger"]["sessions"] == 3
+    assert not (ws / ".synapse").exists()
+
+    # Live mode requires both --live and SYNAPSE_HARNESS_EVOLVE=1 and conflicts with --dry-run
+    assert run_cli([node_bin, str(AGENT_QA_JS)], "harness", "evolve", "--live", "--json").returncode == 2
+    assert run_cli([sys.executable, str(CLI_PY)], "harness", "evolve", "--live", "--dry-run", "--json").returncode == 2
+    live_env = dict(env, SYNAPSE_HARNESS_EVOLVE="1")
+    assert run_cli([sys.executable, str(CLI_PY)], "harness", "evolve", "--live", "--json", extra_env=live_env).returncode == 2
+

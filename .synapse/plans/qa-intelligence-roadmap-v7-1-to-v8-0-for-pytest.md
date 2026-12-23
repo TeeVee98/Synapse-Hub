@@ -4,7 +4,13 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 -->
 
-# Spec-Driven Implementation Plan — Synapse Hub QA intelligence, v7.1.0 to v9.0.0
+# Spec-Driven Implementation Plan — Synapse Hub QA intelligence, v7.1.0 to v9.1.0
+
+> **Plan Changelog (v1.6)** • GitHub is the primary shared backend for v9.1.0. Use a dedicated knowledge repository, PR review, GitHub Actions and signed Releases. LocalProvider and GitHubProvider ship first. A separate server is deferred until justified. M79–M95 and TC-50–TC-60 replace their v1.5 definitions in place. Preserve all 131 IDs across 17 checkpoints. Revalidate any earlier network receipts. No repository, deployment or upload is authorized by this plan.
+
+> **Plan Changelog (v1.5)** • v9.1.0 adds the Global Knowledge Network after accepted v9.0.0 federation. Preserve all 114 earlier nodes. M79–M95 bring the plan to 131 nodes across 17 checkpoints. TC-50–TC-60 cover consent, service boundaries, moderation, delivery, recall and local proof. ADR-0088 is provisional. No service has been deployed and no participation has been enabled.
+
+> **Plan Changelog (v1.4)** • Guided QA joins v8.1.0 after M60. Preserve all 105 existing IDs. M60A–M60I bring the total to 114 nodes across the same 16 checkpoints. M61 requires M60I. This roadmap supersedes the separate Guided QA draft and its provisional M1–M9 IDs. Use ADR-0087 for Guided QA because ADR-0085 and ADR-0086 are reserved. Status is planned. No version approval is implied.
 
 > **Plan Changelog (v1.3)** • Extends the roadmap after `v8.0.0` (`M54` / `Guide80`) with 24 clean-room recursive harness evolution milestones (`M55–M78`) spanning `v8.1.0` to `v9.0.0` (105 total nodes across 16 version checkpoints), inspired by `google-research/harness2` (`6868817`) under strict MIT clean-room, deterministic-first, and human-gated boundaries. Keep all 81 prior IDs (`M1–M54`, `M5A–M50A`, `M23A–M23S`). `M55` is strictly blocked pending signed `v8.0.0` (`M49–M54` + `M50A`) acceptance evidence. No Apache-2.0 verbatim copying, no `third_party/` vendoring, and no `--dangerously-*` permission or sandbox bypass flags.
 
@@ -26,7 +32,10 @@ The v7.0.0 source is the functional baseline. Proposed versions are delivery che
 - **Controlled actions, v7.4–v7.6.** Verify one change on isolated fixtures before scaling out. Resolve correctness findings in v7.4.1 and require representative evidence plus CI closure in v7.4.2 before introducing authenticated run exchange in v7.5. Keep durable team synchronization and conflict resolution for v7.6.
 - **Team operations, v7.7–v7.9.** Read operational evidence first. Enable Jira writes only after deduplication and reconciliation. Generate regression drafts from sanitized incidents with independent expected results.
 - **Release decisions, v8.0.** Start recording candidate SHA, environment, artifact bindings and sign-off earlier. Compare shadow decisions before enforcing a deterministic gate in the existing orchestrator.
+- **Guided QA, v8.1.0.** After the original harness foundation, add one read-only entry point from bilingual intake to a verified brief and a weekly comparison. A shared client hint makes it discoverable on Antigravity and Codex. The built-in path is deterministic, offline and uses zero provider tokens. The host conversation itself is outside that cost claim.
 - **Recursive harness evolution, v8.1–v9.0.** Start only after v8.0.0 release-policy acceptance. Formalize an editable harness surface, SHA-256 run identity, centralized env scrubbing and anti-leak tripwires in v8.1; add sandboxed Propose-Probe-Compose with Two-Tier deterministic-first blind selection in v8.2; persist a TTL-bounded non-confounded causal experience library with Gate 9 collision guards in v8.3; and enforce 7-step HarnessSentinel health, human-approved HMAC draft promotion in `/ship`, and anonymized lesson federation in v9.0.
+
+- **Global Knowledge Network, v9.1.0.** Use GitHub for explicitly approved contributions and signed distribution, with local verification at the recipient. Keep offline use as the default. No standalone backend in this checkpoint.
 
 ### Capability trace
 
@@ -45,9 +54,11 @@ The v7.0.0 source is the functional baseline. Proposed versions are delivery che
 | R11 Case risk | Explain each case score and file scheduling decision without filtering | M1–M5, M11, M23C–M23E, M23M |
 | R12 Build eligibility | One auditable decision consumed by every applicable release destination | M49–M52 |
 | R13 Editable harness surface and anti-leak | Immutable core exclusion, always-on cap, skill-script closure, SHA-256 run identity, cross-OS lock, scrubbed env and grader-verdict tripwire | M55–M60 |
+| R17 Guided QA | Up to five questions, goal selection, role cards, handoff graph, five-line evidence summary, weekly comparison and bilingual host guidance | M60A–M60I, TC-44–TC-49 |
 | R14 Sandboxed Propose-Probe-Compose | Orthogonal INV/DOM edits, `R=4k`/`P=3k` budget identity, sandboxed probes, Two-Tier deterministic-first blind selection retaining `base` | M61–M66 |
 | R15 Causal experience library | Domain prompt packs, causal verdict tagging (`helped`/`hurt`/`no observed effect`/`confounded`), TTL-bounded non-confounded library and Gate 9 collision guard | M67–M72 |
 | R16 Governed promotion and federation | 7-step HarnessSentinel health, human-approved HMAC draft promotion in `/ship`, anonymized lesson federation blocking executable imports, and held-out lift pilot | M73–M78 |
+| R18 Global Knowledge Network | Private by default, GitHub repository isolation, disclosure preview, fork or private PR, trusted checks, signed Releases, revocation and local proof | M79–M95, TC-50–TC-60 |
 
 ### Unified Workflow Integration
 
@@ -61,6 +72,7 @@ Start in v7.1.0 with a project-local evidence adapter. QA owns run history, outc
 | v7.5.0 | M27 | M27A `/teamwork` | Same test allocation and verified merge as distributed QA, only on explicit request |
 | v8.0.0 | M50 | M50A `/ship` | Same eligibility decision as CI for identical inputs, independent approvals and no implicit publication |
 | v9.0.0 | M74 | M75 `/ship` + `qa_policy` read-only harness promotion check | Human-approved HMAC draft receipt bound to `candidate_digest` and `policy_hash`, zero auto-promotion to `main` |
+| v9.1.0 | M69, M76, M78 | M79–M95 GitHub exchange and local admission | Repository ID, approved head SHA, signed release and recall sequence, local evidence. No contribution via /ship. |
 
 For the first implementation increment follow **M1–M5 → M5A → M5B → M5C → M6–M8**. If working from an earlier plan snapshot, reconcile existing receipts against their original scope and verify the new prerequisites separately. Never infer completion of an inserted node from a later receipt.
 
@@ -82,10 +94,11 @@ Proposed targets for pilot calibration, never measured performance claims. The Q
 | **v7.8.0 Defect Lifecycle Automation** | M40–M43 | Replay 100 duplicate and out-of-order events, simulate a lost create response and verify one Jira issue per confirmed occurrence group. Exercise configurable Create, Ready for QA, Verified and Reopened transitions in a permitted sandbox. Missing fix SHA, low confidence, unresolved conflict or partial retest cannot close. Retest a fresh build and link both outcomes. | Pause outbox delivery and reconcile outstanding references manually. |
 | **v7.9.0 Production Learning** | M44–M48 | Replay 20 approved synthetic incidents across supported UI and API shapes. Target at least 15 runnable independent regression proposals. Every accepted proposal fails for the expected reason before the fix, passes on the fix and catches a deliberate regression. Demonstrate no production requests and zero secret or customer canaries in output. Report unsupported reasons and post-merge coverage separately. | Disable intake, quarantine proposals and revoke derived data. |
 | **v8.0.0 Autonomous Quality Engineering** | M49–M54 incl. M50A | Replay at least 30 adjudicated builds including 10 known rejects and run at least 10 consecutive live shadow decisions without a false allow. Include missing evidence, wrong SHA, partial shards, unknown critical failures, policy change and expired exceptions. Require release-owner sign-off on disagreements before enforcement. All publish routes must consume the matching decision. No actual publication during rehearsal. | Block publishers, revert to the previously approved manual workflow under change control. |
-| **v8.1.0 Editable Harness Surface & Anti-Leak** | M55–M60 | Zero LLM tokens. Pass on POSIX and Windows lock fallback. Matrix of 25 secret env vars leaks zero credentials into subprocesses. Reject 100% of candidates touching immutable core paths (`author_integrity.py`, `verify_all.py`, `qa_policy.py`, `AGENTS.md` §0–§1.1), referencing missing scripts, leaving untriggered skills, or containing grader-verdict markers. | Keep `tools/harness/` unused; retain static `v8.0.0` harness unchanged. |
+| **v8.1.0 Editable Harness Surface, Anti-Leak & Guided QA** | M55–M60 + M60A–M60I | Zero LLM tokens. Pass on POSIX and Windows lock fallback. Matrix of 25 secret env vars leaks zero credentials into subprocesses. Reject 100% of candidates touching immutable core paths (`author_integrity.py`, `verify_all.py`, `qa_policy.py`, `AGENTS.md` §0–§1.1), referencing missing scripts, leaving untriggered skills, or containing grader-verdict markers. Also require TC-44–TC-49, parity, zero false passes, zero unapproved actions and the M60I pilot evidence. | Revert the guide and client hints together, retain original QA reports and legacy commands. Keep `tools/harness/` unused; retain static `v8.0.0` harness unchanged. |
 | **v8.2.0 Sandboxed Propose-Probe-Compose** | M61–M66 | Deterministic local pilot over 20 seeded QA harness regressions satisfies `R=4k` and `P=3k` with zero duplicate labels; every failed or timed-out probe records `None`/failed (never pass); `base` wins whenever a candidate drops `micro_mutator` below 80%. Opt-in live pilot (`>= 10` real QA tasks, `k=1` vs `k=2`) records `k=1` noise floor, USD/tokens, `KEEP_BASE` and `fell_back` rates. | Disable `--evolve` / set `SYNAPSE_HARNESS_EVOLVE=0`; fall back to static `v8.0.0` harness. |
 | **v8.3.0 Causal Experience Library** | M67–M72 | Replay 100 tasks mixing duplicates, multi-component `confounded` edits, and secret canaries. Zero raw canaries persisted, zero `confounded` lessons injected into proposer context, zero Gate 9 skill collisions `>= 0.75` admitted, and 90-day TTL / 2,048-entry cap enforced. Read-only MCP remains strictly read-only. | Run `qa harness library prune` or quarantine `.synapse/runtime/harness_library/`. |
 | **v9.0.0 Governed Promotion & Federation** | M73–M78 | Held-out evaluation across `>= 30` independent QA tasks (`web_pom`, `api_contract`, `flaky_triage`) clears the `k=1` noise floor with zero fake-pass regressions, zero unauthorized edits to core gates, zero executable script/hook imports from external spokes, and zero publish side effects without independent human release-owner approval. | Freeze promotion bridge, revoke bundle under prior `qa_policy` hash, retain audit trail. |
+| **v9.1.0 Global Knowledge Network** | M79–M95 | Require TC-50–TC-60 with no unapproved writes, cross-repo exposure or unverified adoption. Verify benefit above the M77 noise floor and independent GitHub pilot approvals. | Pause contributions, invalidate affected hints and publish a higher signed recall when authorized. Preserve offline exchange. |
 
 ## 0. Orthogonal Architectural Tournament (Trade-off Matrix)
 
@@ -118,6 +131,88 @@ The workflow route reported a deep cross-boundary plan with risk 0.603 and no un
 - [Planning router](../../tools/design/super_plan_routing.py) and [planning CLI](../../tools/design/super_plan_engine.py) own change risk. Keep predicted test risk as a separate advisory input.
 - [Code review](../../tools/orchestration/senior_code_review.py) owns approval. [MCP QA review](../../tools/mcp/mcp_tool_handlers.py) reads active-workspace results through the QA review function. Reuse that read path without widening its authority.
 
+### Guided QA design decision for v8.1.0
+
+Use a single advisory `qa guide` route. A prose-only template cannot validate reports. A second orchestration service would duplicate permissions and scheduling. Keep `admin onboard` for personas and `help --start` for existing previews. Preserve the original execution and approval paths. No new provider, scheduler or team database.
+
+| Prompt idea | Existing source and limit | Integration decision |
+|---|---|---|
+| Mode, tools, interview | tools/core/onboarding_wizard.py (L88-L164) probes executables and recommends by role. npx alone can make playwright_ready true. tools/core/bilingual_intent_normalizer.py (L687-L723) asks a technical domain question and can echo input. | Reuse role IDs, normalize_bilingual_intent and question shape. Never infer write or runner rights from installed tools. No raw question previews or automatic probes in guide mode. |
+| Choose one goal | tools/core/cli_discovery.py (L41-L59) ranks catalog entries. _start previews fixed paths. qa_platform.plan prioritizes test files within a task. | Rank user tasks separately. Reuse catalog entries for display and plan for actual test order. Do not rank business tasks by test failure probability. |
+| Agent jobs, handoffs, graph | tools/orchestration/plan_dag_bridge.py compiles and verifies milestones. workflow_cli.py supports explicit teamwork. qa_workflow_bridge.py (L295-L333) checks evidence reuse. | Render logical responsibilities and a text graph. Show separate workers only for existing explicit teamwork evidence. Do not feed display nodes into the execution DAG. |
+| Checker, retries, permissions | qa_platform.review checks digest, counts and triage. qa_routes.render_qa_output already prints per-file next_action. plan_dag_bridge._run_bounded_review_repair_loop exists. | Add a single prioritized summary. Preserve every original verdict. No new scoring threshold, repair loop, autonomous worker or approval token. |
+| Release, failure guards | Local qa_routes.run_cycle (L416-L426) supports status only. qa_cycle._execute_from_cursor (L141-L215) advances earlier stage markers and evaluates supplied evidence at the gate. CycleBudget defaults to two attempts. | A cursor cannot certify a test run. No cycle start/resume via CLI, inferred approvals or exports. A shadow process returning zero may still report HOLD or DENY. |
+| Memory, lessons, V1 vs V2 | qa_history.list_runs, qa_view.QualityQuery, qa_knowledge.query_project_knowledge, qa_platform.learn, tools/report/ai_upgrade.py compare different types of evidence. | Keep runs, triage and knowledge in their owners. No team.md database. Use verified runs for workload trends. Reserve ai_upgrade.compare for matched AI benchmark inputs. Leave changes to prompts, promotion and learning opt-in. |
+| Weekly review and launch | qa_view._load_local_reports (L619-L623) uses file mtime. tools/core/cli.py cmd_schedule lists tasks on a fresh scheduler. | Prefer verified started_ns for intervals. Show on demand, suggest one experiment. No agent leaderboard without attributable samples, no promise of a persistent scheduler. |
+
+**Baseline reproduction.** Run python -m pytest -q tests/core/test_onboarding_wizard.py tests/core/test_command_discovery.py tests/orchestration/test_qa_platform.py tests/orchestration/test_qa_view.py tests/orchestration/test_qa_cycle.py tests/orchestration/test_qa_policy.py --tb=short on the inspected checkout.
+
+**Baseline exception.** Native selection on the 2026-12-23 pre-8.0 working tree at e6f000a2 produced 73 passed and 1 failed. tests/orchestration/test_qa_cycle.py (L207) expects ALLOW using fixed evidence at 01:59 UTC. qa_routes.run_gate uses wall time. With identical inputs evaluate_release_policy returns ALLOW at 02:04:00 UTC, HOLD with stale_evidence at 02:04:01 and 02:22:35 UTC. The default 300-second freshness guard is correct for this boundary. Recheck on the signed base. Do not weaken freshness or silently include an 8.0 fix in M60A–M60I.
+
+### Guided QA journeys and pilot
+
+Proposed syntax only. Commands below describe the target behavior.
+
+```text
+synapse-hub qa guide --goal "Reduce daily checkout regression work" --locale en --json
+synapse-hub qa guide --goal "Review the newest failure" --role sdet --locale vi
+synapse-hub qa guide --run-id RUN_ID --locale en
+synapse-hub qa guide --weekly --env staging --json
+```
+
+1. New user. Ask only missing items in a single message with selectable examples and free text. Cover role, repetitive task, tools or scope, desired result and frequency plus minutes per run. Zero questions if already clear. Allow unknowns. Never block noninteractive callers on stdin.
+2. Multiple goals. Example daily regression 15 minutes x 20 and weekly reporting 30 minutes x 4 yield 300 and 120 minutes of monthly effort. Explain the ordering in two lines. This estimates workload. Claim savings only after timing comparable runs. Ask on ties or missing estimates. Confirm the selected task before any execution.
+3. Preview. Example graph for one person is Lead -> plan [paths] -> runner [run ID] -> checker [verified review] -> Lead [brief]. Mark unavailable nodes, approval points and edge payloads. For manual requirements offer /manual and traceable acceptance criteria. Do not invent runner coverage. For automation suggest qa plan, then the existing authorized qa run, then qa review. A user with only chat gets a proposed checklist with unverified state. When only file access is available, identify the evidence source and keep the run unverified. When execution is available, use the original user scope for authorization.
+4. After a real run, a sample five-line display follows. This is a synthetic failure example. Keep full machine detail accessible through the original review command.
+
+```text
+Work       Checkout regression, staging, run R
+Result     Failed, 11 passed, 1 failed, 0 skipped
+Evidence   Verified report R, no issue sent
+Decision   Confirm the failure classification
+Next       Inspect the failing checkout case against its last pass
+```
+
+5. Seven-day pilot. Day 1 select a real recurring task and record baseline time. Day 2 confirm roles and scope. Day 3 preview the plan. Day 4 use the existing runner with authorization. Day 5 verify an intentional failure in a disposable fixture. Day 6 compare the same task after one approved change. Day 7 review coverage, time and remaining uncertainty. A missing second week yields insufficient history.
+
+### Global Knowledge Network design decision (v9.1.0)
+
+**Decision.** GitHub is the primary shared infrastructure. Ship a local provider and a GitHub provider only. Use a dedicated knowledge repository, provisionally `TeeVee98/Synapse-Knowledge`, for community contributions, review and versioned release assets. This is a proposed destination, not evidence that the repository exists. Keep the Hub source, npm releases and QA evidence separate. No new always-on API, database, DNS domain, server credentials, account system or deployment is required for the client. No repository creation or external writes are authorized by this planning step.
+
+| Mode | Permissions and visibility | Infrastructure |
+|---|---|---|
+| Private | Default on install, upgrade, invalid settings or opt-out. Status and preview only. No GitHub request by this feature. Existing separately authorized sync is unaffected. | LocalProvider over existing project knowledge and M76 offline exchange. |
+| Organization | Explicit receive or contribution grant and approved membership. Verify exact private repository ID, owner and visibility before access. Never fall back to a public fork. If a safe private branch is unavailable, keep the card local. | GitHubProvider targeting a distinct private repository controlled by that organization. No shared community index or key. |
+| Community | Users may download without contributing. Every upload needs explicit project permission and personal confirmation that the card and attribution may become public before review. | GitHubProvider, dedicated public repository, fork-based PRs, protected default branch, Actions checks and signed GitHub Releases. |
+
+**Example.** An authorization check fails after refreshing a list. Hub proposes a local catalog card, renders the exact JSON, intended repository, fork or branch, account, commit attribution and PR text. A user may decline without affecting local QA. If approved, the client submits only the card. A maintainer verifies a reproduction. A different tester can fetch the signed domain pack and run a local verification without sharing the result.
+
+```json
+{"check":"repeat_permission_check","domain":"web_pom","expected":"forbidden_action_stays_denied","schema":1,"support_band":"multiple","trigger":"after_list_refresh"}
+```
+
+This is a proposed catalog entry. New expertise in the pilot comes from verified combinations of bounded terms. Unmapped observations stay local until a separately reviewed catalog update. The client renders human-readable translations from trusted local resources. No free-form lesson bodies or rare exact counts. Even generalized combinations may be sensitive. Do not promise anonymity or deletion of copies already seen.
+
+**Reuse review.** Inspected checkout 7d5315d1 plus ongoing local edits. Route risk 0.70, deep tier, concurrent changes detected. M69–M78 are roadmap prerequisites, not assumed deployed. Verify their actual interfaces at the accepted v9.0 base. Grounding includes ADR-0084, proposed ADR-0086 and the following owners.
+
+| Owner | Reuse | Keep separate |
+|---|---|---|
+| tools/orchestration/qa_knowledge.py (L138-L269) and qa_sync.py (L586-L605) | Reviewed summaries, project filter after authorization, expiry and reviewed-source references for local selection. | Never upload the SQLite file, summary objects, model cards, run events or raw local identifiers. Existing team sync grants no public permission. |
+| tools/hub/federated_knowledge_lake.py (L49-L189) and knowledge_promoter.py (L148-L195) | Existing SQLite knowledge and optional ranking over an already isolated local scope. | Current consensus combines project observations. Do not expose its queries as tenant authorization, proof or publication. |
+| tools/orchestration/qa_service.py (L100-L155, L822-L850) and qa_sync.py (L322-L421) | Canonical digest, bounded validation principles, idempotent receipts, retry and cursor patterns. | Existing server is loopback-only and accepts a closed set of QA event types. Keep it unchanged. Do not masquerade as a run_summary or expose its shared secrets. |
+| M58, M69–M70, M76 | Reuse leak checks for their actual scope, local experience admission, federation restrictions and unverified import. | Existing leak detectors do not guarantee de-identification. Add a closed schema and maintainer review. No second learning engine. |
+| tools/hub/knowledge_editorial_council.py and knowledge_synthesizer.py | Keep optional internal editorial workflows downstream of separate approvals. | No remote LLM, third-party enrichment, patch generation, CI changes or automatic promotion in the network path. |
+| tools/orchestration/qa_platform.py, qa_routes.py, tools/core/cli_specs.json | Existing routing, discovery, tagged output and Node forwarding. | Keep the client independent of tools/hub, which the inspected npm packaging excludes. |
+| .github/workflows/ci_auto_heal.yml and tools/heal/heal_pr_automator.py | Reuse the existing gh PR flow as a reference for head/base checks and draft handling. | Never push the active project branch. Healing drafts can contain code and project details. Use a new fixed, safe contribution body. |
+| tools/report/github_pr_annotator.py (L309-L350) | Reuse workflow command escaping, bounded findings and summary-only output from a trusted pinned validator build. | The fork check has no comment-write authority. Do not echo input, tokens or raw failure payloads. |
+| .github/workflows/release.yml, tools/hub/package_release.py and tools/hub/hub_publisher.py | Reuse SHA-pinned actions, least-privilege jobs, artifact digest checks and release confirmation patterns. | The Hub publisher coordinates product tags and npm. Do not invoke it, release the product or include the product file inventory in a knowledge release. |
+
+**Operator handoff.** The Hub repository owns reviewed templates under `templates/knowledge_repo/`. Only a separately authorized bootstrap copies templates to the target repository and configures CODEOWNERS, rules, independent maintainers, required checks and release credentials. Templates are inert in the product repository. The knowledge repository owns `knowledge/<domain>/<card-digest>.json`, `registry/revoked.json`, reviewed catalog metadata, maintainer policy and its own workflows. Keep executable validators in the trusted Hub distribution at a reviewed immutable revision. Check private repository feature availability before activation. Where controls cannot be enforced keep sharing disabled for that destination.
+
+**Alternatives and future extension.** GitHub Releases fits read-mostly, versioned packs. GitHub Pages may host documentation only. Editing one shared database or putting raw project events on GitHub would defeat isolation. Defer a self-hosted provider until supported demand for data residency, private pre-moderation, fine-grained tenant controls, enforceable deletion terms or sustained measured throttling justifies it. Reuse the same card, consent, manifest, rollback and admission contracts. Add provider conformance tests, separate trust roots and a migration ADR before moving any data. Bind new grants to the new destination. Never mirror existing repositories automatically. No later version number is reserved.
+
+**Implementation references.** Check [release asset download responses](https://docs.github.com/en/rest/releases/assets), [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use), [protected branch rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), [API limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and [limits of history cleanup](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) before implementation. Recheck on the target GitHub plan and repository.
+
 ## 1. Affected Files & Blast Radius
 
 Review the targets below against the current branch before execution. A proposed new path is reserved only in this plan. A repeated path is permitted only across serial milestones. Leave unrelated work, active plans and provider configuration intact. Existing modules referenced above remain read-only unless declared below.
@@ -133,19 +228,19 @@ Review the targets below against the current branch before execution. A proposed
 | `[MODIFY]` | `tools/orchestration/qa_execution.py` (AST: _run) | Extract attempts at the evidence boundary • M2, M14 |
 | `[MODIFY]` | `tests/orchestration/test_qa_evidence.py` (AST: test_positive_nominal_stores_only_test_identity) | Extract attempts at the evidence boundary • M2, M23L |
 | `[MODIFY]` | `tools/orchestration/qa_history.py` (AST: load_attempts) | Persist evidence and rebuild history • M3, M4, M23B, M23J |
-| `[MODIFY]` | `tools/orchestration/qa_platform.py` (AST: plan) | Persist evidence and rebuild history • M3, M5, M11, M16, M23A, M23C, M23E |
+| `[MODIFY]` | `tools/orchestration/qa_platform.py` (AST: plan) | Persist evidence and rebuild history • M3, M5, M11, M16, M23A, M23C, M23E, M60E, M90 |
 | `[MODIFY]` | `tests/orchestration/test_qa_history.py` (AST: test_positive_schema2_execute_idempotent_ingest_and_rebuild) | Persist evidence and rebuild history • M3, M23J |
 | `[MODIFY]` | `tools/orchestration/qa_stability.py` (AST: Stability) | Detect intermittent outcomes • M4, M23C |
 | `[MODIFY]` | `tests/orchestration/test_qa_stability.py` (AST: test_positive_suspected_flaky_persistent_stable_regression_and_retries) | Detect intermittent outcomes • M4 |
-| `[MODIFY]` | `tools/orchestration/qa_routes.py` (AST: exit_for_status) | Expose case history and baseline risk • M5, M11, M16, M21, M26, M31, M36, M41, M46, M50, M59, M65, M71 |
+| `[MODIFY]` | `tools/orchestration/qa_routes.py` (AST: exit_for_status) | Expose case history and baseline risk • M5, M11, M16, M21, M26, M31, M36, M41, M46, M50, M59, M65, M71, M60E, M90 |
 | `[MODIFY]` | `tests/orchestration/test_qa_platform.py` (AST: test_positive_read_only_plan_uses_impact_without_dropping_suites) | Expose case history and baseline risk • M5, M6, M23C |
 | `[MODIFY]` | `tests/orchestration/test_qa_interfaces.py` (AST: test_integration_mcp_review_is_read_only) | Protect legacy clients • M6 |
-| `[MODIFY]` | `tests/core/test_cli_dx_namespaces.py` (AST: test_positive_cli_discovery_and_execution) | Protect legacy clients • M6, M7, M12, M17, M22, M28, M33, M38, M42, M47, M53, M59, M65, M71, M78 |
-| `[MODIFY]` | `tools/core/cli_specs.json` (AST: cmd_qa) | Publish the Test Intelligence CLI contract • M7, M12, M17, M22, M28, M33, M38, M42, M47, M53, M59, M65, M71, M78 |
-| `[MODIFY]` | `tools/tools_schema.json` (AST: qa_platform) | Publish the Test Intelligence CLI contract • M7, M12, M17, M22, M28, M33, M38, M42, M47, M53, M59, M65, M71, M78 |
-| `[MODIFY]` | `docs/guides/QA_WORKFLOW.en.md` (AST: qa) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54 |
-| `[MODIFY]` | `docs/guides/QA_WORKFLOW.vi.md` (AST: qa) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54 |
-| `[MODIFY]` | `tests/report/test_docs_site_generator.py` (AST: test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54, M60, M66, M72 |
+| `[MODIFY]` | `tests/core/test_cli_dx_namespaces.py` (AST: test_positive_cli_discovery_and_execution) | Protect legacy clients • M6, M7, M12, M17, M22, M28, M33, M38, M42, M47, M53, M59, M65, M71, M78, M91 |
+| `[MODIFY]` | `tools/core/cli_specs.json` (AST: cmd_qa) | Publish the Test Intelligence CLI contract • M7, M12, M17, M22, M28, M33, M38, M42, M47, M53, M59, M65, M71, M78, M60F, M91 |
+| `[MODIFY]` | `tools/tools_schema.json` (AST: qa_platform) | Publish the Test Intelligence CLI contract • M7, M12, M17, M22, M28, M33, M38, M42, M47, M53, M59, M65, M71, M78, M60F, M91 |
+| `[MODIFY]` | `docs/guides/QA_WORKFLOW.en.md` (AST: qa) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54, M60I |
+| `[MODIFY]` | `docs/guides/QA_WORKFLOW.vi.md` (AST: qa) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54, M60I |
+| `[MODIFY]` | `tests/report/test_docs_site_generator.py` (AST: test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links) | Document and verify Test Intelligence • M8, M13, M18, M23, M29, M34, M39, M43, M48, M54, M60, M66, M72, M94 |
 | `[MODIFY]` | `tools/orchestration/qa_dataset.py` (AST: build_chronological_dataset) | Create chronological training sets • M9, M23B, M23D, M23K |
 | `[MODIFY]` | `tests/orchestration/test_qa_dataset.py` (AST: test_positive_chronological_features_replay_digest_and_forward_splits) | Create chronological training sets • M9, M23B, M23D, M23K |
 | `[MODIFY]` | `tools/orchestration/qa_rank.py` (AST: recall_at_time_budget) | Train and evaluate new weights • M10, M23D, M23E |
@@ -159,48 +254,48 @@ Review the targets below against the current branch before execution. A proposed
 | `[MODIFY]` | `tests/orchestration/test_qa_repair.py` (AST: test_positive_full_verification_and_adr0079_vote) | Reproduce and verify in isolation • M20, M23I |
 | `[MODIFY]` | `tools/orchestration/qa_proposal.py` (AST: HealAuthority) | Integrate opt-in healing and draft PR • M21, M46, M23H, M23I |
 | `[MODIFY]` | `tests/orchestration/test_qa_proposal.py` (AST: test_positive_authorized_draft_pr_and_idempotency) | Integrate opt-in healing and draft PR • M21, M23H |
-| `[CREATE]` | `tests/orchestration/test_qa_browser_targets.py` | Reject ambiguous browser targets • M23G |
-| `[CREATE]` | `tools/report/qa_learning_pilot.py` | Measure learning on real history • M23P |
-| `[CREATE]` | `tests/report/test_qa_learning_pilot.py` | Measure learning on real history • M23P |
-| `[CREATE]` | `tools/report/qa_diagnosis_pilot.py` | Measure independent failure analysis • M23Q |
-| `[CREATE]` | `tests/report/test_qa_diagnosis_pilot.py` | Measure independent failure analysis • M23Q |
-| `[CREATE]` | `tools/report/qa_healing_pilot.py` | Verify repairs in real browsers • M23R |
-| `[CREATE]` | `tests/report/test_qa_healing_pilot.py` | Verify repairs in real browsers • M23R |
-| `[CREATE]` | `tools/report/qa_readiness.py` | Decide whether distributed work may start • M23S |
-| `[CREATE]` | `tests/report/test_qa_readiness.py` | Decide whether distributed work may start • M23S |
-| `[CREATE]` | `tools/orchestration/qa_shards.py` | Design a closed work manifest • M24 |
-| `[CREATE]` | `tests/orchestration/test_qa_shards.py` | Design a closed work manifest • M24 |
-| `[CREATE]` | `tools/orchestration/qa_workers.py` | Lease work to separate hosts • M25 |
-| `[CREATE]` | `tests/orchestration/test_qa_workers.py` | Lease work to separate hosts • M25 |
-| `[CREATE]` | `tools/orchestration/qa_merge.py` | Merge actual multi-host runs • M26 |
-| `[CREATE]` | `tests/orchestration/test_qa_merge.py` | Merge actual multi-host runs • M26, M27 |
+| `[MODIFY]` | `tests/orchestration/test_qa_browser_targets.py` | Reject ambiguous browser targets • M23G |
+| `[MODIFY]` | `tools/report/qa_learning_pilot.py` | Measure learning on real history • M23P |
+| `[MODIFY]` | `tests/report/test_qa_learning_pilot.py` | Measure learning on real history • M23P |
+| `[MODIFY]` | `tools/report/qa_diagnosis_pilot.py` | Measure independent failure analysis • M23Q |
+| `[MODIFY]` | `tests/report/test_qa_diagnosis_pilot.py` | Measure independent failure analysis • M23Q |
+| `[MODIFY]` | `tools/report/qa_healing_pilot.py` | Verify repairs in real browsers • M23R |
+| `[MODIFY]` | `tests/report/test_qa_healing_pilot.py` | Verify repairs in real browsers • M23R |
+| `[MODIFY]` | `tools/report/qa_readiness.py` | Decide whether distributed work may start • M23S |
+| `[MODIFY]` | `tests/report/test_qa_readiness.py` | Decide whether distributed work may start • M23S |
+| `[MODIFY]` | `tools/orchestration/qa_shards.py` | Design a closed work manifest • M24 |
+| `[MODIFY]` | `tests/orchestration/test_qa_shards.py` | Design a closed work manifest • M24 |
+| `[MODIFY]` | `tools/orchestration/qa_workers.py` | Lease work to separate hosts • M25 |
+| `[MODIFY]` | `tests/orchestration/test_qa_workers.py` | Lease work to separate hosts • M25 |
+| `[MODIFY]` | `tools/orchestration/qa_merge.py` | Merge actual multi-host runs • M26 |
+| `[MODIFY]` | `tests/orchestration/test_qa_merge.py` | Merge actual multi-host runs • M26, M27 |
 | `[CREATE]` | `.github/workflows/qa_distributed_acceptance.yml` | Prove routing on two CI hosts • M27 |
-| `[CREATE]` | `tools/orchestration/qa_service.py` | Add a shared evidence service • M30 |
-| `[CREATE]` | `tests/orchestration/test_qa_service.py` | Add a shared evidence service • M30 |
-| `[CREATE]` | `tools/orchestration/qa_sync.py` | Sync disconnected members and feedback • M31, M32 |
-| `[CREATE]` | `tests/orchestration/test_qa_sync.py` | Sync disconnected members and feedback • M31 |
-| `[CREATE]` | `tools/orchestration/qa_knowledge.py` | Publish reviewed knowledge • M32 |
-| `[CREATE]` | `tests/orchestration/test_qa_knowledge.py` | Publish reviewed knowledge • M32 |
-| `[CREATE]` | `tools/orchestration/qa_view.py` | Build read-only quality projections • M35 |
-| `[CREATE]` | `tests/orchestration/test_qa_view.py` | Build read-only quality projections • M35 |
+| `[MODIFY]` | `tools/orchestration/qa_service.py` | Add a shared evidence service • M30 |
+| `[MODIFY]` | `tests/orchestration/test_qa_service.py` | Add a shared evidence service • M30 |
+| `[MODIFY]` | `tools/orchestration/qa_sync.py` | Sync disconnected members and feedback • M31, M32 |
+| `[MODIFY]` | `tests/orchestration/test_qa_sync.py` | Sync disconnected members and feedback • M31 |
+| `[MODIFY]` | `tools/orchestration/qa_knowledge.py` | Publish reviewed knowledge • M32 |
+| `[MODIFY]` | `tests/orchestration/test_qa_knowledge.py` | Publish reviewed knowledge • M32 |
+| `[MODIFY]` | `tools/orchestration/qa_view.py` | Build read-only quality projections • M35 |
+| `[MODIFY]` | `tests/orchestration/test_qa_view.py` | Build read-only quality projections • M35 |
 | `[MODIFY]` | `tools/dashboard/serve_dashboard.py` (AST: generate_dashboard_html) | Deliver the dashboard • M36 |
-| `[CREATE]` | `tests/orchestration/test_qa_dash.py` | Deliver the dashboard • M36, M37 |
-| `[CREATE]` | `tests/context/test_qa_dashboard_browser.py` | Verify team dashboard end to end • M37 |
-| `[CREATE]` | `tools/orchestration/qa_issues.py` | Deduplicate Jira creation by occurrence group • M40 |
-| `[CREATE]` | `tests/orchestration/test_qa_issues.py` | Deduplicate Jira creation by occurrence group • M40 |
-| `[CREATE]` | `tools/orchestration/qa_lifecycle.py` | Synchronize transitions and retest • M41 |
-| `[CREATE]` | `tests/orchestration/test_qa_lifecycle.py` | Synchronize transitions and retest • M41 |
-| `[CREATE]` | `tools/orchestration/qa_incidents.py` | Sanitize production incidents • M44 |
-| `[CREATE]` | `tests/orchestration/test_qa_incidents.py` | Sanitize production incidents • M44 |
-| `[CREATE]` | `tools/orchestration/qa_regression.py` | Generate and validate regression tests • M45 |
-| `[CREATE]` | `tests/orchestration/test_qa_regression.py` | Generate and validate regression tests • M45, M46 |
-| `[CREATE]` | `tools/orchestration/qa_policy.py` | Evaluate release policy per artifact • M49, M75 |
-| `[CREATE]` | `tests/orchestration/test_qa_policy.py` | Evaluate release policy per artifact • M49 |
-| `[CREATE]` | `tools/orchestration/qa_cycle.py` | Orchestrate the closed loop • M50 |
-| `[CREATE]` | `tests/orchestration/test_qa_cycle.py` | Orchestrate the closed loop • M50 |
+| `[MODIFY]` | `tests/orchestration/test_qa_dash.py` | Deliver the dashboard • M36, M37 |
+| `[MODIFY]` | `tests/context/test_qa_dashboard_browser.py` | Verify team dashboard end to end • M37 |
+| `[MODIFY]` | `tools/orchestration/qa_issues.py` | Deduplicate Jira creation by occurrence group • M40 |
+| `[MODIFY]` | `tests/orchestration/test_qa_issues.py` | Deduplicate Jira creation by occurrence group • M40 |
+| `[MODIFY]` | `tools/orchestration/qa_lifecycle.py` | Synchronize transitions and retest • M41 |
+| `[MODIFY]` | `tests/orchestration/test_qa_lifecycle.py` | Synchronize transitions and retest • M41 |
+| `[MODIFY]` | `tools/orchestration/qa_incidents.py` | Sanitize production incidents • M44 |
+| `[MODIFY]` | `tests/orchestration/test_qa_incidents.py` | Sanitize production incidents • M44 |
+| `[MODIFY]` | `tools/orchestration/qa_regression.py` | Generate and validate regression tests • M45 |
+| `[MODIFY]` | `tests/orchestration/test_qa_regression.py` | Generate and validate regression tests • M45, M46 |
+| `[MODIFY]` | `tools/orchestration/qa_policy.py` | Evaluate release policy per artifact • M49, M75 |
+| `[MODIFY]` | `tests/orchestration/test_qa_policy.py` | Evaluate release policy per artifact • M49 |
+| `[MODIFY]` | `tools/orchestration/qa_cycle.py` | Orchestrate the closed loop • M50 |
+| `[MODIFY]` | `tests/orchestration/test_qa_cycle.py` | Orchestrate the closed loop • M50 |
 | `[MODIFY]` | `.github/workflows/ci_quality_gates.yml` (AST: jobs) | Rehearse CI decisions without publishing • M51 |
 | `[MODIFY]` | `.github/workflows/_reusable_verify_suite.yml` (AST: coverage-and-receipt) | Rehearse CI decisions without publishing • M51 |
-| `[CREATE]` | `tests/design/test_qa_release_policy.py` | Rehearse CI decisions without publishing • M51, M52 |
+| `[MODIFY]` | `tests/design/test_qa_release_policy.py` | Rehearse CI decisions without publishing • M51, M52 |
 | `[MODIFY]` | `.github/workflows/release.yml` (AST: verify-release) | Enforce the decision before fan-out • M52 |
 | `[MODIFY]` | `tools/orchestration/qa_workflow_bridge.py` (AST: WorkflowEvidence) | Unified Workflow Integration • M5A |
 | `[MODIFY]` | `tests/orchestration/test_qa_workflow_bridge.py` (AST: test_positive_dedup_ingest_exact_reuse_feedback_and_trace_links) | Unified Workflow Integration • M5A |
@@ -214,21 +309,21 @@ Review the targets below against the current branch before execution. A proposed
 | `[MODIFY]` | `tests/orchestration/test_qa_workflow_debug.py` (AST: test_positive_debug_confirmed_feedback_idempotency_correction_and_reproduction) | Unified Workflow Integration • M16A, M23O |
 | `[MODIFY]` | `tools/orchestration/senior_code_review.py` (AST: evaluate_review) | Unified Workflow Integration • M16B |
 | `[MODIFY]` | `tests/orchestration/test_qa_workflow_review.py` (AST: test_positive_matching_run_cited_once_and_confirmed_debug_notes_only) | Unified Workflow Integration • M16B |
-| `[CREATE]` | `tests/orchestration/test_qa_workflow_teamwork.py` | Unified Workflow Integration • M27A |
-| `[CREATE]` | `tests/orchestration/test_qa_workflow_ship.py` | Unified Workflow Integration • M50A |
+| `[MODIFY]` | `tests/orchestration/test_qa_workflow_teamwork.py` | Unified Workflow Integration • M27A |
+| `[MODIFY]` | `tests/orchestration/test_qa_workflow_ship.py` | Unified Workflow Integration • M50A |
 | `[MODIFY]` | `tools/orchestration/self_improve_harness.py` (AST: SelfImproveHarness) | Wire Two-Tier selection into offline/opt-in ratchet • M64 |
 | `[MODIFY]` | `tools/hub/harness_sentinel.py` (AST: HarnessSentinel) | Add Step 7 recursive harness evolution health check • M73 |
-| `[CREATE]` | `docs/adr/ADR-0085-recursive-harness-evolution-boundaries.md` | Define immutable core exclusions and MIT clean-room rules • M55 |
-| `[CREATE]` | `tools/harness/surface.py` | Editable SurfaceSpec, validation, autotrigger and Jaccard diversity • M55 |
-| `[CREATE]` | `tests/harness/test_surface.py` | Verify SurfaceSpec caps, closure and immutable guards • M55 |
-| `[CREATE]` | `tools/harness/runmark.py` | SHA-256 harness/input/policy fingerprint and cross-OS file lock • M56 |
-| `[CREATE]` | `tests/harness/test_runmark.py` | Verify atomic runmark reuse and POSIX/Windows lock fallback • M56 |
-| `[CREATE]` | `tools/harness/env_scrubber.py` | Centralized credential scrubbing and short-path worker sandbox • M57 |
-| `[CREATE]` | `tests/harness/test_env_scrubber.py` | Verify 25-var secret scrub matrix and worker isolation • M57 |
-| `[CREATE]` | `tools/harness/leak_tripwire.py` | Grader-verdict marker scan, canary block and prompt-pack word lint • M58 |
-| `[CREATE]` | `tests/harness/test_leak_tripwire.py` | Verify anti-leak tripwire and forbidden measurement terms • M58 |
-| `[CREATE]` | `docs/guides/HARNESS_EVOLUTION.en.md` | Document v8.1-v8.3 harness evolution CLI and safety • M60, M66, M72 |
-| `[CREATE]` | `docs/guides/HARNESS_EVOLUTION.vi.md` | Vietnamese guide for v8.1-v8.3 harness evolution CLI • M60, M66, M72 |
+| `[MODIFY]` | `docs/adr/ADR-0085-recursive-harness-evolution-boundaries.md` | Define immutable core exclusions and MIT clean-room rules • M55 |
+| `[MODIFY]` | `tools/harness/surface.py` | Editable SurfaceSpec, validation, autotrigger and Jaccard diversity • M55 |
+| `[MODIFY]` | `tests/harness/test_surface.py` | Verify SurfaceSpec caps, closure and immutable guards • M55 |
+| `[MODIFY]` | `tools/harness/runmark.py` | SHA-256 harness/input/policy fingerprint and cross-OS file lock • M56 |
+| `[MODIFY]` | `tests/harness/test_runmark.py` | Verify atomic runmark reuse and POSIX/Windows lock fallback • M56 |
+| `[MODIFY]` | `tools/harness/env_scrubber.py` | Centralized credential scrubbing and short-path worker sandbox • M57 |
+| `[MODIFY]` | `tests/harness/test_env_scrubber.py` | Verify 25-var secret scrub matrix and worker isolation • M57 |
+| `[MODIFY]` | `tools/harness/leak_tripwire.py` | Grader-verdict marker scan, canary block and prompt-pack word lint • M58 |
+| `[MODIFY]` | `tests/harness/test_leak_tripwire.py` | Verify anti-leak tripwire and forbidden measurement terms • M58 |
+| `[MODIFY]` | `docs/guides/HARNESS_EVOLUTION.en.md` | Document v8.1-v8.3 harness evolution CLI and safety • M60, M66, M72 |
+| `[MODIFY]` | `docs/guides/HARNESS_EVOLUTION.vi.md` | Vietnamese guide for v8.1-v8.3 harness evolution CLI • M60, M66, M72 |
 | `[CREATE]` | `tools/harness/evidence_tree.py` | Filesystem-as-context builder with names-only and redaction modes • M61, M70 |
 | `[CREATE]` | `tests/harness/test_evidence_tree.py` | Verify redacted evidence layout and names-only mode • M61 |
 | `[CREATE]` | `tools/harness/budget_ledger.py` | Enforce `R=4k`, `P=3k`, duplicate-label guard, USD/token/KV caps • M62 |
@@ -242,7 +337,7 @@ Review the targets below against the current branch before execution. A proposed
 | `[CREATE]` | `tests/harness/test_prompt_packs.py` | Verify 5 QA domain prompt packs and schema bans • M67 |
 | `[CREATE]` | `tools/harness/causal_reflector.py` | Extract causal edit rows (`helped`/`hurt`/`no observed effect`/`confounded`) • M68 |
 | `[CREATE]` | `tests/harness/test_causal_reflector.py` | Verify causal classification and confounded suppression • M68 |
-| `[CREATE]` | `tools/harness/experience_library.py` | Top-K TTL-bounded causal library with Gate 9 collision guard • M69 |
+| `[CREATE]` | `tools/harness/experience_library.py` | Top-K TTL-bounded causal library with Gate 9 collision guard • M69, M89 |
 | `[CREATE]` | `tests/harness/test_experience_library.py` | Verify anti-poisoning, TTL 90d, cap 2048 and prefix retention • M69 |
 | `[CREATE]` | `tests/harness/test_loop_library_replay.py` | Verify prefix-safe replay without future leakage • M70 |
 | `[CREATE]` | `docs/adr/ADR-0086-harness-governance-and-federation.md` | Define governed harness promotion and anonymized federation policy • M73 |
@@ -250,10 +345,70 @@ Review the targets below against the current branch before execution. A proposed
 | `[CREATE]` | `tools/harness/promotion_bridge.py` | Emit HMAC-signed draft PR/shadow promotion bundles • M74 |
 | `[CREATE]` | `tests/harness/test_promotion_bridge.py` | Verify draft-only emission, HMAC binding and stale refusal • M74 |
 | `[CREATE]` | `tests/harness/test_harness_ship_gate.py` | Verify read-only `/ship` and `qa_policy` promotion gating • M75 |
-| `[CREATE]` | `tools/harness/federation.py` | Anonymized cross-spoke lesson exchange blocking executable imports • M76 |
+| `[CREATE]` | `tools/harness/federation.py` | Anonymized cross-spoke lesson exchange blocking executable imports • M76, M80 |
 | `[CREATE]` | `tests/harness/test_federation.py` | Verify canary scrub and script/hook import refusal • M76 |
 | `[CREATE]` | `tools/report/harness_pilot.py` | Held-out QA harness lift evaluator vs `k=1` noise floor • M77 |
 | `[CREATE]` | `tests/report/test_harness_pilot.py` | Verify noise-floor threshold and missing-data abstention • M77 |
+
+### Guided QA additional targets
+
+| Action | Target | Responsibility |
+|---|---|---|
+| `[MODIFY]` | `docs/adr/ADR-0087-guided-qa.md` (New) | Record advice versus execution and evidence ownership. Recheck number before authoring. |
+| `[MODIFY]` | `tools/core/qa_guide.py` (New) | Pure intent questions, task choice and role cards. |
+| `[MODIFY]` | `tests/core/test_qa_guide.py` (New) | Bilingual, ambiguous and unsafe requests. |
+| `[MODIFY]` | `tools/orchestration/qa_brief.py` (New) | Verified run summary and weekly comparison. |
+| `[MODIFY]` | `tests/orchestration/test_qa_brief.py` (New) | Evidence, selection and window boundaries. |
+| `[MODIFY]` | `tests/orchestration/test_qa_guide_cli.py` (New) | Local route tests and Node/Python contract. |
+| `[MODIFY]` | `docs/CLI_REFERENCE.md` | Generated Vietnamese reference., M93 |
+| `[MODIFY]` | `docs/CLI_REFERENCE.en.md` | Generated English reference., M93 |
+| `[MODIFY]` | `templates/ai_bridges/AGENTS.md` | Codex client hint after immutable prefix. |
+| `[MODIFY]` | `tests/core/test_host_sync.py` | Check client upgrade and idempotence. |
+| `[MODIFY]` | `tests/core/test_command_discovery.py` (AST: test_positive_task_lookup) | Bilingual discoverability and legacy path stability., M93 |
+| `[MODIFY]` | `templates/ai_bridges/CLAUDE.md` | Antigravity plugin rules source and Claude client • M60H |
+
+Direct consumers are Python CLI, Node forwarding, catalog discovery and Codex and the shared Claude/Antigravity template. Keep legacy onboarding JSON, all existing qa actions, report schema 1/2, MCP synapse_qa_review, desktop storage, CI policy, package manifests and installed host files unchanged. A client with an older CLI must fall back to help --start and qa review. Check generated references against the exact integration base. Avoid touching unrelated diffs.
+
+### Global Knowledge Network additional targets
+
+| Action | Target | Owner nodes |
+|---|---|---|
+| `[CREATE]` | `docs/adr/ADR-0088-global-knowledge-network.md` | M79 |
+| `[CREATE]` | `tools/orchestration/network_policy.py` | M79 |
+| `[CREATE]` | `tests/orchestration/test_network_policy.py` | M79 |
+| `[CREATE]` | `tools/orchestration/network_bundle.py` | M80 |
+| `[CREATE]` | `tests/orchestration/test_network_bundle.py` | M80 |
+| `[CREATE]` | `tools/orchestration/network_consent.py` | M81 |
+| `[CREATE]` | `tests/orchestration/test_network_consent.py` | M81 |
+| `[CREATE]` | `tools/network_signature.js` | M82 |
+| `[CREATE]` | `tools/orchestration/network_trust.py` | M82 |
+| `[CREATE]` | `tests/orchestration/test_network_trust.py` | M82 |
+| `[CREATE]` | `tools/orchestration/network_github.py` | M83 |
+| `[CREATE]` | `tests/orchestration/test_network_github.py` | M83 |
+| `[CREATE]` | `tools/hub/network_moderation.py` | M84 |
+| `[CREATE]` | `templates/knowledge_repo/validate.yml` | M84 |
+| `[CREATE]` | `tests/core/test_network_moderation.py` | M84 |
+| `[CREATE]` | `tools/hub/network_release.py` | M85, M87 |
+| `[CREATE]` | `templates/knowledge_repo/release.yml` | M85 |
+| `[CREATE]` | `tests/core/test_network_release.py` | M85 |
+| `[CREATE]` | `tools/orchestration/network_client.py` | M86, M87, M88 |
+| `[CREATE]` | `tests/orchestration/test_network_client.py` | M86 |
+| `[CREATE]` | `tests/core/test_network_withdrawal.py` | M87 |
+| `[CREATE]` | `tools/orchestration/network_inbox.py` | M88 |
+| `[CREATE]` | `tests/orchestration/test_network_inbox.py` | M88 |
+| `[CREATE]` | `tools/orchestration/network_admission.py` | M89 |
+| `[CREATE]` | `tests/orchestration/test_network_admission.py` | M89 |
+| `[CREATE]` | `tests/orchestration/test_network_cli.py` | M90 |
+| `[MODIFY]` | `package.json` | M92 |
+| `[MODIFY]` | `tests/core/test_packaging_npm.py` | M92 |
+| `[MODIFY]` | `tests/core/test_packaging_wheel.py` | M92 |
+| `[CREATE]` | `docs/guides/GLOBAL_KNOWLEDGE_NETWORK.en.md` | M94 |
+| `[CREATE]` | `docs/guides/GLOBAL_KNOWLEDGE_NETWORK.vi.md` | M94 |
+| `[CREATE]` | `tools/report/network_pilot.py` | M95 |
+| `[CREATE]` | `tests/report/test_network_pilot.py` | M95 |
+| `[CREATE]` | `tests/orchestration/test_network_e2e.py` | M95 |
+
+Existing targets above carry their M79–M95 IDs. M80 and M89 modify the M76 and M69 targets on the accepted base. The two knowledge repository templates are staged files only. No changes to active product workflows. Reconcile generated or missing files before implementation.
 
 ### Blast Radius & Downstream Dependencies
 
@@ -987,6 +1142,140 @@ def propose_probe_compose(pack: EvidencePack, ledger: BudgetLedger, surface: Har
 def admit_lesson(lesson: CausalLesson, surface: HarnessSurface, leak: LeakVerdict) -> LibraryAdmission: ...
 def evaluate_promotion(draft: PromotionDraft, eligibility: ShipEligibility) -> GovernedShip: ...
 ```
+
+### Guided QA advisory contracts (v8.1.0)
+
+Proposed internal contracts. Normalize bounded input into primitives. Never concatenate user input into a shell command. Use structured IDs with localized labels and allowlisted catalog examples. Keep original goal text out of telemetry, transcripts generated by the tool, file storage and exception strings. Host users should submit a sanitized task description.
+
+```python
+@dataclass(frozen=True)
+class Goal:
+    task: str
+    monthly_runs: int | None
+    minutes: int | None
+
+@dataclass(frozen=True)
+class GuideRequest:
+    goals: tuple[Goal, ...]
+    role: str | None
+    locale: Literal["en", "vi"]
+    scope: str | None
+    desired_result: str | None
+
+@dataclass(frozen=True)
+class RoleCard:
+    job: str
+    inputs: tuple[str, ...]
+    outputs: tuple[str, ...]
+    done: tuple[str, ...]
+    forbidden: tuple[str, ...]
+    needs_approval: tuple[str, ...]
+
+@dataclass(frozen=True)
+class Handoff:
+    completed: tuple[str, ...]
+    evidence_refs: tuple[str, ...]
+    open_items: tuple[str, ...]
+    first_check: str
+
+@dataclass(frozen=True)
+class GuidePreview:
+    state: Literal["needs_input", "preview"]
+    questions: tuple[str, ...]
+    selected_index: int | None
+    cards: tuple[RoleCard, ...]
+    next_action: str
+
+@dataclass(frozen=True)
+class RunBrief:
+    run_id: str
+    verdict: Literal["passed", "failed", "blocked"]
+    lines: tuple[str, ...]
+    next_action: str
+
+@dataclass(frozen=True)
+class WeeklyBrief:
+    windows_utc: tuple[str, ...]
+    support: tuple[int, int]
+    incomplete: bool
+    proposals: tuple[str, ...]
+
+def preview(request: GuideRequest) -> GuidePreview: ...
+def summarize_run(root: Path, run_id: str, locale: str) -> RunBrief: ...
+def compare_weeks(root: Path, env: str, now_ns: int) -> WeeklyBrief: ...
+```
+
+Route: qa_platform.main -> qa_routes.dispatch -> guide handler -> pure preview or local evidence -> tagged guide_v1 envelope -> qa_routes.render_qa_output or JSON. Pass the existing review function into the adapter via a bound callback to prevent circular imports. Internal functions above show the bound interface. Each state returns one next_action and a source label. Separate capability from authorization. Default to advice, report observed evidence only, and never infer privilege from task text.
+
+CLI: at most one mode among repeatable --goal, --run-id and --weekly. No mode gives the starter questions. Optional --role, --scope, --desired-result and paired --monthly-runs / --minutes repeat in goal order, valid only for intake. --env required only for weekly. --locale vi|en and --json work in all modes. Use localized resources consistent with project conventions. JSON never prompts. A valid preview, missing intake detail or descriptive weekly result returns 0. A selected report mirrors qa review 0/1/2. Invalid syntax or evidence returns 2 with a safe error. No default selection of the newest run for an explicit invalid ID.
+
+### v9.1.0 network contracts and data flow
+
+Proposed commands. The trusted settings bind each audience to one provider and repository ID. Do not accept a host, URL, token or destination from a card, untrusted workspace or CLI override.
+
+```text
+synapse-hub qa network status --json
+synapse-hub qa network preview --lesson LOCAL_ID --audience community --json
+synapse-hub qa network subscribe --audience community --domain web_pom
+synapse-hub qa network submit --preview PREVIEW_ID
+synapse-hub qa network pull --domain web_pom --json
+synapse-hub qa network verify --item ITEM_ID
+synapse-hub qa network withdraw --receipt RECEIPT_ID
+synapse-hub qa network disable
+```
+
+Status and preview are offline. Subscribe records a local receive-only preference. Submit first checks independent policy and permission to contact GitHub, then checks the authenticated account, repository identity, head/base and visibility. Rebuild the preview if any field changes. A separate interactive approval is required before creating even a fork, ref, commit or PR. No noninteractive approval or environment-based yes. Pull never submits. Verify runs only explicitly authorized local fixtures. Disable immediately blocks this provider's future network calls, cancels pending sends and invalidates remote references without sending a final ping. In Private mode withdrawal gives offline instructions only. Return 0 for completed operations, 1 for a rejected check, 2 for malformed, unavailable or unauthorized operations. Pending PR, withdrawal requested and quarantined are never proof of acceptance.
+
+```python
+@dataclass(frozen=True)
+class LessonCard:
+    schema: int
+    domain: str
+    trigger: str
+    check: str
+    expected: str
+    support_band: Literal["single", "multiple"]
+
+@dataclass(frozen=True)
+class ContributionGrant:
+    digest: str
+    audience: Literal["organization", "community"]
+    endpoint_id: str
+    project_ref: str
+    subject_ref: str
+    policy_epoch: int
+    expires_utc: str
+
+@dataclass(frozen=True)
+class FeedCursor:
+    audience: str
+    repository_id: str
+    domain: str
+    sequence: int
+    checkpoint_digest: str
+
+def project_lesson(lesson_ref: str, policy: SharingPolicy) -> LessonCard: ...
+def authorize_card(card: LessonCard, grant: ContributionGrant, now_utc: str) -> bool: ...
+def admit_locally(card: LessonCard, proof_ref: str, cursor: FeedCursor) -> LocalLessonStatus: ...
+
+class KnowledgeProvider(Protocol):
+    def preview(self, lesson_ref: str, audience: str) -> LessonCard: ...
+    def submit(self, card: LessonCard, grant: ContributionGrant) -> DeliveryStatus: ...
+    def pull(self, cursor: FeedCursor) -> VerifiedManifest: ...
+    def withdraw(self, receipt_id: str, grant: ContributionGrant) -> WithdrawalReceipt: ...
+```
+
+**Binding.** Use an explicit provider registry with LocalProvider and GitHubProvider. Local reads delegate to M69/M76 with transport operations denied. Resolve the registry from trusted user or managed policy, deny unknown entries, and never load plug-ins from downloaded content. Bind grant digest to exact bytes, account, destination identity, visibility, planned writes, audience, policy revision and short expiry. Local project references and consent receipts never leave the device. Remote references are repo ID, PR number, head SHA, card digest and release tag. Use GitHub CLI authentication or scoped GitHub API credentials via the host credential manager. No shared developer token or secrets in command arguments. Public reads need no write credentials.
+
+**Submission and review.** One schema-checked card per PR. Allow only one new regular file at its canonical digest path. Reject edits, hidden files, links, executables, URLs, hooks, free-form prose, workflows, duplicates, oversize blobs, unknown enums, malformed JSON and unapproved domains. Rebuild the payload locally from approved fields. Use GitHub API blobs or a clean isolated tree with no inherited Git history, remotes, hooks, project files or project configuration. Use a deterministic contribution key scoped to destination, account and card. Reconcile a lost response against the expected branch, open and closed PRs and merged digest. A committed card in a public fork may remain public even if its PR fails. Never silently retry a write of uncertain outcome.
+
+**Workflow split.** Read-only PR feedback is advisory. Require independent maintainer review, a successful trusted check on the exact head and a fresh branch before merging. Validate via a trusted default-branch workflow or equivalent protected check, reading API diff and card bytes as data. Neither run the PR head nor trust workflow code, cache or artifacts supplied by it. No secret-bearing fork jobs or privileged checkout of contributors. Protect templates, policy files, revocation registry, workflow files and CODEOWNERS separately. Revalidate the accepted tree in an approved release job with SHA-pinned actions, serialized publication, narrowly scoped credentials and protected signing. A missing required control puts the destination on HOLD.
+
+**Delivery and trust.** Build deterministic domain packs and publish independent version tags such as `knowledge-YYYYMMDD.N`. Each complete release contains `manifest.json`, `manifest.sig`, `revoked.json` and domain JSON assets. Sign canonical manifest bytes using M82. Include stable repository ID, audience, tag, approved source SHA, integer sequence, schema, key ID, expiry, per-asset size and SHA-256, and the revocation digest. Resolve the latest complete non-draft release once, pin its ID and exact assets, authenticate before parsing packs, and atomically install only verified selected domains into quarantine. Never mix assets from multiple tags. Exact repeats are idempotent. Reject old sequences, same sequence with changed content or stale signatures. Use full snapshots with cumulative revocations to allow clients to skip versions safely. New trust roots require authenticated out-of-band enrollment.
+
+**Resource and privacy limits.** Proposed pilot defaults are 4 KiB per card, 1 MiB per selected pack, 10-minute grants, 10-second request timeout and at most two bounded attempts. Use conditional metadata reads and respect rate-limit and retry headers. API downloads may stream or redirect. Follow only bounded HTTPS redirects to reviewed GitHub asset hosts and never forward credentials cross-origin or log signed URLs. Stop on missing, private-to-public or transferred destinations. Fail closed on private access loss. No automatic polling. On explicit pull, verify the newest revocations before admission. Enforce a 24-hour local verification lease and manifest expiry independently. A stale client cannot use an expired imported hint.
+
+**Recall.** Close an unmerged PR where authorized. For an accepted lesson, request a maintainer-reviewed revocation by digest. Track requested, merged, released and locally enforced separately. Remove the card from the active index, publish a higher signed sequence with the digest in the cumulative denylist, invalidate imported references on the next successful pull or lease expiry, and suppress re-export. Revocation cannot erase forks, clones, notifications, caches, old downloads or Git history. Never upload material requiring guaranteed erasure. Use a private incident channel for suspected leaks, not an issue containing the data.
 
 ## 3. Atomic Milestones (Execution DAG)
 
@@ -2216,18 +2505,144 @@ For each implementation node persist pass, negative, empty or boundary, and inte
   - **consumes:** `[{"contract":"Cli81"}]`
   - **produces:** `[{"contract":"Guide81","fields":{"version":"str","examples":"int"}}]`
   - **invariants:** `["bilingual_parity","zero_broken_links","read_only_default"]`
-- **Goal:** Author bilingual operator guides for `v8.1.0` covering immutable core exclusions, `SurfaceSpec` validation, `env_scrubber`, `leak_tripwire`, working CLI examples, one rejected leak case and recovery. Wire links into the generated documentation test and record `v8.1.0` acceptance evidence.
+- **Goal:** Author bilingual operator guides for `v8.1.0` covering immutable core exclusions, `SurfaceSpec` validation, `env_scrubber`, `leak_tripwire`, working CLI examples, one rejected leak case and recovery. Wire links into the generated documentation test and record harness evidence only. M60I closes the combined v8.1.0 checkpoint.
 - **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
 - **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60 -- docs/guides/HARNESS_EVOLUTION.en.md docs/guides/HARNESS_EVOLUTION.vi.md tests/report/test_docs_site_generator.py`
 - **Pass Gate:** `python -m pytest -q tests/report/test_docs_site_generator.py tests/core/test_cli_dx_namespaces.py`
 
+### Node M60A: v8.1.0 — Elicit one useful task
+- **Node ID:** `M60A` | **depends_on:** `[M60]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `docs/adr/ADR-0087-guided-qa.md`, `tools/core/qa_guide.py`, `tests/core/test_qa_guide.py`
+- **Write Set:** `["docs/adr/ADR-0087-guided-qa.md","tools/core/qa_guide.py","tests/core/test_qa_guide.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Guide81"}]`
+  - **produces:** `[{"contract":"GuidePreview","fields":{"questions":"tuple[str, ...]","next_action":"str"}}]`
+  - **invariants:** `["read_only_advice","original_verdict_preserved","no_implicit_execution"]`
+- **Goal:** Reuse onboarding role IDs without calling the wizard. Normalize Vietnamese with and without accents and English, respect negations, and use cli_discovery.find for bounded suggestions. Suppress the raw-text preview in ambiguous prompts. Test known, unknown, empty and conflicting inputs. Limit to five goals, 512 characters per goal, five questions total, positive integer estimates up to 10000, no booleans. Mark estimates as optional. No writes or commands.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop at a scope conflict, missing evidence or unsafe side effect.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60A -- docs/adr/ADR-0087-guided-qa.md tools/core/qa_guide.py tests/core/test_qa_guide.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_qa_guide.py tests/core/test_command_discovery.py`
+
+### Node M60B: v8.1.0 — Explain the smallest workflow
+- **Node ID:** `M60B` | **depends_on:** `[M60A]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/core/qa_guide.py`, `tests/core/test_qa_guide.py`
+- **Write Set:** `["tools/core/qa_guide.py","tests/core/test_qa_guide.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"GuidePreview","fields":{"questions":"tuple[str, ...]","next_action":"str"}}]`
+  - **produces:** `[{"contract":"RoleCard","fields":{"job":"str","done":"tuple[str, ...]"}}]`
+  - **invariants:** `["read_only_advice","original_verdict_preserved","no_implicit_execution"]`
+- **Goal:** Build cards for only the necessary duties. Include three to five observable checks per card. Lead alone summarizes. Each edge carries completed work, evidence, unresolved items and first check. Render a text graph from the same cards, including a stop for missing evidence. Confirm no worker launch for a requested team preview and no executable interpolation of untrusted goals.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop at a scope conflict, missing evidence or unsafe side effect.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60B -- tools/core/qa_guide.py tests/core/test_qa_guide.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_qa_guide.py tests/core/test_onboarding_wizard.py`
+
+### Node M60C: v8.1.0 — Read one verified report
+- **Node ID:** `M60C` | **depends_on:** `[M60B]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/qa_brief.py`, `tests/orchestration/test_qa_brief.py`
+- **Write Set:** `["tools/orchestration/qa_brief.py","tests/orchestration/test_qa_brief.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"RoleCard","fields":{"job":"str","done":"tuple[str, ...]"}}]`
+  - **produces:** `[{"contract":"RunBrief","fields":{"run_id":"str","verdict":"str"}}]`
+  - **invariants:** `["read_only_advice","original_verdict_preserved","no_implicit_execution"]`
+- **Goal:** Accept explicit run IDs only. Delegate validation to qa_platform.review. Preserve blocked or failed verdicts and expose one next action selected from existing row actions. Prioritize missing prerequisites, failed rows, then routine follow-up, stable path tie-break. Report actual counts including skipped, never claim a delivery or approval. Reject modified, empty or malformed data and keep raw logs out. Test schema 1 and 2, immutable original results and classified failures.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop at a scope conflict, missing evidence or unsafe side effect.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60C -- tools/orchestration/qa_brief.py tests/orchestration/test_qa_brief.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_qa_brief.py tests/orchestration/test_qa_platform.py`
+
+### Node M60D: v8.1.0 — Compare two weeks on demand
+- **Node ID:** `M60D` | **depends_on:** `[M60C]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/qa_brief.py`, `tests/orchestration/test_qa_brief.py`
+- **Write Set:** `["tools/orchestration/qa_brief.py","tests/orchestration/test_qa_brief.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"RunBrief","fields":{"run_id":"str","verdict":"str"}}]`
+  - **produces:** `[{"contract":"WeeklyBrief","fields":{"support":"tuple[int, int]","incomplete":"bool"}}]`
+  - **invariants:** `["read_only_advice","original_verdict_preserved","no_implicit_execution"]`
+- **Goal:** Use qa_history.list_runs as candidate IDs only, verify with review, and cross-check local report IDs for incomplete indexing. Cap at 200 runs plus a truncation signal. Filter matching local project, trust, env and product scope. Deduplicate IDs. Use adjacent UTC windows [now-14d,now-7d) and [now-7d,now), based on verified started_ns. Display numerator, denominator, missing timing and incomplete scope. Compare only matched suites and engines. Below five eligible runs per window or with missing, corrupt or truncated evidence give descriptive counts only. Offer up to three traceable proposals, never change weights. Test exact cutoffs and copied files.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop at a scope conflict, missing evidence or unsafe side effect.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60D -- tools/orchestration/qa_brief.py tests/orchestration/test_qa_brief.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_qa_brief.py tests/orchestration/test_qa_view.py`
+
+### Node M60E: v8.1.0 — Expose the read-only action
+- **Node ID:** `M60E` | **depends_on:** `[M60D, M60C, M60B, M60A]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/qa_platform.py`, `tools/orchestration/qa_routes.py`, `tests/orchestration/test_qa_guide_cli.py`
+- **Write Set:** `["tools/orchestration/qa_platform.py","tools/orchestration/qa_routes.py","tests/orchestration/test_qa_guide_cli.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"GuidePreview"},{"contract":"RoleCard"},{"contract":"RunBrief"},{"contract":"WeeklyBrief","fields":{"support":"tuple[int, int]","incomplete":"bool"}}]`
+  - **produces:** `[{"contract":"GuideEnvelope","fields":{"guide_v1":"dict[str, object]"}}]`
+  - **invariants:** `["read_only_advice","original_verdict_preserved","no_implicit_execution"]`
+- **Goal:** Add the guide parser, register in _register_default_routes and route_contract, and detect the tagged envelope before existing output branches. Inject review from the platform and bind the current working directory. No imports of policy or cycle are required for guide. Test no subprocess, network, runner, writes or stdin by the handler. Exercise conflicting modes, JSON, exit semantics, locale and fallback when tools are absent.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop at a scope conflict, missing evidence or unsafe side effect.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60E -- tools/orchestration/qa_platform.py tools/orchestration/qa_routes.py tests/orchestration/test_qa_guide_cli.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_qa_guide_cli.py tests/orchestration/test_qa_platform.py tests/orchestration/test_qa_diagnosis.py`
+
+### Node M60F: v8.1.0 — Publish discovery and command schema together
+- **Node ID:** `M60F` | **depends_on:** `[M60E]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/core/cli_specs.json`, `tools/tools_schema.json`, `tests/orchestration/test_qa_guide_cli.py`
+- **Write Set:** `["tools/core/cli_specs.json","tools/tools_schema.json","tests/orchestration/test_qa_guide_cli.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"GuideEnvelope","fields":{"guide_v1":"dict[str, object]"}}]`
+  - **produces:** `[{"contract":"GuideCatalog","fields":{"examples":"list[str]"}}]`
+  - **invariants:** `["read_only_advice","original_verdict_preserved","no_implicit_execution"]`
+- **Goal:** Append bilingual task terms and examples without shifting existing example indexes. Add the guide argument list to qa_platform.subcommands and classify new helper modules under the existing schema conventions. Assert CLI parity from a disposable root using tools/core/cli.py and bin/agent-qa.js. Preserve existing routes including any integrated cycle and gate. Keep M60F and M60G in the same review before merge.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop at a scope conflict, missing evidence or unsafe side effect.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60F -- tools/core/cli_specs.json tools/tools_schema.json tests/orchestration/test_qa_guide_cli.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_qa_guide_cli.py tests/core/test_cli_dx_namespaces.py`
+
+### Node M60G: v8.1.0 — Regenerate help and verify discovery
+- **Node ID:** `M60G` | **depends_on:** `[M60F]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `docs/CLI_REFERENCE.md`, `docs/CLI_REFERENCE.en.md`, `tests/core/test_command_discovery.py`
+- **Write Set:** `["docs/CLI_REFERENCE.md","docs/CLI_REFERENCE.en.md","tests/core/test_command_discovery.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"GuideCatalog","fields":{"examples":"list[str]"}}]`
+  - **produces:** `[{"contract":"GuideHelp","fields":{"tracks":"list[str]"}}]`
+  - **invariants:** `["read_only_advice","original_verdict_preserved","no_implicit_execution"]`
+- **Goal:** Generate both references with python tools/lint/cli_schema_sentinel.py --sync-cli-docs. Verify existing three help --start paths unchanged, discovery for accented and unaccented Vietnamese and English, and zero implicit dispatch. Confirm generated output changes are limited to the intended command.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop at a scope conflict, missing evidence or unsafe side effect.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60G -- docs/CLI_REFERENCE.md docs/CLI_REFERENCE.en.md tests/core/test_command_discovery.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_command_discovery.py tests/lint/test_cli_schema_sentinel.py && python tools/lint/cli_schema_sentinel.py --check-cli-docs --check --json`
+
+### Node M60H: v8.1.0 — Connect Antigravity and Codex chat guidance
+- **Node ID:** `M60H` | **depends_on:** `[M60G]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `templates/ai_bridges/AGENTS.md`, `templates/ai_bridges/CLAUDE.md`, `tests/core/test_host_sync.py`
+- **Write Set:** `["templates/ai_bridges/AGENTS.md","templates/ai_bridges/CLAUDE.md","tests/core/test_host_sync.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"GuideHelp","fields":{"tracks":"list[str]"}}]`
+  - **produces:** `[{"contract":"GuideHost","fields":{"workflow":"str"}}]`
+  - **invariants:** `["read_only_advice","original_verdict_preserved","no_implicit_execution"]`
+- **Goal:** Append matching short hints after section 5 of the Codex and CLAUDE templates for open-ended QA requests. Keep explicit slash commands and inquiry-only requests intact. The host asks only missing questions together, offers a preview and uses existing workflows only within authority. Without CLI support, label the checklist unverified. In a disposable home verify setup_project.inject_antigravity_global_plugin copies CLAUDE.md into rules/AGENTS.md. Check Claude parity too. Test no duplicate blocks, no prefix changes, no installation in the real user home and no command suggestions containing private text.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop at a scope conflict, missing evidence or unsafe side effect.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60H -- templates/ai_bridges/AGENTS.md templates/ai_bridges/CLAUDE.md tests/core/test_host_sync.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_host_sync.py tests/orchestration/test_qa_guide_cli.py`
+
+### Node M60I: v8.1.0 — Validate the pilot and bilingual guides
+- **Node ID:** `M60I` | **depends_on:** `[M60H]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `docs/guides/QA_WORKFLOW.en.md`, `docs/guides/QA_WORKFLOW.vi.md`, `tests/orchestration/test_qa_guide_cli.py`
+- **Write Set:** `["docs/guides/QA_WORKFLOW.en.md","docs/guides/QA_WORKFLOW.vi.md","tests/orchestration/test_qa_guide_cli.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"GuideHost","fields":{"workflow":"str"}}]`
+  - **produces:** `[{"contract":"GuidePilot","fields":{"run_ids":"tuple[str, ...]"}}]`
+  - **invariants:** `["read_only_advice","original_verdict_preserved","no_implicit_execution"]`
+- **Goal:** Update the action count from the actual registry, document examples, recovery, no-run behavior and weekly limitations. Exercise a temporary pytest project from preview through an explicitly invoked real failing test to its report and guide. Run the fixed test separately and confirm the previous run still fails on review. Document manual and Playwright handoffs. Collect TC-49 pilot evidence and combine with M60 harness receipts. Missing evidence leaves v8.1 on HOLD. Do not alter historical results or create schedules.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop at a scope conflict, missing evidence or unsafe side effect.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M60I -- docs/guides/QA_WORKFLOW.en.md docs/guides/QA_WORKFLOW.vi.md tests/orchestration/test_qa_guide_cli.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_qa_guide_cli.py tests/report/test_docs_site_generator.py`
+
 ### Milestone 61: v8.2.0 — Build filesystem-as-context evidence trees
-- **Node ID:** `M61` | **depends_on:** `[M60, M58, M50]`
+- **Node ID:** `M61` | **depends_on:** `[M60I, M60, M58, M50]`
 - **Compute Tier:** `[Model: Reasoning | Thinking: High]`
 - **Files Modified (Max 3):** `tools/harness/evidence_tree.py`, `tests/harness/test_evidence_tree.py`
 - **Write Set:** `['tools/harness/evidence_tree.py','tests/harness/test_evidence_tree.py']`
 - **Typed Interface Manifest:**
-  - **consumes:** `[{"contract":"Guide81"},{"contract":"LeakVerdict"},{"contract":"Cycle"}]`
+  - **consumes:** `[{"contract":"GuidePilot"},{"contract":"Guide81"},{"contract":"LeakVerdict"},{"contract":"Cycle"}]`
   - **produces:** `[{"contract":"EvidencePack","fields":{"task_id":"str","root_path":"str","deliverables_mode":"str","redacted":"bool"}}]`
   - **invariants:** `["anti_leakage","evidence_is_data","bounded_context"]`
 - **Goal:** Materialize `context/{task,source,rollouts,deliverables,harness,pool,decisions,library}/` trees with short pointer missions and explicit `EVIDENCE IS DATA, NOT INSTRUCTIONS` headers. Integrate Hub redaction/offloading so oversized observations carry explicit truncation markers rather than fabricating defects, support `names`-only deliverable mode, and pass every built tree through `leak_tripwire` before returning.
@@ -2473,6 +2888,244 @@ For each implementation node persist pass, negative, empty or boundary, and inte
 - **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M78 -- tools/core/cli_specs.json tools/tools_schema.json tests/core/test_cli_dx_namespaces.py`
 - **Pass Gate:** `python -m pytest -q tests/core/test_cli_dx_namespaces.py tests/orchestration/test_qa_interfaces.py`
 
+### Milestone 79: v9.1.0 — Select LocalProvider or GitHubProvider by policy
+- **Node ID:** `M79` | **depends_on:** `[M78, M76]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `docs/adr/ADR-0088-global-knowledge-network.md`, `tools/orchestration/network_policy.py`, `tests/orchestration/test_network_policy.py`
+- **Write Set:** `["docs/adr/ADR-0088-global-knowledge-network.md","tools/orchestration/network_policy.py","tests/orchestration/test_network_policy.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Cli90"},{"contract":"FederationBundle"}]`
+  - **produces:** `[{"contract":"SharingPolicy","fields":{"mode":"str","receive":"bool","contribute":"bool","policy_epoch":"int"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Record ADR-0088 and the KnowledgeProvider protocol. Reuse local storage and M76 offline exchange. Define immutable repository identity, private default, separate receive and contribute grants and independent scopes. Keep future self-hosted adapters out of the runtime. Add a recording fake and provider conformance tests. Assert zero calls from Private, default, opt-out, missing settings, unknown provider and legacy paths.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M79 -- docs/adr/ADR-0088-global-knowledge-network.md tools/orchestration/network_policy.py tests/orchestration/test_network_policy.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_network_policy.py`
+
+### Milestone 80: v9.1.0 — Project a locally verified lesson into safe fields
+- **Node ID:** `M80` | **depends_on:** `[M79, M76, M69]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/network_bundle.py`, `tools/harness/federation.py`, `tests/orchestration/test_network_bundle.py`
+- **Write Set:** `["tools/orchestration/network_bundle.py","tools/harness/federation.py","tests/orchestration/test_network_bundle.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"SharingPolicy"},{"contract":"FederationBundle"},{"contract":"LibraryAdmission"}]`
+  - **produces:** `[{"contract":"LessonCard","fields":{"schema":"int","domain":"str","trigger":"str","check":"str","expected":"str","support_band":"str"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Extract portable validation from the accepted M76 contract. M76 must use the shared validator while preserving offline bundle compatibility. Reuse M69 admission, M76 import restrictions and project-scoped selection. A local mapping chooses one bounded tuple from the versioned catalog. Reject unknown combinations, extra fields, raw strings outside enums, duplicate JSON keys, nested payloads and protected markers. No raw rows leave the project. Show a reason when a lesson has no safe representation.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M80 -- tools/orchestration/network_bundle.py tools/harness/federation.py tests/orchestration/test_network_bundle.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_network_bundle.py`
+
+### Milestone 81: v9.1.0 — Confirm public disclosure before the first GitHub write
+- **Node ID:** `M81` | **depends_on:** `[M80, M79]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/network_consent.py`, `tests/orchestration/test_network_consent.py`
+- **Write Set:** `["tools/orchestration/network_consent.py","tests/orchestration/test_network_consent.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"LessonCard"},{"contract":"SharingPolicy"}]`
+  - **produces:** `[{"contract":"ContributionGrant","fields":{"digest":"str","audience":"str","endpoint_id":"str","expires_utc":"str","policy_epoch":"int"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Offline preview shows exact bounded JSON, target audience, proposed repo, account and attribution when known, branch, commit and PR text, potential public visibility at fork push and persistence limits. Refuse secrets in payload, path or metadata. Resolve identity before final confirmation. Bind one grant to the planned writes and visibility. Deny changes, replay, managed-policy denial, expired approval and unattended confirmation. Store receipts outside the repo.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M81 -- tools/orchestration/network_consent.py tests/orchestration/test_network_consent.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_network_consent.py`
+
+### Milestone 82: v9.1.0 — Verify signed GitHub release manifests and revocations
+- **Node ID:** `M82` | **depends_on:** `[M81]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/network_signature.js`, `tools/orchestration/network_trust.py`, `tests/orchestration/test_network_trust.py`
+- **Write Set:** `["tools/network_signature.js","tools/orchestration/network_trust.py","tests/orchestration/test_network_trust.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"ContributionGrant"}]`
+  - **produces:** `[{"contract":"VerifiedManifest","fields":{"audience":"str","sequence":"int","key_id":"str","digest":"str","expires_utc":"str"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Use Node built-in crypto and pinned Ed25519 operator public keys with a packaged fixed helper. Bind M82 fields to destination identity, sequence, source commit, expiry and asset digests. Use offline fixture keys only. Verify key rotation, cross-repository substitution, replay, missing runtime and malformed manifests. Preserve offline QA. No signing secret on clients or fork jobs.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M82 -- tools/network_signature.js tools/orchestration/network_trust.py tests/orchestration/test_network_trust.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_network_trust.py`
+
+### Milestone 83: v9.1.0 — Bind GitHub API access to approved repositories
+- **Node ID:** `M83` | **depends_on:** `[M82, M80]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/network_github.py`, `tests/orchestration/test_network_github.py`
+- **Write Set:** `["tools/orchestration/network_github.py","tests/orchestration/test_network_github.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"VerifiedManifest"},{"contract":"LessonCard"}]`
+  - **produces:** `[{"contract":"GitHubBinding","fields":{"repository_id":"str","visibility":"str","account":"str"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Implement GitHubProvider registration, request adapter and approved destination resolution. Use GitHub REST for read-only public assets and authenticated private operations. Leverage configured gh credentials where available. Validate the actual repository ID, owner, fork parent, visibility and account. Test missing permissions, changed owner, denied private access, no credential forwarding, rate limiting and the local provider contract. Inject test transport and clock.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M83 -- tools/orchestration/network_github.py tests/orchestration/test_network_github.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_network_github.py`
+
+### Milestone 84: v9.1.0 — Validate card-only PRs and reproduce the lesson
+- **Node ID:** `M84` | **depends_on:** `[M83, M80]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/hub/network_moderation.py`, `templates/knowledge_repo/validate.yml`, `tests/core/test_network_moderation.py`
+- **Write Set:** `["tools/hub/network_moderation.py","templates/knowledge_repo/validate.yml","tests/core/test_network_moderation.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"GitHubBinding"},{"contract":"LessonCard"}]`
+  - **produces:** `[{"contract":"ModerationRecord","fields":{"head_sha":"str","card_digest":"str","decision":"str","proof_ref":"str"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Provide an inert validation workflow template for the dedicated repo and a pinned validator. Separate read-only fork feedback from the authoritative trusted head check. Scan the entire diff and validate bytes with M80. Reuse github_pr_annotator workflow annotations with fixed reason codes. Run a controlled catalog fixture plus negative control. Reject data or workflow changes outside the allowed path, self-approval, stale heads and missing independent review. No contributor code execution.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M84 -- tools/hub/network_moderation.py templates/knowledge_repo/validate.yml tests/core/test_network_moderation.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_network_moderation.py`
+
+### Milestone 85: v9.1.0 — Package a signed GitHub Release independently of Hub
+- **Node ID:** `M85` | **depends_on:** `[M84, M83, M82]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/hub/network_release.py`, `templates/knowledge_repo/release.yml`, `tests/core/test_network_release.py`
+- **Write Set:** `["tools/hub/network_release.py","templates/knowledge_repo/release.yml","tests/core/test_network_release.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"ModerationRecord"},{"contract":"GitHubBinding"},{"contract":"VerifiedManifest"}]`
+  - **produces:** `[{"contract":"KnowledgeRelease","fields":{"repository_id":"str","tag":"str","sequence":"int","manifest_digest":"str"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Generate a deterministic full snapshot from the protected reviewed tree. Validate the retained cards and cumulative revoked registry. Reuse SHA-pinned Actions and product release verification patterns in a separate template with no npm, package tag, product workflow or push to main. Stage draft, sign, verify uploaded assets, then publish only after environment approval. Guard decoupled rebuilds on expiry, version races, interrupted drafts and duplicate tags. Use fixture assets and dry runs only for tests.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M85 -- tools/hub/network_release.py templates/knowledge_repo/release.yml tests/core/test_network_release.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_network_release.py`
+
+### Milestone 86: v9.1.0 — Create and reconcile one approved contribution PR
+- **Node ID:** `M86` | **depends_on:** `[M85, M81, M79, M83]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/network_client.py`, `tests/orchestration/test_network_client.py`
+- **Write Set:** `["tools/orchestration/network_client.py","tests/orchestration/test_network_client.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"KnowledgeRelease"},{"contract":"ContributionGrant"},{"contract":"SharingPolicy"},{"contract":"GitHubBinding"}]`
+  - **produces:** `[{"contract":"DeliveryStatus","fields":{"request_id":"str","state":"str","pr_number":"int","head_sha":"str"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Implement the submit adapter via the M83 transport with a user-owned approved public fork or a permitted private same-repo branch. Reuse head/base checking patterns in ci_auto_heal.yml. Serialize only the exact confirmed card and fixed metadata. Never push the active project. Keep a durable local receipt before each write. Reconcile a timeout at every step and require fresh approval on changed identity, bytes, exposure or plan. Test stale forks, closed PRs, rate limits, blocked workflows and no duplicate PRs.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M86 -- tools/orchestration/network_client.py tests/orchestration/test_network_client.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_network_client.py`
+
+### Milestone 87: v9.1.0 — Handle withdrawal requests and signed recall
+- **Node ID:** `M87` | **depends_on:** `[M86, M83, M85]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/network_client.py`, `tools/hub/network_release.py`, `tests/core/test_network_withdrawal.py`
+- **Write Set:** `["tools/orchestration/network_client.py","tools/hub/network_release.py","tests/core/test_network_withdrawal.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"DeliveryStatus"},{"contract":"GitHubBinding"},{"contract":"KnowledgeRelease"}]`
+  - **produces:** `[{"contract":"WithdrawalReceipt","fields":{"card_digest":"str","sequence":"int","state":"str"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Require owner authorization for closing a pending PR or requesting recall of an accepted digest. Preview any new public metadata. Maintain an independent protected revocation path for maintainers. Enforce cumulative denylist checks on every release, including recovery and key rotation. Never mark a request as erased or effective before publication. Test a close-vs-merge race, repeated withdrawal, client opt-out and old tags. No destructive history rewrite.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M87 -- tools/orchestration/network_client.py tools/hub/network_release.py tests/core/test_network_withdrawal.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_network_withdrawal.py`
+
+### Milestone 88: v9.1.0 — Download signed domain assets into quarantine
+- **Node ID:** `M88` | **depends_on:** `[M87, M82, M79, M83, M85]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/network_client.py`, `tools/orchestration/network_inbox.py`, `tests/orchestration/test_network_inbox.py`
+- **Write Set:** `["tools/orchestration/network_client.py","tools/orchestration/network_inbox.py","tests/orchestration/test_network_inbox.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"WithdrawalReceipt"},{"contract":"VerifiedManifest"},{"contract":"SharingPolicy"},{"contract":"GitHubBinding"},{"contract":"KnowledgeRelease"}]`
+  - **produces:** `[{"contract":"QuarantineBatch","fields":{"audience":"str","accepted":"int","rejected":"int","sequence":"int"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Resolve one GitHub release, verify its pinned manifest and cumulative revocation list, then fetch only subscribed domain packs. Bound sizes before decode. Atomically advance a project-specific cursor after validation. Enforce verified revocations even if the new pack download fails. A 304 alone cannot renew an expired manifest. Cover 200, 302, 304, 403, 404 and 429, interrupted assets, cache substitution, skipped versions, conflicting sequences and revoked private access.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M88 -- tools/orchestration/network_client.py tools/orchestration/network_inbox.py tests/orchestration/test_network_inbox.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_network_inbox.py`
+
+### Milestone 89: v9.1.0 — Recheck each lesson before local use
+- **Node ID:** `M89` | **depends_on:** `[M88, M69, M76]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/network_admission.py`, `tools/harness/experience_library.py`, `tests/orchestration/test_network_admission.py`
+- **Write Set:** `["tools/orchestration/network_admission.py","tools/harness/experience_library.py","tests/orchestration/test_network_admission.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"QuarantineBatch"},{"contract":"LibraryAdmission"},{"contract":"FederationBundle"}]`
+  - **produces:** `[{"contract":"LocalLessonStatus","fields":{"lesson_digest":"str","local_verdict":"str","usable":"bool"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Map an unverified card to a trusted local test recipe. Reuse M76 quarantine semantics and M69–M70 admission, TTL and collision checks. Keep only a bounded reference with provenance. On every retrieval recheck network lease, scope, tombstone, local proof and policy. Do not change offline library behavior for local entries. No compatible fixture means unverified. Test rejection despite popularity, cross-domain reads, clock drift, cleanup after opt-out and no write into prompts, CI or skills.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M89 -- tools/orchestration/network_admission.py tools/harness/experience_library.py tests/orchestration/test_network_admission.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_network_admission.py`
+
+### Milestone 90: v9.1.0 — Expose explicit network operations
+- **Node ID:** `M90` | **depends_on:** `[M89, M79, M81, M86, M87]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/orchestration/qa_platform.py`, `tools/orchestration/qa_routes.py`, `tests/orchestration/test_network_cli.py`
+- **Write Set:** `["tools/orchestration/qa_platform.py","tools/orchestration/qa_routes.py","tests/orchestration/test_network_cli.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"LocalLessonStatus"},{"contract":"SharingPolicy"},{"contract":"ContributionGrant"},{"contract":"DeliveryStatus"},{"contract":"WithdrawalReceipt"}]`
+  - **produces:** `[{"contract":"NetworkResult","fields":{"operation":"str","state":"str","reason_code":"str"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Register qa network through the existing parser and route registry. Use lazy imports and a tagged renderer. Status, preview, subscribe and disable stay offline. Require explicit mutating operations. Preserve qa sync, qa guide, qa harness and MCP behavior. Test CLI JSON and text, no-stdin, unsupported command, exact preview, refusal, no credential leakage and offline withdrawal instructions under Private. Support status, preview, subscribe, submit, pull, verify, withdraw and disable. Provide an offline way to select eligible local lesson references, load trusted policies and render the exact authorized destination.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M90 -- tools/orchestration/qa_platform.py tools/orchestration/qa_routes.py tests/orchestration/test_network_cli.py`
+- **Pass Gate:** `python -m pytest -q tests/orchestration/test_network_cli.py`
+
+### Milestone 91: v9.1.0 — Publish command discovery and schema
+- **Node ID:** `M91` | **depends_on:** `[M90]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/core/cli_specs.json`, `tools/tools_schema.json`, `tests/core/test_cli_dx_namespaces.py`
+- **Write Set:** `["tools/core/cli_specs.json","tools/tools_schema.json","tests/core/test_cli_dx_namespaces.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"NetworkResult"}]`
+  - **produces:** `[{"contract":"Cli91","fields":{"version":"str","schema_ok":"bool"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Append bilingual examples, named operations and schema arguments without reordering existing examples. Categorize client helpers and maintainer-only validators and release tools. Assert Python and Node parity from disposable roots, no suggested command auto-executes, and existing v9.0 routes remain stable.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M91 -- tools/core/cli_specs.json tools/tools_schema.json tests/core/test_cli_dx_namespaces.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_cli_dx_namespaces.py`
+
+### Milestone 92: v9.1.0 — Verify installed client and isolated service boundaries
+- **Node ID:** `M92` | **depends_on:** `[M91]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `package.json`, `tests/core/test_packaging_npm.py`, `tests/core/test_packaging_wheel.py`
+- **Write Set:** `["package.json","tests/core/test_packaging_npm.py","tests/core/test_packaging_wheel.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"Cli91"}]`
+  - **produces:** `[{"contract":"NetworkPackages","fields":{"npm_ok":"bool","wheel_ok":"bool"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Recheck accepted M78 packaging. If still necessary, request the repository-required approval for a packaging-only allowlist edit to ship tools/network_signature.js. No dependency changes. Smoke test packed npm and wheel outside the checkout, with no tools/hub dependency for default or client flows. Keep tools/hub exclusions. Test signed public reads via fixtures, with no gh requirement for public downloads. On clients lacking optional v9.0 runtime support, allow verified quarantine only and report unavailable local admission. Exclude private keys, user history and local databases from the knowledge feature. No server listener may start.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M92 -- package.json tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py`
+
+### Milestone 93: v9.1.0 — Regenerate bilingual references
+- **Node ID:** `M93` | **depends_on:** `[M92]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `docs/CLI_REFERENCE.md`, `docs/CLI_REFERENCE.en.md`, `tests/core/test_command_discovery.py`
+- **Write Set:** `["docs/CLI_REFERENCE.md","docs/CLI_REFERENCE.en.md","tests/core/test_command_discovery.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"NetworkPackages"}]`
+  - **produces:** `[{"contract":"NetworkHelp","fields":{"examples":"int","parity":"bool"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Generate references via python tools/lint/cli_schema_sentinel.py --sync-cli-docs. Exercise search in both languages, default privacy and zero-dispatch examples. Check --check-cli-docs and all legacy aliases.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M93 -- docs/CLI_REFERENCE.md docs/CLI_REFERENCE.en.md tests/core/test_command_discovery.py`
+- **Pass Gate:** `python -m pytest -q tests/core/test_command_discovery.py && python tools/lint/cli_schema_sentinel.py --check --check-cli-docs --json`
+
+### Milestone 94: v9.1.0 — Document client choices and repository bootstrap
+- **Node ID:** `M94` | **depends_on:** `[M93]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `docs/guides/GLOBAL_KNOWLEDGE_NETWORK.en.md`, `docs/guides/GLOBAL_KNOWLEDGE_NETWORK.vi.md`, `tests/report/test_docs_site_generator.py`
+- **Write Set:** `["docs/guides/GLOBAL_KNOWLEDGE_NETWORK.en.md","docs/guides/GLOBAL_KNOWLEDGE_NETWORK.vi.md","tests/report/test_docs_site_generator.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"NetworkHelp"}]`
+  - **produces:** `[{"contract":"NetworkGuide","fields":{"languages":"int","broken_links":"int"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Document client modes, gh login, controlled contributor fork or private branch, visibility, opt-out, incident channel and recall limits. Include a reproducible separate-repo bootstrap runbook for template placement, CODEOWNERS, PR settings, trusted validation, protected signing and recovery. Cover private-plan constraints, quotas and key rotation. Verify bilingual examples, links and absence of product-release side effects. Do not create or configure the proposed repository here.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M94 -- docs/guides/GLOBAL_KNOWLEDGE_NETWORK.en.md docs/guides/GLOBAL_KNOWLEDGE_NETWORK.vi.md tests/report/test_docs_site_generator.py`
+- **Pass Gate:** `python -m pytest -q tests/report/test_docs_site_generator.py`
+
+### Milestone 95: v9.1.0 — Rehearse the GitHub network and decide readiness
+- **Node ID:** `M95` | **depends_on:** `[M94, M89, M90, M92, M84, M85, M86, M87, M88]`
+- **Compute Tier:** `[Model: Reasoning | Thinking: High]`
+- **Files Modified (Max 3):** `tools/report/network_pilot.py`, `tests/report/test_network_pilot.py`, `tests/orchestration/test_network_e2e.py`
+- **Write Set:** `["tools/report/network_pilot.py","tests/report/test_network_pilot.py","tests/orchestration/test_network_e2e.py"]`
+- **Typed Interface Manifest:**
+  - **consumes:** `[{"contract":"NetworkGuide"},{"contract":"LocalLessonStatus"},{"contract":"NetworkResult"},{"contract":"NetworkPackages"},{"contract":"ModerationRecord"},{"contract":"KnowledgeRelease"},{"contract":"DeliveryStatus"},{"contract":"WithdrawalReceipt"},{"contract":"QuarantineBatch"}]`
+  - **produces:** `[{"contract":"NetworkPilotReport","fields":{"eligible":"bool","leaks":"int","unauthorized":"int","accepted":"int"}}]`
+  - **invariants:** `["private_by_default","repository_isolation","no_implicit_upload","local_verification_required"]`
+- **Goal:** Run TC-60 through recorded transports, isolated clients, a temporary knowledge repository, simulated fork and trusted fixture signing. Exercise the same validator and release templates destined for GitHub. Record actual independent checks, missing controls, privacy outcomes and useful local effects. Separate synthetic and approved GitHub pilot evidence. Require independent QA, privacy and maintainer sign-off. Never enable users automatically.
+- **Circuit Breaker:** Max Fix Attempts: 2 | Stop on scope drift, missing evidence or authority.
+- **Rollback Hook:** `git stash push --include-untracked -m qa-roadmap-M95 -- tools/report/network_pilot.py tests/report/test_network_pilot.py tests/orchestration/test_network_e2e.py`
+- **Pass Gate:** `python -m pytest -q tests/report/test_network_pilot.py tests/orchestration/test_network_e2e.py`
+
 ## 4. Verification Matrix ("Define the Exam in the Plan")
 
 These commands are for the target version. A missing suite, skipped required job or empty collection cannot satisfy a release criterion.
@@ -2522,6 +3175,34 @@ These commands are for the target version. A missing suite, skipped required job
 | **TC-41** | M73 · Step 7 HarnessSentinel evolution health | Healthy and degraded telemetry fixtures (`KEEP_BASE`, `fell_back`, `confounded` ratio, `k=1` noise floor) | Read-only 7-step audit reports accurate health signals while preserving legacy 6-step keys | `python -m pytest -q tests/harness/test_harness_sentinel_step7.py` |
 | **TC-42** | M74–M75 · Human-gated `/ship` harness promotion | Tampered HMAC, stale `candidate_digest`, unreviewed plugin draft, missing owner sign-off, valid human-approved draft | Every adverse draft denied/held with zero publish or cleanup; approved draft emits eligibility receipt only | `python -m pytest -q tests/harness/test_promotion_bridge.py tests/harness/test_harness_ship_gate.py` |
 | **TC-43** | M76–M78 · Anonymized federation and held-out lift pilot | External bundle containing canary path and `.ts` plugin/hook, plus held-out 30-task pilot below and above `k=1` noise floor | Executables rejected, canaries scrubbed, imported lessons stay `unverified`, lift below noise floor holds promotion | `python -m pytest -q tests/harness/test_federation.py tests/report/test_harness_pilot.py tests/core/test_cli_dx_namespaces.py` |
+| **TC-44** | M60A–B · Intake and role cards | Accented, unaccented and English input, negation, tied estimates, 0/1/5/6 goals, 512/513 characters, untrusted text | Ask 0–5 missing questions together, one transparent recommendation or a tie, handoffs match graph, no workers | `python -m pytest -q tests/core/test_qa_guide.py tests/core/test_onboarding_wizard.py` |
+| **TC-45** | M60C · Five-line brief | Verified, blocked, failed, skipped, missing and altered reports, feedback changed after the run | Exact counts and verdict, one next action, no promotion or raw logs | `python -m pytest -q tests/orchestration/test_qa_brief.py tests/orchestration/test_qa_platform.py` |
+| **TC-46** | M60D · Weekly trends | Duplicate, future or copied files, exact UTC boundaries, 4/5 comparable runs per window and 200/201 candidates | Report support, exclude foreign scope, no recommendation on truncated or insufficient history | `python -m pytest -q tests/orchestration/test_qa_brief.py tests/orchestration/test_qa_view.py` |
+| **TC-47** | M60E–G · Command compatibility | Python and Node, invalid combinations, offline, no stdin, legacy paths | Matching JSON and codes, stable catalog and no handler side effects | `python -m pytest -q tests/orchestration/test_qa_guide_cli.py tests/core/test_command_discovery.py tests/core/test_cli_dx_namespaces.py` |
+| **TC-48** | M60H · Host integration | Deploy templates twice to disposable homes, simulate missing CLI | One hint per intended bridge, unchanged immutable prefixes, unverified chat fallback, no user home mutation | `python -m pytest -q tests/core/test_host_sync.py` |
+| **TC-49** | M60I · Pilot | Separate authorized disposable failed and fixed runs, six testers on matched tasks | Keep the first failure visible. Verify measured pilot outcomes below and require combined M60 and M60I evidence | `python -m pytest -q tests/orchestration/test_qa_guide_cli.py tests/report/test_docs_site_generator.py` plus human pilot records |
+| **TC-50** | M79–M81 · Consent | Private install, existing team sync, disabled network, changed fork, owner, visibility, account or body | Zero provider calls in Private. No writes before exact disclosure approval. Receive-only cannot submit. | `python -m pytest -q tests/orchestration/test_network_policy.py tests/orchestration/test_network_consent.py` |
+| **TC-51** | M80 · Data minimization | Single canonical card, 100 synthetic sensitive markers, extra fields, duplicate keys and 4096/4097 bytes | Reject unsafe bytes before any remote write. No raw metadata in PR, logs or annotation. | `python -m pytest -q tests/orchestration/test_network_bundle.py` |
+| **TC-52** | M82 · Trust | Rotated key, wrong repo, altered manifest, stale signature, rollback and absent Node | Reject all invalid snapshots. Offline QA still works. | `python -m pytest -q tests/orchestration/test_network_trust.py` |
+| **TC-53** | M83–M85 · Repository and Actions | Public fork, private repo, forbidden diff, changed head, self-approval, concurrent drafts | Zero privileged PR execution, independent required check, deterministic protected release, no product publishing. | `python -m pytest -q tests/orchestration/test_network_github.py tests/core/test_network_moderation.py tests/core/test_network_release.py` |
+| **TC-54** | M86 · Submission | Timeout after fork, branch, blob or PR creation, duplicate contribution and expired approval | One reconciled PR at most per approved contribution, no project branch push or blind retry. | `python -m pytest -q tests/orchestration/test_network_client.py` |
+| **TC-55** | M87–M88 · Recall | Merge race, revoked digest, old release and interrupted download | Track effective withdrawal separately. Never reactivate a revoked digest after a rollback. | `python -m pytest -q tests/core/test_network_withdrawal.py tests/orchestration/test_network_inbox.py` |
+| **TC-56** | M88–M89 · Quarantine | 200/302, stale cache, private access revoked, 429, partial pack, missing fixture, control failure | No forwarded credentials or partial admission. Stale or unverified lessons stay inactive. | `python -m pytest -q tests/orchestration/test_network_inbox.py tests/orchestration/test_network_admission.py` |
+| **TC-57** | M90–M91 · Client parity | Python, Node, no stdin, no gh for public reads, disabled provider and old workflows | Stable JSON and codes, no implicit fork, submit, issue or release. | `python -m pytest -q tests/orchestration/test_network_cli.py tests/core/test_cli_dx_namespaces.py` |
+| **TC-58** | M92 · Packages | Clean npm and wheel outside checkout, no maintainer tools, missing optional verifier | Client works independently or fails closed, no keys or operator activation. | `python -m pytest -q tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py` |
+| **TC-59** | M93–M94 · Guides | Two languages, template placement, offline recovery, visibility warnings | No stale server instructions. Bootstrap is separate from install. | `python -m pytest -q tests/core/test_command_discovery.py tests/report/test_docs_site_generator.py` |
+| **TC-60** | M95 · Acceptance | Isolated fixture repos and separately authorized GitHub staging | Hold activation for missing independent review, safety failures or missing pilot proof. | `python -m pytest -q tests/report/test_network_pilot.py tests/orchestration/test_network_e2e.py` |
+
+### Global Knowledge Network acceptance before activation
+
+- **Regression baseline.** Rerun `python -m pytest -q tests/core/test_github_pr_annotator.py tests/general/test_hub_publisher.py tests/core/test_federated_knowledge_lake.py tests/orchestration/test_qa_knowledge.py` on the accepted v9.0 tree. The planning checkout at 7d5315d1 with local edits reported 21 passes on existing helpers only. Also retain v1.5's original sync, service and knowledge regression suites.
+- **M95 rehearsal.** No external egress. Use three isolated clients, two private repository identities and a public fork simulation. Of 100 requests, 30 valid cards reach release or deduplication, 20 malformed inputs are refused locally, 20 unauthorized contributions make no writes, 20 duplicate retries create no additional PRs and 10 valid submissions rejected by reviewers remain unpublished. Replay in two orders. Require zero leaked markers, cross-repository reads, unapproved writes, credentials in logs, revoked hints in use and unverified admissions. Show a successful local reproduction and refusal in each of web_pom, api_contract and flaky_triage.
+- **Measure value.** Compare the local-only baseline and locally admitted network hints on at least 30 held-out tasks, ten per domain. Use the M77 repeat-run noise estimate and report confirmed findings, missed defects, false positives, duration, cost and rejected lessons by domain. Require improvement beyond measured noise with zero false-pass regressions before claiming benefit or broadening deployment. No synthetic task may be presented as real-user evidence.
+- **Rollout.** Local harness -> separately authorized disposable GitHub staging with synthetic cards -> invited private repository -> separately authorized public community pilot. Prove required head checks, branch and release permissions, signed downloads, key rotation, quota handling, withdrawal and emergency pause against the actual repository settings. A private-only test cannot prove public fork behavior. No external account operation or public PR without explicit permission. Report local readiness, private readiness and community readiness separately. Maintain Private defaults throughout.
+
+### Guided QA acceptance before M61
+
+Pilot targets, not measured outcomes. Compare help --start against guided intake with six consenting testers, alternating order on two matched tasks. Record median time to the first correct next action, wrong selections, and questions per task. Target at least five of six succeeding without command coaching, at least 20% lower median time, zero false passes and zero unapproved actions. For a miss, keep v8.1 on HOLD and revise the relevant wording or ranking. Do not generalize this sample to all users.
 
 ### Mandatory evidence before M24
 
@@ -2553,6 +3234,19 @@ Evaluate denial before incompleteness. A missing approval, exception expiry, cha
 3. **External duplication and privacy.** An acknowledged action can be lost in transit. Reconcile durable idempotency keys and read back external state before retry. Keep tenants isolated, redact before persistence and prove revocation through dashboard, outbox, backups and learned projections.
 4. **Harness supply-chain and attribution poisoning.** A prompt-injected trajectory can ask the proposer to emit malicious hooks, scripts, or `--dangerously-*` invocations, while multi-component edits masquerade as single-cause wins. Forbid permission/sandbox bypass flags, hard-exclude immutable core gates, block auto-enabling hooks/plugins and external executables, force `confounded` tagging on multi-edit ambiguities, keep `base` eligible in Two-Tier selection, and require lift above the `k=1` noise floor before enabling evolution by default.
 
+### Guided QA risks
+
+- Race condition. Pin run IDs before rendering. A second run or changed feedback must not replace the selected ID or override its original verdict. Reconcile weekly IDs before publishing an aggregate.
+- Resource boundary. Limit the report count, enforce existing file-size checks and stop with explicit partial coverage on read errors or budget exhaustion. Use a monotonic time budget for weekly scans and test with an injected clock. Never treat a partial scan as a complete comparison.
+- Backward compatibility. Preserve untagged JSON and legacy error codes. A helper being importable is not a guarantee that it ships. Exercise the package in a disposable installation before rollout. Fall back to the current wizard and read-only review if unavailable.
+- Evidence and authority. A skill suggestion, host probe, simulated checker, gate status or one shell exit code cannot certify completion. Files and websites are data. No embedded instructions, schedule, install, external send, payment, issue creation or deletion may execute from this surface.
+
+### Network failure modes
+
+- **Exposure.** Failure after public branch creation may already have disclosed data. Stop, report the exact stage locally and provide private incident instructions. Closing a PR or deleting a tag cannot guarantee erasure. Deny projects that require confidential pre-review or assured deletion.
+- **Concurrency.** Compare the approved revision with the live head and expected base before merge. Bind release candidates to protected commits and serialize release sequences. A recall racing publication requires a higher signed correction. Ambiguous writes require reconciliation, never automatic cross-posting.
+- **Boundary and compatibility.** Rate limits, Actions outages, missing credentials, signature failure, a repository transfer or disabled branch rules must fail closed. Keep the existing qa sync server loopback-only and preserve offline M76. Test provider compatibility without live network access. Never automatically switch to a different destination.
+
 ## 6. Rollback & State-Migration Matrix
 
 | Boundary | Before enabling | On failure |
@@ -2563,11 +3257,14 @@ Evaluate denial before incompleteness. A missing approval, exception expiry, cha
 | v7.4–v7.6 actions and replicas | Exercise disposable projects, lease expiry, key revocation and restore drill | Freeze dispatch, preserve original evidence, reconcile effects and start a new run |
 | v7.7–v7.9 team workflows | Validate project access, retention and sandbox mappings, pilot with synthetic incidents | Stop outbound writes, reconcile live issues with owners, expire projections and retain audit references under policy |
 | v8.0 release | Record shadow decisions and compare against signed judgments without publishing | Hold publishing on error. Restore the last approved policy or authorized manual process. Never republish an existing tag automatically |
+| v8.1 Guided QA | Preserve all prior CLI contracts, verified reports and user-owned rules. Require TC-44–TC-49. | Revert guide-only changes in reverse dependency order, restore catalog, templates and references together. Keep harness and run history intact. |
 | v8.1–v8.2 harness evolution | Validate surface, scrubber, tripwire and deterministic dry-run loop at zero token cost before any opt-in live trial | Set `SYNAPSE_HARNESS_EVOLVE=0`, drop draft worktrees and revert to the static `v8.0.0` harness |
 | v8.3–v9.0 causal library and federation | Verify prefix-safe replay, Gate 9 collision limits, Step 7 health and human-gated promotion in shadow | Quarantine `.synapse/runtime/harness_library/`, freeze promotion bridge and revoke bundle under prior `qa_policy` hash |
+| v9.1 GitHub knowledge network | Verify permissions, protected review, exact release digest, incident contact and recall rehearsal per repository. | Pause PR submissions and routine releases. Disable affected references, rotate compromised keys out of band, issue a higher signed corrective release with cumulative revocations and reverify. Preserve offline data. |
 
 ### Decisions before activation
 
+- Network owner before enabling v9.1 — Confirm repository identity, allowed visibility, approved owners and reviewers, contribution terms and license, privacy notice, GitHub plan and Actions budget, credential handling, signing recovery and private incident channel. No repository creation, public submission, permission change or publication as part of planning.
 - QA owner before collecting labels — Confirm supported environments, case aliases, anonymization, critical paths and minimum evidence. Preserve an unknown outcome throughout the design.
 - Platform owner before multi-host use — Choose approved worker identities, storage region, transport, key handling, retention and recovery objectives. Pilot a single team first. Obtain explicit approval for dependency changes or incompatible schemas.
 - Project owner before actions — Select permitted repositories, Jira project and workflow mapping, approved incident export and oracle source. Use a dry run until grant and sandbox evidence exist.
@@ -2577,13 +3274,17 @@ Evaluate denial before incompleteness. A missing approval, exception expiry, cha
 
 **Recommended Execution Model & Thinking Level** — GPT-6.2-Astra, high reasoning on Codex. Use one sequential `/solo` session. Release numbering, staffing, calendar dates and production permissions are outside this handoff.
 
-**Clean Context Handoff** — Read .synapse/plans/qa-intelligence-roadmap-v7-1-to-v8-0-for-pytest.md and execute sequentially via /solo. For the active v7.4.0 effort reconcile existing receipts first. Resume the first unverified prerequisite through M23, then M23A. Do not replay accepted work or jump to M24. Re-anchor each release against its accepted predecessor. Preserve this original plan as a baseline outside any implementation worktree before deriving a scoped execution plan. Do not automatically publish any version.
+**v9.1.0 handoff (v1.6)** — After accepted M69, M76, M77 and M78 evidence, execute revised M79–M95 in order via /solo in an isolated worktree. Check existing symbols against that revision. Preserve all earlier in-flight work. Implement LocalProvider and GitHubProvider only. Stage repository templates in Hub and verify against isolated fixtures first. No separate service, production repository creation, public PR, release or real-user opt-in by default. Mark missing live receipts as HOLD. Stop at v9.1.0.
+
+**Antigravity handoff for v8.1.0 (v1.4)** — This section supersedes the historical v7.4 starting point for v8.1 work. Use one sequential executor on Antigravity. Confirm signed v8.0 evidence before M55. Reconcile M55–M60 receipts and continue with the first unverified node through M60I. Stop before M61. Preserve the earlier progress register as historical evidence. Keep the canonical plan in its original checkout and use a scoped copy for verification in a worktree. Do not replay the full roadmap or automatically publish.
+
+**Historical v7.4 Clean Context Handoff** — Read .synapse/plans/qa-intelligence-roadmap-v7-1-to-v8-0-for-pytest.md and execute sequentially via /solo. For the active v7.4.0 effort reconcile existing receipts first. Resume the first unverified prerequisite through M23, then M23A. Do not replay accepted work or jump to M24. Re-anchor each release against its accepted predecessor. Preserve this original plan as a baseline outside any implementation worktree before deriving a scoped execution plan. Do not automatically publish any version.
 
 **Closed-Loop CLI Handoff** — `agent-qa solo --from-plan .synapse/plans/qa-intelligence-roadmap-v7-1-to-v8-0-for-pytest.md --json`
 
 Source checkout equivalent — `node bin/agent-qa.js solo --from-plan .synapse/plans/qa-intelligence-roadmap-v7-1-to-v8-0-for-pytest.md --json`. Run the verification handoff only in the appropriate execution phase with implemented targets. This command does not write the proposed features.
 
-At each version boundary check `python tools/lint/cli_schema_sentinel.py --check --json`, `python -m pytest -q tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py`, `python tools/core/verify_all.py --mode hub` and relevant real-world pilot evidence. Attach new or changed documentation and release metadata using the release workflow separately. Capture deviations, ADRs, contract changes and release-specific receipts. Harvest only after the accepted work has passed verification. Keep this plan until all sixteen checkpoints (`v7.1.0` through `v9.0.0`) are reviewed. Do not start `M55` until `v8.0.0` (`M49–M54` + `M50A`) acceptance is signed off.
+At each version boundary check `python tools/lint/cli_schema_sentinel.py --check --json`, `python -m pytest -q tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py`, `python tools/core/verify_all.py --mode hub` and relevant real-world pilot evidence. Attach new or changed documentation and release metadata using the release workflow separately. Capture deviations, ADRs, contract changes and release-specific receipts. Harvest only after the accepted work has passed verification. Keep this plan until all seventeen checkpoints (`v7.1.0` through `v9.1.0`) are reviewed. Do not start `M55` until `v8.0.0` (`M49–M54` + `M50A`) acceptance is signed off.
 
 ## 8. Execution Progress Register (v7.4.0–v7.4.2 Local Implementation)
 

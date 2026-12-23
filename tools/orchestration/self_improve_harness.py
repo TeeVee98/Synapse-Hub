@@ -212,6 +212,18 @@ class SelfImproveHarness:
             critic_score=critic_score,
         )
 
+    def evaluate_two_tier(
+        self,
+        candidates: Sequence[Any],
+        *,
+        seed: int = 42,
+        min_mutation: float = 80.0,
+    ) -> Any:
+        """Delegate Two-Tier deterministic-first blind selection keeping base eligible."""
+        from tools.harness.selection import select_best_candidate
+
+        return select_best_candidate(candidates, seed=seed, min_mutation=min_mutation)
+
 
 def run_demo_improve() -> Dict[str, Any]:
     cases = [
