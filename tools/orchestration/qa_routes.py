@@ -46,47 +46,11 @@ def route_contract() -> dict[str, dict[str, bool]]:
     }
 
 
-def render_qa_output(data: dict[str, Any]) -> str:
-    """Render concise human-readable text output for qa CLI results."""
-    import json
-
+def _render_extended_qa_output(data: dict[str, Any]) -> str | None:
     if "network_v1" in data:
         return _render_network(data["network_v1"])
     if "guide_v1" in data:
         return _render_guide(data["guide_v1"])
-    if data.get("shadow"):
-        return json.dumps(data, indent=2, ensure_ascii=False)
-    if "plan" in data:
-        return "\n".join(
-            f"{row['priority']:>3}  {row['path']}  ({', '.join(row['reasons']) or 'baseline'})"
-            for row in data["plan"]
-        )
-    if "runs" in data and "cases" in data:
-        lines = [f"QA history  runs={len(data['runs'])}  cases={len(data['cases'])}"]
-        for c in data["cases"]:
-            lines.append(
-                f"  {c['case_id']}  {c['state']}  n={c['support']}  fail={c['failures']}  "
-                f"flips={c['flips']}  ci=[{c['wilson_low']},{c['wilson_high']}]"
-            )
-        return "\n".join(lines)
-    if "model_card" in data:
-        card = data["model_card"]
-        return (
-            f"QA learn  model={card['model_id']}  mode={data['mode']}  "
-            f"eligible={card['eligible']}  lift={card['lift']}  brier={card['brier']}"
-        )
-    if "rolled_back" in data:
-        return f"QA learn rollback  mode={data['mode']}  active={data.get('active_model_id')}"
-    if "cursor" in data and "pending" in data:
-        return (
-            f"QA sync  project={data.get('project') or 'unbound'}  cursor={data['cursor']}  "
-            f"watermark={data.get('watermark', 0)}  pending={data['pending']}  conflicts={data['conflicts']}"
-        )
-    if "lessons" in data and "withdrawn" in data:
-        return (
-            f"QA knowledge  scope={data['scope']}  version={data['version']}  "
-            f"lessons={data['lessons']}  withdrawn={data['withdrawn']}"
-        )
     if "retests" in data and "links" in data:
         return (
             f"QA defects  project={data.get('project', 'all')}  links={data['links']}  "
@@ -146,16 +110,13 @@ def render_qa_output(data: dict[str, Any]) -> str:
             f"removed={lib.get('removed', 0)}  index_exists={lib['index_exists']}"
         )
     if "evolution_run" in data:
-        ev = data["evolution_run"]
-        bl = data["budget_ledger"]
-        sv = data["selection_verdict"]
+        ev, bl, sv = data["evolution_run"], data["budget_ledger"], data["selection_verdict"]
         return (
             f"QA harness evolve  dry_run={data['dry_run']}  mode={ev['mode']}  k={ev['k']}  "
             f"R={bl['rollouts']}  P={bl['sessions']}  chosen={sv['chosen_label']}"
         )
     if "harness_surface" in data:
-        hs = data["harness_surface"]
-        lk = data["leak_verdict"]
+        hs, lk = data["harness_surface"], data["leak_verdict"]
         return (
             f"QA harness {data['op']}  valid={data['valid']}  files={hs['files']}  "
             f"always_on_chars={hs['always_on_chars']}  leak_clean={lk['clean']}  "
@@ -165,6 +126,49 @@ def render_qa_output(data: dict[str, Any]) -> str:
         return (
             f"QA dashboard  project={data.get('project', 'local')}  cases={data['case_count']}  "
             f"watermark={data['watermark']}  stale={data['stale']}"
+        )
+    return None
+
+
+def render_qa_output(data: dict[str, Any]) -> str:
+    """Render concise human-readable text output for qa CLI results."""
+    import json
+
+    extended = _render_extended_qa_output(data)
+    if extended is not None:
+        return extended
+    if data.get("shadow"):
+        return json.dumps(data, indent=2, ensure_ascii=False)
+    if "plan" in data:
+        return "\n".join(
+            f"{row['priority']:>3}  {row['path']}  ({', '.join(row['reasons']) or 'baseline'})"
+            for row in data["plan"]
+        )
+    if "runs" in data and "cases" in data:
+        lines = [f"QA history  runs={len(data['runs'])}  cases={len(data['cases'])}"]
+        for c in data["cases"]:
+            lines.append(
+                f"  {c['case_id']}  {c['state']}  n={c['support']}  fail={c['failures']}  "
+                f"flips={c['flips']}  ci=[{c['wilson_low']},{c['wilson_high']}]"
+            )
+        return "\n".join(lines)
+    if "model_card" in data:
+        card = data["model_card"]
+        return (
+            f"QA learn  model={card['model_id']}  mode={data['mode']}  "
+            f"eligible={card['eligible']}  lift={card['lift']}  brier={card['brier']}"
+        )
+    if "rolled_back" in data:
+        return f"QA learn rollback  mode={data['mode']}  active={data.get('active_model_id')}"
+    if "cursor" in data and "pending" in data:
+        return (
+            f"QA sync  project={data.get('project') or 'unbound'}  cursor={data['cursor']}  "
+            f"watermark={data.get('watermark', 0)}  pending={data['pending']}  conflicts={data['conflicts']}"
+        )
+    if "lessons" in data and "withdrawn" in data:
+        return (
+            f"QA knowledge  scope={data['scope']}  version={data['version']}  "
+            f"lessons={data['lessons']}  withdrawn={data['withdrawn']}"
         )
     lines = [f"QA {data['status']}  {data['run_id']}", "  ".join(f"{k}={v}" for k, v in data["counts"].items())]
     for row in data["results"]:

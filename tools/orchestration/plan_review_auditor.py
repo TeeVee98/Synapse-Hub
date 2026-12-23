@@ -464,7 +464,7 @@ def _read_index_blob_sha(abs_root: str, staged_xy: str, rel_path: str) -> str:
         capture_output=True,
         text=True,
         check=False,
-        timeout=5,
+        timeout=20,
     )
     return br.stdout.strip() if br.returncode == 0 else ""
 
@@ -478,7 +478,7 @@ def _collect_staged_snapshot_entries(abs_root: str) -> Dict[str, Dict[str, str]]
         capture_output=True,
         text=False,
         check=False,
-        timeout=10,
+        timeout=20,
     )
     recs = [r for r in st.stdout.split(b"\x00") if r]
     idx = 0
@@ -511,7 +511,7 @@ def _collect_uncommitted_snapshot_entries(
         capture_output=True,
         text=False,
         check=False,
-        timeout=10,
+        timeout=20,
     )
     recs = st.stdout.split(b"\x00")
     idx = 0
@@ -565,7 +565,7 @@ def compute_review_snapshot_digest(
             capture_output=True,
             text=True,
             check=False,
-            timeout=5,
+            timeout=20,
         )
         in_git = chk.returncode == 0 and chk.stdout.strip().lower() == "true"
     except (OSError, subprocess.SubprocessError):
@@ -579,7 +579,7 @@ def compute_review_snapshot_digest(
             capture_output=True,
             text=True,
             check=False,
-            timeout=5,
+            timeout=20,
         )
         if hd.returncode == 0:
             head_sha = hd.stdout.strip()
@@ -598,7 +598,7 @@ def compute_review_snapshot_digest(
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=5,
+                timeout=20,
             )
             if br.returncode == 0:
                 base_sha = br.stdout.strip()
@@ -608,7 +608,7 @@ def compute_review_snapshot_digest(
                 capture_output=True,
                 text=False,
                 check=False,
-                timeout=10,
+                timeout=20,
             )
             entries_map["__branch_diff__"] = {
                 "diff_sha256": hashlib.sha256(df.stdout).hexdigest(),

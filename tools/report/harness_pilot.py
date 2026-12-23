@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Mapping, TypeGuard
 
 REQUIRED_DOMAINS: tuple[str, ...] = ("web_pom", "api_contract", "flaky_triage")
 MIN_TASKS = 30
@@ -29,7 +29,7 @@ class HarnessPilotReport:
     hold_reasons: tuple[str, ...] = ()
 
 
-def _is_num(value: Any) -> bool:
+def _is_num(value: Any) -> TypeGuard[int | float]:
     return not isinstance(value, bool) and isinstance(value, (int, float))
 
 

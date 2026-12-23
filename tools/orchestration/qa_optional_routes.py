@@ -106,6 +106,52 @@ def _run_harness_evolve(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     return payload, 0
 
 
+def _build_demo_replay_tasks(
+    domain: str | None,
+    causal_reflector: Any,
+    prompt_packs: Any,
+) -> list[dict[str, Any]]:
+    base_ts = 1_700_000_000
+    sample_tasks: list[dict[str, Any]] = []
+    domains = (str(domain),) if domain else prompt_packs.VALID_DOMAINS
+    for idx, dom in enumerate(domains, 1):
+        les = causal_reflector.CausalLesson(
+            task_id=f"demo-{idx}",
+            verdict="helped",
+            cue=f"{dom} baseline check",
+            lesson=f"Isolated {dom} adjustment stabilized verification outcome.",
+            evidence="verdict=helped; components=1; tier1=pass->pass; delta_pts=+2.0; status=adopted",
+            domain=dom,
+            component="tools/harness/helper.py",
+            candidate_label="inv-1",
+            isolated=True,
+            delta_mutation=2.0,
+            adopted=True,
+            source_hash=f"{idx:016x}",
+        )
+        sample_tasks.append({"task_seq": idx, "lesson": les, "now": base_ts + idx})
+    conf_idx = len(sample_tasks) + 1
+    sample_tasks.append({
+        "task_seq": conf_idx,
+        "lesson": causal_reflector.CausalLesson(
+            task_id=f"demo-{conf_idx}",
+            verdict="confounded",
+            cue="mixed multi edit",
+            lesson="Multi-component change lacks isolated proof.",
+            evidence="verdict=confounded; components=2; tier1=pass->pass; delta_pts=+1.0; status=adopted",
+            domain=domains[0],
+            component="",
+            candidate_label="compose-1",
+            isolated=False,
+            delta_mutation=1.0,
+            adopted=True,
+            source_hash=f"{conf_idx:016x}",
+        ),
+        "now": base_ts + conf_idx,
+    })
+    return sample_tasks
+
+
 def _run_harness_library(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     from dataclasses import asdict
     import tempfile
@@ -139,44 +185,7 @@ def _run_harness_library(args: Any, root: Path) -> tuple[dict[str, Any], int]:
             script_roots=("tools/harness",),
             always_on_max=4096,
         )
-        base_ts = 1_700_000_000
-        sample_tasks = []
-        domains = (str(domain),) if domain else prompt_packs.VALID_DOMAINS
-        for idx, dom in enumerate(domains, 1):
-            les = causal_reflector.CausalLesson(
-                task_id=f"demo-{idx}",
-                verdict="helped",
-                cue=f"{dom} baseline check",
-                lesson=f"Isolated {dom} adjustment stabilized verification outcome.",
-                evidence="verdict=helped; components=1; tier1=pass->pass; delta_pts=+2.0; status=adopted",
-                domain=dom,
-                component="tools/harness/helper.py",
-                candidate_label="inv-1",
-                isolated=True,
-                delta_mutation=2.0,
-                adopted=True,
-                source_hash=f"{idx:016x}",
-            )
-            sample_tasks.append({"task_seq": idx, "lesson": les, "now": base_ts + idx})
-        conf_idx = len(sample_tasks) + 1
-        sample_tasks.append({
-            "task_seq": conf_idx,
-            "lesson": causal_reflector.CausalLesson(
-                task_id=f"demo-{conf_idx}",
-                verdict="confounded",
-                cue="mixed multi edit",
-                lesson="Multi-component change lacks isolated proof.",
-                evidence="verdict=confounded; components=2; tier1=pass->pass; delta_pts=+1.0; status=adopted",
-                domain=domains[0],
-                component="",
-                candidate_label="compose-1",
-                isolated=False,
-                delta_mutation=1.0,
-                adopted=True,
-                source_hash=f"{conf_idx:016x}",
-            ),
-            "now": base_ts + conf_idx,
-        })
+        sample_tasks = _build_demo_replay_tasks(domain, causal_reflector, prompt_packs)
         with tempfile.TemporaryDirectory() as tmp_dir:
             rb = loop.replay_library_stream(sample_tasks, library_root=Path(tmp_dir), surface=surf, loop_mode=loop_mode)
         return {
@@ -514,6 +523,24 @@ def _run_network_preview(args: Any, pol: Any) -> tuple[dict[str, Any], int]:
     }, 0
 
 
+def _network_envelope(
+    operation: str,
+    pol: Any,
+    state: str,
+    reason: str,
+    **extra: Any,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "operation": operation,
+        "mode": extra.pop("mode", pol.mode),
+        "provider": extra.pop("provider", pol.provider),
+        "state": state,
+        "reason_code": reason,
+    }
+    body.update(extra)
+    return {"network_v1": body}
+
+
 def run_network(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     """Explicit Global Knowledge Network CLI dispatcher keeping Private defaults offline."""
     network_client = _optional_module("tools.orchestration.network_client", "qa network")
@@ -522,72 +549,29 @@ def run_network(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     op = str(getattr(args, "network_op", "status") or "status")
     pol = _load_network_policy(args, root)
     if op == "status":
-        return {
-            "network_v1": {
-                "operation": "status",
-                "mode": pol.mode,
-                "provider": pol.provider,
-                "receive": pol.receive,
-                "contribute": pol.contribute,
-                "state": pol.mode,
-                "reason_code": "private_default" if pol.mode == "private" else "policy_loaded",
-            }
-        }, 0
+        reason = "private_default" if pol.mode == "private" else "policy_loaded"
+        return _network_envelope("status", pol, pol.mode, reason, receive=pol.receive, contribute=pol.contribute), 0
     if op == "preview":
         return _run_network_preview(args, pol)
     if op == "subscribe":
-        return {
-            "network_v1": {
-                "operation": "subscribe",
-                "mode": str(getattr(args, "audience", "community") or "community"),
-                "provider": pol.provider,
-                "domain": str(getattr(args, "domain", "web_pom") or "web_pom"),
-                "receive": True,
-                "contribute": False,
-                "state": "subscribed_receive_only",
-                "reason_code": "receive_only_preference",
-            }
-        }, 0
+        return _network_envelope(
+            "subscribe",
+            pol,
+            "subscribed_receive_only",
+            "receive_only_preference",
+            mode=str(getattr(args, "audience", "community") or "community"),
+            domain=str(getattr(args, "domain", "web_pom") or "web_pom"),
+            receive=True,
+            contribute=False,
+        ), 0
     if op == "submit":
-        return {
-            "network_v1": {
-                "operation": "submit",
-                "mode": pol.mode,
-                "provider": pol.provider,
-                "state": "denied",
-                "reason_code": "consent_or_policy_required",
-            }
-        }, 2
+        return _network_envelope("submit", pol, "denied", "consent_or_policy_required"), 2
     if op == "pull":
         if not network_policy.can_receive(pol):
-            return {
-                "network_v1": {
-                    "operation": "pull",
-                    "mode": pol.mode,
-                    "provider": pol.provider,
-                    "state": "denied",
-                    "reason_code": "policy_receive_disabled",
-                }
-            }, 2
-        return {
-            "network_v1": {
-                "operation": "pull",
-                "mode": pol.mode,
-                "provider": pol.provider,
-                "state": "unavailable",
-                "reason_code": "transport_not_configured",
-            }
-        }, 2
+            return _network_envelope("pull", pol, "denied", "policy_receive_disabled"), 2
+        return _network_envelope("pull", pol, "unavailable", "transport_not_configured"), 2
     if op == "verify":
-        return {
-            "network_v1": {
-                "operation": "verify",
-                "mode": pol.mode,
-                "provider": pol.provider,
-                "state": "unverified",
-                "reason_code": "not_in_quarantine",
-            }
-        }, 1
+        return _network_envelope("verify", pol, "unverified", "not_in_quarantine"), 1
     if op == "withdraw":
         rcpt = network_client.request_withdrawal(
             str(getattr(args, "receipt", "") or ""),
@@ -595,25 +579,9 @@ def run_network(args: Any, root: Path) -> tuple[dict[str, Any], int]:
             owner_authorized=False,
             sequence=0,
         )
-        return {
-            "network_v1": {
-                "operation": "withdraw",
-                "mode": pol.mode,
-                "provider": pol.provider,
-                "state": rcpt.state,
-                "reason_code": rcpt.reason,
-            }
-        }, 0
+        return _network_envelope("withdraw", pol, rcpt.state, rcpt.reason), 0
     if op == "disable":
-        return {
-            "network_v1": {
-                "operation": "disable",
-                "mode": "private",
-                "provider": "local",
-                "state": "disabled",
-                "reason_code": "network_disabled",
-            }
-        }, 0
+        return _network_envelope("disable", pol, "disabled", "network_disabled", mode="private", provider="local"), 0
     raise ValueError(f"Unsupported network operation: {op}")
 
 

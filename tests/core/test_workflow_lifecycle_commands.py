@@ -206,7 +206,7 @@ def test_public_cli_workflow_handoffs_in_disposable_repo(tmp_path):
 
     receipt = tmp_path / "reports/code_review_receipt.json"
     rc, review = cli("review", str(tmp_path), "--receipt-out", str(receipt))
-    assert rc == 0
+    assert rc == 0, review
     assert review["verdict"] == "APPROVED"
     signed = receipt.read_bytes()
     snapshot = plan.read_bytes()

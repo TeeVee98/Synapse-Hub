@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import random
-from typing import Callable, Sequence
+from typing import Callable, Sequence, TypeGuard
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ def _anon_token(index: int) -> str:
     return "".join(reversed(chars))
 
 
-def _is_valid_score(value: float | None) -> bool:
+def _is_valid_score(value: float | None) -> TypeGuard[int | float]:
     return not isinstance(value, bool) and isinstance(value, (int, float))
 
 
@@ -57,7 +57,7 @@ def _passes_tier1(cand: CandidateScore, min_mutation: float) -> bool:
         return False
     if not _is_valid_score(cand.mutation_score):
         return False
-    return float(cand.mutation_score) >= min_mutation  # type: ignore[arg-type]
+    return float(cand.mutation_score) >= min_mutation
 
 
 def _is_unscored(cand: CandidateScore) -> bool:

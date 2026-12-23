@@ -268,7 +268,7 @@ def get_git_diff(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             check=False,
-            timeout=5.0
+            timeout=20.0
         )
         if check_repo.returncode != 0:
             sys.stderr.write(f"[SENIOR-REVIEW] Notice: '{repo_dir}' is not a git repository. Review skipped.\n")

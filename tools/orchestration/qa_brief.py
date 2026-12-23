@@ -182,7 +182,7 @@ def summarize_run(
     )
     return RunBrief(
         run_id=run_id,
-        verdict=verdict,  # type: ignore[arg-type]
+        verdict=verdict,
         lines=lines,
         next_action=action,
         counts=clean_counts,

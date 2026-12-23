@@ -11,7 +11,8 @@ import re
 from typing import Sequence
 
 from tools.orchestration.network_bundle import card_digest, parse_card_json_bytes
-from tools.report.github_pr_annotator import GateFindingDTO, format_workflow_command
+from tools.core.gates.base import GateFindingDTO
+from tools.report.github_pr_annotator import format_workflow_command
 
 _CARD_PATH_RE = re.compile(r"^knowledge/([a-z_]+)/([0-9a-f]{64})\.json$")
 
