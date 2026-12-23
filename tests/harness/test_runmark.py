@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -78,8 +79,19 @@ def test_cross_platform_lock_backends_and_timeout(tmp_path: Path, monkeypatch: p
     with portable_file_lock(lock_file, timeout=1.0):
         assert lock_file.exists()
 
-    with portable_file_lock(lock_file, timeout=1.0, backend="msvcrt"):
-        assert lock_file.exists()
+    if sys.platform == "win32":
+        with portable_file_lock(lock_file, timeout=1.0, backend="msvcrt"):
+            assert lock_file.exists()
+    else:
+        msvcrt_calls: list[tuple[str, int]] = []
+        fake_msvcrt = SimpleNamespace(
+            LK_NBLCK=2,
+            LK_UNLCK=0,
+            locking=lambda fd, mode, nbytes: msvcrt_calls.append(("locking", mode)),
+        )
+        with portable_file_lock(lock_file, timeout=1.0, backend="msvcrt", msvcrt_module=fake_msvcrt):
+            assert ("locking", 2) in msvcrt_calls
+        assert ("locking", 0) in msvcrt_calls
 
     calls: list[tuple[str, int]] = []
     fake_fcntl = SimpleNamespace(

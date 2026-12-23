@@ -971,62 +971,16 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _register_default_routes() -> None:
-    def _route_plan(args: Any, root: Path) -> tuple[Record, int]:
-        return {"plan": plan(root, args.paths, args.changed, env=getattr(args, "env", None))}, 0
-
-    def _route_run(args: Any, root: Path) -> tuple[Record, int]:
-        env = getattr(args, "env", None)
-        heal = getattr(args, "heal", "off")
-        authority = getattr(args, "heal_authority", "none")
-        if getattr(args, "distributed", None) is not None:
-            if args.merge:
-                if heal != "off" or authority != "none" or args.workers is not None or args.changed:
-                    raise ValueError("Merge accepts no scheduling or healing options")
-                return qa_routes.resume_shadow(args, root)
-            if args.workers is None:
-                args.workers = 2
-            return qa_routes.start_shadow(args, root, plan(root, args.paths, args.changed, env=env), review)
-        if any(getattr(args, k, None) is not None for k in ("project", "workers")) or getattr(args, "merge", False):
-            raise ValueError("Shadow options require --distributed")
-        evaluator = None
-        if heal != "off":
-            from tools import orchestration
-            try:
-                evaluator = orchestration.qa_proposal.evaluate_run_healing
-            except ModuleNotFoundError as exc:
-                if exc.name != "tools.orchestration.qa_proposal":
-                    raise
-                raise ValueError("--heal requires optional.zip over core.zip or the full Synapse Hub installation") from exc
-        data = execute(root, plan(root, args.paths, args.changed, env=env), args.timeout, env=env)
-        if evaluator is not None:
-            data = {**data, "healing": evaluator(root, data, policy=heal, authority_mode=authority)}
-        return data, qa_routes.exit_for_status(data)
-
-    def _route_review(args: Any, root: Path) -> tuple[Record, int]:
-        data = review(root, args.run_id)
-        return data, qa_routes.exit_for_status(data)
-
-    def _route_feedback(args: Any, root: Path) -> tuple[Record, int]:
-        return feedback(root, args.run_id, getattr(args, "test", None), args.label, case_id=getattr(args, "case", None), cluster_id=getattr(args, "cluster", None), reviewer=getattr(args, "reviewer", "local"), supersedes=getattr(args, "supersedes", None)), 0
-
-    def _route_history(args: Any, root: Path) -> tuple[Record, int]:
-        return history(root, getattr(args, "paths", None), case_id=getattr(args, "case", None), env=getattr(args, "env", None), limit=getattr(args, "limit", 30), rebuild=bool(getattr(args, "rebuild", False))), 0
-
-    def _route_learn(args: Any, root: Path) -> tuple[Record, int]:
-        return learn(root, env=getattr(args, "env", None), mode=getattr(args, "mode", "shadow"), min_samples=getattr(args, "min_samples", qa_rank.MIN_LABELED_SAMPLES), min_positives=getattr(args, "min_positives", qa_rank.MIN_POSITIVES), promote=bool(getattr(args, "promote", False)), rollback=bool(getattr(args, "rollback", False))), 0
-
-    def _route_guide(args: Any, root: Path) -> tuple[Record, int]:
-        return qa_routes.run_guide(args, root, review_fn=review)
-
-    for name, fn in (
-        ("plan", _route_plan), ("run", _route_run), ("worker", qa_routes.resume_shadow),
-        ("review", _route_review), ("feedback", _route_feedback), ("history", _route_history),
-        ("learn", _route_learn), ("sync", qa_routes.run_sync), ("dashboard", qa_routes.run_dashboard),
-        ("defects", qa_routes.run_defects), ("incident", qa_routes.run_incident),
-        ("cycle", qa_routes.run_cycle), ("gate", qa_routes.run_gate),
-        ("harness", qa_routes.run_harness), ("guide", _route_guide), ("network", qa_routes.run_network),
-    ):
-        qa_routes.register_route(name, fn)
+    qa_routes.register_platform_routes(
+        plan_fn=plan,
+        execute_fn=execute,
+        review_fn=review,
+        feedback_fn=feedback,
+        history_fn=history,
+        learn_fn=learn,
+        min_samples=qa_rank.MIN_LABELED_SAMPLES,
+        min_positives=qa_rank.MIN_POSITIVES,
+    )
 
 
 _register_default_routes()

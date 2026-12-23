@@ -28,6 +28,7 @@ def test_positive_release_owner_and_archive():
         "_reusable_verify_suite": "Release / Verification",
         "auto_translate_vi": "Docs / Vietnamese Translation",
         "build_binaries": "Release / Binaries",
+        "build_desktop": "Build / Synapse QA Desktop",
         "ci_auto_heal": "CI / Failure Recovery",
         "ci_quality_gates": "CI / Quality Gates",
         "copilot-setup-steps": "Copilot Setup Steps",
@@ -40,7 +41,7 @@ def test_positive_release_owner_and_archive():
         "validate_skills": "CI / Skills & Tests",
         "weekly_qa_radar": "QA / Scheduled Reviews",
     }
-    assert len(paths) == 14
+    assert len(paths) == 15
     assert {p.stem: workflow(p.stem)["name"] for p in paths} == names
     assert ".github/workflows/release.yml" in MANDATORY_ARCHIVE_ENTRIES
     release = workflow("release")
