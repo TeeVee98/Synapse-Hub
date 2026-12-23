@@ -1,4 +1,4 @@
-# Synapse QA Desktop
+# Synapse Studio
 
 Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản cài đặt.
 
@@ -11,7 +11,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | refresh | Làm mới |
 | settings | Cài đặt |
 | local | Trên máy |
-| privacy | Chỉ lưu trên máy |
+| privacy | Kho QA lưu trên máy |
 | loading | Đang mở kho trên máy… |
 | pending | Chờ đánh giá |
 | reviewed | Đã đánh giá |
@@ -131,3 +131,301 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | term | Tìm kiếm |
 | cancelled | Đã hủy |
 | updating | Đang cập nhật… |
+| dashboard | Tổng quan |
+| chat | Trò chuyện AI |
+| computer | Điều khiển web |
+| skills | Kỹ năng |
+| performance | Hiệu năng |
+| projects | Dự án |
+| workspace | Không gian làm việc |
+| quality | Chất lượng |
+| manage | Quản lý |
+| summary | Tổng quan chất lượng |
+| latestTests | Kết quả mới nhất |
+| startReview | Đánh giá lỗi |
+| newChat | Chat mới |
+| openChat | Mở trò chuyện |
+| browse | Chọn kỹ năng |
+| findSkill | Tìm kỹ năng hoặc quy trình… |
+| selected | Đã chọn |
+| skillHint | Chọn tối đa bốn hướng dẫn cho Chat hoặc điều khiển web bằng AI. |
+| askAI | Hỏi AI |
+| shareTitle | Xem trước nội dung |
+| shareHint | Chỉ các số liệu này được thêm vào bản nháp. Bạn có thể sửa trước khi gửi. |
+| addDraft | Thêm vào bản nháp |
+| diagnose | Gợi ý cách điều tra lỗi kiểm thử này. |
+| chatTitle | Mình có thể giúp gì? |
+| chatHint | Đặt câu hỏi, lập kế hoạch kiểm thử hoặc dùng kỹ năng của Hub. |
+| browserTitle | Bạn muốn làm gì? |
+| browserHint | Gõ lệnh trực tiếp (không cần nhập URL) — ví dụ "mở youtube", "mở excel", hoặc đính kèm ca kiểm thử. |
+| typeHere | Nhắn cho Synapse… |
+| goal | Gõ lệnh (vd: mở youtube, mở excel) hoặc dán bước JSON… |
+| backend | Nhà cung cấp |
+| model | Mô hình |
+| defaultModel | Mặc định |
+| effort | Suy luận |
+| fast | Tăng tốc |
+| automatic | Tự động |
+| direct | Lệnh trực tiếp |
+| mode | Chế độ |
+| dryRun | Chạy thử |
+| inspect | Chỉ đọc |
+| drive | Thao tác thật |
+| turns | Số lượt tối đa |
+| attach | Đính kèm |
+| run | Chạy |
+| send | Gửi |
+| stop | Dừng |
+| export | Xuất Playwright |
+| closeBrowser | Đóng trình duyệt |
+| allowAI | Kết nối nhà cung cấp |
+| aiNote | Cho phép lấy danh sách mô hình trong cửa sổ này. Chỉ khi bạn gửi, tin nhắn và kỹ năng đã chọn mới được chuyển đi. Khi điều khiển web bằng AI, nội dung trang và bước kiểm thử cũng có thể được gửi. |
+| browserConsent | Cho phép lần chạy này? |
+| browserNote | Trình duyệt riêng sẽ mở hoặc tiếp tục phiên trước. Thao tác thật có thể sửa dữ liệu. Ảnh và bản ghi lưu ở máy. |
+| noProvider | Chưa tìm thấy CLI phù hợp. Hãy cài và đăng nhập nhà cung cấp để trò chuyện. |
+| aiError | Kiểm tra đăng nhập, mô hình hoặc kết nối. |
+| working | Đang xử lý… |
+| me | Bạn |
+| continueRun | Tiếp tục |
+| needs_human | Cần thao tác trên trình duyệt |
+| chat_error | Lỗi nhà cung cấp |
+| session_start | Bắt đầu phiên |
+| step_done | Bước |
+| observed | Đã đọc trang |
+| planned | Kế hoạch |
+| verified | Đã xác minh |
+| stopped | Đã dừng |
+| complete | Hoàn tất phiên |
+| shot | Ảnh chụp |
+| fileError | Chọn tệp Markdown hoặc Excel tối đa 5 MiB. |
+| providerHint | Dùng tài khoản CLI trên máy |
+| noPerf | Chưa có dữ liệu tải trong 100 báo cáo gần nhất. |
+| localQA | Kho QA ngoại tuyến |
+| reviewProgress | Tiến độ đánh giá |
+| shareBrowser | Nhà cung cấp AI đã chọn có thể nhận nội dung trang, chỉ dẫn và bước kiểm thử. |
+| failedRun | Chạy thất bại. Kiểm tra đầu vào và nhà cung cấp. |
+| unverified | Chưa xác minh |
+| fileRemove | Gỡ tệp |
+| emptySkills | Không có kỹ năng phù hợp |
+| localSession | Chỉ trong phiên này |
+| language | Ngôn ngữ |
+| copy | Sao chép |
+| copied | Đã sao chép |
+| simulated | Mô phỏng |
+| approvePost | Duyệt và gửi |
+| missing | Chưa cài |
+| turn | Lượt |
+| steps | Bước |
+| stopHint | Nhấn Esc hai lần để dừng |
+| approvalHint | Hoàn tất thao tác trong Chrome rồi bấm Tiếp tục. |
+| skillApply | Dùng trong Chat |
+| skillRun | Dùng cho web |
+| refreshAI | Làm mới danh sách nhà cung cấp và mô hình |
+| skill_auth_session_and_cookie_manager | Phiên đăng nhập và cookie |
+| skill_clean_pom_crafter | Tổ chức mã kiểm thử POM |
+| skill_e2e_testing_patterns | Kiểm thử đầu cuối |
+| skill_katalon_cli_runner | Chạy Katalon |
+| skill_mobile_appium_som | Kiểm thử ứng dụng với Appium |
+| skill_mobile_maestro_detox_patterns | Kiểm thử di động Maestro và Detox |
+| skill_playwright_live_interaction | Tương tác Playwright trực tiếp |
+| skill_web_agent_gym_benchmarking | Đánh giá tác nhân web |
+| skill_architecture_decision_records | Ghi quyết định kiến trúc |
+| skill_gherkin_to_suite | Chuyển Gherkin thành bộ kiểm thử |
+| skill_manual_qa_and_rtm_bridge | Kiểm thử thủ công và truy vết |
+| skill_rbt_manual_testing | Kiểm thử theo rủi ro |
+| skill_review_spec | Rà soát đặc tả |
+| skill_tot_exploratory_testing | Kiểm thử khám phá |
+| skill_api_network_mocking_interception | Mô phỏng mạng và API |
+| skill_api_spec_to_e2e_matrix | Từ đặc tả API đến kiểm thử đầu cuối |
+| skill_concurrency_and_payment_interop_qa | Đồng thời và thanh toán |
+| skill_consumer_driven_contract_testing | Kiểm thử hợp đồng dịch vụ |
+| skill_graphql_and_grpc_testing | Kiểm thử GraphQL và gRPC |
+| skill_backend_load_and_stress_patterns | Kiểm thử tải và sức chịu đựng |
+| skill_observability_and_chaos_qa | Giám sát và mô phỏng sự cố |
+| skill_web_vitals_and_performance_profiler | Hiệu năng trang web |
+| skill_security_dast_sentinel | Kiểm thử bảo mật ứng dụng |
+| skill_skillspector_security_guard | Rà soát an toàn kỹ năng |
+| skill_wcag_audit_patterns | Khả năng tiếp cận WCAG |
+| skill_failure_autopsy_and_healing | Phân tích và khắc phục lỗi |
+| skill_flaky_test_sentinel_and_quarantine | Kiểm thử thiếu ổn định |
+| skill_systematic_debugging | Gỡ lỗi có hệ thống |
+| skill_test_driven_development | Phát triển theo kiểm thử |
+| skill_verification_before_completion | Xác minh trước khi hoàn tất |
+| skill_visual_regression_sentinel | Kiểm thử hồi quy giao diện |
+| skill_db_state_verifier_and_seeder | Dữ liệu và trạng thái cơ sở dữ liệu |
+| skill_file_and_report_validator | Xác minh tệp và báo cáo |
+| skill_localization_and_i18n_qa | Bản địa hóa và đa ngôn ngữ |
+| skill_synthetic_test_data_generator | Tạo dữ liệu kiểm thử |
+| skill_formal_contract_verification | Xác minh hợp đồng hình thức |
+| skill_graphify_impact_analyzer | Phân tích ảnh hưởng |
+| skill_lean_code_ladder | Tinh gọn mã |
+| skill_repo_quality_audit | Đánh giá chất lượng kho mã |
+| skill_senior_code_review | Rà soát mã chuyên sâu |
+| skill_ci_cd_pipeline_templates | Quy trình CI/CD |
+| skill_actor_qa_swarm | Phối hợp nhóm kiểm thử |
+| skill_agent_orchestration_multi_agent_optimize | Điều phối nhiều tác nhân |
+| skill_event_stream_qa_orchestrator | Kiểm thử luồng sự kiện |
+| skill_mcp_server_and_bridge_qa | Kiểm thử máy chủ MCP |
+| skill_persistent_planning_files | Lập kế hoạch bằng tệp |
+| skill_qa_memory_os | Quản lý bộ nhớ kiểm thử |
+| skill_ai_rag_and_llm_eval | Đánh giá RAG và mô hình AI |
+| skill_meta_prompt_crafter | Soạn chỉ dẫn cho AI |
+| skill_mipro_prompt_compiler | Tối ưu chỉ dẫn MIPRO |
+| skill_qa_aci_interface | Giao diện điều khiển tác nhân |
+| skill_token_and_context_optimizer | Tối ưu token và ngữ cảnh |
+| skill_cu_live | Điều khiển trình duyệt |
+| skill_debug | Gỡ lỗi |
+| skill_manual | Kiểm thử thủ công |
+| skill_review | Rà soát |
+| skill_ship | Phát hành |
+| skill_solo | Thực hiện tuần tự |
+| skill_super_plan | Lập kế hoạch chi tiết |
+| skill_teamwork | Làm việc nhóm |
+| navOverview | Tổng quan |
+| navManagement | Quản lý kiểm thử |
+| navExecution | Thực thi kiểm thử |
+| navAutomation | Studio tự động hóa |
+| navAnalysis | Phân tích lỗi |
+| navReports | Báo cáo & Thống kê |
+| navProjects | Dự án |
+| navTools | Công cụ & Trợ lý |
+| navSettings | Cài đặt |
+| testManagement | Quản lý kiểm thử |
+| requirements | Yêu cầu |
+| testCases | Ca kiểm thử |
+| testSuites | Bộ kiểm thử |
+| coverageRtm | Độ phủ & RTM |
+| testExecution | Thực thi kiểm thử |
+| manualTesting | Kiểm thử thủ công |
+| automatedTesting | Kiểm thử tự động |
+| regressionRetest | Hồi quy & Chạy lại |
+| automationStudio | Studio tự động hóa |
+| browserAutomation | Tự động hóa trình duyệt |
+| recordReplay | Ghi & Phát lại |
+| exportPlaywright | Xuất Playwright |
+| failureAnalysis | Phân tích lỗi |
+| failureReview | Rà soát lỗi |
+| rootCauseAnalysis | Phân tích nguyên nhân gốc |
+| bugReports | Báo cáo lỗi |
+| reportsAnalytics | Báo cáo & Thống kê |
+| coverage | Độ phủ |
+| qualityTrends | Xu hướng chất lượng |
+| projectManagement | Quản lý dự án |
+| dataSources | Nguồn dữ liệu |
+| toolsAssistant | Công cụ & Trợ lý |
+| contextualAssistant | Trợ lý theo ngữ cảnh |
+| openAssistant | Trợ lý |
+| closeAssistant | Đóng trợ lý |
+| settingsGeneral | Chung |
+| settingsProviders | Nhà cung cấp AI |
+| settingsSkills | Kỹ năng |
+| settingsStorage | Lưu trữ |
+| settingsPermissions | Quyền truy cập |
+| activeProject | Dự án đang chọn |
+| activeBuild | Bản dựng |
+| allBuilds | Tất cả bản dựng |
+| selectedSubset | Dự án đã chọn |
+| globalTotal | Tổng mọi dự án |
+| collapseRail | Thu gọn điều hướng |
+| expandRail | Mở rộng điều hướng |
+| browserRunning | Tự động hóa trình duyệt đang chạy |
+| stopBrowser | Dừng trình duyệt |
+| phaseNotReady | Tính năng đã lên kế hoạch chưa được bật trong bản này. |
+| resizePane | Đổi kích thước khung |
+| workQueue | Việc cần làm tiếp |
+| queuePendingReview | Rà soát lỗi chờ xử lý |
+| queueResumeRun | Tiếp tục lượt chạy thủ công |
+| queueBlockedRetest | Chạy lại ca bị chặn |
+| queueAddCases | Thêm ca kiểm thử |
+| queueOpenStudio | Mở Studio tự động hóa |
+| firstLaunchTitle | Bắt đầu không gian QA |
+| firstLaunchHint | Làm việc cục bộ không cần IDE, gói AI hoặc tài khoản đám mây. |
+| createLocalProject | Tạo dự án cục bộ |
+| importCases | Nhập ca kiểm thử |
+| connectReports | Kết nối báo cáo |
+| vaultBusyRetry | Kho đang bận. Bản nháp chưa lưu vẫn được giữ nguyên. |
+| retryNow | Thử lại ngay |
+| noSupportedAction | Chưa khả dụng cho đến khi bật khả năng cục bộ. |
+| openQueueItem | Mở hàng chờ |
+| viewAll | Xem tất cả |
+| dirtyTitle | Thay đổi chưa lưu |
+| dirtyPrompt | Lưu hoặc hủy bản nháp trước khi chuyển ngữ cảnh. |
+| saveChanges | Lưu bản nháp |
+| discardChanges | Bỏ thay đổi |
+| keepEditing | Tiếp tục chỉnh sửa |
+| stateEmpty | Chưa có dữ liệu |
+| stateLoading | Đang tải dữ liệu cục bộ… |
+| stateSuccess | Thao tác hoàn tất |
+| stateOffline | Đang ở chế độ ngoại tuyến |
+| statePartial | Chỉ có bằng chứng một phần |
+| stateStale | Dữ liệu có thể đã cũ |
+| stateDenied | Cần cấp quyền |
+| stateError | Không thể hoàn tất thao tác |
+| stateRecovery | Thử lại hoặc khôi phục từ bản sao lưu |
+| nextAction | Hành động tiếp theo |
+| offlineReady | Dùng được ngoại tuyến |
+| permissionRequired | Cần sự cho phép rõ ràng |
+| assistantTitle | Trợ lý theo ngữ cảnh |
+| assistantHint | Hướng dẫn AI tùy chọn theo màn hình hiện tại. Quy trình cục bộ chạy không cần AI. |
+| assistantRecommended | Kỹ năng gợi ý |
+| assistantNoContext | Chưa chọn bản ghi nào. |
+| assistantGuidanceOnly | Chỉ là hướng dẫn AI |
+| assistantDeterministic | Công cụ Hub xác định |
+| assistantAuthorized | Quy trình đã cấp quyền |
+| assistantPrivacyNote | Dữ liệu QA riêng tư không tự động gửi đi. Hãy rà soát bản nháp trước khi gửi. |
+| assistantDraftReview | Kiểm tra gợi ý của AI trước khi áp dụng. |
+| sendToChat | Mở trong Trò chuyện AI |
+| priorityP0 | P0 Cốt lõi |
+| priorityP1 | P1 Mở rộng |
+| priorityP2 | P2 Nâng cao |
+| caseDraft | Nháp |
+| caseApproved | Đã duyệt |
+| caseArchived | Đã lưu trữ |
+| newRequirement | Yêu cầu mới |
+| newCase | Ca kiểm thử mới |
+| newSuite | Bộ kiểm thử mới |
+| approveCase | Duyệt ca kiểm thử |
+| duplicateCase | Nhân bản |
+| archiveCase | Lưu trữ |
+| preconditions | Tiền điều kiện |
+| testData | Dữ liệu kiểm thử |
+| expectedResult | Kết quả mong đợi |
+| actualResult | Kết quả thực tế |
+| stepOrdinal | Bước |
+| attachEvidence | Đính kèm bằng chứng |
+| markPassed | Đạt |
+| markFailed | Không đạt |
+| markBlocked | Bị chặn |
+| markSkipped | Bỏ qua |
+| retestCase | Kiểm thử lại |
+| bugDraft | Nháp báo cáo lỗi |
+| exportSummary | Xuất tóm tắt |
+| importPreview | Xem trước nhập |
+| confirmImport | Xác nhận nhập |
+| runPreview | Xem trước lượt chạy |
+| projectGrantHint | Chạy mã dự án cần quyền riêng biệt được xác nhận rõ ràng. |
+| recordDraft | Bản nháp ghi thao tác |
+| independentAssertion | Kiểm chứng độc lập |
+| replayFresh | Phát lại trong phiên sạch |
+| firstAttempt | Lần thử đầu |
+| latestOutcome | Kết quả gần nhất |
+| flakyIndicator | Chỉ báo thiếu ổn định |
+| metricDefinition | Định nghĩa chỉ số |
+| zeroDenominator | Chưa rõ (không có ca hợp lệ) |
+| backupVault | Sao lưu dữ liệu cục bộ |
+| restoreVault | Khôi phục sao lưu |
+| actionSimulate | Mô phỏng (không bao giờ tính Đạt) |
+| actionRun | Thực thi |
+| actionExport | Xuất |
+| evidenceVerified | Bằng chứng đã xác minh |
+| evidencePartial | Bằng chứng một phần |
+| evidenceMissing | Thiếu bằng chứng |
+| evidenceSource | Nguồn |
+| timeWindow | Khoảng thời gian |
+| sampleSize | Cỡ mẫu |
+| readOnlyMode | Chế độ chỉ đọc |
+| dryRunBadge | Chạy thử |
+| liveControlBadge | Thao tác thật |
+| consentRequired | Cần xác nhận |
+| noAutoPublish | Chỉ là bản nháp cục bộ — không tự động đăng tải. |
+| noAutoCodeEdit | Không tự động chỉnh sửa mã nguồn. |

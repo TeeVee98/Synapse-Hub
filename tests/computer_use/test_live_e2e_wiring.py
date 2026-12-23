@@ -30,6 +30,7 @@ def test_live_e2e_wiring_positive_cli_and_mcp_live_tools(
         "synapse_cu_browser_open",
         "synapse_cu_browser_observe",
         "synapse_cu_browser_act",
+        "synapse_cu_browser_export_playwright",
         "synapse_cu_browser_close",
     }
     assert live_names.issubset(set(mcp_cu_tools.CU_MCP_TOOL_NAMES))

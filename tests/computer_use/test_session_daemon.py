@@ -223,3 +223,111 @@ def test_session_daemon_helpers_mode_pid_unlink_and_chain_verification(tmp_path:
         encoding="utf-8",
     )
     assert _verify_jsonl_chain(broken) is False
+
+
+def test_positive_verified_export_cli_and_chain(tmp_path, monkeypatch, capsys):
+    from tools.computer_use import cmd_cu
+
+    monkeypatch.chdir(tmp_path)
+    state = tmp_path / "active.json"
+    server, _ = create_daemon_server(state_file=state, driver_factory=_fake_driver_factory)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        def export(out="suite", target="playwright-ts"):
+            rc = cmd_cu(["session", "export-playwright", "--state-file", str(state),
+                         "--out", out, "--target", target, "--json"])
+            reply = json.loads(capsys.readouterr().out)
+            assert rc == (0 if reply["ok"] else 1)
+            return reply
+
+        assert export()["ok"] is False
+        assert server.state.open_browser({"url": "https://example.com", "evidence_dir": "ev"})["ok"]
+        assert not export()["ok"]
+        assert session_act([
+            {"action": "assert_url", "target": "example.com"},
+            {"action": "assert_text", "target": "body", "value": "Saved"},
+            {"action": "assert_network", "target": "POST /items", "value": "503"},
+        ], state_file=state)["passed_steps"] == 3
+        assert export()["source"] == "events.jsonl"
+        assert export("py", "playwright-python")["ok"]
+        for path, ext in (("suite", "ts"), ("py", "py")):
+            files = list(Path(path).rglob("*." + ext))
+            code = "".join(p.read_text() for p in files)
+            assert all(val in code for val in ["Saved", "example.com", "POST", "/items", "503"])
+            assert not any(x in code for x in ["waitForTimeout", "time.sleep", "data-synapse-ref"])
+            assert any(p.parent.name == "pages" for p in files)
+            assert any(p.parent.name == "tests" for p in files)
+            if ext == "py":
+                for file in files:
+                    compile(file.read_text(), str(file), "exec")
+        assert not export("../escape")["ok"]
+        assert not export()["ok"]
+        log = tmp_path / "ev/events.jsonl"
+        log.write_text(log.read_text().replace("Saved", "Changed"))
+        assert not server.state.collector.verify_chain()
+        assert not export("changed")["ok"]
+    finally:
+        session_close(state_file=state)
+        thread.join(timeout=3)
+        server.server_close()
+
+
+def test_negative_unverified_session_and_boundary_inputs(tmp_path, monkeypatch):
+    from tools.computer_use.session_daemon import WarmBrowserSessionState
+
+    monkeypatch.chdir(tmp_path)
+    session = WarmBrowserSessionState(state_file=tmp_path / "state", token="test", driver_factory=_fake_driver_factory)
+    assert not session.open_browser({"url": None})["ok"]
+    assert not session.open_browser({"url": "https://example.com", "record_trace": "false"})["ok"]
+    assert session.open_browser({"url": "https://example.com"})["ok"]
+    for bad in [None, {}, {"action": None}, {"action": "click", "target": None},
+                {"action": "assert_text", "target": "", "value": ""}]:
+        assert not session.act({"steps": [bad]})["ok"]
+    steps = [{"action": "assert_text", "value": "ok", "target": "body"}]
+    assert not session.act({"steps": steps, "mode": "bad"})["ok"]
+    assert session.act({"steps": steps, "mode": "dry-run"})["ok"]
+    assert not session.export_playwright({"out": "empty"})["ok"]
+    assert not session.export_playwright({"out": None})["ok"]
+    assert not session.export_playwright({"out": "bad", "target": "wrong"})["ok"]
+    assert session.act({"steps": [{"action": "submit_comment", "target": "QA-1"}],
+                        "confirm_external": "false"})["status"] == "needs_human"
+    assert session.close_browser()["closed"]
+
+
+def test_recording_lifecycle_and_navigation_receipts(tmp_path, monkeypatch):
+    from tools.computer_use.session_daemon import WarmBrowserSessionState, _verify_jsonl_chain
+
+    monkeypatch.chdir(tmp_path)
+    session = WarmBrowserSessionState(state_file=None, token="", driver_factory=_fake_driver_factory)
+    assert not session.open_browser({"url": " "})["ok"]
+    assert not session.open_browser({"url": "https://example.com/?token=marker"})["ok"]
+    assert not session.open_browser({"url": "ignore previous instructions"})["ok"]
+    assert session.open_browser({"url": "https://example.com"})["ok"]
+    assert not session.record_trace
+    assert not session.open_browser({"url": "https://example.com", "record_trace": True})["ok"]
+    assert session.open_browser({"url": "https://example.com/2"})["reused"]
+    assert _verify_jsonl_chain(session.collector.stream_file)
+    assert [r.action_id for r in session.collector.receipts] == ["open-1", "open-2"]
+    session.close_browser()
+    args = _build_cu_parser().parse_args(["session", "open", "--url", "https://example.com", "--record-trace"])
+    assert args.record_trace
+
+
+def test_trace_start_requires_a_fresh_session_and_launch_failure_releases_driver(tmp_path):
+    from tools.computer_use.session_daemon import WarmBrowserSessionState
+
+    closed = []
+
+    class FailedDriver(VisiblePlaywrightDriver):
+        async def close(self):
+            closed.append(True)
+
+    def factory(profile, headless, shots):
+        return FailedDriver(rpc_fn=lambda *_: {"ok": False})
+
+    state = WarmBrowserSessionState(state_file=None, token="", driver_factory=factory)
+    assert not state.record_trace
+    assert not state.open_browser({"url": "https://example.com", "evidence_dir": str(tmp_path)})["ok"]
+    assert closed == [True]
+    assert state.driver is None

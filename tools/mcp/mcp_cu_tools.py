@@ -23,16 +23,13 @@ _WARM_BROWSER: Dict[str, object] = {
 }
 
 
-def _cleanup_warm_browser() -> None:
-    drv = _WARM_BROWSER.get("driver")
-    if drv is not None and hasattr(drv, "close"):
-        try:
-            asyncio.run(drv.close())
-        except Exception:
-            pass
-    _WARM_BROWSER["driver"] = None
-    _WARM_BROWSER["collector"] = None
-    _WARM_BROWSER["evidence_dir"] = None
+def _cleanup_warm_browser() -> Dict[str, object]:
+    result: Dict[str, object] = {"ok": True, "closed": True}
+    session = _WARM_BROWSER.pop("session", None)
+    if session is not None and hasattr(session, "close_browser"):
+        result = session.close_browser()
+    _WARM_BROWSER.update(driver=None, collector=None, evidence_dir=None, step_seq=0)
+    return result
 
 
 atexit.register(_cleanup_warm_browser)
@@ -204,6 +201,7 @@ CU_MCP_LIVE_TOOLS: List[Dict[str, object]] = [
                 "url": {"type": "string"},
                 "headless": {"type": "boolean", "default": False},
                 "profile_dir": {"type": "string"},
+                "record_trace": {"type": "boolean", "default": False},
                 "evidence_dir": {"type": "string", "default": ".synapse/runtime/computer_use/warm"},
             },
             "required": ["url"],
@@ -212,7 +210,7 @@ CU_MCP_LIVE_TOOLS: List[Dict[str, object]] = [
     },
     {
         "name": "synapse_cu_browser_observe",
-        "description": "Inspect live @e1..@eN refs, ARIA snapshot, console/network errors, and login/2FA/CAPTCHA status in ~30ms.",
+        "description": "Inspect @eN and @fK:eN refs, ARIA, HTTP history, downloads, dialogs, tabs and challenges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -223,7 +221,7 @@ CU_MCP_LIVE_TOOLS: List[Dict[str, object]] = [
     },
     {
         "name": "synapse_cu_browser_act",
-        "description": "Execute a policy-guarded batch of up to 8 browser actions/assertions on the warm Chrome window with SHA-256 evidence.",
+        "description": "Execute a policy-guarded batch of up to 8 browser actions/assertions with SHA-256 evidence. Use upload_file (value relative to uploads/), drag_drop, scroll, dialog (arm accept/dismiss before trigger), tab_list/new/switch/close (zero-based), viewport, emulate_media, mock_route (JSON status/body) or assert_network (METHOD URL substring, status).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -250,6 +248,19 @@ CU_MCP_LIVE_TOOLS: List[Dict[str, object]] = [
                 "screenshot_every_step": {"type": "boolean", "default": False},
             },
             "required": ["steps"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "synapse_cu_browser_export_playwright",
+        "description": "Finalize optional recording and export a verified session to a new workspace directory.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "out": {"type": "string"},
+                "target": {"type": "string", "enum": ["playwright-ts", "playwright-python"]},
+            },
+            "required": ["out"],
             "additionalProperties": False,
         },
     },
@@ -485,172 +496,31 @@ def dispatch_cu_mcp_tool(tool_name: str, arguments: Dict[str, object]) -> str:
             indent=2,
         )
 
-    if tool_name == "synapse_cu_browser_open":
+    if tool_name.startswith("synapse_cu_browser_") and tool_name in CU_MCP_TOOL_NAMES:
         from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
         from tools.computer_use.evidence_collector import CuEvidenceCollector
+        from tools.computer_use.session_daemon import WarmBrowserSessionState
 
-        ev_dir = Path(str(arguments.get("evidence_dir", ".synapse/runtime/computer_use/warm"))).resolve()
-        shots_dir = ev_dir / "shots"
-        raw_profile = arguments.get("profile_dir")
-        profile_path = Path(str(raw_profile)).resolve() if isinstance(raw_profile, str) and raw_profile.strip() else None
-        existing = _WARM_BROWSER.get("driver")
-        if existing is None or not isinstance(existing, VisiblePlaywrightDriver):
-            warm_browser_driver = VisiblePlaywrightDriver(
-                profile_dir=profile_path,
-                headless=bool(arguments.get("headless", False)),
-                screenshot_dir=shots_dir,
-            )
-            launch_res = asyncio.run(warm_browser_driver.launch(start_url=str(arguments.get("url", ""))))
-            if not launch_res.get("ok"):
-                return json.dumps({"ok": False, "error": launch_res}, indent=2)
-            _WARM_BROWSER["driver"] = warm_browser_driver
-            _WARM_BROWSER["collector"] = CuEvidenceCollector(output_dir=ev_dir, session_id="cu-warm")
-            _WARM_BROWSER["evidence_dir"] = ev_dir
-            _WARM_BROWSER["step_seq"] = 0
-            return json.dumps(
-                {
-                    "ok": True,
-                    "reused": False,
-                    "launch": launch_res,
-                    "evidence_dir": str(ev_dir),
-                },
-                indent=2,
-            )
-        goto_res = asyncio.run(existing.dispatch("goto", str(arguments.get("url", "")), mode="drive", capture_screenshot=False))
-        return json.dumps(
-            {
-                "ok": goto_res.ok,
-                "reused": True,
-                "evidence_dir": str(_WARM_BROWSER.get("evidence_dir") or ev_dir),
-            },
-            indent=2,
-        )
-
-    if tool_name == "synapse_cu_browser_observe":
-        from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
-
-        warm_drv = _WARM_BROWSER.get("driver")
-        if not isinstance(warm_drv, VisiblePlaywrightDriver):
-            return json.dumps({"ok": False, "error": "No warm browser open. Call synapse_cu_browser_open first."}, indent=2)
-        raw_max_nodes = arguments.get("max_nodes", 120)
-        max_nodes = int(raw_max_nodes) if isinstance(raw_max_nodes, (int, float)) else 120
-        obs = asyncio.run(warm_drv.observe_masked("Google Chrome", max_nodes=max_nodes))
-        return json.dumps(obs, indent=2, ensure_ascii=False)
-
-    if tool_name == "synapse_cu_browser_act":
-        from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
-        from tools.computer_use.evidence_collector import CuEvidenceCollector
-        from tools.computer_use.policy_guard import evaluate_cu_policy
-        from tools.computer_use.testcase_executor import build_bug_comment_preview
-
-        warm_drv = _WARM_BROWSER.get("driver")
-        collector = _WARM_BROWSER.get("collector")
-        if not isinstance(warm_drv, VisiblePlaywrightDriver) or not isinstance(collector, CuEvidenceCollector):
-            return json.dumps({"ok": False, "error": "No warm browser open. Call synapse_cu_browser_open first."}, indent=2)
-        raw_steps = arguments.get("steps", [])
-        if not isinstance(raw_steps, list) or len(raw_steps) > 8:
-            return json.dumps({"ok": False, "error": "steps must be a list of at most 8 items"}, indent=2)
-
-        mode = _as_mode(arguments.get("mode", "drive"))
-        confirm_ext = bool(arguments.get("confirm_external", False))
-        shot_every = bool(arguments.get("screenshot_every_step", False))
-        results: List[Dict[str, object]] = []
-        passed = 0
-        failed = 0
-        seq_obj = _WARM_BROWSER.get("step_seq", 0)
-        seq = int(seq_obj) if isinstance(seq_obj, int) else 0
-        batch_len = len(raw_steps)
-
-        for idx, raw_step in enumerate(raw_steps):
-            if not isinstance(raw_step, dict):
-                return json.dumps({"ok": False, "error": "Each step must be an object"}, indent=2)
-            action = str(raw_step.get("action", "")).strip()
-            target = str(raw_step.get("target", "")).strip()
-            value = str(raw_step.get("value", ""))
-            req_confirm = bool(raw_step.get("requires_confirmation", False))
-            policy = evaluate_cu_policy(
-                action,
-                value or target,
-                target,
-                mode=mode,
-                app_name="Google Chrome",
-                allowed_apps=(),
-                deny_apps=("1Password", "Keychain Access", "Terminal"),
-                capabilities=warm_drv.capabilities(),
-            )
-            if not policy.allowed:
-                failed += 1
-                results.append({"action": action, "target": target, "ok": False, "error_code": policy.error_code, "reason": policy.reason})
-                return json.dumps(
-                    {
-                        "ok": False,
-                        "status": "stopped",
-                        "passed_steps": passed,
-                        "failed_steps": failed,
-                        "steps": results,
-                        "evidence_chain_valid": collector.verify_chain(),
-                    },
-                    indent=2,
-                )
-            if (policy.requires_confirmation or req_confirm) and not confirm_ext:
-                draft = build_bug_comment_preview(
-                    issue_ref=target,
-                    target_url="",
-                    failed_steps=(value or f"{action} on {target}",),
-                    evidence_dir=str(collector.output_dir),
-                )
-                return json.dumps(
-                    {
-                        "ok": False,
-                        "status": "needs_human",
-                        "bug_draft": draft,
-                        "passed_steps": passed,
-                        "failed_steps": failed,
-                        "steps": results,
-                        "evidence_chain_valid": collector.verify_chain(),
-                    },
-                    indent=2,
-                )
-            want_shot = shot_every or idx == batch_len - 1 or action.lower().startswith("assert_")
-            receipt = asyncio.run(
-                warm_drv.dispatch(action, target, mode=policy.effective_mode, value=value, capture_screenshot=want_shot)
-            )
-            seq += 1
-            collector.record_action(
-                action_id=f"warm-{seq}",
-                action=action,
-                selector=target,
-                value=value,
-                mode=policy.effective_mode,
-                surface="playwright",
-                ok=receipt.ok,
-                latency_ms=receipt.latency_ms,
-                error_code=receipt.error_code,
-            )
-            if receipt.ok:
-                passed += 1
-            else:
-                failed += 1
-            results.append({"action": action, "target": target, "ok": receipt.ok, "latency_ms": round(receipt.latency_ms, 2), "error_code": receipt.error_code})
-
-        _WARM_BROWSER["step_seq"] = seq
-        shots_dir = collector.output_dir / "shots"
-        shots = sorted(str(p) for p in shots_dir.glob("*.png")) if shots_dir.is_dir() else []
-        return json.dumps(
-            {
-                "ok": failed == 0,
-                "status": "done" if failed == 0 else "step_failed",
-                "passed_steps": passed,
-                "failed_steps": failed,
-                "steps": results,
-                "evidence_chain_valid": collector.verify_chain(),
-                "screenshots": shots,
-            },
-            indent=2,
-        )
-
-    if tool_name == "synapse_cu_browser_close":
-        _cleanup_warm_browser()
-        return json.dumps({"ok": True, "closed": True}, indent=2)
+        if tool_name == "synapse_cu_browser_close":
+            return json.dumps(_cleanup_warm_browser())
+        session = _WARM_BROWSER.get("session")
+        if not isinstance(session, WarmBrowserSessionState):
+            session = WarmBrowserSessionState(state_file=None, token="")
+            warm_driver, collector = _WARM_BROWSER.get("driver"), _WARM_BROWSER.get("collector")
+            if isinstance(warm_driver, VisiblePlaywrightDriver) and isinstance(collector, CuEvidenceCollector):
+                session.driver = warm_driver
+                session.collector = collector
+                session.evidence_dir = collector.output_dir
+            _WARM_BROWSER["session"] = session
+        operations = {
+            "open": session.open_browser,
+            "observe": session.observe,
+            "act": session.act,
+            "export_playwright": session.export_playwright,
+        }
+        operation = tool_name.removeprefix("synapse_cu_browser_")
+        if operation == "open":
+            arguments = {"evidence_dir": ".synapse/runtime/computer_use/warm", **arguments}
+        return json.dumps(operations[operation](arguments), indent=2)
 
     raise ValueError(f"Unknown Computer Use MCP tool: '{tool_name}'")

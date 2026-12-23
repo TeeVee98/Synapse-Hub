@@ -1,11 +1,15 @@
-# Synapse QA Desktop
+# Synapse Studio cho máy tính
 
 Synapse Hub của Thế Vị (@TeeVee98), giấy phép MIT.
 
 ## Dùng ứng dụng
 
-Mở **Synapse QA Desktop**. Trên Mac có thể giữ **Synapse QA** cũ. Cả hai cùng dùng dữ liệu của tài khoản hiện tại. Chỉ thay đổi cài đặt nguồn từ một ứng dụng tại một thời điểm. Nếu vừa sửa nhãn ở cửa sổ khác, hãy bấm Làm mới.
+Mở **Synapse Studio** bản Tauri. Chọn **VI** ở góc phải để đổi từ tiếng Anh sang tiếng Việt. Ứng dụng nhớ lựa chọn này. Trên Mac có thể giữ các bản cũ. Các bản dùng chung dữ liệu QA của tài khoản hiện tại. Chỉ thay đổi cài đặt nguồn từ một ứng dụng tại một thời điểm. Nếu vừa sửa nhãn ở cửa sổ khác, hãy bấm Làm mới.
 
+- **Tổng quan** hiển thị số liệu trong kho và các kết quả gần nhất. **Dự án** nhóm các nguồn theo dự án. **Hiệu năng** chỉ hiện số liệu tải trong 100 báo cáo gần nhất của phạm vi đang chọn.
+- **Trò chuyện AI** dùng CLI đã cài và đăng nhập trên máy. Chọn nhà cung cấp, cho phép kết nối, rồi chọn mô hình. Các tùy chọn suy luận và tăng tốc phụ thuộc vào mô hình. Lịch sử ngắn nằm trong bộ nhớ từng nhà cung cấp đến khi đóng ứng dụng hoặc tạo chat mới.
+- **Kỹ năng** cho phép chọn tối đa bốn hướng dẫn của Hub cho mỗi lần dùng với Chat hoặc điều khiển web bằng AI. Việc chọn một quy trình chỉ thêm hướng dẫn cho AI. Quy trình không tự chạy lệnh trên máy.
+- **Điều khiển web & máy tính (không cần nhập URL)** hỗ trợ gõ lệnh trực tiếp bằng tiếng Việt hoặc tiếng Anh như `"mở youtube"`, `"mở youtube tìm nhạc lofi"`, `"mở excel"`, `"open calculator"`, hoặc `"open github.com"`. Bộ định tuyến nhanh 0-token (`instant_launcher.py`) mở URL bằng trình duyệt mặc định hoặc mở ứng dụng trong danh sách an toàn ngay lập tức mà không cần khởi động Playwright hay gọi AI. Với tác vụ nhiều bước hoặc kiểm thử QA, hệ thống tự suy ra URL khởi đầu từ câu lệnh, giữ worker nóng sẵn ngay khi mở ứng dụng (`workspace::prewarm`), giữ chế độ `--effort low` / `--verbosity low` mặc định cho CLI, tắt chụp ảnh từng bước thừa khi không cần thiết và dùng polling thích ứng (`40–100 ms`). Các bước nâng cao vẫn hỗ trợ Markdown hoặc Excel đến 5 MiB và xuất Playwright sau khi thao tác thật có xác minh.
 - **Đánh giá** hiển thị các lượt lỗi kèm tên test, dự án và tối đa 2.400 ký tự thông báo nếu còn quyền xem. Chọn nhóm bằng phím 1–4, sau đó bấm **Lưu và tiếp** hoặc Ctrl/⌘ + Enter. **Bỏ qua** giữ nguyên nhãn. Lọc **Đã đánh giá** để sửa hoặc đưa về hàng chờ. Mỗi thay đổi tạo thêm một phiên bản. Tìm kiếm áp dụng cho trang đang mở.
 - **Kết quả** và **Báo cáo** hiển thị tối đa 100 dòng mỗi bảng. Dùng ô chọn dự án để thu hẹp danh sách. Việc đổi tab giữ nguyên dữ liệu đã tải. Dùng nút Làm mới sau khi nhập thêm.
 - **Nguồn** cho phép chọn thư mục báo cáo, nhận diện dự án hoặc thêm một gói GitHub Actions cụ thể. Chọn đúng thư mục con rồi xác nhận. Bộ thu thập trên máy theo dõi báo cáo mới hoặc thay đổi sau thời điểm cho phép. Khi gỡ nguồn, lịch sử vẫn còn và quyền mở chi tiết phụ thuộc vào các nguồn còn được phép.
@@ -13,7 +17,9 @@ Mở **Synapse QA Desktop**. Trên Mac có thể giữ **Synapse QA** cũ. Cả 
 
 ## Dữ liệu trên máy
 
-Giao diện và bộ đọc báo cáo chạy tại máy, không dùng máy chủ web, không gửi nhãn, mã nguồn, báo cáo hay nội dung lỗi. Chỉ bộ tải CI theo lịch cần mạng khi có nguồn GitHub được duyệt. Bộ này dùng quyền đọc Actions, kiểm tra mã kho và tên gói, sau đó chuyển dữ liệu sang tiến trình xử lý riêng. Trên Mac có thể dùng phiên GitHub CLI sẵn có. Tránh dùng token có quyền ghi.
+Giao diện và bộ đọc báo cáo chạy tại máy, không dùng máy chủ web, không gửi nhãn, mã nguồn, báo cáo hay nội dung lỗi. Nút **Hỏi AI** cho xem trước số liệu của lỗi rồi thêm vào bản nháp. Chỉ bấm gửi khi đồng ý chia sẻ với nhà cung cấp đã chọn. Chat và điều khiển web chạy trong một tiến trình riêng có thể dùng mạng. Nội dung tin nhắn, kỹ năng, dữ liệu trang và bước kiểm thử có thể được gửi đến nhà cung cấp khi dùng AI. Tệp đính kèm, ảnh và bản ghi thao tác lưu riêng trong `~/.local/share/synapse-qa-workspace` hoặc `%LOCALAPPDATA%\SynapseQA-workspace`. Tránh nhập bí mật và dùng dữ liệu thử.
+
+Trong phần thu thập QA, bộ tải CI theo lịch cần mạng khi có nguồn GitHub được duyệt. Bộ này dùng quyền đọc Actions, kiểm tra mã kho và tên gói, sau đó chuyển dữ liệu sang tiến trình xử lý riêng. Trên Mac có thể dùng phiên GitHub CLI sẵn có. Tránh dùng token có quyền ghi.
 
 Trên macOS và Linux, kho nằm tại `~/.local/share/m23s-collector`. Trên Windows, kho nằm tại `%LOCALAPPDATA%\SynapseQA`. Thông báo, tên test trong phần chi tiết và token nhập vào được mã hóa. Tên đường dẫn, cấu hình và một số thống kê nằm ở dạng đọc được. Khóa lưu cùng tài khoản. Người có quyền truy cập tài khoản có thể xem dữ liệu. Không đồng bộ thư mục này ra ngoài. Không xóa khóa khi còn cần dữ liệu.
 
@@ -21,7 +27,7 @@ Trên Mac, cài ứng dụng tại vị trí cố định trước khi thêm ngu
 
 ## Đóng gói cho từng hệ điều hành
 
-Người dùng cuối mở gói đã dựng cho đúng hệ điều hành và kiến trúc. Không cần cài Rust, Node hoặc Python. Gói Windows chọn trình cài WebView2 ngoại tuyến. Gói Linux dùng WebKitGTK của hệ thống và có thể cần các gói hệ thống của bản phân phối. Bản Mac cục bộ được ký trên máy và chưa được Apple công chứng.
+Người dùng cuối mở gói đã dựng cho đúng hệ điều hành và kiến trúc. Phần quản lý kho QA không cần cài Rust, Node hoặc Python. Gói Windows chọn trình cài WebView2 ngoại tuyến. Gói Linux dùng WebKitGTK của hệ thống và có thể cần các gói hệ thống của bản phân phối. Bản Mac cục bộ được ký trên máy và chưa được Apple công chứng.
 
 Chỉ máy tạo bộ cài cần bộ công cụ [Tauri 2](https://v2.tauri.app/start/prerequisites/), Rust stable, Node, npm và Python 3.14. Từ thư mục chứa `desktop`, tạo môi trường Python riêng, kích hoạt nó rồi chạy các lệnh dưới đây. Lần dựng đầu cần tải phụ thuộc. Không chạy các lệnh này trong kho báo cáo.
 
@@ -38,4 +44,36 @@ python desktop/package.py
 
 Gói ứng dụng nằm trong `desktop/src-tauri/target/release/bundle` hoặc `$CARGO_TARGET_DIR/release/bundle`. macOS tạo `.app`, Windows tạo bộ cài NSIS `.exe`, Linux tạo `.deb` và `.rpm`. Mỗi gói cần dựng và kiểm tra trên đúng hệ điều hành. Bộ tạo gói không phát hành hoặc tải mã nguồn lên nơi khác.
 
-Để kiểm tra sau khi dựng, dùng Chrome với `node desktop/ui-contract.mjs`. Với pytest trong môi trường kiểm thử, chạy `python -m pytest -q tests/desktop/service_contract.py tests/desktop/collector_contract.py tests/desktop/jobs_contract.py tests/desktop/watch_contract.py`. Các bài này dùng dữ liệu thử riêng. Khi xác minh gói thật, thử lần đầu với kho trống, cấp quyền một thư mục thử, nhập JUnit, lưu nhãn, mở lại, thu hồi nguồn rồi kiểm tra không còn đọc được chi tiết. Kiểm tra lịch chạy sau khi đăng nhập và thử lại khi mất mạng.
+Để kiểm tra sau khi dựng, dùng Chrome với `node desktop/ui-contract.mjs`. Với pytest trong môi trường kiểm thử, chạy `python -m pytest -q tests/desktop/service_contract.py tests/desktop/collector_contract.py tests/desktop/jobs_contract.py tests/desktop/watch_contract.py tests/desktop/package_contract.py tests/desktop/test_workspace.py`. Các bài này dùng dữ liệu thử riêng. Khi xác minh gói thật, thử lần đầu với kho trống, cấp quyền một thư mục thử, nhập JUnit, lưu nhãn, mở lại, thu hồi nguồn rồi kiểm tra không còn đọc được chi tiết. Kiểm tra lịch chạy sau khi đăng nhập và thử lại khi mất mạng.
+
+## Bổ sung QA/QC Workbench (M1–M28)
+
+Bản **Synapse Studio** mở rộng ứng dụng Tauri hiện có thành bàn làm việc QA/QC cục bộ (offline-first), giữ nguyên kiến trúc native và toàn bộ kho M23S cũ.
+
+### 5 ranh giới quyền độc lập
+
+1. **Thu thập báo cáo (`Selected`)**: chỉ đọc báo cáo trong thư mục người dùng cấp quyền; không bao giờ cho phép chạy mã dự án.
+2. **Nhập / Xuất tệp (`QcGrants`)**: hộp thoại native `pick_qc_file` / `pick_qc_export` sao chép tệp vào thư mục staging riêng (`0700`/`0600`), gắn SHA-256, hạn dùng và nonce dùng một lần, chặn symlink và tệp > 5 MiB.
+3. **Trợ lý AI ngữ cảnh (`allow_ai`)**: tách riêng khỏi kho QA; dữ liệu lỗi được che bí mật/đường dẫn trước khi xem trước và luôn cần xác nhận trước khi gửi.
+4. **Tự động hóa trình duyệt & Ghi thao tác (`allow_browser` + `opt_in`)**: mặc định tắt ghi thao tác; chặn sự kiện giả mạo (`!isTrusted`), thay giá trị nhập bằng `{{INPUT_N}}`, tạm dừng ở trường mật khẩu/OTP/chuyển domain và chỉ cho phép xuất Playwright sau khi replay có kiểm chứng thật.
+5. **Chạy hồi quy dự án (`ProjectGrants`)**: dùng trình thông dịch Python ngoài gói PyInstaller và ngoài thư mục dự án, đối chiếu SHA-256 của tập tệp kiểm thử trước khi thực thi và cần xác nhận riêng.
+
+### Vị trí dữ liệu & Khôi phục
+
+- Kho quan sát M23S giữ nguyên tại `~/.local/share/m23s-collector` (Windows: `%LOCALAPPDATA%\SynapseQA`).
+- Dữ liệu QA/QC thủ công (yêu cầu, ca kiểm thử, bộ kiểm thử, lượt chạy, bản nháp lỗi) lưu tách riêng tại `~/.local/share/m23s-collector-qc` (Windows: `%LOCALAPPDATA%\SynapseQA-qc`) với khóa AES-GCM độc lập (`qc.key`).
+- Bản dựng macOS mới nằm riêng tại `~/Applications/Synapse Studio/Synapse Studio.app`, không ghi đè các bản cài cũ.
+- Xuất báo cáo hỗ trợ cả **Markdown** lẫn **Excel (`.xlsx`) ngoại tuyến bằng thư viện chuẩn Python** (`stdlib_openxml`, không cần cài `openpyxl`), tự động khử công thức độc hại (`=`, `+`, `-`, `@`) và che bí mật.
+
+### Trạng thái đa nền tảng
+
+| Hệ điều hành | Trạng thái | Ghi chú |
+| --- | --- | --- |
+| macOS (arm64) | Đã dựng & kiểm chứng smoke cục bộ | Ký ad-hoc cục bộ; chưa công chứng Apple |
+| Windows (x64) | Đang chờ máy chủ Windows xác minh | Đã cấu hình trong `.github/workflows/build_desktop.yml` |
+| Linux (x64) | Đang chờ máy chủ Linux xác minh | Đã cấu hình trong `.github/workflows/build_desktop.yml` |
+
+### Quy trình Pilot & Rollback
+
+- Chạy kiểm tra nội bộ với dữ liệu tổng hợp theo bài thi P0 (`AC-01/02/03`, build `B1` -> fail `TC-02` -> bản nháp lỗi đã che bí mật -> mở lại -> retest `B2`). Phản hồi từ người dùng thử nghiệm thực tế vẫn cần thu thập thêm trước khi phát hành chính thức.
+- Bản vá rollback từng mốc `M1.patch`..`M28.patch` được lưu tại `.synapse/runtime/qc-rollback/` để hoàn tác chính xác từng phần bằng `git apply --reverse`.

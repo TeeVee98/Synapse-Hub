@@ -9,7 +9,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 
 ## 1. Surface Overview
 
-### Command Inventory (176 Canonical Commands, 253 Names Including Aliases via `synapse-hub --help --all`)
+### Command Inventory (178 Canonical Commands, 255 Names Including Aliases via `synapse-hub --help --all`)
 
 - **Core CLI**: `15` commands (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
 - **Namespaces**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`95`)

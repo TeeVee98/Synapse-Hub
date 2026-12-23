@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -13,17 +14,114 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HOST = HERE / "src-tauri"
+_EN_OBJECT_RE = re.compile(r"\bconst\s+EN\s*=\s*(\{.*?\})\s*;", re.DOTALL)
 
 
 def run(*args, cwd=HERE):
     subprocess.run([str(arg) for arg in args], cwd=cwd, check=True)
 
 
+def parse_vi_labels(strings_path):
+    """Parse Vietnamese UI labels deterministically and reject malformed or duplicate rows."""
+    text = Path(strings_path).read_text(encoding="utf-8")
+    if text.startswith("\ufeff"):
+        raise ValueError(f"BOM forbidden in {strings_path}")
+    labels = {}
+    for raw_line in text.splitlines():
+        if not raw_line.startswith("| "):
+            continue
+        parts = raw_line.strip().strip("|").split("|")
+        if len(parts) != 2:
+            raise ValueError(f"Malformed translation row: {raw_line!r}")
+        key, label = (part.strip() for part in parts)
+        if not key or key.startswith("---"):
+            continue
+        if not key.isidentifier():
+            continue
+        if not label:
+            raise ValueError(f"Empty translation value for key: {key}")
+        if key in labels:
+            raise ValueError(f"Duplicate translation key: {key}")
+        labels[key] = label
+    return labels
+
+
+def parse_en_keys(en_js_path):
+    """Extract ordered keys from `const EN = { ... };` in en.js."""
+    text = Path(en_js_path).read_text(encoding="utf-8")
+    if text.startswith("\ufeff"):
+        raise ValueError(f"BOM forbidden in {en_js_path}")
+    match = _EN_OBJECT_RE.search(text)
+    if not match:
+        raise ValueError(f"Could not find const EN object in {en_js_path}")
+    data = json.loads(match.group(1))
+    if not isinstance(data, dict) or not all(isinstance(k, str) for k in data):
+        raise ValueError(f"Invalid EN dictionary structure in {en_js_path}")
+    return list(data.keys())
+
+
+def validate_locale_parity(en_js_path, strings_path):
+    """Require every EN key to have a non-empty, unique VI translation."""
+    en_keys = parse_en_keys(en_js_path)
+    vi_labels = parse_vi_labels(strings_path)
+    missing = [key for key in en_keys if key not in vi_labels]
+    if missing:
+        raise ValueError(f"Missing Vietnamese translations for EN keys: {', '.join(missing)}")
+    return missing
+
+
+def write_vi_js(dest_path, strings_path, en_js_path=None):
+    """Generate UTF-8 No BOM vi.js from strings.vi.md with optional EN parity validation."""
+    labels = parse_vi_labels(strings_path)
+    if en_js_path is not None:
+        validate_locale_parity(en_js_path, strings_path)
+    out = Path(dest_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("const VI = " + json.dumps(labels, ensure_ascii=False) + ";\n", encoding="utf-8")
+    return labels
+
+
+def stage_ui_fixture(dest_dir):
+    """Copy desktop/ui into dest_dir with a fresh validated vi.js without mutating source."""
+    dest = Path(dest_dir)
+    ui_src = HERE / "ui"
+    en_js = ui_src / "en.js"
+    strings_md = HERE / "strings.vi.md"
+    en_keys = parse_en_keys(en_js)
+    validate_locale_parity(en_js, strings_md)
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(ui_src, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("vi.js"))
+    write_vi_js(dest / "vi.js", strings_md, en_js_path=en_js)
+    return len(en_keys)
+
+
 def package(cli, work):
+    assets = [
+        ROOT / "skills_index.json",
+        ROOT / "tools/browser_helpers.js",
+        ROOT / "tools/computer_use/drivers/playwright_bridge.mjs",
+        ROOT / "skills/02-test-design/rbt-manual-testing/references/field_validation_checklist.md",
+    ]
+    for folder in ("skills", ".agent/skills"):
+        assets.extend(sorted((ROOT / folder).rglob("SKILL.md")))
+    data = [arg for path in assets for arg in ("--add-data", f"{path}:{path.parent.relative_to(ROOT)}")]
+    hidden = [
+        "desktop.jobs", "desktop.watch", "scripts.m23s_intake",
+        "desktop.qc_store", "desktop.qc_intake", "desktop.qc_design", "desktop.qc_api",
+        "desktop.qc_runs", "desktop.qc_findings", "desktop.qc_assistant", "desktop.qc_browser",
+        "desktop.qc_project",
+        "tools.manual.checklist_query", "tools.manual.requirement_trace",
+        "tools.lint.manual_tc_linter", "tools.mcp.mcp_excel_server",
+        "tools.mcp.mcp_docx_server", "tools.orchestration.goldfish_review",
+        "tools.contrib.openxml_guard",
+        "tools.computer_use.instant_launcher",
+        "desktop.qc_reports",
+    ]
+    hidden_args = [arg for mod in hidden for arg in ("--hidden-import", mod)]
     run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--noupx",
         *(["--hide-console", "hide-early"] if os.name == "nt" else []),
-        "--name", "qa-engine", "--paths", ROOT, "--distpath", work, "--workpath", work / "intermediate",
-        "--specpath", work, "--hidden-import", "desktop.jobs", "--hidden-import", "desktop.watch", "--hidden-import", "scripts.m23s_intake",
+        *data, "--name", "qa-engine", "--paths", ROOT, "--distpath", work, "--workpath", work / "intermediate",
+        "--specpath", work, *hidden_args,
         "--exclude-module", "pytest", "--exclude-module", "tkinter", "--exclude-module", "unittest",
         HERE / "service.py", cwd=ROOT)
     destination = HOST / "engine"
@@ -33,9 +131,74 @@ def package(cli, work):
     run("cargo", "test", "--release", "--locked", cwd=HOST)
 
 
+def smoke_test_frozen_worker(engine_bin):
+    """Verify frozen qa-engine serves qc_checklist_query and mapped .xlsx preview safely."""
+    import hashlib
+    import time
+    import zipfile
+
+    engine = Path(engine_bin).resolve()
+    if not engine.is_file():
+        raise ValueError(f"Frozen engine binary not found: {engine}")
+    with tempfile.TemporaryDirectory(prefix="synapse-qc-smoke-") as tmp:
+        fake_home = Path(tmp) / "home"
+        fake_home.mkdir(mode=0o700)
+        env = dict(os.environ, HOME=str(fake_home), LOCALAPPDATA=str(fake_home))
+
+        def call(payload):
+            proc = subprocess.run(
+                [str(engine)],
+                input=json.dumps(payload).encode("utf-8"),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+                check=False,
+                timeout=30,
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(f"Frozen worker failed rc={proc.returncode}: {proc.stderr.decode('utf-8', 'replace')}")
+            return json.loads(proc.stdout.decode("utf-8"))
+
+        checklist = call({"op": "qc_checklist_query", "fields": ["email"]})
+        if not checklist.get("result"):
+            raise RuntimeError("Frozen worker returned empty checklist result")
+        prj = call({"op": "qc_project_save", "name": "Smoke"})
+        pid = prj["project_id"]
+        staging = fake_home / ".local/share/m23s-collector-qc/staging"
+        if os.name == "nt":
+            staging = fake_home / "SynapseQA-qc/staging"
+        staging.mkdir(mode=0o700, parents=True, exist_ok=True)
+        xlsx = staging / "smoke.xlsx"
+        with zipfile.ZipFile(xlsx, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+            zf.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Cases" sheetId="1" r:id="rId1"/></sheets></workbook>')
+            zf.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+            zf.writestr("xl/sharedStrings.xml", '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="6"><si><t>Code</t></si><si><t>Do</t></si><si><t>Verify</t></si><si><t>TC-S1</t></si><si><t>Click</t></si><si><t>Works</t></si></sst>')
+            zf.writestr("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row><row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2" t="s"><v>4</v></c><c r="C2" t="s"><v>5</v></c></row></sheetData></worksheet>')
+        digest = hashlib.sha256(xlsx.read_bytes()).hexdigest()
+        prev = call({
+            "op": "qc_import_preview",
+            "project_id": pid,
+            "source_handle": "smoke.xlsx",
+            "sheet_name": "Cases",
+            "column_mapping": {"case_id": "Code", "action": "Do", "expected": "Verify"},
+            "grant": {
+                "purpose": "import",
+                "project_id": pid,
+                "digest": digest,
+                "expires_at_ms": int(time.time() * 1000) + 60_000,
+                "nonce": "smoke-nonce-1",
+            },
+        })
+        if prev.get("errors") or len(prev.get("cases", [])) != 1:
+            raise RuntimeError(f"Frozen worker xlsx preview failed: {prev}")
+        return {"checklist_ok": True, "xlsx_cases": len(prev["cases"])}
+
+
 def seal_local_mac():
     target = Path(os.environ.get("CARGO_TARGET_DIR", HOST / "target"))
-    bundle = (HOST / target).resolve() / "release/bundle/macos/Synapse QA Desktop.app"
+    product_name = json.loads((HOST / "tauri.conf.json").read_text(encoding="utf-8"))["productName"]
+    bundle = (HOST / target).resolve() / f"release/bundle/macos/{product_name}.app"
     dest = bundle / "Contents/Resources/engine"
     if dest.resolve() != dest or not (dest / "qa-engine").is_file():
         raise ValueError("Unexpected worker destination")
@@ -50,15 +213,20 @@ def seal_local_mac():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bundles", default={"darwin": "app", "win32": "nsis"}.get(sys.platform, "deb,rpm"))
+    parser.add_argument("--stage-ui", help="Stage UI assets and generated vi.js into an isolated directory")
+    parser.add_argument("--smoke-worker", help="Run frozen qa-engine offline checklist + xlsx preview smoke test")
     args = parser.parse_args()
+    if args.stage_ui:
+        dest = Path(args.stage_ui)
+        count = stage_ui_fixture(dest)
+        print(json.dumps({"staged": str(dest), "vi_js": str(dest / "vi.js"), "en_keys": count}))
+        return
+    if args.smoke_worker:
+        print(json.dumps(smoke_test_frozen_worker(args.smoke_worker)))
+        return
     cli = os.environ.get("TAURI_CLI") or str(HERE / "node_modules/.bin" / ("tauri.cmd" if os.name == "nt" else "tauri"))
-    labels = {}
-    for row in (HERE / "strings.vi.md").read_text(encoding="utf-8").splitlines():
-        if row.startswith("| "):
-            key, label = (part.strip() for part in row.strip("|").split("|"))
-            if key.isidentifier():
-                labels[key] = label
-    (HERE / "ui/vi.js").write_text("const VI = " + json.dumps(labels) + ";\n", encoding="utf-8")
+    en_js = HERE / "ui/en.js"
+    write_vi_js(HERE / "ui/vi.js", HERE / "strings.vi.md", en_js_path=en_js if en_js.is_file() else None)
     engine = HOST / "engine"
     if engine.is_symlink() or engine.exists():
         raise ValueError("Worker staging directory is in use")

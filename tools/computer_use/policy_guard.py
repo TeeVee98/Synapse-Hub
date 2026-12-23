@@ -142,7 +142,7 @@ def redact_sensitive_summary(action: str, value: str, selector: str = "") -> str
     if value and (
         _SENSITIVE_FIELD_RE.search(selector)
         or _SENSITIVE_FIELD_RE.search(action)
-        or action.lower() in ("type", "fill", "enter_text")
+        or action.lower() in ("type", "fill", "enter_text", "dialog", "mock_route")
     ):
         return f"{action} on {selector or '<target>'} [REDACTED len={len(value)}]"
     clipped = _strip_invisible_and_nfc(value)[:80]

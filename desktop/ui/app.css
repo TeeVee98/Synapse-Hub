@@ -18,9 +18,11 @@ body{margin:0;background:var(--bg);color:var(--text);display:grid;grid-template-
 header,footer,.toolbar,.line,.actions,.brand,nav,.private,.meter,.pager,.search,.chip,.stat,.row,.title,.between,.switch,.pair{display:flex;align-items:center;gap:10px;min-width:0}
 header,footer{background:var(--panel);padding-inline:24px;justify-content:space-between;border-bottom:1px solid var(--line)}
 header{gap:18px}
-.brand{font-size:19px;letter-spacing:-.65px;font-weight:720;white-space:nowrap;gap:5px}
+.brand{font-size:15px;letter-spacing:-.4px;font-weight:720;white-space:nowrap;gap:4px}
 .brand b{color:var(--brand)}
 .brand [data-icon]{width:33px;height:33px;background:#097c6c;color:white;border-radius:10px;margin-right:5px}
+.brand .brandMark{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;overflow:hidden;margin-right:2px;flex-shrink:0}
+.brand .brandMark img{width:28px;height:28px;display:block}
 .brand svg{width:25px;height:25px}
 [data-icon],.icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none}

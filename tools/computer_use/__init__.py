@@ -52,6 +52,12 @@ def _build_cu_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="cu_command", required=True)
 
+    app = sub.add_parser("app", help="Open the local Computer Use chat window")
+    app.add_argument("--host", default="127.0.0.1")
+    app.add_argument("--port", type=int, default=0)
+    app.add_argument("--no-browser", action="store_true", help="Write a private launch URL file instead")
+    app.add_argument("--json", action="store_true")
+
     p_doc = sub.add_parser("doctor", help="Check optional CU binaries and packages")
     p_doc.add_argument("--json", action="store_true", help="Emit JSON output")
 
@@ -111,6 +117,7 @@ def _build_cu_parser() -> argparse.ArgumentParser:
     ps_open = sess_sub.add_parser("open", help="Open or reuse warm Chrome window")
     ps_open.add_argument("--url", required=True, help="Target URL")
     ps_open.add_argument("--headless", action="store_true", help="Run headless (default: visible Chrome)")
+    ps_open.add_argument("--record-trace", action="store_true", help="Record actions until export or close")
     ps_open.add_argument("--profile-dir", default=None, help="Optional persistent profile dir")
     ps_open.add_argument("--evidence-dir", default=".synapse/runtime/computer_use/warm_session")
     ps_open.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
@@ -132,6 +139,12 @@ def _build_cu_parser() -> argparse.ArgumentParser:
     ps_act.add_argument("--screenshot-every-step", action="store_true")
     ps_act.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
     ps_act.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    ps_export = sess_sub.add_parser("export-playwright", help="Export verified actions and finalize the trace")
+    ps_export.add_argument("--out", required=True)
+    ps_export.add_argument("--target", choices=["playwright-ts", "playwright-python"], default="playwright-ts")
+    ps_export.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
+    ps_export.add_argument("--json", action="store_true")
 
     ps_status = sess_sub.add_parser("status", help="Check warm browser daemon status")
     ps_status.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
@@ -262,6 +275,11 @@ def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
     parser = _build_cu_parser()
     args = parser.parse_args(raw_argv)
 
+    if args.cu_command == "app":
+        from tools.computer_use.chat_ui import run_app
+
+        return run_app(host=args.host, port=args.port, no_browser=args.no_browser, emit_json=args.json)
+
     if args.cu_command == "doctor":
         payload = run_cu_doctor()
         print(json.dumps(payload, indent=2) if args.json else json.dumps(payload))
@@ -348,6 +366,7 @@ def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
         from tools.computer_use.session_daemon import (
             session_act,
             session_close,
+            session_export_playwright,
             session_observe,
             session_open,
             session_status,
@@ -357,6 +376,7 @@ def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
         if args.session_action == "open":
             res = session_open(
                 args.url,
+                record_trace=args.record_trace,
                 headless=bool(args.headless),
                 profile_dir=args.profile_dir,
                 evidence_dir=args.evidence_dir,
@@ -377,6 +397,8 @@ def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
                 screenshot_every_step=bool(args.screenshot_every_step),
                 state_file=state_path,
             )
+        elif args.session_action == "export-playwright":
+            res = session_export_playwright(args.out, target=args.target, state_file=state_path)
         elif args.session_action == "status":
             res = session_status(state_file=state_path)
         elif args.session_action == "close":

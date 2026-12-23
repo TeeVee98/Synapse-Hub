@@ -1,27 +1,50 @@
 <!doctype html>
 <!-- Synapse Hub by Thế Vị (@TeeVee98) | MIT -->
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Synapse QA Desktop</title>
+<title>Synapse Studio</title>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="suite.css">
+<script defer src="en.js"></script>
 <script defer src="vi.js"></script>
+<script defer src="studio.js"></script>
 <script defer src="app.js"></script>
+<script defer src="cases.js"></script>
+<script defer src="runs.js"></script>
 </head>
 <body>
+<aside id="rail">
+  <div class="railHead">
+    <div class="brand"><span class="brandMark"><img src="logo.svg" alt="" width="33" height="33"></span><span>Synapse <b>Studio</b></span></div>
+    <button class="icon" id="toggleRail" type="button" aria-expanded="true" data-tip="collapseRail" data-icon="left"></button>
+  </div>
+  <nav role="tablist" aria-label="Synapse Studio" aria-orientation="vertical"></nav>
+  <button class="quiet" id="settings" data-tip="settings"><span data-icon="settings"></span><span data-t="settings"></span></button>
+</aside>
 <header>
-  <div class="brand"><span data-icon="logo"></span>Synapse <b>QA</b></div>
-  <nav role="tablist" aria-label="Synapse QA"></nav>
+  <strong id="heading">Synapse Studio</strong>
   <div class="actions">
-    <span class="private"><span data-icon="shield"></span><span data-t="local"></span></span>
+    <span class="private"><span data-icon="shield"></span><span data-t="localQA"></span></span>
+    <button class="icon" id="openAssistant" type="button" data-tip="contextualAssistant" data-icon="chat"></button>
+    <div id="languages"><button id="en" lang="en" aria-label="English">EN</button><button id="vi" lang="vi" aria-label="Ti&#7871;ng Vi&#7879;t">VI</button></div>
     <button class="icon" id="refresh" data-tip="refresh" data-icon="refresh"></button>
-    <button class="icon" id="settings" data-tip="settings" data-icon="settings"></button>
   </div>
 </header>
+<div id="globalStopBar" role="alert" hidden style="position:fixed;bottom:40px;right:18px;z-index:18;border:1px solid var(--bad);border-radius:10px;box-shadow:0 6px 18px #0002"></div>
 <div id="notice" role="status" hidden></div>
 <div id="boot" role="status"><span class="spinner"></span><span data-t="loading"></span></div>
 <main hidden>
+  <section id="dashboard" hidden></section>
+  <section id="cases" hidden></section>
+  <section id="runs" hidden></section>
+  <section id="chat" hidden></section>
+  <section id="computer" hidden></section>
+  <section id="skills" hidden></section>
+  <section id="projects" hidden></section>
+  <section id="performance" hidden></section>
+
   <section id="review" hidden>
     <div class="toolbar">
       <select id="filter" data-tip="status"></select>
@@ -52,6 +75,7 @@
   <span class="spacer"></span>
   <span data-icon="lock"></span><span data-t="privacy"></span>
 </footer>
+<aside id="assistantDrawer" role="dialog" aria-modal="false" aria-labelledby="assistantDrawerTitle" hidden></aside>
 <dialog id="modal" aria-labelledby="modalTitle"></dialog>
 </body>
 </html>

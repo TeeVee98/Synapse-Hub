@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod project;
+mod qc;
+mod workspace;
 use serde_json::Value;
 use std::{
     io::Write,
@@ -28,6 +31,7 @@ fn authorize(input: &Value, selected: Option<&std::path::Path>) -> bool {
         Some("preview" | "project" | "add") => matches!((selected, input["folder"].as_str()),
             (Some(path), Some(name)) if path == std::path::Path::new(name)),
         Some("view" | "list" | "set" | "limit" | "pause" | "resume" | "remove" | "github") => true,
+        Some(op) if op.starts_with("qc_") => qc::is_allowed_qc_op(op),
         _ => false,
     }
 }
@@ -87,6 +91,9 @@ async fn request(app: tauri::AppHandle, input: Value) -> Result<Value, String> {
             path.take();
         }
     }
+    if input["op"].as_str().is_some_and(qc::requires_grant) {
+        qc::check_grant(&app.state::<qc::QcGrants>(), &input)?;
+    }
     let root = app.path().resource_dir().map_err(|_| "unavailable")?;
     tauri::async_runtime::spawn_blocking(move || invoke_worker(root, input))
         .await
@@ -96,6 +103,14 @@ async fn request(app: tauri::AppHandle, input: Value) -> Result<Value, String> {
 fn main() {
     tauri::Builder::default()
         .manage(Selected::default())
+        .manage(qc::QcGrants::default())
+        .manage(project::ProjectGrants::default())
+        .manage(project::ProjectRunner::default())
+        .manage(workspace::Workspace::default())
+        .setup(|app| {
+            workspace::prewarm(app.handle().clone());
+            Ok(())
+        })
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("offline")
                 .on_navigation(|_, url| {
@@ -106,7 +121,15 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![choose, request])
+        .invoke_handler(tauri::generate_handler![
+            choose,
+            request,
+            qc::pick_qc_file,
+            qc::pick_qc_export,
+            project::pick_project_root,
+            project::project_run,
+            workspace::studio
+        ])
         .run(tauri::generate_context!())
         .expect("Desktop startup failed");
 }

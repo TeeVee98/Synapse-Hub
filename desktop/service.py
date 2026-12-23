@@ -43,6 +43,9 @@ def dashboard(root, cfg, history, source):
 
 
 def request(root, cmd):
+    if isinstance(cmd, dict) and isinstance(cmd.get("op"), str) and cmd["op"].startswith("qc_"):
+        from desktop import qc_api
+        return qc_api.handle(root, cmd)
     control.check(isinstance(cmd, dict) and cmd.get("op") in (
         "view", "list", "set", "preview", "pause", "resume", "limit", "add", "project", "remove", "github"))
     op = cmd["op"]
@@ -68,6 +71,29 @@ def home():
 
 def main():
     os.umask(0o077)
+    if sys.argv[1:] == ["--workspace"]:
+        from desktop import workspace
+        return workspace.main()
+    if sys.argv[1:] == ["--project-worker"]:
+        from desktop import qc_project
+        payload = json.loads(sys.stdin.buffer.read(65537))
+        op = payload.get("op")
+        if op == "project-read":
+            print(json.dumps(qc_project.project_quality_projection(Path(payload["project_root"]), run_id=payload.get("run_id"))))
+            return 0
+        if op == "project-plan":
+            plan = qc_project.plan_project_regression(
+                Path(payload["project_root"]),
+                payload.get("paths") or [],
+                payload.get("changed") or [],
+                hub_python=str(payload.get("hub_python") or ""),
+            )
+            print(json.dumps({
+                "project_root": plan.project_root, "selection_digest": plan.selection_digest,
+                "paths": list(plan.paths), "runtime_ready": plan.runtime_ready, "reason": plan.reason,
+            }))
+            return 0
+        raise ValueError("Unsupported project worker op")
     root = home()
     if len(sys.argv) > 1:
         from desktop import collector
@@ -77,8 +103,15 @@ def main():
         result = request(root, json.loads(sys.stdin.buffer.read(65537)))
         print(json.dumps(result))
         return 0
-    except (BlockingIOError, review.Conflict, off.Capacity) as exc:
-        return 3 if isinstance(exc, BlockingIOError) else 4 if isinstance(exc, review.Conflict) else 5
+    except Exception as exc:
+        from desktop import qc_store
+        if isinstance(exc, BlockingIOError):
+            return 3
+        if isinstance(exc, (review.Conflict, qc_store.ConflictError)):
+            return 4
+        if isinstance(exc, (off.Capacity, qc_store.CapacityError)):
+            return 5
+        raise
 
 
 if __name__ == "__main__":

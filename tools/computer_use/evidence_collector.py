@@ -47,6 +47,7 @@ class CuEvidenceCollector:
         latency_ms: float,
         screenshot_path: Optional[str] = None,
         error_code: Optional[CuErrorCode] = None,
+        replay: Optional[Dict[str, object]] = None,
     ) -> CuActionReceiptDTO:
         """Append redacted event to hash-chained timeline with action_id deduplication."""
         existing = self._by_action_id.get(action_id)
@@ -65,6 +66,8 @@ class CuEvidenceCollector:
             "latency_ms": round(latency_ms, 3),
             "error_code": error_code,
         }
+        if replay is not None:
+            payload["replay"] = replay
         if screenshot_path:
             payload["screenshot_path"] = screenshot_path
 
@@ -96,22 +99,13 @@ class CuEvidenceCollector:
 
     def verify_chain(self) -> bool:
         """Verify continuous SHA-256 hash chain across all recorded entries."""
-        if not self.stream_file.is_file():
+        try:
+            result = self._stream.verify_stream(str(self.stream_file))
+        except (AttributeError, TypeError, OSError, ValueError):
             return False
-        prev_hash: Optional[str] = None
-        for line in self.stream_file.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            entry = json.loads(line)
-            if not isinstance(entry, dict):
-                return False
-            if prev_hash is not None and entry.get("prev_hash") != prev_hash:
-                return False
-            cur_hash = entry.get("event_hash")
-            if not isinstance(cur_hash, str) or len(cur_hash) != 64:
-                return False
-            prev_hash = cur_hash
-        return prev_hash is not None
+        return bool(result.get("verified") and (
+            not self.receipts or result.get("final_event_hash") == self.receipts[-1].evidence_sha256
+        ))
 
     def dump_jsonl(self) -> str:
         """Return full JSONL audit timeline text."""

@@ -15,6 +15,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 import subprocess
@@ -23,6 +24,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from typing import Callable, Dict, List, Optional, Tuple
 
 from tools.computer_use.contracts import CuMode
@@ -112,22 +114,20 @@ def _remove_state_file(state_file: Path) -> None:
 
 
 def _verify_jsonl_chain(stream_file: Path) -> bool:
-    if not stream_file.is_file():
+    from tools.orchestration.qa_event_stream import QaEventStream
+
+    try:
+        result = QaEventStream(repo_root=str(stream_file.parent)).verify_stream(str(stream_file.resolve()))
+        return result.get("verified") is True
+    except (AttributeError, TypeError, OSError, ValueError):
         return False
-    prev_hash: Optional[str] = None
-    for line in stream_file.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        entry = json.loads(line)
-        if not isinstance(entry, dict):
-            return False
-        if prev_hash is not None and entry.get("prev_hash") != prev_hash:
-            return False
-        cur_hash = entry.get("event_hash")
-        if not isinstance(cur_hash, str) or len(cur_hash) != 64:
-            return False
-        prev_hash = cur_hash
-    return prev_hash is not None
+
+
+def _safe_input(text: str) -> bool:
+    return not re.search(
+        r"(?i)(?:https?://[^/\s]*@|(?:authorization|cookie|password|secret|token|api[-_]?key)[\s\x22']*[:=]|bearer\s+)",
+        text,
+    )
 
 
 class WarmBrowserSessionState:
@@ -136,12 +136,12 @@ class WarmBrowserSessionState:
     def __init__(
         self,
         *,
-        state_file: Path,
+        state_file: Optional[Path],
         token: str,
         driver_factory: Optional[DriverFactory] = None,
         idle_timeout_s: float = 600.0,
     ) -> None:
-        self.state_file = state_file.resolve()
+        self.state_file = state_file.resolve() if state_file else None
         self.token = token
         self._driver_factory: DriverFactory = driver_factory or _default_driver_factory
         self.idle_timeout_s = max(5.0, idle_timeout_s)
@@ -154,6 +154,10 @@ class WarmBrowserSessionState:
         self.current_url: str = ""
         self.step_seq: int = 0
         self.closing = False
+        self.closed = threading.Event()
+        self.record_trace = False
+        self.navigation_seq = 0
+        self.trace_finalized = False
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
@@ -171,8 +175,11 @@ class WarmBrowserSessionState:
             }
 
     def open_browser(self, body: Dict[str, object]) -> Dict[str, object]:
-        url = str(body.get("url", "")).strip()
-        if not url:
+        url = body.get("url")
+        record = body.get("record_trace", False)
+        if not isinstance(record, bool):
+            return {"ok": False, "error": "record_trace must be boolean"}
+        if not isinstance(url, str) or not url.strip() or not _safe_input(url):
             return {"ok": False, "error": "url is required"}
         headless = bool(body.get("headless", False))
         raw_profile = body.get("profile_dir")
@@ -186,31 +193,71 @@ class WarmBrowserSessionState:
 
         with self._lock:
             self.touch()
+            if self.trace_finalized or (self.driver and record and not self.record_trace):
+                return {"ok": False, "error": "Open a new session to record a new trace"}
+            policy = evaluate_cu_policy("goto", url, url, mode="drive", app_name="Google Chrome",
+                                        allowed_apps=(), deny_apps=(), target_env=self.current_url)
+            if not policy.allowed or policy.requires_confirmation:
+                return {"ok": False, "error": "Navigation denied"}
             if self.driver is None:
                 drv = self._driver_factory(profile_path, headless, shots_dir)
-                launch_res = asyncio.run(drv.launch(start_url=url))
+                start_url = "" if url == "about:blank" else url
+                launch_res = asyncio.run(drv.launch(start_url=start_url, record_trace=record))
                 if not launch_res.get("ok"):
+                    asyncio.run(drv.close())
                     return {"ok": False, "error": launch_res}
+                self.record_trace = record
                 self.driver = drv
                 self.evidence_dir = ev_dir
                 self.collector = CuEvidenceCollector(output_dir=ev_dir, session_id="cu-session")
                 self.current_url = str(launch_res.get("url", url))
                 self.step_seq = 0
+                if start_url:
+                    self._record_navigation(url, True)
                 return {
                     "ok": True,
                     "reused": False,
+                    "status": launch_res.get("status", "ready"),
                     "launch": launch_res,
                     "evidence_dir": str(ev_dir),
                 }
             goto_res = asyncio.run(
                 self.driver.dispatch("goto", url, mode="drive", capture_screenshot=False)
             )
-            self.current_url = url
+            self._record_navigation(url, goto_res.ok)
+            if goto_res.ok:
+                self.current_url = url
             return {
                 "ok": goto_res.ok,
+                "status": self.driver.last_result.get("status", "ready" if goto_res.ok else "step_failed"),
                 "reused": True,
                 "evidence_dir": str(self.evidence_dir or ev_dir),
             }
+
+    def _record_navigation(self, url: str, ok: bool) -> None:
+        assert self.collector is not None
+        self.navigation_seq += 1
+        self.collector.record_action(action_id=f"open-{self.navigation_seq}", action="goto",
+                                     selector=url, value="", mode="drive", surface="playwright",
+                                     ok=ok, latency_ms=0.0, replay={"value": ""})
+
+    def export_playwright(self, body: Dict[str, object]) -> Dict[str, object]:
+        from tools.computer_use.session_export import export_session
+
+        with self._lock:
+            self.touch()
+            if self.driver is None or self.collector is None:
+                return {"ok": False, "error": "No warm browser open"}
+            try:
+                return export_session(self.collector, body, self._finish_trace if self.record_trace else None)
+            except (ValueError, OSError, RuntimeError, KeyError, zipfile.BadZipFile) as exc:
+                return {"ok": False, "error": str(exc)}
+
+    def _finish_trace(self) -> str:
+        assert self.driver is not None
+        self.trace_finalized = True
+        asyncio.run(self.driver.finish_trace())
+        return self.driver.trace_digest
 
     def observe(self, body: Dict[str, object]) -> Dict[str, object]:
         raw_max = body.get("max_nodes", 120)
@@ -228,8 +275,10 @@ class WarmBrowserSessionState:
         raw_steps = body.get("steps", [])
         if not isinstance(raw_steps, list) or len(raw_steps) > MAX_BATCH_STEPS:
             return {"ok": False, "error": f"steps must be a list of at most {MAX_BATCH_STEPS} items"}
+        if body.get("mode", "drive") not in ("drive", "background", "read-only", "dry-run"):
+            return {"ok": False, "error": "Invalid mode"}
         mode = _as_mode(body.get("mode", "drive"))
-        confirm_external = bool(body.get("confirm_external", False))
+        confirm_external = body.get("confirm_external") is True
         shot_every = bool(body.get("screenshot_every_step", False))
 
         with self._lock:
@@ -237,6 +286,10 @@ class WarmBrowserSessionState:
             if self.driver is None or self.collector is None:
                 return {"ok": False, "error": "No warm browser open. Call open first."}
 
+            if not self.collector.verify_chain():
+                return {"ok": False, "error": "Invalid evidence chain"}
+            if self.trace_finalized:
+                return {"ok": False, "error": "Trace finalized. Start a new browser session."}
             results: List[Dict[str, object]] = []
             passed = 0
             failed = 0
@@ -244,9 +297,15 @@ class WarmBrowserSessionState:
             for idx, raw_step in enumerate(raw_steps):
                 if not isinstance(raw_step, dict):
                     return {"ok": False, "error": "Each step must be an object"}
-                action = str(raw_step.get("action", "")).strip()
+                if not all(isinstance(raw_step.get(k, ""), str) for k in ("action", "target", "value")):
+                    return {"ok": False, "error": "Expected strings for action, target and value"}
+                action = str(raw_step.get("action", "")).strip().lower()
                 target = str(raw_step.get("target", "")).strip()
                 value = str(raw_step.get("value", ""))
+                if not action or (action.startswith("assert_") and not (value or target).strip()):
+                    return {"ok": False, "error": "Empty action or assertion"}
+                if not _safe_input(action) or not _safe_input(target) or not _safe_input(value):
+                    return {"ok": False, "status": "needs_human", "error": "Sensitive input blocked"}
                 req_confirm = bool(raw_step.get("requires_confirmation", False))
                 policy = evaluate_cu_policy(
                     action,
@@ -276,13 +335,14 @@ class WarmBrowserSessionState:
                         "passed_steps": passed,
                         "failed_steps": failed,
                         "steps": results,
-                        "evidence_chain_valid": _verify_jsonl_chain(self.collector.stream_file),
+                        "evidence_chain_valid": self.collector.verify_chain(),
                     }
                 if (policy.requires_confirmation or req_confirm) and not confirm_external:
+                    preview = value if action not in ("type", "fill", "dialog", "mock_route") else "[REDACTED]"
                     draft = build_bug_comment_preview(
                         issue_ref=target,
                         target_url=self.current_url,
-                        failed_steps=(value or f"{action} on {target}",),
+                        failed_steps=(preview or f"{action} on {target}",),
                         evidence_dir=str(self.collector.output_dir),
                     )
                     return {
@@ -292,7 +352,7 @@ class WarmBrowserSessionState:
                         "passed_steps": passed,
                         "failed_steps": failed,
                         "steps": results,
-                        "evidence_chain_valid": _verify_jsonl_chain(self.collector.stream_file),
+                        "evidence_chain_valid": self.collector.verify_chain(),
                     }
 
                 want_shot = shot_every or idx == batch_len - 1 or action.lower().startswith("assert_")
@@ -305,6 +365,11 @@ class WarmBrowserSessionState:
                         capture_screenshot=want_shot,
                     )
                 )
+                details = self.driver.last_result
+                if isinstance(details.get("url"), str):
+                    self.current_url = str(details["url"])
+                replay: Dict[str, object] = {key: details[key] for key in ("locator", "destination") if key in details}
+                replay["value"] = "[REDACTED]" if value and action in ("type", "fill", "dialog") else value
                 self.step_seq += 1
                 self.collector.record_action(
                     action_id=f"sess-{self.step_seq}",
@@ -316,6 +381,7 @@ class WarmBrowserSessionState:
                     ok=receipt.ok,
                     latency_ms=receipt.latency_ms,
                     error_code=receipt.error_code,
+                    replay=replay,
                 )
                 if receipt.ok:
                     passed += 1
@@ -328,35 +394,42 @@ class WarmBrowserSessionState:
                         "ok": receipt.ok,
                         "latency_ms": round(receipt.latency_ms, 2),
                         "error_code": receipt.error_code,
+                        **{k: details[k] for k in ("tabs", "error", "detail") if k in details},
                     }
                 )
+
+                if not receipt.ok:
+                    break
 
             shots_dir = self.collector.output_dir / "shots"
             shots = sorted(str(p) for p in shots_dir.glob("*.png")) if shots_dir.is_dir() else []
             return {
                 "ok": failed == 0,
-                "status": "done" if failed == 0 else "step_failed",
+                "status": "done" if failed == 0 else self.driver.last_result.get("status", "step_failed"),
                 "passed_steps": passed,
                 "failed_steps": failed,
                 "steps": results,
-                "evidence_chain_valid": _verify_jsonl_chain(self.collector.stream_file),
+                "evidence_chain_valid": self.collector.verify_chain(),
                 "screenshots": shots,
             }
 
     def close_browser(self) -> Dict[str, object]:
         with self._lock:
             self.closing = True
+            self.closed.set()
             drv = self.driver
             self.driver = None
             self.collector = None
             self.current_url = ""
+            response: Dict[str, object] = {"ok": True, "closed": True}
             if drv is not None:
                 try:
                     asyncio.run(drv.close())
-                except (OSError, ValueError, RuntimeError) as exc:
-                    _LOGGER.debug("Warm browser close failed: %s", exc)
-            _remove_state_file(self.state_file)
-            return {"ok": True, "closed": True}
+                except (OSError, ValueError, RuntimeError, KeyError, zipfile.BadZipFile, subprocess.TimeoutExpired) as exc:
+                    response.update(ok=False, error=f"Browser or trace close failed ({type(exc).__name__})")
+            if self.state_file:
+                _remove_state_file(self.state_file)
+            return response
 
 
 class SessionLoopbackServer(ThreadingHTTPServer):
@@ -434,6 +507,9 @@ class _SessionRequestHandler(BaseHTTPRequestHandler):
         if self.path == "/act":
             res = srv.state.act(body)
             self._send_json(200, res)
+            return
+        if self.path == "/export":
+            self._send_json(200, srv.state.export_playwright(body))
             return
         if self.path == "/close":
             res = srv.state.close_browser()
@@ -513,8 +589,8 @@ def session_request(
             err_data = json.loads(exc.read().decode("utf-8"))
             if isinstance(err_data, dict):
                 return dict(err_data)
-        except ValueError:
-            pass
+        except ValueError as err:
+            _LOGGER.debug("Invalid error response: %s", err)
         return {"ok": False, "http_status": exc.code, "error": str(exc.reason)}
     except (OSError, ValueError) as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -538,7 +614,7 @@ def start_daemon_background(
         _remove_state_file(resolved)
 
     repo_root = str(Path(__file__).resolve().parents[2])
-    subprocess.Popen(  # nosec B603
+    child = subprocess.Popen(  # nosec B603
         [
             sys.executable,
             "-m",
@@ -560,7 +636,11 @@ def start_daemon_background(
         st = session_request("GET", "/status", state_file=resolved, timeout_s=0.5)
         if st.get("ok"):
             return st
-        time.sleep(0.05)  # noqa: S101 - bounded readiness poll waiting for daemon socket
+        try:
+            code = child.wait(timeout=min(0.05, max(0.0, deadline - time.monotonic())))
+        except subprocess.TimeoutExpired:
+            continue
+        return {"ok": False, "error": f"Browser daemon exited before readiness ({code})"}
     return {"ok": False, "error": "Timed out waiting for warm browser session daemon"}
 
 
@@ -568,6 +648,7 @@ def session_open(
     url: str,
     *,
     headless: bool = False,
+    record_trace: bool = False,
     profile_dir: Optional[str] = None,
     evidence_dir: str = str(DEFAULT_EVIDENCE_DIR),
     state_file: Path = DEFAULT_STATE_FILE,
@@ -579,6 +660,7 @@ def session_open(
     body: Dict[str, object] = {
         "url": url,
         "headless": headless,
+        "record_trace": record_trace,
         "evidence_dir": evidence_dir,
     }
     if profile_dir:
@@ -624,6 +706,12 @@ def session_act(
     )
 
 
+def session_export_playwright(
+    out: str, *, target: str = "playwright-ts", state_file: Path = DEFAULT_STATE_FILE,
+) -> Dict[str, object]:
+    return session_request("POST", "/export", {"out": out, "target": target}, state_file=state_file)
+
+
 def session_status(*, state_file: Path = DEFAULT_STATE_FILE) -> Dict[str, object]:
     """Inspect active warm browser daemon status."""
     return session_request("GET", "/status", state_file=state_file, timeout_s=2.0)
@@ -654,7 +742,7 @@ def _serve_forever(state_file: Path, idle_timeout_s: float) -> int:
                 server.state.close_browser()
                 threading.Thread(target=server.shutdown, daemon=True).start()
                 return
-            time.sleep(1.0)  # noqa: S101 - background daemon idle timer
+            server.state.closed.wait(max(0.0, idle_timeout_s - (time.monotonic() - server.state.last_activity)))
 
     threading.Thread(target=_idle_watchdog, daemon=True).start()
     try:

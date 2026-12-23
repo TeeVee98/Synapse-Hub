@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Synapse QA Desktop",
+  "productName": "Synapse Studio",
   "version": "0.1.0",
   "identifier": "local.synapse.qa.desktop",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Synapse QA Desktop",
+        "title": "Synapse Studio",
         "width": 1150,
         "height": 778,
         "minWidth": 840,

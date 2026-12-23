@@ -113,6 +113,7 @@ class TraceActionEventDTO:
     input_value: Optional[str] = None
     timestamp_ms: float = 0.0
     is_sensitive: bool = False
+    raw_target: str = ""
 
 
 @dataclass(frozen=True)
@@ -632,10 +633,78 @@ def _build_stub_fixture(stub: TraceNetworkStubDTO, idx: int, target_framework: s
     )
 
 
+def _verified_selector(raw: str, metadata: object) -> str:
+    if not re.fullmatch(r"@?(?:f\d+:)?e\d+", raw, re.I):
+        return raw
+    if not isinstance(metadata, dict) or not metadata.get("selector"):
+        raise ValueError("Missing stable reference locator")
+    frames = metadata.get("frames", [])
+    if not isinstance(frames, list) or (raw.startswith("@f") and not frames):
+        raise ValueError("Missing frame locator")
+    return " >> internal:control=enter-frame >> ".join([*frames, metadata["selector"]])
+
+
+def convert_verified_session(
+    rows: List[Dict[str, object]],
+    recorded: Optional[List[TraceActionEventDTO]],
+    config: Trace2PomConfigDTO,
+) -> Dict[str, str]:
+    """Align native trace actions with verified receipts, including assertions absent from Playwright traces."""
+    events: List[TraceActionEventDTO] = []
+    trace = iter(recorded or [])
+    url = ""
+    for row in rows:
+        action = str(row["action"])
+        raw = str(row["selector"])
+        data = row["replay"]
+        if not isinstance(data, dict):
+            raise ValueError("Invalid action metadata")
+        value = str(data["value"])
+        if action == "type":
+            action = "fill"
+        if action == "goto" or (action == "tab_new" and (raw or value)):
+            url = (raw or value) if action == "goto" else (value or raw)
+        if recorded is not None and (action in ("goto", "click", "fill") or (action == "tab_new" and (raw or value))):
+            native = next(trace, None)
+            if native is None or native.action != ("goto" if action == "tab_new" else action):
+                raise ValueError("Trace and verified actions diverged")
+            if native.action == "goto":
+                if native.page_url.rstrip("/") != url.rstrip("/"):
+                    raise ValueError("Trace navigation mismatch")
+                url = native.page_url
+            else:
+                selector = native.selector_candidates[0].removesuffix(" >> nth=0") if native.selector_candidates else ""
+                expected = f'[data-synapse-ref="{raw.lower().lstrip("@")}"]' if data.get("locator") else raw
+                if selector != expected:
+                    raise ValueError("Trace selector mismatch")
+                raw = raw if data.get("locator") else selector
+        if not url:
+            raise ValueError("Missing initial navigation")
+        candidates: Tuple[str, ...] = ()
+        if action == "assert_text":
+            raw, value = ("body" if not value or raw in ("", "page") else raw), value or raw
+        if action in ("click", "fill", "check", "uncheck", "press", "select", "hover", "wait_for",
+                      "upload_file", "drag_drop", "assert_text") or (action == "scroll" and value == "into_view"):
+            candidates = (_verified_selector(raw, data.get("locator")),)
+        if action == "drag_drop":
+            value = _verified_selector(value, data.get("destination"))
+        if action == "assert_url":
+            value = value or raw
+        events.append(TraceActionEventDTO(action, url, candidates, value, raw_target=raw))
+    if next(trace, None) is not None:
+        raise ValueError("Unexpected extra trace action")
+    project = build_project_ir_from_trace(events, [], config, verified=True)
+    files = OmniEmitter.emit(project, config.target_framework)
+    if _count_lint_defects(files):
+        raise ValueError("Generated suite failed infer_linter")
+    return files
+
+
 def build_project_ir_from_trace(
     events: List[TraceActionEventDTO],
     stubs: List[TraceNetworkStubDTO],
     config: Trace2PomConfigDTO,
+    *, verified: bool = False,
 ) -> ProjectIR:
     """Groups trace actions by URL route into Clean POM PageClassIR objects + TestCaseIR workflows."""
     pages_by_name: Dict[str, PageClassIR] = {}
@@ -644,7 +713,7 @@ def build_project_ir_from_trace(
     test_steps: List[StepIR] = []
 
     for idx, ev in enumerate(events, start=1):
-        page_name = _derive_page_name(ev.page_url, config.page_class_prefix)
+        page_name = _derive_page_name(events[0].page_url if verified else ev.page_url, config.page_class_prefix)
         if page_name not in pages_by_name:
             pages_by_name[page_name] = PageClassIR(
                 name=page_name,
@@ -660,6 +729,10 @@ def build_project_ir_from_trace(
             test_steps.append(StepIR(action=ActionType.GOTO, value=ev.page_url, description=f"Navigate to {ev.page_url}"))
             continue
 
+        if verified and not ev.selector_candidates:
+            test_steps.append(StepIR(action=ActionType.CUSTOM_CALL, target=ev.raw_target,
+                                     description=ev.action, value=ev.input_value))
+            continue
         ranked = rank_best_locator(ev.selector_candidates, element_index=idx)
         loc_key = (ranked.strategy, ranked.value)
         existing_map = loc_keys_by_page[page_name]
@@ -680,13 +753,25 @@ def build_project_ir_from_trace(
             )
             existing_map[loc_key] = prop_name
 
-        if ev.action == "fill":
+        if verified:
+            if ev.action == "drag_drop":
+                page_ir.locators.append(LocatorIR(name=f"dropTarget{idx}", strategy=LocatorStrategy.CSS,
+                                                  value=ev.input_value or ""))
+            test_steps.append(StepIR(action=ActionType.CUSTOM_CALL, target=prop_name,
+                                     description=ev.action, value=ev.input_value))
+        elif ev.action == "fill":
             step_val = "REDACTED_SECRET" if (ev.is_sensitive and config.sanitize_pii) else (ev.input_value or "")
             step = StepIR(action=ActionType.FILL, target=prop_name, value=step_val, description=f"Fill {prop_name}")
             test_steps.append(step)
         elif ev.action == "click":
             step = StepIR(action=ActionType.CLICK, target=prop_name, description=f"Click {prop_name}")
             test_steps.append(step)
+
+    if verified:
+        return ProjectIR(name="VerifiedTraceFlow", source_language="trace", source_framework="verified-session",
+                         pages=list(pages_by_name.values()), test_cases=[
+                             TestCaseIR(id="TC_VERIFIED", title="Verified browser journey", steps=test_steps)
+                         ])
 
     # Add workflow method stub per page and a web-first assertion to test case
     for page_ir in pages_by_name.values():

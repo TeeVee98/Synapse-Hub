@@ -1,0 +1,725 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+// SPDX-License-Identifier: MIT
+"use strict";
+
+(function () {
+  const qcState = {
+    enabled: false,
+    caps: null,
+    projects: [],
+    projectId: "",
+    subview: "cases",
+    requirements: [],
+    cases: [],
+    suites: [],
+    coverage: null,
+    selectedCaseId: "",
+    editor: null,
+    dirty: false,
+    buildId: "B1",
+    reqCounter: 1,
+    splitWidth: 320,
+  };
+  window.qcCasesState = qcState;
+
+  if (typeof icons === "object" && icons) {
+    icons.cases = "M4 4h16v16H4z M8 8h8M8 12h8M8 16h5";
+  }
+
+  function newEmptyEditor() {
+    return {
+      case_id: null,
+      revision: 0,
+      row_version: 0,
+      status: "draft",
+      title: "",
+      priority: "P1",
+      preconditions: "",
+      test_data: "",
+      requirement_refs: "",
+      steps: [{ ordinal: 1, action: "", expected: "", input_ref: null }],
+    };
+  }
+
+  function editorFromCase(c) {
+    return {
+      case_id: c.case_id,
+      revision: c.revision,
+      row_version: c.row_version,
+      status: c.status,
+      title: c.title || "",
+      priority: c.priority || "P1",
+      preconditions: c.preconditions || "",
+      test_data: c.test_data || "",
+      requirement_refs: (c.requirement_refs || []).join(", "),
+      steps: (c.steps || []).length
+        ? c.steps.map((s, i) => ({
+            ordinal: i + 1,
+            action: s.action || "",
+            expected: s.expected || "",
+            input_ref: s.input_ref || null,
+          }))
+        : [{ ordinal: 1, action: "", expected: "", input_ref: null }],
+    };
+  }
+
+  function qcProjectLabel(p) {
+    const matches = qcState.projects.filter((x) => x.name === p.name);
+    return matches.length > 1 ? `${p.name} #${p.project_id.slice(-4)}` : p.name;
+  }
+
+  async function loadProjectData(projectId) {
+    qcState.projectId = projectId || "";
+    if (!qcState.projectId) {
+      qcState.requirements = [];
+      qcState.cases = [];
+      qcState.suites = [];
+      qcState.coverage = null;
+      qcState.editor = null;
+      qcState.selectedCaseId = "";
+      qcState.dirty = false;
+      renderCasesView();
+      return;
+    }
+    const [reqRes, caseRes, suiteRes, covRes] = await Promise.all([
+      invoke({ op: "qc_requirement_list", project_id: qcState.projectId }),
+      invoke({ op: "qc_case_list", project_id: qcState.projectId, include_archived: true }),
+      invoke({ op: "qc_suite_list", project_id: qcState.projectId }),
+      invoke({ op: "qc_coverage_view", project_id: qcState.projectId, candidate_build: qcState.buildId }),
+    ]);
+    qcState.requirements = reqRes.requirements || [];
+    qcState.cases = caseRes.cases || [];
+    qcState.suites = suiteRes.suites || [];
+    qcState.coverage = covRes || null;
+    qcState.dirty = false;
+    const found = qcState.cases.find((c) => c.case_id === qcState.selectedCaseId) || qcState.cases[0];
+    if (found) {
+      qcState.selectedCaseId = found.case_id;
+      qcState.editor = editorFromCase(found);
+    } else {
+      qcState.selectedCaseId = "";
+      qcState.editor = null;
+    }
+    renderCasesView();
+  }
+
+  async function loadProjects(preferredId) {
+    const res = await invoke({ op: "qc_project_list" });
+    qcState.projects = res.projects || [];
+    const target = preferredId && qcState.projects.some((p) => p.project_id === preferredId)
+      ? preferredId
+      : qcState.projects[0]?.project_id || "";
+    await loadProjectData(target);
+  }
+  window.qcRefreshProjects = loadProjects;
+
+  function confirmLeaveDirty(onProceed, onCancel) {
+    if (!qcState.dirty) {
+      onProceed();
+      return;
+    }
+    const modal = $("modal");
+    const form = el("form");
+    const heading = el("h2", "", t("dirtyTitle"));
+    heading.id = "modalTitle";
+    const close = button("", () => {
+      modal.close();
+      if (onCancel) onCancel();
+    }, "icon", "close");
+    close.setAttribute("aria-label", t("close"));
+    const keepBtn = button("keepEditing", () => {
+      modal.close();
+      if (onCancel) onCancel();
+    }, "quiet");
+    const discardBtn = button("discardChanges", () => {
+      qcState.dirty = false;
+      modal.close();
+      onProceed();
+    }, "");
+    const saveBtn = button("saveChanges", async () => {
+      const ok = await saveEditor();
+      if (ok) {
+        modal.close();
+        onProceed();
+      }
+    }, "primary");
+    form.append(
+      el("div", "between", heading, close),
+      hint(t("dirtyPrompt")),
+      el("div", "controls", keepBtn, discardBtn, saveBtn)
+    );
+    form.onsubmit = (e) => e.preventDefault();
+    modal.replaceChildren(form);
+    modal.classList.remove("wide");
+    if (!modal.open) modal.showModal();
+  }
+
+  async function saveEditor() {
+    if (!qcState.projectId || !qcState.editor) return false;
+    const ed = qcState.editor;
+    if (!ed.title.trim()) {
+      toast(t("invalid"), true);
+      return false;
+    }
+    const refs = ed.requirement_refs
+      .split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    try {
+      const saved = await invoke({
+        op: "qc_case_save",
+        project_id: qcState.projectId,
+        case_id: ed.case_id || null,
+        title: ed.title.trim(),
+        priority: ed.priority || "P1",
+        preconditions: ed.preconditions || "",
+        test_data: ed.test_data || "",
+        requirement_refs: refs,
+        steps: ed.steps.map((s, i) => ({
+          ordinal: i + 1,
+          action: s.action || "",
+          expected: s.expected || "",
+          input_ref: s.input_ref || null,
+        })),
+      });
+      qcState.selectedCaseId = saved.case_id;
+      qcState.dirty = false;
+      await loadProjectData(qcState.projectId);
+      toast(t("saved"));
+      return true;
+    } catch (err) {
+      toast(t(typeof VI !== "undefined" && VI[err] ? err : "unavailable"), true);
+      return false;
+    }
+  }
+
+  function openNewProjectModal() {
+    const field = input("text", { maxLength: 80, placeholder: t("project") });
+    dialog(t("createLocalProject"), [label("project", field)], "apply", async () => {
+      const name = field.value.trim();
+      if (!name) return;
+      try {
+        const created = await invoke({ op: "qc_project_save", name });
+        $("modal").close();
+        await loadProjects(created.project_id);
+        toast(t("saved"));
+      } catch (err) {
+        const errBox = $("formError");
+        if (errBox) errBox.textContent = t("invalid");
+      }
+    });
+  }
+
+  function openNewRequirementModal() {
+    if (!qcState.projectId) return openNewProjectModal();
+    const extId = input("text", { maxLength: 40, placeholder: "AC-01" });
+    const titleField = input("text", { maxLength: 120, placeholder: t("requirements") });
+    const bodyField = Object.assign(el("textarea"), { rows: 3, maxLength: 4000, required: true });
+    dialog(
+      t("newRequirement"),
+      [label("code", extId), label("name", titleField), label("expectedResult", bodyField)],
+      "apply",
+      async () => {
+        try {
+          await invoke({
+            op: "qc_requirement_save",
+            project_id: qcState.projectId,
+            external_id: extId.value.trim(),
+            doc_id: "local-spec",
+            doc_version: "1.0",
+            source_anchor: "manual:" + qcState.reqCounter++,
+            title: titleField.value.trim() || extId.value.trim(),
+            body: bodyField.value.trim(),
+          });
+          $("modal").close();
+          await loadProjectData(qcState.projectId);
+          toast(t("saved"));
+        } catch (err) {
+          const errBox = $("formError");
+          if (errBox) errBox.textContent = t("invalid");
+        }
+      }
+    );
+  }
+
+  async function openImportFlow() {
+    if (!qcState.projectId) return openNewProjectModal();
+    try {
+      const picked = await window.__TAURI__.core.invoke("pick_qc_file", {
+        project_id: qcState.projectId,
+        purpose: "import",
+      });
+      if (!picked) return;
+      const preview = await invoke({
+        op: "qc_import_preview",
+        project_id: qcState.projectId,
+        source_handle: picked.source_handle,
+        kind: qcState.subview === "requirements" ? "requirements" : "cases",
+        grant: picked.grant,
+      });
+      const body = [
+        hint(`${preview.filename}${preview.sheet ? " · " + preview.sheet : ""} · ${format(preview.row_count)} rows`),
+        el("pre", "", JSON.stringify(preview.column_mapping || {}, null, 2)),
+      ];
+      if ((preview.conflicts || []).length) {
+        body.push(el("div", "stateBanner warning", el("span", "", preview.conflicts.join(" | "))));
+      }
+      if ((preview.errors || []).length) {
+        body.push(el("div", "stateBanner warning", el("span", "", preview.errors.join(" | "))));
+      }
+      const blocked = Boolean(preview.truncated || (preview.errors || []).length || (preview.conflicts || []).length);
+      const confirmBtn = dialog(
+        t("importPreview"),
+        body,
+        blocked ? null : "confirmImport",
+        blocked
+          ? null
+          : async () => {
+              await invoke({
+                op: "qc_import_commit",
+                project_id: qcState.projectId,
+                source_handle: picked.source_handle,
+                kind: preview.kind,
+                confirmed: true,
+                request_id: "imp_" + Date.now(),
+                grant: picked.grant,
+              });
+              $("modal").close();
+              await loadProjectData(qcState.projectId);
+              toast(t("saved"));
+            },
+        true
+      );
+      if (confirmBtn && blocked) confirmBtn.disabled = true;
+    } catch (err) {
+      toast(t(typeof VI !== "undefined" && VI[err] ? err : "unavailable"), true);
+    }
+  }
+
+  function statusBadgeKey(status) {
+    if (status === "approved") return "caseApproved";
+    if (status === "archived") return "caseArchived";
+    return "caseDraft";
+  }
+
+  function renderCasesSubview() {
+    const listWrap = el("div", "scroll");
+    for (const c of qcState.cases) {
+      const btn = button(
+        "",
+        () => {
+          confirmLeaveDirty(() => {
+            qcState.selectedCaseId = c.case_id;
+            qcState.editor = editorFromCase(c);
+            qcState.dirty = false;
+            renderCasesView();
+          });
+        },
+        "item"
+      );
+      btn.setAttribute("aria-current", String(c.case_id === qcState.selectedCaseId));
+      btn.replaceChildren(
+        el("b", "", `${c.case_id} · ${c.title}`),
+        el("span", "line", chip(t(statusBadgeKey(c.status)), c.status === "approved" ? "" : "badgeMuted"), chip(c.priority || "P1", "badgeMuted"), "v" + c.revision)
+      );
+      listWrap.append(btn);
+    }
+    if (!qcState.cases.length) {
+      listWrap.append(el("div", "empty", icon("cases"), hint(t("stateEmpty"))));
+    }
+    const left = el(
+      "aside",
+      "card",
+      el("div", "line listhead", el("b", "", t("testCases")), chip(format(qcState.cases.length))),
+      listWrap
+    );
+
+    const right = el("article", "card");
+    if (!qcState.editor) {
+      right.append(
+        el(
+          "div",
+          "empty",
+          icon("cases"),
+          el("h3", "", t("stateEmpty")),
+          button("newCase", () => {
+            qcState.editor = newEmptyEditor();
+            qcState.dirty = false;
+            renderCasesView();
+            $("qcCaseTitle")?.focus();
+          }, "primary", "add")
+        )
+      );
+    } else {
+      const ed = qcState.editor;
+      const titleInput = input("text", { value: ed.title, maxLength: 160, required: false });
+      titleInput.id = "qcCaseTitle";
+      titleInput.oninput = () => {
+        ed.title = titleInput.value;
+        qcState.dirty = true;
+      };
+      const prioSelect = el("select");
+      options(prioSelect, [["P0", t("priorityP0")], ["P1", t("priorityP1")], ["P2", t("priorityP2")]], ed.priority);
+      prioSelect.onchange = () => {
+        ed.priority = prioSelect.value;
+        qcState.dirty = true;
+      };
+      const preInput = input("text", { value: ed.preconditions, maxLength: 400, required: false });
+      preInput.oninput = () => {
+        ed.preconditions = preInput.value;
+        qcState.dirty = true;
+      };
+      const dataInput = input("text", { value: ed.test_data, maxLength: 400, required: false });
+      dataInput.oninput = () => {
+        ed.test_data = dataInput.value;
+        qcState.dirty = true;
+      };
+      const refInput = input("text", { value: ed.requirement_refs, maxLength: 200, required: false, placeholder: "AC-01, AC-02" });
+      refInput.oninput = () => {
+        ed.requirement_refs = refInput.value;
+        qcState.dirty = true;
+      };
+
+      const stepsBox = el("div", "info");
+      ed.steps.forEach((step, idx) => {
+        const act = input("text", { value: step.action, maxLength: 600, required: false, placeholder: t("stepOrdinal") + " " + (idx + 1) });
+        act.id = "qcStepAction" + idx;
+        act.oninput = () => {
+          step.action = act.value;
+          qcState.dirty = true;
+        };
+        const exp = input("text", { value: step.expected, maxLength: 600, required: false, placeholder: t("expectedResult") });
+        exp.id = "qcStepExpected" + idx;
+        exp.oninput = () => {
+          step.expected = exp.value;
+          qcState.dirty = true;
+        };
+        const up = button("", () => {
+          if (idx === 0) return;
+          const [moved] = ed.steps.splice(idx, 1);
+          ed.steps.splice(idx - 1, 0, moved);
+          qcState.dirty = true;
+          renderCasesView();
+        }, "icon", "left");
+        up.disabled = idx === 0;
+        up.title = "Move up";
+        const del = button("", () => {
+          if (ed.steps.length <= 1) return;
+          ed.steps.splice(idx, 1);
+          qcState.dirty = true;
+          renderCasesView();
+        }, "icon", "close");
+        del.disabled = ed.steps.length <= 1;
+        stepsBox.append(el("div", "line", chip(String(idx + 1)), act, exp, up, del));
+      });
+      stepsBox.append(
+        button("add", () => {
+          ed.steps.push({ ordinal: ed.steps.length + 1, action: "", expected: "", input_ref: null });
+          qcState.dirty = true;
+          renderCasesView();
+        }, "quiet", "add")
+      );
+
+      const saveBtn = button("saveChanges", saveEditor, "primary", "save");
+      saveBtn.id = "qcSaveCase";
+      const controls = el("div", "controls", chip(t(statusBadgeKey(ed.status)), ed.status === "approved" ? "" : "badgeMuted"));
+      if (ed.case_id) {
+        const dupBtn = button("duplicateCase", () => {
+          ed.case_id = null;
+          ed.revision = 0;
+          ed.status = "draft";
+          ed.title = ed.title + " (copy)";
+          qcState.dirty = true;
+          renderCasesView();
+        }, "quiet");
+        const lintBtn = button("details", async () => {
+        const res = await invoke({ op: "qc_case_lint", project_id: qcState.projectId });
+        dialog(t("testCases"), [
+          el("pre", "", JSON.stringify({ missing_fields: res.missing_fields, missing_oracles: res.missing_oracles, passed: res.lint_result?.passed }, null, 2)),
+        ]);
+      }, "quiet");
+      controls.append(dupBtn, lintBtn);
+      }
+      if (ed.case_id && ed.status === "draft") {
+        const appBtn = button("approveCase", async () => {
+          try {
+            await invoke({
+              op: "qc_case_approve",
+              project_id: qcState.projectId,
+              case_id: ed.case_id,
+              revision: ed.revision,
+              expected_revision: ed.row_version,
+              request_id: `app_${ed.case_id}_${ed.revision}_${Date.now()}`,
+            });
+            await loadProjectData(qcState.projectId);
+            toast(t("stateSuccess"));
+          } catch (err) {
+            toast(t(typeof VI !== "undefined" && VI[err] ? err : "unavailable"), true);
+          }
+        }, "", "save");
+        appBtn.id = "qcApproveCase";
+        controls.append(appBtn);
+      }
+      if (ed.case_id && ed.status === "approved") {
+        const studioBtn = button("automationStudio", () => {
+          if (typeof window.openCaseInStudio === "function") {
+            window.openCaseInStudio({
+              case_id: ed.case_id,
+              revision: ed.revision,
+              status: ed.status,
+              title: ed.title,
+              steps: ed.steps,
+            });
+          }
+        }, "", "computer");
+        studioBtn.id = "qcOpenInStudio";
+        controls.append(studioBtn);
+      }
+      if (ed.case_id && ed.status !== "archived") {
+        const archBtn = button("archiveCase", async () => {
+          await invoke({
+            op: "qc_case_archive",
+            project_id: qcState.projectId,
+            case_id: ed.case_id,
+            revision: ed.revision,
+            expected_row_version: ed.row_version,
+            request_id: `arch_${ed.case_id}_${ed.revision}_${Date.now()}`,
+          });
+          await loadProjectData(qcState.projectId);
+        }, "quiet");
+        controls.append(archBtn);
+      }
+      controls.append(el("span", "spacer"), saveBtn);
+
+      right.append(
+        el("div", "between", el("h2", "", ed.case_id ? `${ed.case_id} · v${ed.revision}` : t("newCase"))),
+        el("div", "line", label("name", titleInput), label("priorityP0", prioSelect)),
+        el("div", "line", label("preconditions", preInput), label("testData", dataInput)),
+        label("requirements", refInput),
+        el("h3", "", t("steps")),
+        stepsBox,
+        controls
+      );
+    }
+
+    const resizer = el("div", "splitResizer");
+    resizer.tabIndex = 0;
+    resizer.setAttribute("role", "separator");
+    resizer.setAttribute("aria-label", t("resizePane"));
+    const split = el("div", "split resizable", left, resizer, right);
+    split.style.setProperty("--split-left", qcState.splitWidth + "px");
+    return split;
+  }
+
+  function renderRequirementsSubview() {
+    const rows = qcState.requirements.map((r) => [
+      el("code", "", r.external_id),
+      truncate(r.title || r.external_id),
+      r.doc_version,
+      r.conflict_flag ? chip(t("stateError"), "fail") : chip(t("offlineReady")),
+      r.source_anchor,
+    ]);
+    return el(
+      "div",
+      "info",
+      el("div", "between", el("h3", "", t("requirements")), button("newRequirement", openNewRequirementModal, "primary", "add")),
+      table(["code", "name", "status", "source", "attempt"], rows, "stateEmpty")
+    );
+  }
+
+  function renderSuitesSubview() {
+    const addSuite = button("newSuite", () => {
+      if (!qcState.projectId) return openNewProjectModal();
+      const sid = input("text", { maxLength: 40, placeholder: "smoke" });
+      const sname = input("text", { maxLength: 80, placeholder: "Smoke Suite" });
+      dialog(t("newSuite"), [label("code", sid), label("name", sname)], "apply", async () => {
+        const members = qcState.cases.filter((c) => c.status === "approved").map((c) => [c.case_id, c.revision]);
+        await invoke({
+          op: "qc_suite_save",
+          project_id: qcState.projectId,
+          suite_id: sid.value.trim(),
+          name: sname.value.trim(),
+          cases: members,
+        });
+        $("modal").close();
+        await loadProjectData(qcState.projectId);
+        toast(t("saved"));
+      });
+    }, "primary", "add");
+    const rows = qcState.suites.map((s) => [el("code", "", s.suite_id), s.name, format((s.cases || []).length)]);
+    return el("div", "info", el("div", "between", el("h3", "", t("testSuites")), addSuite), table(["code", "name", "collected"], rows, "stateEmpty"));
+  }
+
+  function renderCoverageSubview() {
+    const cov = qcState.coverage;
+    const summary = cov
+      ? el(
+          "div",
+          "queueGrid",
+          el("div", "queueCard", el("div", "queueHead", el("span", "", t("coverage"))), el("strong", "", cov.design_ratio === "unknown" ? t("zeroDenominator") : cov.design_ratio), el("p", "", t("caseApproved"))),
+          el("div", "queueCard", el("div", "queueHead", el("span", "", t("activeBuild") + " " + cov.candidate_build)), el("strong", "", cov.verified_ratio === "unknown" ? t("zeroDenominator") : cov.verified_ratio), el("p", "", t("evidenceVerified")))
+        )
+      : hint(t("stateEmpty"));
+    const rows = (cov?.rows || []).map((r) => [
+      el("code", "", r.requirement_id),
+      chip(r.state, r.state === "stale" ? "fail" : r.state === "covered" ? "" : "badgeMuted"),
+      (r.linked_cases || []).join(", ") || "—",
+      r.missing_oracle ? chip(t("evidenceMissing"), "fail") : chip(t("evidenceVerified")),
+    ]);
+    return el("div", "info", summary, table(["code", "status", "testCases", "expectedResult"], rows, "stateEmpty"));
+  }
+
+  function renderCasesView() {
+    const host = $("cases");
+    if (!host || !qcState.enabled) return;
+
+    const projSelect = el("select");
+    projSelect.id = "qcProjectSelect";
+    projSelect.setAttribute("aria-label", t("activeProject"));
+    options(
+      projSelect,
+      qcState.projects.length ? qcState.projects.map((p) => [p.project_id, qcProjectLabel(p)]) : [["", t("stateEmpty")]],
+      qcState.projectId
+    );
+    projSelect.onchange = () => {
+      const next = projSelect.value;
+      projSelect.value = qcState.projectId;
+      confirmLeaveDirty(
+        () => loadProjectData(next),
+        () => {
+          projSelect.value = qcState.projectId;
+        }
+      );
+    };
+
+    const newProjBtn = button("createLocalProject", openNewProjectModal, "", "projects");
+    newProjBtn.id = "qcNewProject";
+    const newCaseBtn = button("newCase", () => {
+      if (!qcState.projectId) return openNewProjectModal();
+      confirmLeaveDirty(() => {
+        qcState.subview = "cases";
+        qcState.editor = newEmptyEditor();
+        qcState.dirty = false;
+        renderCasesView();
+        $("qcCaseTitle")?.focus();
+      });
+    }, "primary", "add");
+    newCaseBtn.id = "qcNewCase";
+    const importBtn = button("importCases", openImportFlow, "", "sources");
+    importBtn.id = "qcImportCases";
+    const checklistBtn = button("assistantDeterministic", async () => {
+      try {
+        const res = await invoke({ op: "qc_checklist_query", fields: ["email", "password", "text"] });
+        dialog(
+          t("assistantDeterministic"),
+          [chip(t("offlineReady")), el("pre", "", JSON.stringify(res.result || {}, null, 2))],
+          null,
+          null,
+          true
+        );
+      } catch (_) {
+        toast(t("unavailable"), true);
+      }
+    }, "quiet", "review");
+    checklistBtn.id = "qcChecklistBtn";
+    checklistBtn.textContent = "Checklist";
+    const aiDraftBtn = button("askAI", () => {
+      if (typeof window.openContextualProposal === "function") {
+        window.openContextualProposal("draft_cases", {
+          project_id: qcState.projectId,
+          case_id: qcState.editor?.case_id || null,
+          title: qcState.editor?.title || "",
+          requirements: qcState.requirements.map((r) => r.external_id),
+        });
+      }
+    }, "quiet", "chat");
+    aiDraftBtn.id = "qcAiDraftBtn";
+
+    const subnav = el("div", "subnav");
+    for (const [id, key, elId] of [
+      ["requirements", "requirements", "qcSubReqs"],
+      ["cases", "testCases", "qcSubCases"],
+      ["suites", "testSuites", "qcSubSuites"],
+      ["coverage", "coverageRtm", "qcSubCoverage"],
+    ]) {
+      const b = button(key, () => {
+        qcState.subview = id;
+        renderCasesView();
+      });
+      b.id = elId;
+      if (qcState.subview === id) b.setAttribute("aria-current", "page");
+      subnav.append(b);
+    }
+
+    const toolbar = el("div", "title", el("div", "line", el("h1", "", t("testManagement")), projSelect), el("div", "line", checklistBtn, aiDraftBtn, importBtn, newProjBtn, newCaseBtn));
+    let content;
+    if (!qcState.projects.length) {
+      content = el(
+        "div",
+        "card firstLaunch",
+        el("h2", "", t("firstLaunchTitle")),
+        hint(t("firstLaunchHint")),
+        button("createLocalProject", openNewProjectModal, "primary", "add")
+      );
+    } else if (qcState.subview === "requirements") {
+      content = renderRequirementsSubview();
+    } else if (qcState.subview === "suites") {
+      content = renderSuitesSubview();
+    } else if (qcState.subview === "coverage") {
+      content = renderCoverageSubview();
+    } else {
+      content = renderCasesSubview();
+    }
+    host.replaceChildren(toolbar, subnav, content);
+  }
+
+  const origTranslate = translate;
+  translate = function () {
+    origTranslate();
+    const tabBtn = $("tab-cases");
+    if (tabBtn) {
+      const labelSpan = tabBtn.querySelector("span");
+      if (labelSpan) labelSpan.textContent = t("testCases");
+      tabBtn.title = t("testManagement");
+      tabBtn.setAttribute("aria-label", t("testManagement"));
+    }
+    if (active === "cases") {
+      $("heading").textContent = t("testManagement");
+      if (qcState.enabled) renderCasesView();
+    }
+  };
+
+  const origSwitchTab = switchTab;
+  switchTab = function (tab) {
+    origSwitchTab(tab);
+    if (tab === "cases" && qcState.enabled) {
+      $("heading").textContent = t("testManagement");
+      if (!qcState.projects.length) loadProjects();
+      else renderCasesView();
+    }
+  };
+
+  async function probeCapabilities() {
+    try {
+      const caps = await invoke({ op: "qc_capabilities" });
+      if (caps && caps.offline_only === true && Array.isArray(caps.enabled_ops) && caps.enabled_ops.includes("qc_case_save")) {
+        qcState.enabled = true;
+        qcState.caps = caps;
+        if (!tabs.includes("cases")) {
+          tabs.splice(1, 0, "cases");
+          navGroups.cases = "navManagement";
+        }
+        translate();
+        if (active) switchTab(active);
+      }
+    } catch (_) {
+      // Backend does not advertise QC workbench ops; keep tab unmounted.
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", probeCapabilities);
+  } else {
+    probeCapabilities();
+  }
+})();

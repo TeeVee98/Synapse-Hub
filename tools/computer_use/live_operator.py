@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
 
 from tools.computer_use.contracts import (
     CuMode,
@@ -29,8 +29,12 @@ from tools.computer_use.policy_guard import evaluate_cu_policy
 from tools.computer_use.surface_router import select_execution_surface
 from tools.computer_use.testcase_executor import (
     build_bug_comment_preview,
+    load_chat_steps,
     load_testcase_steps,
 )
+
+if TYPE_CHECKING:
+    from tools.computer_use.session_daemon import WarmBrowserSessionState
 
 ConfirmCallback = Callable[[str], bool]
 EventCallback = Callable[[Dict[str, object]], None]
@@ -80,13 +84,31 @@ def _run_session_sync_step(
     confirm_comment_fn: Optional[ConfirmCallback],
     on_event: Optional[EventCallback],
     screenshot_every_step: bool,
+    warm_session: Optional[WarmBrowserSessionState],
+    resume_fn: Optional[ConfirmCallback],
+    prefer_planner: bool,
 ) -> LiveSessionResultDTO:
-    collector = CuEvidenceCollector(output_dir=evidence_dir, session_id="cu-live")
+    if warm_session is not None:
+        if warm_session.collector is None or warm_session.driver is not browser_driver:
+            raise ValueError("An open matching browser session is required")
+        collector = warm_session.collector
+    else:
+        collector = CuEvidenceCollector(output_dir=evidence_dir, session_id="cu-live")
     effective_goal = goal
     if testcase_path:
-        tc_steps = load_testcase_steps(testcase_path)
-        summary = "; ".join(f"{s.tc_id}#{s.step_no}:{s.action}" for s in tc_steps[:20])
+        loader = load_chat_steps if warm_session is not None else load_testcase_steps
+        tc_steps = loader(testcase_path)
+        if not tc_steps or len(tc_steps) > 100:
+            raise ValueError("Expected between 1 and 100 test case steps")
+        summary = "; ".join(
+            f"{s.tc_id}#{s.step_no}: {s.action} | Data: {s.test_data} | Expected: {s.expected_result}"
+            for s in tc_steps
+        )
         effective_goal = f"{goal} | TestCases: {summary}"
+        if warm_session is not None:
+            from tools.computer_use.session_daemon import _safe_input
+            if not _safe_input(effective_goal):
+                raise ValueError("Sensitive test case input blocked")
 
     surface_sel = select_execution_surface(
         effective_goal,
@@ -121,6 +143,8 @@ def _run_session_sync_step(
             obs = asyncio.run(browser_driver.observe_masked("Google Chrome", max_nodes=500))
         elif desktop_driver is not None:
             obs = asyncio.run(desktop_driver.observe_masked("DesktopApp", max_nodes=500))
+        if warm_session is not None and obs.get("ok") is not True:
+            raise RuntimeError("Browser observation failed")
         raw_els_obs = obs.get("elements")
         el_count = len(raw_els_obs) if isinstance(raw_els_obs, list) else 0
         _emit(
@@ -133,6 +157,12 @@ def _run_session_sync_step(
 
         gate = detect_human_gate(obs)
         if obs.get("status") == "needs_human" or gate is not None:
+            if resume_fn is not None:
+                if resume_fn(gate or "challenge"):
+                    continue
+                if killswitch.check_state() is None:
+                    killswitch.trip("Human takeover canceled")
+                continue
             _emit(on_event, "needs_human", reason=gate or "challenge", turns=turns)
             return LiveSessionResultDTO(
                 status="needs_human",
@@ -145,7 +175,7 @@ def _run_session_sync_step(
         turns += 1
         fast_plan = (
             try_compile_deterministic_turn(goal, obs)
-            if (host_response is None and turns == 1 and not testcase_path)
+            if (host_response is None and turns == 1 and not testcase_path and not prefer_planner)
             else None
         )
         if fast_plan is not None:
@@ -177,6 +207,10 @@ def _run_session_sync_step(
                 summary=plan.summary,
             )
         if plan.needs_human_reason:
+            if resume_fn and plan.needs_human_reason.lower() in ("login", "2fa", "captcha", "challenge"):
+                if resume_fn(plan.needs_human_reason.lower()):
+                    continue
+                return LiveSessionResultDTO("stopped", turns, passed_steps, failed_steps, str(collector.output_dir))
             _emit(on_event, "needs_human", reason=plan.needs_human_reason, turns=turns)
             return LiveSessionResultDTO(
                 status="needs_human",
@@ -203,6 +237,8 @@ def _run_session_sync_step(
                     error_code=ks_err,
                 )
 
+            if warm_session is not None and step.surface != "playwright":
+                raise ValueError("The chat window only controls browser actions")
             app_name = "Google Chrome" if step.surface == "playwright" else "DesktopApp"
             caps = (
                 browser_driver.capabilities()
@@ -232,7 +268,8 @@ def _run_session_sync_step(
                     error_code=policy.error_code or "CU_E005_POLICY_BLOCKED",
                 )
 
-            if policy.requires_confirmation or step.requires_confirmation:
+            confirm = policy.requires_confirmation or step.requires_confirmation
+            if confirm:
                 raw_console = obs.get("console_errors", ())
                 console_tuple = (
                     tuple(str(x) for x in raw_console)
@@ -242,7 +279,8 @@ def _run_session_sync_step(
                 draft = build_bug_comment_preview(
                     issue_ref=step.target,
                     target_url=str(obs.get("url", "")),
-                    failed_steps=(step.value or f"{step.action} on {step.target}",),
+                    failed_steps=(f"{step.action} on {step.target}" if step.action in ("fill", "type", "dialog")
+                                  else step.value or f"{step.action} on {step.target}",),
                     console_errors=console_tuple,
                     evidence_dir=str(collector.output_dir),
                 )
@@ -264,7 +302,20 @@ def _run_session_sync_step(
                 or step.action.lower().startswith("assert_")
             )
             target_used = step.target
-            if step.surface == "playwright" and browser_driver is not None:
+            if killswitch.check_state() is not None:
+                return LiveSessionResultDTO("stopped", turns, passed_steps, failed_steps, str(collector.output_dir))
+            if warm_session is not None and browser_driver is not None:
+                ran_browser_step = True
+                action = "click" if confirm and step.action in ("submit_comment", "post_comment") else step.action
+                batch = warm_session.act({
+                    "steps": [{"action": action, "target": target_used, "value": step.value if action == step.action else ""}],
+                    "mode": policy.effective_mode, "confirm_external": confirm,
+                    "screenshot_every_step": want_shot,
+                })
+                if not batch.get("steps") or not batch.get("evidence_chain_valid") or batch.get("status") == "stopped":
+                    raise ValueError("Browser action rejected by the session guard")
+                receipt = collector.receipts[-1]
+            elif step.surface == "playwright" and browser_driver is not None:
                 ran_browser_step = True
                 receipt = asyncio.run(
                     browser_driver.dispatch(
@@ -326,17 +377,18 @@ def _run_session_sync_step(
                     latency_ms=0.1,
                 )
 
-            collector.record_action(
-                action_id=f"live-t{turns}-s{idx}",
-                action=step.action,
-                selector=target_used,
-                value=step.value,
-                mode=policy.effective_mode,
-                surface=step.surface,
-                ok=receipt.ok,
-                latency_ms=receipt.latency_ms,
-                error_code=receipt.error_code,
-            )
+            if warm_session is None:
+                collector.record_action(
+                    action_id=f"live-t{turns}-s{idx}",
+                    action=step.action,
+                    selector=target_used,
+                    value=step.value,
+                    mode=policy.effective_mode,
+                    surface=step.surface,
+                    ok=receipt.ok,
+                    latency_ms=receipt.latency_ms,
+                    error_code=receipt.error_code,
+                )
             if receipt.ok:
                 passed_steps += 1
             else:
@@ -349,13 +401,27 @@ def _run_session_sync_step(
                 step=idx + 1,
                 action=step.action,
                 target=target_used,
+                latency_ms=round(receipt.latency_ms, 2),
+                evidence_chain_valid=collector.verify_chain(),
+                screenshot=Path(str(browser_driver.last_result.get("screenshot_path", ""))).name
+                if warm_session is not None and browser_driver is not None else "",
                 ok=receipt.ok,
             )
             history.append(f"t{turns}.{idx}:{step.surface}:{step.action}:{receipt.ok}")
+            if warm_session is not None and not receipt.ok:
+                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps, str(collector.output_dir),
+                                            error_code=receipt.error_code)
 
         # Post-batch verification observe (console/network errors delta)
         if ran_browser_step and browser_driver is not None:
             verify_obs = asyncio.run(browser_driver.observe_masked("Google Chrome", max_nodes=200))
+            if warm_session is not None:
+                while gate := detect_human_gate(verify_obs):
+                    if not resume_fn or not resume_fn(gate):
+                        return LiveSessionResultDTO("stopped", turns, passed_steps, failed_steps, str(collector.output_dir))
+                    verify_obs = asyncio.run(browser_driver.observe_masked("Google Chrome", max_nodes=200))
+                if verify_obs.get("ok") is not True:
+                    raise RuntimeError("Browser verification failed")
             console_errs = verify_obs.get("console_errors", [])
             net_errs = verify_obs.get("network_errors", [])
             c_count = len(console_errs) if isinstance(console_errs, list) else 0
@@ -403,6 +469,9 @@ def run_autonomous_qa_session(
     confirm_comment_fn: Optional[ConfirmCallback] = None,
     on_event: Optional[EventCallback] = None,
     screenshot_every_step: bool = False,
+    warm_session: Optional[WarmBrowserSessionState] = None,
+    resume_fn: Optional[ConfirmCallback] = None,
+    prefer_planner: bool = False,
 ) -> LiveSessionResultDTO:
     """Execute a bounded, policy-guarded autonomous QA session across Web and Desktop."""
     ks = killswitch or CuKillSwitch()
@@ -424,4 +493,7 @@ def run_autonomous_qa_session(
         confirm_comment_fn=confirm_comment_fn,
         on_event=on_event,
         screenshot_every_step=screenshot_every_step,
+        warm_session=warm_session,
+        resume_fn=resume_fn,
+        prefer_planner=prefer_planner,
     )
