@@ -132,6 +132,16 @@ class ShipEligibility:
 
 
 @dataclass(frozen=True)
+class GovernedShip:
+    """Read-only verdict combining ShipEligibility, HMAC PromotionDraft, and human approval."""
+
+    decision_id: str
+    allowed: bool
+    human_approved: bool
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class GateReceipt:
     """Shadow or enforcement comparison receipt between expected and observed outcomes."""
 
@@ -386,6 +396,49 @@ def evaluate_ship_eligibility(
         target=dec.target,
         policy_hash=dec.policy_hash,
         published=False,
+    )
+
+
+def evaluate_promotion(
+    draft: Any,
+    eligibility: ShipEligibility,
+    *,
+    hmac_key: bytes = b"",
+    expected_candidate_digest: str = "",
+    human_approved: bool = False,
+    approver: str = "",
+) -> GovernedShip:
+    """Evaluate a PromotionDraft read-only inside qa_policy before any /ship side effects."""
+    from tools.harness.promotion_bridge import verify_promotion_draft
+
+    reasons: list[str] = []
+    if eligibility.outcome != "ALLOW":
+        reasons.append("ship_eligibility_not_allow")
+    exp_digest = expected_candidate_digest or eligibility.candidate_digest
+    draft_ok, draft_reasons = verify_promotion_draft(
+        draft,
+        hmac_key=hmac_key,
+        expected_candidate_digest=exp_digest or None,
+        expected_policy_hash=eligibility.policy_hash or None,
+    )
+    if not draft_ok:
+        reasons.extend(draft_reasons)
+    is_human = (human_approved is True) and bool(isinstance(approver, str) and approver.strip())
+    if not is_human:
+        reasons.append("human_approval_required")
+    dedup = tuple(dict.fromkeys(reasons))
+    if dedup:
+        return GovernedShip(
+            decision_id=eligibility.decision_id,
+            allowed=False,
+            human_approved=is_human,
+            reasons=dedup,
+        )
+    return GovernedShip(
+        decision_id=eligibility.decision_id,
+        allowed=True,
+        human_approved=True,
+        reasons=("approved_draft_only",),
     )
 
 

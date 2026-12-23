@@ -23,8 +23,9 @@ import os
 import sys
 import json
 import argparse
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import Dict, Any
+from typing import Dict, Any, Optional, Tuple
 
 _CORE_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_ROOT = os.path.dirname(_CORE_DIR)
@@ -38,8 +39,31 @@ import tools
 tools._configure_utf8()
 
 
+@dataclass(frozen=True)
+class SentinelHealth:
+    """Read-only Step 7 summary of recursive harness evolution health and noise floor."""
+
+    step_count: int
+    keep_base_rate: float
+    fallback_rate: float
+    noise_floor_pt: float
+    mean_line_jaccard: float = 0.0
+    confounded_ratio: float = 0.0
+    usd_drift: float = 0.0
+    token_drift: float = 0.0
+    degraded_reasons: Tuple[str, ...] = ()
+
+
+def _read_numeric_metric(data: Dict[str, Any], key: str, reasons: list[str]) -> float:
+    raw = data.get(key, 0.0)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or float(raw) < 0.0:
+        reasons.append(f"invalid_{key}")
+        return 0.0
+    return float(raw)
+
+
 class HarnessSentinel:
-    """Evaluates readiness and operational health across all 6 Harness layers."""
+    """Evaluates readiness and operational health across all 7 Harness layers."""
 
     def __init__(self, repo_root: str = _REPO_ROOT):
         self.repo_root = os.path.abspath(repo_root)
@@ -303,8 +327,76 @@ class HarnessSentinel:
             "details": details
         }
 
-    def run_full_audit(self) -> Dict[str, Any]:
-        """Runs complete 6-Step audit and calculates readiness score."""
+    def audit_step7_evolution_health(self, telemetry: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Step 7: Recursive Harness Evolution Health (strictly read-only)."""
+        source_data: Dict[str, Any] = {}
+        reasons: list[str] = []
+        details: list[str] = []
+        if telemetry is not None:
+            source_data = dict(telemetry)
+            details.append("Evaluated supplied evolution telemetry fixture (read-only)")
+        else:
+            telem_path = os.path.join(self.repo_root, ".synapse", "runtime", "harness_telemetry.json")
+            if os.path.isfile(telem_path):
+                try:
+                    with open(telem_path, "r", encoding="utf-8") as fh:
+                        loaded = json.load(fh)
+                    if isinstance(loaded, dict):
+                        source_data = loaded
+                        details.append("Loaded .synapse/runtime/harness_telemetry.json (read-only)")
+                    else:
+                        reasons.append("corrupt_telemetry_json")
+                except (OSError, ValueError):
+                    reasons.append("corrupt_telemetry_json")
+            else:
+                details.append("No evolution telemetry recorded; idle baseline clean (read-only)")
+
+        keep_base = _read_numeric_metric(source_data, "keep_base_rate", reasons)
+        fallback = _read_numeric_metric(source_data, "fallback_rate", reasons)
+        jaccard = _read_numeric_metric(source_data, "mean_line_jaccard", reasons)
+        confounded = _read_numeric_metric(source_data, "confounded_ratio", reasons)
+        usd_drift = _read_numeric_metric(source_data, "usd_drift", reasons)
+        token_drift = _read_numeric_metric(source_data, "token_drift", reasons)
+        noise_floor = _read_numeric_metric(source_data, "noise_floor_pt", reasons)
+
+        if keep_base >= 0.8:
+            reasons.append("high_keep_base_rate")
+        if fallback >= 0.5:
+            reasons.append("high_fallback_rate")
+        if confounded >= 0.5:
+            reasons.append("high_confounded_ratio")
+        if usd_drift > 0.25:
+            reasons.append("usd_drift_exceeded")
+        if token_drift > 0.25:
+            reasons.append("token_drift_exceeded")
+
+        metrics = {
+            "keep_base_rate": keep_base,
+            "fallback_rate": fallback,
+            "mean_line_jaccard": jaccard,
+            "confounded_ratio": confounded,
+            "usd_drift": usd_drift,
+            "token_drift": token_drift,
+            "noise_floor_pt": noise_floor,
+        }
+        details.append(
+            f"KEEP_BASE={keep_base:.2f}, fallback={fallback:.2f}, jaccard={jaccard:.2f}, "
+            f"confounded={confounded:.2f}, k1_noise_floor_pt={noise_floor:.2f}"
+        )
+        passed = not reasons
+        return {
+            "step": 7,
+            "name": "Recursive Harness Evolution Health (Read-Only)",
+            "passed": passed,
+            "status": "PASS" if passed else "FAIL",
+            "details": details,
+            "metrics": metrics,
+            "degraded_reasons": reasons,
+        }
+
+    def run_full_audit(self, evolution_telemetry: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Runs complete 7-Step audit and calculates readiness score preserving legacy keys."""
+        step7 = self.audit_step7_evolution_health(evolution_telemetry)
         steps = [
             self.audit_step1_guides(),
             self.audit_step2_sensors(),
@@ -312,18 +404,32 @@ class HarnessSentinel:
             self.audit_step4_memory(),
             self.audit_step5_permissions(),
             self.audit_step6_observability(),
+            step7,
         ]
 
         passed_count = sum(1 for s in steps if s["passed"])
         total_count = len(steps)
         readiness_score = round((passed_count / total_count) * 100, 1)
+        m = step7["metrics"]
+        health = SentinelHealth(
+            step_count=total_count,
+            keep_base_rate=m["keep_base_rate"],
+            fallback_rate=m["fallback_rate"],
+            noise_floor_pt=m["noise_floor_pt"],
+            mean_line_jaccard=m["mean_line_jaccard"],
+            confounded_ratio=m["confounded_ratio"],
+            usd_drift=m["usd_drift"],
+            token_drift=m["token_drift"],
+            degraded_reasons=tuple(step7["degraded_reasons"]),
+        )
 
         return {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "harness": "Synapse-Hub Autonomous Agent Harness",
             "readiness_score": readiness_score,
             "overall_status": "READY" if readiness_score == 100.0 else "DEGRADED",
-            "steps": steps
+            "steps": steps,
+            "evolution_health": {**asdict(health), "degraded_reasons": list(health.degraded_reasons)},
         }
 
 

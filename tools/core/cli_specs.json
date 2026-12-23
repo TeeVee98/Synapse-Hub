@@ -1989,7 +1989,10 @@
         "synapse-hub qa harness evolve --dry-run --k 1 --json",
         "synapse-hub qa harness library --library-action list --json",
         "synapse-hub qa harness library --library-action replay --json",
-        "synapse-hub qa harness report --json"
+        "synapse-hub qa harness report --json",
+        "synapse-hub qa harness promote --draft-file draft.json --policy-hash HASH --json",
+        "synapse-hub qa harness federate --bundle-file bundle.json --opt-in --project local --json",
+        "synapse-hub qa harness pilot --manifest-file pilot.json --json"
       ],
       "engine": "python"
     },

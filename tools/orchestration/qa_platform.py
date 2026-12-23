@@ -836,8 +836,8 @@ def _add_extended_parsers(commands: Any) -> None:
 
 
 def _add_v81_parsers(commands: Any) -> None:
-    harness = commands.add_parser("harness", help="Inspect, validate, dry-run evolve, manage library, or report on editable harness surfaces")
-    harness.add_argument("harness_op", nargs="?", choices=("inspect", "validate", "evolve", "library", "report"), default="inspect", help="Harness operation")
+    harness = commands.add_parser("harness", help="Inspect, validate, evolve, manage library, report, promote, federate, or evaluate pilot")
+    harness.add_argument("harness_op", nargs="?", choices=("inspect", "validate", "evolve", "library", "report", "promote", "federate", "pilot"), default="inspect", help="Harness operation")
     harness.add_argument("--surface-root", default=".", help="Project-relative directory to inspect")
     harness.add_argument("--policy-hash", default="v8.1.0-default", help="Active policy hash binding")
     harness.add_argument("--mode", choices=("full", "names"), default="full", help="Leak scan mode")
@@ -852,6 +852,11 @@ def _add_v81_parsers(commands: Any) -> None:
     harness.add_argument("--library-root", default=".synapse/runtime/harness_library", help="Project-relative causal library directory")
     harness.add_argument("--prefix-limit", type=int, default=None, help="Optional exclusive task_seq bound for prefix-safe reads")
     harness.add_argument("--runs-file", default=None, help="Optional project-relative JSON list of run summaries for harness report")
+    harness.add_argument("--draft-file", default=None, help="Project-relative PromotionDraft JSON for read-only verification")
+    harness.add_argument("--bundle-file", default=None, help="Project-relative FederationBundle JSON for opt-in preview")
+    harness.add_argument("--manifest-file", default=None, help="Project-relative held-out pilot manifest JSON")
+    harness.add_argument("--opt-in", action="store_true", help="Explicit opt-in required for anonymized federation")
+    harness.add_argument("--project", default="local", help="Target project scope for opt-in federation import")
     harness.add_argument("--json", action="store_true", help="Print JSON")
 
     guide = commands.add_parser("guide", help="Advisory bilingual QA intake, workflow preview, 5-line run brief and weekly comparison")

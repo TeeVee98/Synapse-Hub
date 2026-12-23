@@ -862,6 +862,7 @@ def test_m59_qa_harness_cli_schema_and_node_parity(tmp_path: Path) -> None:
         "harness_op", "--surface-root", "--policy-hash", "--mode",
         "--k", "--loop-mode", "--dry-run", "--live", "--seed", "--max-cost-usd",
         "--library-action", "--domain", "--library-root", "--prefix-limit", "--runs-file",
+        "--draft-file", "--bundle-file", "--manifest-file", "--opt-in", "--project",
         "--json",
     } == set(harness_args)
 
@@ -971,5 +972,68 @@ def test_m71_qa_harness_library_and_report_cli_parity(tmp_path: Path) -> None:
     for py_file in mcp_dir.glob("*.py"):
         txt = py_file.read_text(encoding="utf-8")
         assert "experience_library" not in txt
+
+
+def test_m78_v90_harness_governance_cli_parity(tmp_path: Path) -> None:
+    """Verify v9.0.0 qa harness promote/federate/pilot Node parity, opt-in gate, and zero writes."""
+    from dataclasses import asdict
+    from tools.harness import federation, promotion_bridge
+
+    node_bin = shutil.which("node")
+    assert node_bin, "node runtime required for CLI parity test"
+    ws = tmp_path / "m78_ws"
+    ws.mkdir()
+    key = "synapse-hub-v90-cli-hmac-key-001"
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1", SYNAPSE_PROMOTION_HMAC_KEY=key)
+
+    def run_cli(runner: list[str], *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*runner, "qa", *extra],
+            cwd=str(ws),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+
+    draft = promotion_bridge.create_promotion_draft(
+        {"tools/harness/helper.py": "def ok() -> bool:\n    return True\n"},
+        policy_hash="pol-v90",
+        source_sha="sha-1",
+        current_source_sha="sha-1",
+        solo_receipt_digest="rcpt-1",
+        hmac_key=key.encode("utf-8"),
+    )
+    (ws / "draft.json").write_text(json.dumps(asdict(draft)), encoding="utf-8")
+    py_pr = run_cli([sys.executable, str(CLI_PY)], "harness", "promote", "--draft-file", "draft.json", "--policy-hash", "pol-v90", "--json")
+    nd_pr = run_cli([node_bin, str(AGENT_QA_JS)], "harness", "promote", "--draft-file", "draft.json", "--policy-hash", "pol-v90", "--json")
+    assert py_pr.returncode == 0 and nd_pr.returncode == 0
+    assert json.loads(py_pr.stdout) == json.loads(nd_pr.stdout)
+    assert json.loads(py_pr.stdout)["promotion_check"]["auto_merged"] is False
+
+    bad_pr = run_cli([sys.executable, str(CLI_PY)], "harness", "promote", "--draft-file", "draft.json", "--policy-hash", "wrong", "--json")
+    assert bad_pr.returncode == 2
+
+    bundle = federation.export_anonymized_bundle((), project_scope="spoke-a", opt_in=True)
+    (ws / "bundle.json").write_text(json.dumps(asdict(bundle)), encoding="utf-8")
+    # Missing --opt-in must fail closed
+    assert run_cli([node_bin, str(AGENT_QA_JS)], "harness", "federate", "--bundle-file", "bundle.json", "--json").returncode == 2
+    py_fd = run_cli([sys.executable, str(CLI_PY)], "harness", "federate", "--bundle-file", "bundle.json", "--opt-in", "--project", "spoke-b", "--json")
+    nd_fd = run_cli([node_bin, str(AGENT_QA_JS)], "harness", "federate", "--bundle-file", "bundle.json", "--opt-in", "--project", "spoke-b", "--json")
+    assert py_fd.returncode == 0 and nd_fd.returncode == 0
+    assert json.loads(py_fd.stdout) == json.loads(nd_fd.stdout)
+
+    # Pilot with insufficient tasks returns exit 2 HOLD
+    (ws / "pilot.json").write_text(json.dumps({"tasks": [], "k1_baseline_deltas": []}), encoding="utf-8")
+    py_pi = run_cli([sys.executable, str(CLI_PY)], "harness", "pilot", "--manifest-file", "pilot.json", "--json")
+    nd_pi = run_cli([node_bin, str(AGENT_QA_JS)], "harness", "pilot", "--manifest-file", "pilot.json", "--json")
+    assert py_pi.returncode == 2 and nd_pi.returncode == 2
+    assert json.loads(py_pi.stdout) == json.loads(nd_pi.stdout)
+    assert json.loads(py_pi.stdout)["pilot_report"]["verdict"] == "HOLD"
+
+    # Zero .synapse/ writes from read-only governance CLI calls
+    assert not (ws / ".synapse").exists()
+
 
 

@@ -5262,18 +5262,6 @@
           "required": false,
           "help": "Skip verify_all gate step"
         },
-        "--release-policy-input": {
-          "type": "string",
-          "default": "",
-          "required": false,
-          "help": "Optional JSON policy/evidence bundle for qa_policy /ship eligibility"
-        },
-        "--release-target": {
-          "type": "string",
-          "default": "staging",
-          "required": false,
-          "help": "Target environment or channel for --release-policy-input"
-        },
         "--dod-evidence": {
           "type": "string",
           "default": "",
@@ -5303,6 +5291,24 @@
           "default": "",
           "required": false,
           "help": "Reason recorded on the HITL ApprovalReceiptDTO"
+        },
+        "--release-policy-input": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Optional JSON policy/evidence bundle for qa_policy /ship eligibility"
+        },
+        "--release-target": {
+          "type": "string",
+          "default": "staging",
+          "required": false,
+          "help": "Target environment or channel for --release-policy-input"
+        },
+        "--promotion-draft": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Optional HMAC-signed PromotionDraft JSON checked read-only before /ship cleanup"
         },
         "--task": {
           "type": "string",
@@ -6961,7 +6967,10 @@
                 "validate",
                 "evolve",
                 "library",
-                "report"
+                "report",
+                "promote",
+                "federate",
+                "pilot"
               ],
               "default": "inspect",
               "required": false,
@@ -7060,6 +7069,33 @@
               "type": "string",
               "required": false,
               "help": "Optional project-relative JSON list of run summaries for harness report"
+            },
+            "--draft-file": {
+              "type": "string",
+              "required": false,
+              "help": "Project-relative PromotionDraft JSON for read-only verification"
+            },
+            "--bundle-file": {
+              "type": "string",
+              "required": false,
+              "help": "Project-relative FederationBundle JSON for opt-in preview"
+            },
+            "--manifest-file": {
+              "type": "string",
+              "required": false,
+              "help": "Project-relative held-out pilot manifest JSON"
+            },
+            "--opt-in": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Explicit opt-in required for anonymized federation"
+            },
+            "--project": {
+              "type": "string",
+              "default": "local",
+              "required": false,
+              "help": "Target project scope for opt-in federation import"
             },
             "--json": {
               "type": "boolean",

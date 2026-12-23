@@ -1354,6 +1354,104 @@ def _evaluate_ship_release_policy(
     return asdict(evaluate_ship_eligibility(pol, ev))
 
 
+def _evaluate_ship_promotion_draft(
+    promotion_draft_path: str,
+    ship_elig: Optional[Dict[str, Any]],
+    review_gate: Dict[str, Any],
+    *,
+    approver: str,
+    hmac_key_env: str,
+) -> Dict[str, Any]:
+    from dataclasses import asdict
+    from tools.harness.promotion_bridge import PromotionDraft
+    from tools.orchestration.qa_policy import ShipEligibility, evaluate_promotion
+
+    with open(promotion_draft_path, "r", encoding="utf-8") as fh:
+        raw = json.load(fh)
+    if not isinstance(raw, dict):
+        raise ValueError("Promotion draft file must contain a JSON object.")
+    draft = PromotionDraft(
+        draft_id=str(raw.get("draft_id", "")),
+        candidate_digest=str(raw.get("candidate_digest", "")),
+        policy_hash=str(raw.get("policy_hash", "")),
+        receipt_hmac=str(raw.get("receipt_hmac", "")),
+        changed_files=tuple(str(p) for p in raw.get("changed_files", ())),
+        contains_executable_plugin_or_hook=bool(raw.get("contains_executable_plugin_or_hook", False)),
+        source_sha=str(raw.get("source_sha", "")),
+        solo_receipt_digest=str(raw.get("solo_receipt_digest", "")),
+        pr_title=str(raw.get("pr_title", "")),
+        pr_body=str(raw.get("pr_body", "")),
+        draft_only=bool(raw.get("draft_only", True)),
+    )
+    if ship_elig is not None:
+        elig = ShipEligibility(
+            decision_id=str(ship_elig.get("decision_id", "")),
+            candidate_digest=str(ship_elig.get("candidate_digest", "")),
+            outcome=str(ship_elig.get("outcome", "HOLD")),
+            reasons=tuple(str(r) for r in ship_elig.get("reasons", ())),
+            build_sha=str(ship_elig.get("build_sha", "")),
+            target=str(ship_elig.get("target", "")),
+            policy_hash=str(ship_elig.get("policy_hash", "")),
+            published=False,
+        )
+    else:
+        elig = ShipEligibility(
+            decision_id="ship-local",
+            candidate_digest=str(review_gate.get("snapshot_digest") or ""),
+            outcome="ALLOW",
+            reasons=("local_review_verified",),
+            policy_hash=draft.policy_hash,
+            published=False,
+        )
+    hmac_key = os.environ.get(hmac_key_env, "").encode("utf-8")
+    governed = evaluate_promotion(
+        draft,
+        elig,
+        hmac_key=hmac_key,
+        expected_candidate_digest=str(review_gate.get("snapshot_digest") or ""),
+        human_approved=bool(approver and approver.strip()),
+        approver=approver,
+    )
+    return asdict(governed)
+
+
+def _check_ship_promotion_gates(
+    release_policy_input: str,
+    release_target: str,
+    promotion_draft_path: str,
+    promotion_hmac_key_env: str,
+    review_gate: Dict[str, Any],
+    verify_summary: Dict[str, Any],
+    *,
+    approver: str,
+    dry_run: bool,
+) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    ship_elig: Optional[Dict[str, Any]] = None
+    if release_policy_input:
+        ship_elig = _evaluate_ship_release_policy(release_policy_input, release_target, review_gate, verify_summary)
+        if ship_elig["outcome"] != "ALLOW":
+            return ship_elig, None, {
+                "workflow": "ship", "passed": False, "dry_run": bool(dry_run),
+                "review_gate": review_gate, "verify_summary": verify_summary,
+                "ship_eligibility": ship_elig,
+                "error": f"Release policy blocked /ship ({ship_elig['outcome']}: {', '.join(ship_elig['reasons'])}).",
+            }
+    governed_ship: Optional[Dict[str, Any]] = None
+    if promotion_draft_path:
+        governed_ship = _evaluate_ship_promotion_draft(
+            promotion_draft_path, ship_elig, review_gate,
+            approver=approver, hmac_key_env=promotion_hmac_key_env,
+        )
+        if not governed_ship["allowed"]:
+            return ship_elig, governed_ship, {
+                "workflow": "ship", "passed": False, "dry_run": bool(dry_run),
+                "review_gate": review_gate, "verify_summary": verify_summary,
+                "ship_eligibility": ship_elig, "governed_ship": governed_ship,
+                "error": f"Harness promotion blocked /ship ({', '.join(governed_ship['reasons'])}).",
+            }
+    return ship_elig, governed_ship, None
+
+
 def run_ship_workflow(
     repo_root: str = ".",
     plan_path: Optional[str] = None,
@@ -1370,6 +1468,8 @@ def run_ship_workflow(
     approval_reason: str = "",
     release_policy_input: str = "",
     release_target: str = "staging",
+    promotion_draft_path: str = "",
+    promotion_hmac_key_env: str = "SYNAPSE_PROMOTION_HMAC_KEY",
 ) -> Dict[str, Any]:
     """Enforces APPROVED review receipt, DoD gates, SOP stage runtime, HITL approval, and cleanup."""
     from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime
@@ -1430,16 +1530,12 @@ def run_ship_workflow(
                 "error": sop_block.get("reason", "HITL approval required before shipping."),
             }
     sop_rt.advance("release_approval", {"dod_status": verify_summary["status"]}, approval_receipt=approval_obj)
-    ship_elig: Optional[Dict[str, Any]] = None
-    if release_policy_input:
-        ship_elig = _evaluate_ship_release_policy(release_policy_input, release_target, review_gate, verify_summary)
-        if ship_elig["outcome"] != "ALLOW":
-            return {
-                "workflow": "ship", "passed": False, "dry_run": bool(dry_run),
-                "review_gate": review_gate, "verify_summary": verify_summary,
-                "ship_eligibility": ship_elig,
-                "error": f"Release policy blocked /ship ({ship_elig['outcome']}: {', '.join(ship_elig['reasons'])}).",
-            }
+    ship_elig, governed_ship, block = _check_ship_promotion_gates(
+        release_policy_input, release_target, promotion_draft_path, promotion_hmac_key_env,
+        review_gate, verify_summary, approver=approver, dry_run=dry_run,
+    )
+    if block is not None:
+        return block
 
     ship_result = _harvest_ship_plan(
         abs_root, plan_path, dry_run, cleanup_worktrees, approval_receipt_dict,
@@ -1447,6 +1543,8 @@ def run_ship_workflow(
     )
     if ship_elig is not None:
         ship_result["ship_eligibility"] = ship_elig
+    if governed_ship is not None:
+        ship_result["governed_ship"] = governed_ship
     return ship_result
 
 
@@ -1852,6 +1950,7 @@ def _add_ship_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--approval-reason", default="", help="Reason recorded on the HITL ApprovalReceiptDTO")
     p.add_argument("--release-policy-input", default="", help="Optional JSON policy/evidence bundle for qa_policy /ship eligibility")
     p.add_argument("--release-target", default="staging", help="Target environment or channel for --release-policy-input")
+    p.add_argument("--promotion-draft", default="", help="Optional HMAC-signed PromotionDraft JSON checked read-only before /ship cleanup")
 
 
 def _add_teamwork_args(p: argparse.ArgumentParser) -> None:
@@ -1945,6 +2044,7 @@ def _dispatch_ship(args: argparse.Namespace) -> int:
         approval_reason=str(getattr(args, "approval_reason", "") or ""),
         release_policy_input=str(getattr(args, "release_policy_input", "") or ""),
         release_target=str(getattr(args, "release_target", "staging") or "staging"),
+        promotion_draft_path=str(getattr(args, "promotion_draft", "") or ""),
     )
     return _emit_output(payload, bool(args.json))
 

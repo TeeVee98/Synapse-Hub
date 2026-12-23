@@ -666,7 +666,7 @@ class TestToolsIntegrityAndBehavior(unittest.TestCase):
 
         self.assertIn("readiness_score", report)
         self.assertGreaterEqual(report["readiness_score"], 80.0)
-        self.assertEqual(len(report["steps"]), 6)
+        self.assertEqual(len(report["steps"]), 7)
         step_names = [s["name"] for s in report["steps"]]
         self.assertTrue(any("Guides" in n for n in step_names))
         self.assertTrue(any("Sensors" in n for n in step_names))

@@ -104,6 +104,24 @@ def render_qa_output(data: dict[str, Any]) -> str:
         )
     if "decision_id" in data and "outcome" in data and "reasons" in data:
         return f"QA gate  {data['outcome']}  {data['decision_id']}  reasons={','.join(data['reasons'])}"
+    if "pilot_report" in data:
+        pr = data["pilot_report"]
+        return (
+            f"QA harness pilot  verdict={pr['verdict']}  tasks={pr['tasks_evaluated']}  "
+            f"lift_above_noise={pr['lift_above_noise']}  fake_pass={pr['fake_pass_regressions']}"
+        )
+    if "federation" in data:
+        fb = data["federation"]
+        return (
+            f"QA harness federate  lessons={fb['lesson_count']}  "
+            f"executables_rejected={fb['executables_rejected']}  status={fb['quarantined_status']}"
+        )
+    if "promotion_check" in data:
+        pc = data["promotion_check"]
+        return (
+            f"QA harness promote  valid={data['valid']}  draft_only={pc['draft_only']}  "
+            f"reasons={','.join(pc['reasons']) or 'ok'}"
+        )
     if "harness_report" in data:
         rep = data["harness_report"]
         return (
@@ -780,8 +798,101 @@ def _run_harness_report(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     return {"op": "report", "valid": True, "harness_report": report}, 0
 
 
+def _run_harness_promote(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    import json
+    import os
+    from tools.harness import promotion_bridge
+    from tools.orchestration.qa_execution import confined
+
+    draft_rel = getattr(args, "draft_file", None)
+    if not draft_rel:
+        raise ValueError("qa harness promote requires --draft-file")
+    draft_path = confined(root, str(draft_rel))
+    if not draft_path.is_file():
+        raise ValueError(f"Missing promotion draft file: {draft_rel}")
+    raw = json.loads(draft_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("Promotion draft file must contain a JSON object")
+    draft = promotion_bridge.PromotionDraft(
+        draft_id=str(raw.get("draft_id", "")),
+        candidate_digest=str(raw.get("candidate_digest", "")),
+        policy_hash=str(raw.get("policy_hash", "")),
+        receipt_hmac=str(raw.get("receipt_hmac", "")),
+        changed_files=tuple(str(p) for p in raw.get("changed_files", ())),
+        contains_executable_plugin_or_hook=bool(raw.get("contains_executable_plugin_or_hook", False)),
+        source_sha=str(raw.get("source_sha", "")),
+        solo_receipt_digest=str(raw.get("solo_receipt_digest", "")),
+        pr_title=str(raw.get("pr_title", "")),
+        pr_body=str(raw.get("pr_body", "")),
+        draft_only=bool(raw.get("draft_only", True)),
+    )
+    key = os.environ.get("SYNAPSE_PROMOTION_HMAC_KEY", "").encode("utf-8")
+    exp_policy = str(getattr(args, "policy_hash", "") or "") or None
+    ok, reasons = promotion_bridge.verify_promotion_draft(draft, hmac_key=key, expected_policy_hash=exp_policy)
+    return {
+        "op": "promote",
+        "valid": ok,
+        "promotion_check": {
+            "draft_id": draft.draft_id,
+            "draft_only": draft.draft_only,
+            "auto_merged": False,
+            "reasons": list(reasons),
+        },
+    }, (0 if ok else 2)
+
+
+def _run_harness_federate(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    from dataclasses import asdict
+    import json
+    from tools.harness import federation, surface
+    from tools.orchestration.qa_execution import confined
+
+    if not bool(getattr(args, "opt_in", False)):
+        raise ValueError("qa harness federate requires explicit --opt-in")
+    bundle_rel = getattr(args, "bundle_file", None)
+    if not bundle_rel:
+        raise ValueError("qa harness federate requires --bundle-file")
+    bundle_path = confined(root, str(bundle_rel))
+    if not bundle_path.is_file():
+        raise ValueError(f"Missing federation bundle file: {bundle_rel}")
+    raw = json.loads(bundle_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("Federation bundle file must contain a JSON object")
+    surf = surface.SurfaceSpec("federate-cli", ("AGENTS.md",), ("skills",), ("tools/harness",), always_on_max=4096)
+    target = str(getattr(args, "project", "local") or "local")
+    imported = federation.import_anonymized_bundle(raw, surface=surf, target_project=target, opt_in=True)
+    return {
+        "op": "federate",
+        "valid": True,
+        "federation": asdict(imported),
+    }, 0
+
+
+def _run_harness_pilot(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    from dataclasses import asdict
+    import json
+    from tools.orchestration.qa_execution import confined
+    from tools.report import harness_pilot
+
+    manifest_rel = getattr(args, "manifest_file", None)
+    if not manifest_rel:
+        raise ValueError("qa harness pilot requires --manifest-file")
+    manifest_path = confined(root, str(manifest_rel))
+    if not manifest_path.is_file():
+        raise ValueError(f"Missing pilot manifest file: {manifest_rel}")
+    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("Pilot manifest file must contain a JSON object")
+    rep = harness_pilot.evaluate_pilot_manifest(raw)
+    return {
+        "op": "pilot",
+        "valid": rep.verdict == "ALLOW",
+        "pilot_report": asdict(rep),
+    }, (0 if rep.verdict == "ALLOW" else 2)
+
+
 def run_harness(args: Any, root: Path) -> tuple[dict[str, Any], int]:
-    """Read-only inspection, validation, dry-run evolution, library management, and reporting."""
+    """Read-only inspection, validation, dry-run evolution, library, report, and governance ops."""
     from dataclasses import asdict
     from tools.orchestration.qa_execution import confined
 
@@ -797,6 +908,12 @@ def run_harness(args: Any, root: Path) -> tuple[dict[str, Any], int]:
         return _run_harness_library(args, root)
     if op == "report":
         return _run_harness_report(args, root)
+    if op == "promote":
+        return _run_harness_promote(args, root)
+    if op == "federate":
+        return _run_harness_federate(args, root)
+    if op == "pilot":
+        return _run_harness_pilot(args, root)
     if op not in ("inspect", "validate"):
         raise ValueError(f"Unsupported harness operation: {op}")
     rel_root = str(getattr(args, "surface_root", ".") or ".")
