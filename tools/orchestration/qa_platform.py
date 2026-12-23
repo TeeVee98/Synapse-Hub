@@ -759,45 +759,53 @@ def execute(
 
 
 def _render(data: Record) -> str:
-    if data.get("shadow"):
-        return json.dumps(data, indent=2, ensure_ascii=False)
-    if "plan" in data:
-        return "\n".join(f"{row['priority']:>3}  {row['path']}  ({', '.join(row['reasons']) or 'baseline'})"
-                         for row in data["plan"])
-    if "runs" in data and "cases" in data:
-        lines = [f"QA history  runs={len(data['runs'])}  cases={len(data['cases'])}"]
-        for c in data["cases"]:
-            lines.append(
-                f"  {c['case_id']}  {c['state']}  n={c['support']}  fail={c['failures']}  "
-                f"flips={c['flips']}  ci=[{c['wilson_low']},{c['wilson_high']}]"
-            )
-        return "\n".join(lines)
-    if "model_card" in data:
-        card = data["model_card"]
-        return (
-            f"QA learn  model={card['model_id']}  mode={data['mode']}  "
-            f"eligible={card['eligible']}  lift={card['lift']}  brier={card['brier']}"
-        )
-    if "rolled_back" in data:
-        return f"QA learn rollback  mode={data['mode']}  active={data.get('active_model_id')}"
-    if "cursor" in data and "pending" in data:
-        return (
-            f"QA sync  project={data.get('project') or 'unbound'}  cursor={data['cursor']}  "
-            f"watermark={data.get('watermark', 0)}  pending={data['pending']}  conflicts={data['conflicts']}"
-        )
-    if "lessons" in data and "withdrawn" in data:
-        return (
-            f"QA knowledge  scope={data['scope']}  version={data['version']}  "
-            f"lessons={data['lessons']}  withdrawn={data['withdrawn']}"
-        )
-    lines = [f"QA {data['status']}  {data['run_id']}", "  ".join(f"{k}={v}" for k, v in data["counts"].items())]
-    for row in data["results"]:
-        detail = data["feedback"].get(row["path"], row.get("reason", ""))
-        lines.append(f"{row['status']:>7}  {row['path']}  {row['trend']}  {detail}".rstrip())
-        if row["next_action"] != "none":
-            lines.append(f"         Next: {row['next_action'].replace('_', ' ')}")
-        lines.extend(f"         {case['status']}  {case['name']}" for case in row["cases"] if case["status"] != "passed")
-    return "\n".join(lines)
+    return qa_routes.render_qa_output(data)
+
+
+def _add_extended_parsers(commands: Any) -> None:
+    sync = commands.add_parser("sync", help="Synchronize offline QA evidence with a shared service")
+    sync.add_argument("--action", dest="sync_op", choices=("status", "bind", "push", "pull", "sync", "rebuild", "knowledge"), default="status", help="Synchronization operation")
+    sync.add_argument("--project", default=None, help="Project scope identifier (for bind)")
+    sync.add_argument("--service-dir", default=None, help="Shared evidence service storage directory (for bind)")
+    sync.add_argument("--principal", default=None, help="Authenticated principal identifier (for bind)")
+    sync.add_argument("--key-id", default=None, help="Signing key identifier (for bind)")
+    sync.add_argument("--max-staleness", type=int, default=300, help="Replica staleness threshold in seconds")
+    sync.add_argument("--lake-db", default=None, help="Optional FederatedKnowledgeLake SQLite path")
+    sync.add_argument("--json", action="store_true", help="Print JSON")
+
+    dash = commands.add_parser("dashboard", help="Render or inspect a read-only Quality Command Center view")
+    dash.add_argument("--project", default=None, help="Project scope identifier")
+    dash.add_argument("--build", default=None, help="Filter by build identifier")
+    dash.add_argument("--branch", default=None, help="Filter by branch name")
+    dash.add_argument("--engine", default=None, help="Filter by test engine")
+    dash.add_argument("--status", choices=("passed", "failed", "skipped", "blocked"), default=None, help="Filter by case status")
+    dash.add_argument("--page", type=int, default=1, help="One-based page number")
+    dash.add_argument("--page-size", type=int, default=50, help="Runs per page (1-500)")
+    dash.add_argument("--max-staleness", type=int, default=300, help="Staleness threshold in seconds")
+    dash.add_argument("--export", default=None, help="Export standalone read-only HTML file")
+    dash.add_argument("--json", action="store_true", help="Print JSON")
+
+    defects = commands.add_parser("defects", help="Manage Jira defect promotion, lifecycle sync and retest receipts")
+    defects.add_argument("--action", dest="defects_op", choices=("status", "sync", "hook", "retest", "pause", "resume", "reconcile"), default="status", help="Defect lifecycle operation")
+    defects.add_argument("--project", default=None, help="Project scope identifier")
+    defects.add_argument("--jira-project", default=None, help="Target Jira project key")
+    defects.add_argument("--fingerprint", default=None, help="Occurrence group fingerprint (for reconcile)")
+    defects.add_argument("--issue-key", default=None, help="Jira issue key (for reconcile)")
+    defects.add_argument("--poll-limit", type=int, default=50, help="Maximum lifecycle events to process per sync")
+    defects.add_argument("--json", action="store_true", help="Print JSON")
+
+    incident = commands.add_parser("incident", help="Sanitize incidents, manage regression drafts and kill switches")
+    incident.add_argument("--action", dest="incident_op", choices=("status", "ingest", "propose", "merge", "disable", "enable", "quarantine", "revoke"), default="status", help="Production learning operation")
+    incident.add_argument("--project", default=None, help="Project scope identifier")
+    incident.add_argument("--input", default=None, help="Approved incident export JSON path (for ingest)")
+    incident.add_argument("--incident-id", default=None, help="Sanitized incident identifier")
+    incident.add_argument("--red-sha", default=None, help="Known-bad snapshot revision SHA")
+    incident.add_argument("--green-sha", default=None, help="Fixed snapshot revision SHA")
+    incident.add_argument("--oracle", default=None, help="Expected independent oracle contract")
+    incident.add_argument("--merged-case", default=None, help="Merged regression case identifier")
+    incident.add_argument("--reviewer", default=None, help="Reviewer identity for merge lineage")
+    incident.add_argument("--merge-sha", default=None, help="Reviewed merge commit SHA")
+    incident.add_argument("--json", action="store_true", help="Print JSON")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -860,33 +868,7 @@ def main(argv: list[str] | None = None) -> int:
     learner.add_argument("--rollback", action="store_true", help="Roll back to previous valid model or rules baseline")
     learner.add_argument("--json", action="store_true", help="Print JSON")
 
-    sync = commands.add_parser("sync", help="Synchronize offline QA evidence with a shared service")
-    sync.add_argument(
-        "--action",
-        dest="sync_op",
-        choices=("status", "bind", "push", "pull", "sync", "rebuild", "knowledge"),
-        default="status",
-        help="Synchronization operation",
-    )
-    sync.add_argument("--project", default=None, help="Project scope identifier (for bind)")
-    sync.add_argument("--service-dir", default=None, help="Shared evidence service storage directory (for bind)")
-    sync.add_argument("--principal", default=None, help="Authenticated principal identifier (for bind)")
-    sync.add_argument("--key-id", default=None, help="Signing key identifier (for bind)")
-    sync.add_argument("--max-staleness", type=int, default=300, help="Replica staleness threshold in seconds")
-    sync.add_argument("--lake-db", default=None, help="Optional FederatedKnowledgeLake SQLite path")
-    sync.add_argument("--json", action="store_true", help="Print JSON")
-
-    dash = commands.add_parser("dashboard", help="Render or inspect a read-only Quality Command Center view")
-    dash.add_argument("--project", default=None, help="Project scope identifier")
-    dash.add_argument("--build", default=None, help="Filter by build identifier")
-    dash.add_argument("--branch", default=None, help="Filter by branch name")
-    dash.add_argument("--engine", default=None, help="Filter by test engine")
-    dash.add_argument("--status", choices=("passed", "failed", "skipped", "blocked"), default=None, help="Filter by case status")
-    dash.add_argument("--page", type=int, default=1, help="One-based page number")
-    dash.add_argument("--page-size", type=int, default=50, help="Runs per page (1-500)")
-    dash.add_argument("--max-staleness", type=int, default=300, help="Staleness threshold in seconds")
-    dash.add_argument("--export", default=None, help="Export standalone read-only HTML file")
-    dash.add_argument("--json", action="store_true", help="Print JSON")
+    _add_extended_parsers(commands)
     args = parser.parse_args(argv)
     root = Path.cwd().resolve()
     try:
@@ -977,6 +959,8 @@ def _register_default_routes() -> None:
         ("learn", _route_learn),
         ("sync", qa_routes.run_sync),
         ("dashboard", qa_routes.run_dashboard),
+        ("defects", qa_routes.run_defects),
+        ("incident", qa_routes.run_incident),
     ):
         qa_routes.register_route(name, fn)
 

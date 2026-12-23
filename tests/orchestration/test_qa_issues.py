@@ -1,0 +1,400 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""4-scenario verification suite for M40 Jira occurrence deduplication and durable outbox."""
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
+import json
+from pathlib import Path
+import threading
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from tools.contrib.jira_sync import JiraClient, JiraConfig
+from tools.orchestration.qa_diagnosis import Diagnosis, Triage
+from tools.orchestration.qa_sync import ReplicaState
+
+
+def _issues():
+    assert find_spec("tools.orchestration.qa_issues"), "Missing tools.orchestration.qa_issues"
+    from tools.orchestration import qa_issues
+    return qa_issues
+
+
+class _FakeJiraSandbox:
+    """Thread-safe loopback HTTP Jira REST sandbox supporting drop-response, throttle and auth fault injection."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.issues: dict[str, dict[str, Any]] = {}
+        self.comments: dict[str, list[str]] = {}
+        self.seq = 0
+        self.create_calls = 0
+        self.search_calls = 0
+        self.drop_first_create_response = False
+        self.fail_search_status: int | None = None
+        self.fail_search_after: int = 0
+        self.throttle_remaining = 0
+        self.throttle_status = 429
+        self.auth_status: int | None = None
+        sandbox = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+            def _send(self, status: int, body: dict[str, Any]) -> None:
+                raw = json.dumps(body).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self) -> None:
+                parsed = urlparse(self.path)
+                with sandbox.lock:
+                    if sandbox.auth_status is not None:
+                        self._send(sandbox.auth_status, {"errorMessages": ["Unauthorized"]})
+                        return
+                    if parsed.path == "/rest/api/2/search":
+                        sandbox.search_calls += 1
+                        if sandbox.fail_search_status is not None and sandbox.search_calls > sandbox.fail_search_after:
+                            self._send(sandbox.fail_search_status, {"errorMessages": ["Search unavailable"]})
+                            return
+                        jql = parse_qs(parsed.query).get("jql", [""])[0]
+                        matched = []
+                        for key, doc in sandbox.issues.items():
+                            labels = doc["fields"].get("labels", [])
+                            if any(lbl in jql for lbl in labels):
+                                matched.append({"key": key, "fields": doc["fields"]})
+                        self._send(200, {"issues": matched})
+                        return
+                    if parsed.path.startswith("/rest/api/2/issue/"):
+                        key = parsed.path.rsplit("/", 1)[-1]
+                        doc = sandbox.issues.get(key)
+                        if doc is None:
+                            self._send(404, {"errorMessages": ["Not found"]})
+                            return
+                        self._send(200, doc)
+                        return
+                self._send(404, {"errorMessages": ["Unknown endpoint"]})
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                parsed = urlparse(self.path)
+                with sandbox.lock:
+                    if sandbox.auth_status is not None:
+                        self._send(sandbox.auth_status, {"errorMessages": ["Unauthorized"]})
+                        return
+                    if sandbox.throttle_remaining > 0:
+                        sandbox.throttle_remaining -= 1
+                        self._send(sandbox.throttle_status, {"errorMessages": ["Rate limited"]})
+                        return
+                    if parsed.path == "/rest/api/2/issue":
+                        sandbox.create_calls += 1
+                        sandbox.seq += 1
+                        key = f"{payload['fields']['project']['key']}-{sandbox.seq}"
+                        doc = {
+                            "key": key,
+                            "id": str(sandbox.seq),
+                            "fields": {
+                                **payload["fields"],
+                                "status": {"name": "Open"},
+                            },
+                        }
+                        sandbox.issues[key] = doc
+                        if sandbox.drop_first_create_response:
+                            sandbox.drop_first_create_response = False
+                            self.close_connection = True
+                            self.connection.close()
+                            return
+                        self._send(201, {"key": key, "id": str(sandbox.seq)})
+                        return
+                    if parsed.path.endswith("/comment"):
+                        key = parsed.path.split("/")[-2]
+                        sandbox.comments.setdefault(key, []).append(str(payload.get("body", "")))
+                        self._send(201, {"id": "c-1"})
+                        return
+                self._send(404, {"errorMessages": ["Unknown endpoint"]})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=3)
+
+
+def _make_adapter(sandbox: _FakeJiraSandbox, project_key: str = "DEMO"):
+    qa_issues = _issues()
+    cfg = JiraConfig(
+        base_url=sandbox.base_url,
+        email="qa-bot@example.test",
+        api_token="sandbox-token-value",
+        project_key=project_key,
+    )
+    return qa_issues.JiraDefectAdapter(JiraClient(cfg))
+
+
+def _make_event(
+    qa_issues: Any,
+    *,
+    event_id: str = "ev-1",
+    project: str = "alpha",
+    cluster_id: str = "clu-01",
+    component: str = "checkout",
+    frame_hash: str = "fh-1234",
+    step_token: str = "pay",
+    build: str = "b-10",
+    env: str = "staging",
+    category: str = "product",
+    confidence: float = 0.91,
+    triage: Triage | None = None,
+    replica_state: ReplicaState | None = None,
+    evidence_refs: tuple[str, ...] = ("run:r-1/case:c-1",),
+    summary: str = "Payment total mismatch in checkout",
+    recorded_utc: str = "2026-12-23T01:00:00Z",
+) -> Any:
+    diag = Diagnosis(
+        cluster_id=cluster_id,
+        category=category,
+        confidence=confidence,
+        reason="deterministic assertion failure",
+        evidence=("assertion_diff",),
+    )
+    return qa_issues.OccurrenceEvent(
+        event_id=event_id,
+        project=project,
+        cluster_id=cluster_id,
+        component=component,
+        frame_hash=frame_hash,
+        step_token=step_token,
+        build=build,
+        env=env,
+        diagnosis=diag,
+        triage=triage,
+        replica_state=replica_state or ReplicaState(cursor="10", pending=0, conflicts=0, lag_ms=100, project=project, watermark=10, stale=False),
+        case_ids=("c-1",),
+        evidence_refs=evidence_refs,
+        recorded_utc=recorded_utc,
+        summary=summary,
+    )
+
+
+def test_positive_replay_100_dups_lost_create_and_concurrent_creates(tmp_path: Path) -> None:
+    qa_issues = _issues()
+    sandbox = _FakeJiraSandbox()
+    sandbox.drop_first_create_response = True
+    try:
+        adapter = _make_adapter(sandbox, project_key="DEMO")
+        policy = qa_issues.DefectPolicy(
+            project="alpha",
+            jira_project_key="DEMO",
+            issue_type="Bug",
+            min_confidence=0.65,
+            field_mapping=(("component", "customfield_10010"), ("env", "environment")),
+        )
+        store = qa_issues.DefectIssueStore(tmp_path)
+
+        # Simulate lost HTTP response after remote Jira issue creation succeeded
+        first_ev = _make_event(qa_issues, event_id="ev-000", build="b-10", recorded_utc="2026-12-23T01:10:00Z")
+        first_link = store.promote_occurrence(first_ev, policy, adapter, sleep_fn=lambda _: None)
+        assert isinstance(first_link, qa_issues.IssueLink)
+        with pytest.raises(FrozenInstanceError):
+            first_link.state = "closed"  # type: ignore[misc]
+        assert first_link.issue_key == "DEMO-1"
+        assert first_link.state == "open"
+        assert sandbox.create_calls == 1
+        assert sandbox.search_calls >= 1
+
+        created = sandbox.issues["DEMO-1"]["fields"]
+        assert created["customfield_10010"] == "checkout"
+        assert created["environment"] == "staging"
+
+        # Replay 100 duplicate and out-of-order events for the same occurrence group
+        for idx in range(100):
+            ev = _make_event(
+                qa_issues,
+                event_id=f"ev-{idx % 25:03d}" if idx < 50 else f"ev-{idx:03d}",
+                build=f"b-{idx % 4}",
+                recorded_utc=f"2026-12-23T00:{idx % 60:02d}:00Z",
+            )
+            link = store.promote_occurrence(ev, policy, adapter, sleep_fn=lambda _: None)
+            assert link.issue_key == "DEMO-1"
+            assert link.fingerprint == first_link.fingerprint
+        assert sandbox.create_calls == 1
+
+        # Concurrent creates on a second occurrence group produce exactly 1 remote issue
+        race_results: list[Any] = []
+        race_lock = threading.Lock()
+        barrier = threading.Barrier(4)
+
+        def worker(idx: int) -> None:
+            ev = _make_event(
+                qa_issues,
+                event_id=f"race-{idx}",
+                component="billing",
+                frame_hash="fh-race",
+                step_token="invoice",
+            )
+            barrier.wait()
+            res = store.promote_occurrence(ev, policy, adapter, sleep_fn=lambda _: None)
+            with race_lock:
+                race_results.append(res)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5)
+        assert len({r.issue_key for r in race_results}) == 1
+        assert sandbox.create_calls == 2
+    finally:
+        sandbox.close()
+
+
+def test_negative_policy_conflicts_revoked_creds_and_secret_redaction(tmp_path: Path) -> None:
+    qa_issues = _issues()
+    sandbox = _FakeJiraSandbox()
+    try:
+        adapter = _make_adapter(sandbox)
+        policy = qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO", min_confidence=0.70)
+        store = qa_issues.DefectIssueStore(tmp_path)
+
+        # Policy-ineligible categories & low confidence never create Jira issues
+        for bad_cat in ("flaky", "environment", "automation", "unknown"):
+            ev = _make_event(qa_issues, event_id=f"cat-{bad_cat}", category=bad_cat)
+            ok, reason = qa_issues.evaluate_promotion_eligibility(ev, policy)
+            assert ok is False and reason
+            res = store.promote_occurrence(ev, policy, adapter, sleep_fn=lambda _: None)
+            assert res.issue_key is None and res.state == "skipped"
+
+        low_conf = _make_event(qa_issues, event_id="low-c", confidence=0.50)
+        assert store.promote_occurrence(low_conf, policy, adapter).state == "skipped"
+
+        # Cross-project mismatch rejected
+        wrong_proj = _make_event(qa_issues, event_id="xp-1", project="beta")
+        with pytest.raises(ValueError, match="project"):
+            store.promote_occurrence(wrong_proj, policy, adapter)
+
+        # Unresolved replica conflicts or stale replica fail closed
+        conflicted = _make_event(
+            qa_issues,
+            event_id="conf-1",
+            replica_state=ReplicaState(cursor="1", pending=0, conflicts=1, lag_ms=10, project="alpha", watermark=1, stale=False),
+        )
+        assert store.promote_occurrence(conflicted, policy, adapter).state == "skipped"
+
+        stale = _make_event(
+            qa_issues,
+            event_id="stale-1",
+            replica_state=ReplicaState(cursor="1", pending=0, conflicts=0, lag_ms=999999, project="alpha", watermark=2, stale=True),
+        )
+        assert store.promote_occurrence(stale, policy, adapter).state == "skipped"
+
+        # Require confirmed triage option enforces human confirmation
+        strict_policy = qa_issues.DefectPolicy(
+            project="alpha", jira_project_key="DEMO", min_confidence=0.70, require_confirmed_triage=True
+        )
+        assert store.promote_occurrence(_make_event(qa_issues, event_id="no-tri"), strict_policy, adapter).state == "skipped"
+        confirmed = _make_event(
+            qa_issues,
+            event_id="yes-tri",
+            summary="Fail Bearer secret-tok-12345 user alice@corp.example sk-abcdef1234567890",
+            evidence_refs=("run:r-9/case:c-2", "ghp_1234567890abcdef123456"),
+            triage=Triage(cluster_id="clu-01", label="product", reviewer="lead-qa"),
+        )
+        linked = store.promote_occurrence(confirmed, strict_policy, adapter, sleep_fn=lambda _: None)
+        assert linked.issue_key == "DEMO-1"
+        body = json.dumps(sandbox.issues["DEMO-1"])
+        for leak in ("secret-tok-12345", "alice@corp.example", "sk-abcdef1234567890", "ghp_1234567890abcdef123456"):
+            assert leak not in body
+
+        # Revoked credentials fail closed without retry storm
+        sandbox.auth_status = 401
+        rev_ev = _make_event(qa_issues, event_id="rev-1", component="auth", frame_hash="fh-auth")
+        rev_link = store.promote_occurrence(rev_ev, policy, adapter, sleep_fn=lambda _: None)
+        assert rev_link.issue_key is None
+        assert rev_link.state == "auth_failed"
+        assert sandbox.create_calls == 1
+    finally:
+        sandbox.close()
+
+
+def test_boundary_ambiguous_stop_throttle_pause_manual_reconcile_and_lf(tmp_path: Path) -> None:
+    qa_issues = _issues()
+    sandbox = _FakeJiraSandbox()
+    try:
+        adapter = _make_adapter(sandbox)
+        store = qa_issues.DefectIssueStore(tmp_path)
+
+        # Read-only status on empty workspace creates zero .synapse files
+        empty_status = store.status()
+        assert empty_status["links"] == 0 and empty_status["paused"] is False
+        assert not (tmp_path / ".synapse").exists()
+
+        policy = qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO", max_retries=3, base_backoff_s=0.01)
+
+        # Ambiguous timeout + failed reconciliation search stops for manual reconciliation
+        sandbox.drop_first_create_response = True
+        sandbox.fail_search_status = 503
+        sandbox.fail_search_after = 1
+        amb_ev = _make_event(qa_issues, event_id="amb-1", component="cart", frame_hash="fh-amb")
+        amb_link = store.promote_occurrence(amb_ev, policy, adapter, sleep_fn=lambda _: None)
+        assert amb_link.issue_key is None
+        assert amb_link.state == "reconcile_required"
+        assert sandbox.create_calls == 1
+
+        # Re-submitting same occurrence must NOT create a duplicate while reconcile_required
+        amb_again = store.promote_occurrence(_make_event(qa_issues, event_id="amb-2", component="cart", frame_hash="fh-amb"), policy, adapter)
+        assert amb_again.state == "reconcile_required"
+        assert sandbox.create_calls == 1
+
+        # Manual reconciliation links the issue cleanly
+        reconciled = store.reconcile_manual(amb_link.fingerprint, "DEMO-1", state="open")
+        assert reconciled.issue_key == "DEMO-1" and reconciled.state == "open"
+
+        # 429 throttling retries with bounded backoff and succeeds
+        sleeps: list[float] = []
+        sandbox.fail_search_status = None
+        sandbox.fail_search_after = 0
+        sandbox.throttle_remaining = 2
+        thr_ev = _make_event(qa_issues, event_id="thr-1", component="search", frame_hash="fh-thr")
+        thr_link = store.promote_occurrence(thr_ev, policy, adapter, sleep_fn=sleeps.append)
+        assert thr_link.issue_key == "DEMO-2"
+        assert len(sleeps) == 2
+
+        # Pause outbox queues locally without calling Jira, then flush delivers on resume
+        before_creates = sandbox.create_calls
+        store.pause_outbox(True)
+        paused_ev = _make_event(qa_issues, event_id="pau-1", component="orders", frame_hash="fh-pau")
+        paused_link = store.promote_occurrence(paused_ev, policy, adapter, sleep_fn=lambda _: None)
+        assert paused_link.state == "queued" and paused_link.issue_key is None
+        assert sandbox.create_calls == before_creates
+
+        store.pause_outbox(False)
+        flushed = store.flush_outbox(policy, adapter, sleep_fn=lambda _: None)
+        assert flushed["linked"] == 1
+        assert sandbox.create_calls == before_creates + 1
+
+        # Restart/reload store preserves links and outbox uses LF-only line endings
+        reloaded = qa_issues.DefectIssueStore(tmp_path)
+        assert reloaded.get_link(paused_link.fingerprint).issue_key == "DEMO-3"
+        outbox_bytes = (tmp_path / ".synapse/runtime/qa/defects/outbox.jsonl").read_bytes()
+        assert b"\r\n" not in outbox_bytes
+    finally:
+        sandbox.close()

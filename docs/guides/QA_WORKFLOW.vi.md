@@ -190,6 +190,50 @@ Truyền tham số phân trang sai như `synapse-hub qa dashboard --page 0 --jso
 
 Luôn đối chiếu `watermark`, `total_cases` (bằng `passed + failed + skipped + blocked`), `missing_timing_samples`, `unknown_counts`, tử số/mẫu số độ chập chờn và hiệu chuẩn rủi ro, cùng `incomplete`. Khi `stale: true` (hoặc banner HTML hiển thị `data-stale="true"`), không xác nhận phát hành. Để khôi phục, chạy `synapse-hub qa sync --action sync --json` (hoặc `rebuild`) rồi xuất lại bằng `qa dashboard --export ...`.
 
+## Tự động hóa vòng đời lỗi (v7.8.0)
+
+[English](../guides/QA_WORKFLOW.en.md)
+
+Dùng `qa defects` để kiểm tra, tạm dừng, tiếp tục, đối soát thủ công và đồng bộ các liên kết Jira khử trùng lặp `IssueLink` (`tools/orchestration/qa_issues.py`) cùng biên lai kiểm thử lại gắn SHA bản vá `RetestReceipt` (`tools/orchestration/qa_lifecycle.py`). Tạo bug tái sử dụng `JiraClient`, ẩn dữ liệu bí mật/PII trước khi gửi, tuần tự hóa tạo đồng thời theo dấu vân tay cụm lỗi và tìm kiếm theo correlation token sau timeout mơ hồ trước khi tạo ticket mới.
+
+### Điều kiện tiên quyết và ví dụ chạy
+
+Lệnh đọc trạng thái hoạt động ngoại tuyến và không tạo tệp dưới `.synapse/`. Khi đồng bộ với sandbox Jira, truyền `--project` và cấu hình `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` (hoặc `JIRA_PAT`).
+
+```sh
+synapse-hub qa defects --action status --json
+synapse-hub qa defects --action sync --project demo --json
+synapse-hub qa defects --action pause --json
+```
+
+### Trường hợp bị từ chối, diễn giải bằng chứng và khôi phục
+
+Truyền giới hạn poll không hợp lệ như `synapse-hub qa defects --action status --poll-limit 0 --json` trả mã thoát `2`. Bước đóng lỗi luôn fail-closed (`outcome: "blocked_for_review"`, `transition_applied: ""`) khi thiếu hoặc lệch `fix_sha`, độ tin cậy thấp, còn xung đột chưa xử lý, `QualityView` cũ/chưa đủ dữ liệu hoặc thiếu test bị ảnh hưởng (`partial_retest`). Sự kiện webhook thiếu/sai chữ ký bị từ chối trước khi ghi trạng thái.
+
+Kiểm tra `links`, `by_state`, `retests`, `paused`, `manual_overrides` và `blocked_reasons` trước khi tin cậy trạng thái ticket. Khi timeout tạo ticket không xác minh được phía Jira, liên kết dừng ở `reconcile_required` (`issue_key: null`) để tránh tạo trùng. Để khôi phục, tạm dừng bằng `qa defects --action pause --json`, kiểm tra key trên Jira, gắn thủ công qua `qa defects --action reconcile --fingerprint OCC_ID --issue-key DEMO-1 --json`, rồi mở lại bằng `--action resume`.
+
+## Học từ sự cố thực tế (v7.9.0)
+
+[English](../guides/QA_WORKFLOW.en.md)
+
+Dùng `qa incident` để kiểm tra, tiếp nhận, bật/tắt công tắc dừng, cách ly và thu hồi dữ liệu phái sinh từ bản ghi sự cố đã làm sạch `Incident` (`tools/orchestration/qa_incidents.py`), bằng chứng hồi quy red/green/mutation `RegressionProof` (`tools/orchestration/qa_regression.py`) và đề xuất bản nháp `CoverageLink` (`tools/orchestration/qa_proposal.py`). Dữ liệu khách hàng được thay bằng fixture tổng hợp tất định; trường lạ, bí mật, văn bản thực thi, payload quá lớn và replay trực tiếp vào production đều bị từ chối fail-closed; chỉ mục bao phủ chỉ cập nhật sau khi merge có duyệt.
+
+### Điều kiện tiên quyết và ví dụ chạy
+
+Lệnh đọc trạng thái hoạt động ngoại tuyến và không tạo tệp dưới `.synapse/`. Khi tiếp nhận sự cố, cung cấp tệp JSON đã được phê duyệt (`--input`) gắn với `--project`, không gọi trực tiếp vào production.
+
+```sh
+synapse-hub qa incident --action status --json
+synapse-hub qa incident --action disable --json
+synapse-hub qa incident --action enable --json
+```
+
+### Trường hợp bị từ chối, diễn giải bằng chứng và khôi phục
+
+Chạy `synapse-hub qa incident --action ingest --json` khi thiếu `--project` và `--input` trả mã thoát `2`. Bộ làm sạch cũng từ chối trường không nằm trong allowlist, khóa/token bí mật, mã thực thi hoặc prompt injection, payload quá giới hạn, ID trùng lặp và URL replay production. Đề xuất hồi quy bị chặn khi thiếu/lặp lại oracle, thiếu hoặc trùng snapshot, chạy green chập chờn, không bắt được mutation, trùng lặp hoặc `QualityView` cũ/chưa đủ dữ liệu.
+
+Phân biệt rõ `incidents`, `needs_oracle`, `drafts`, `merged_cases`, `quarantined`, `revoked` và `intake_enabled` cùng danh sách lý do không hỗ trợ. Bản nháp không cập nhật `trace_links.json` hay `coverage_summary.json` trước khi người duyệt xác nhận merge. Khi cần dừng khẩn cấp, chạy `qa incident --action disable --json`, sau đó `qa incident --action quarantine --incident-id INC_ID --json` hoặc `--action revoke` để thu hồi bản nháp và trace link phái sinh mà vẫn giữ nguyên báo cáo chạy bất biến.
+
 ## Khôi phục, CI và AI
 
 Nếu tệp chỉ mục `.synapse/runtime/qa/history.sqlite3` bị xóa hoặc hỏng, dựng lại nguyên tử từ các báo cáo JSON hợp lệ, tệp `.label` và `trace_links.json`:
@@ -200,6 +244,6 @@ synapse-hub qa history --rebuild --json
 
 Báo cáo cũ schema 1 vẫn đọc được trực tiếp ở cấp tệp. Khi cần quay về chế độ cũ, có thể xóa chỉ mục SQLite tạm thời và dùng `qa review` trên các báo cáo đã lưu.
 
-Cả chín lệnh (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history`, `learn`, `sync` và `dashboard` trả `0` khi thành công và `2` khi lỗi đầu vào.
+Cả mười một lệnh (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects`, `incident`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects` và `incident` trả `0` khi thành công và `2` khi lỗi đầu vào.
 
 Công cụ MCP chỉ đọc `synapse_qa_review` nhận `{}` hoặc `{"run_id":"RUN_ID"}` và hỗ trợ cả schema 1 lẫn schema 2 trong phạm vi workspace hiện tại (`SYNAPSE_PROJECT_ROOT`), không chạy test, không dựng lại chỉ mục và không sửa nhãn.

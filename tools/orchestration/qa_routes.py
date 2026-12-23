@@ -46,6 +46,68 @@ def route_contract() -> dict[str, dict[str, bool]]:
     }
 
 
+def render_qa_output(data: dict[str, Any]) -> str:
+    """Render concise human-readable text output for qa CLI results."""
+    import json
+
+    if data.get("shadow"):
+        return json.dumps(data, indent=2, ensure_ascii=False)
+    if "plan" in data:
+        return "\n".join(
+            f"{row['priority']:>3}  {row['path']}  ({', '.join(row['reasons']) or 'baseline'})"
+            for row in data["plan"]
+        )
+    if "runs" in data and "cases" in data:
+        lines = [f"QA history  runs={len(data['runs'])}  cases={len(data['cases'])}"]
+        for c in data["cases"]:
+            lines.append(
+                f"  {c['case_id']}  {c['state']}  n={c['support']}  fail={c['failures']}  "
+                f"flips={c['flips']}  ci=[{c['wilson_low']},{c['wilson_high']}]"
+            )
+        return "\n".join(lines)
+    if "model_card" in data:
+        card = data["model_card"]
+        return (
+            f"QA learn  model={card['model_id']}  mode={data['mode']}  "
+            f"eligible={card['eligible']}  lift={card['lift']}  brier={card['brier']}"
+        )
+    if "rolled_back" in data:
+        return f"QA learn rollback  mode={data['mode']}  active={data.get('active_model_id')}"
+    if "cursor" in data and "pending" in data:
+        return (
+            f"QA sync  project={data.get('project') or 'unbound'}  cursor={data['cursor']}  "
+            f"watermark={data.get('watermark', 0)}  pending={data['pending']}  conflicts={data['conflicts']}"
+        )
+    if "lessons" in data and "withdrawn" in data:
+        return (
+            f"QA knowledge  scope={data['scope']}  version={data['version']}  "
+            f"lessons={data['lessons']}  withdrawn={data['withdrawn']}"
+        )
+    if "retests" in data and "links" in data:
+        return (
+            f"QA defects  project={data.get('project', 'all')}  links={data['links']}  "
+            f"retests={data['retests']}  paused={data['paused']}"
+        )
+    if "incidents" in data and "merged_cases" in data:
+        return (
+            f"QA incident  project={data.get('project', 'all')}  incidents={data['incidents']}  "
+            f"drafts={data.get('drafts', 0)}  merged={data['merged_cases']}  intake={data.get('intake_enabled', True)}"
+        )
+    if "case_count" in data and "watermark" in data:
+        return (
+            f"QA dashboard  project={data.get('project', 'local')}  cases={data['case_count']}  "
+            f"watermark={data['watermark']}  stale={data['stale']}"
+        )
+    lines = [f"QA {data['status']}  {data['run_id']}", "  ".join(f"{k}={v}" for k, v in data["counts"].items())]
+    for row in data["results"]:
+        detail = data["feedback"].get(row["path"], row.get("reason", ""))
+        lines.append(f"{row['status']:>7}  {row['path']}  {row['trend']}  {detail}".rstrip())
+        if row["next_action"] != "none":
+            lines.append(f"         Next: {row['next_action'].replace('_', ' ')}")
+        lines.extend(f"         {case['status']}  {case['name']}" for case in row["cases"] if case["status"] != "passed")
+    return "\n".join(lines)
+
+
 def _shadow_scope(root: Path, project: str) -> dict[str, Any]:
     import os
     from tools.orchestration.qa_workers import checkout
@@ -253,3 +315,90 @@ def run_dashboard(args: Any, root: Path) -> tuple[dict[str, Any], int]:
         project=view.project, stale=view.stale, incomplete=view.incomplete, mode=mode, html_path=html_path,
     )
     return {**asdict(receipt), "view": asdict(view)}, 0
+
+
+def run_defects(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    """Inspect, pause, resume, reconcile or sync Jira defect lifecycle state."""
+    from dataclasses import asdict
+    from tools.contrib.jira_sync import JiraClient, JiraConfig
+    from tools.orchestration import qa_issues, qa_lifecycle
+
+    poll_limit = int(getattr(args, "poll_limit", 50))
+    if poll_limit < 1:
+        raise ValueError("poll_limit must be >= 1")
+    action = str(getattr(args, "defects_op", "status"))
+    project = getattr(args, "project", None)
+    store = qa_issues.DefectIssueStore(root)
+
+    if action == "status":
+        return qa_lifecycle.defects_status(root, project=project), 0
+    if action in ("pause", "resume"):
+        return store.pause_outbox(action == "pause"), 0
+    if action == "reconcile":
+        fp = getattr(args, "fingerprint", None)
+        key = getattr(args, "issue_key", None)
+        if not fp or not key:
+            raise ValueError("reconcile requires --fingerprint and --issue-key")
+        link = store.reconcile_manual(str(fp), str(key), project=str(project or ""))
+        return asdict(link), 0
+
+    if not project:
+        raise ValueError(f"defects --action {action} requires --project")
+    jira_project = str(getattr(args, "jira_project", None) or project.upper())
+    cfg = JiraConfig(project_key=jira_project)
+    adapter = qa_issues.JiraDefectAdapter(JiraClient(cfg))
+    policy = qa_lifecycle.LifecyclePolicy(project=str(project), jira_project_key=jira_project, poll_limit=poll_limit)
+    if action == "sync":
+        return qa_lifecycle.sync_defects(root, adapter, policy, events=[], poll_limit=poll_limit), 0
+    raise ValueError(f"Action '{action}' requires programmatic or authenticated webhook payload")
+
+
+def run_incident(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    """Manage sanitized production incident intake, regression drafts, merges and kill switches."""
+    from dataclasses import asdict
+    import json
+    from tools.orchestration import qa_incidents, qa_proposal
+
+    action = str(getattr(args, "incident_op", "status"))
+    project = getattr(args, "project", None)
+    store = qa_incidents.IncidentStore(root)
+
+    if action == "status":
+        return qa_proposal.incident_coverage_status(root, project=project), 0
+    if action in ("disable", "enable"):
+        return store.set_intake_enabled(action == "enable"), 0
+    if action in ("quarantine", "revoke"):
+        inc_id = getattr(args, "incident_id", None)
+        return qa_proposal.quarantine_regression_proposals(
+            root, incident_id=str(inc_id) if inc_id else None, revoke_derived=(action == "revoke"),
+        ), 0
+    if action == "ingest":
+        input_arg = getattr(args, "input", None)
+        if not input_arg or not project:
+            raise ValueError("ingest requires --project and --input")
+        raw = json.loads(Path(str(input_arg)).read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError("Incident input JSON must be an object")
+        res = store.ingest(raw, qa_incidents.SanitizerPolicy(project=str(project)))
+        payload = {
+            "accepted": res.accepted,
+            "reason": res.reason,
+            "needs_oracle": res.needs_oracle,
+            "rejected_fields": list(res.rejected_fields),
+            "incident": asdict(res.incident) if res.incident is not None else None,
+        }
+        return payload, (0 if res.accepted else 2)
+    if action == "merge":
+        inc_id = str(getattr(args, "incident_id", "") or "")
+        merged_case = str(getattr(args, "merged_case", "") or "")
+        reviewer = str(getattr(args, "reviewer", "") or "")
+        merge_sha = str(getattr(args, "merge_sha", "") or "")
+        if not all((inc_id, merged_case, reviewer, merge_sha)):
+            raise ValueError("merge requires --incident-id, --merged-case, --reviewer and --merge-sha")
+        link = qa_proposal.record_reviewed_merge(
+            root, incident_id=inc_id, merged_case=merged_case, reviewer=reviewer, merge_sha=merge_sha,
+        )
+        return asdict(link), 0
+    if action == "propose":
+        raise ValueError("propose requires verified snapshot runner invocation via qa_regression")
+    raise ValueError(f"Unsupported incident action: {action}")

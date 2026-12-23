@@ -85,6 +85,8 @@ def test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links(tmp_path:
     assert "v7.6.0" in vi_qa_guide and "qa sync" in vi_qa_guide and "ReplicaState" in vi_qa_guide and "KnowledgeView" in vi_qa_guide
     assert "Quality Command Center (v7.7.0)" in en_qa_guide and "qa dashboard" in en_qa_guide and "QualityView" in en_qa_guide and "DashboardResult" in en_qa_guide
     assert "v7.7.0" in vi_qa_guide and "qa dashboard" in vi_qa_guide and "QualityView" in vi_qa_guide and "DashboardResult" in vi_qa_guide
+    assert "Defect Lifecycle Automation (v7.8.0)" in en_qa_guide and "qa defects" in en_qa_guide and "IssueLink" in en_qa_guide and "RetestReceipt" in en_qa_guide
+    assert "v7.8.0" in vi_qa_guide and "qa defects" in vi_qa_guide and "IssueLink" in vi_qa_guide and "RetestReceipt" in vi_qa_guide
 
     # Localized Vietnamese portal catalogs and sidebar parity
     assert (gen / "vi" / "skills" / "index.md").is_file()
@@ -692,8 +694,11 @@ def test_m29_positive_bilingual_cli_examples_negative_empty_and_recovery(tmp_pat
         text = page.read_text(encoding="utf8")
         assert f"]({link})" in text
         for token in ("SYNAPSE_QA_KEY", "manifest_id", "missing", "worker-1.json", "state.json",
-                      "qa-shadow-v1", "stale_base", "M23S", "shadow", "--slot 0"):
+                      "qa-shadow-v1", "stale_base", "M23S", "shadow", "--slot 0",
+                      "v7.9.0", "qa incident", "RegressionProof", "CoverageLink", "quarantine", "revoke"):
             assert token in text
+        if prefix == "":
+            assert "Production Learning (v7.9.0)" in text
         lines = [line for line in text.splitlines() if line.startswith("synapse-hub qa ")]
         assert [line for line in lines if "--distributed" in line and "--slot 0" not in line] == advertised
         with monkeypatch.context() as local:

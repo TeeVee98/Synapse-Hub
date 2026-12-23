@@ -6551,13 +6551,17 @@
         "learn",
         "worker",
         "sync",
-        "dashboard"
+        "dashboard",
+        "defects",
+        "incident"
       ],
       "outputs": [
         "QA plan, normalized report or classification",
         "Signed shadow manifest, worker receipt or verified run bundle",
         "Replica sync status, projection or reviewed knowledge view",
-        "Read-only Quality Command Center receipt and view"
+        "Read-only Quality Command Center receipt and view",
+        "Deduplicated Jira IssueLink, RetestReceipt or lifecycle sync summary",
+        "Sanitized Incident, RegressionProof draft, CoverageLink or kill-switch status"
       ],
       "args": {},
       "subcommands": {
@@ -6957,6 +6961,128 @@
               "type": "string",
               "required": false,
               "help": "Export standalone read-only HTML file"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "defects": {
+          "args": {
+            "--action": {
+              "type": "string",
+              "choices": [
+                "status",
+                "sync",
+                "hook",
+                "retest",
+                "pause",
+                "resume",
+                "reconcile"
+              ],
+              "default": "status",
+              "required": false,
+              "help": "Defect lifecycle operation"
+            },
+            "--project": {
+              "type": "string",
+              "required": false,
+              "help": "Project scope identifier"
+            },
+            "--jira-project": {
+              "type": "string",
+              "required": false,
+              "help": "Target Jira project key"
+            },
+            "--fingerprint": {
+              "type": "string",
+              "required": false,
+              "help": "Occurrence group fingerprint (for reconcile)"
+            },
+            "--issue-key": {
+              "type": "string",
+              "required": false,
+              "help": "Jira issue key (for reconcile)"
+            },
+            "--poll-limit": {
+              "type": "integer",
+              "default": 50,
+              "required": false,
+              "help": "Maximum lifecycle events to process per sync"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "incident": {
+          "args": {
+            "--action": {
+              "type": "string",
+              "choices": [
+                "status",
+                "ingest",
+                "propose",
+                "merge",
+                "disable",
+                "enable",
+                "quarantine",
+                "revoke"
+              ],
+              "default": "status",
+              "required": false,
+              "help": "Production learning operation"
+            },
+            "--project": {
+              "type": "string",
+              "required": false,
+              "help": "Project scope identifier"
+            },
+            "--input": {
+              "type": "string",
+              "required": false,
+              "help": "Approved incident export JSON path (for ingest)"
+            },
+            "--incident-id": {
+              "type": "string",
+              "required": false,
+              "help": "Sanitized incident identifier"
+            },
+            "--red-sha": {
+              "type": "string",
+              "required": false,
+              "help": "Known-bad snapshot revision SHA"
+            },
+            "--green-sha": {
+              "type": "string",
+              "required": false,
+              "help": "Fixed snapshot revision SHA"
+            },
+            "--oracle": {
+              "type": "string",
+              "required": false,
+              "help": "Expected independent oracle contract"
+            },
+            "--merged-case": {
+              "type": "string",
+              "required": false,
+              "help": "Merged regression case identifier"
+            },
+            "--reviewer": {
+              "type": "string",
+              "required": false,
+              "help": "Reviewer identity for merge lineage"
+            },
+            "--merge-sha": {
+              "type": "string",
+              "required": false,
+              "help": "Reviewed merge commit SHA"
             },
             "--json": {
               "type": "boolean",

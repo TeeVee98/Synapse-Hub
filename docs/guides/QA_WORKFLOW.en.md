@@ -196,6 +196,50 @@ Passing invalid pagination such as `synapse-hub qa dashboard --page 0 --json` re
 
 Check `watermark`, `total_cases` (matching `passed + failed + skipped + blocked`), `missing_timing_samples`, `unknown_counts`, explicit flaky and risk numerators/denominators, and `incomplete` before relying on totals. When `stale: true` (or the HTML banner shows `data-stale="true"`), do not attest a release. To recover offline, run `synapse-hub qa sync --action sync --json` (or `rebuild`) and re-export with `qa dashboard --export ...`.
 
+## Defect Lifecycle Automation (v7.8.0)
+
+[Vietnamese guide](../guides/QA_WORKFLOW.vi.md)
+
+Use `qa defects` to inspect, pause, resume, manually reconcile and synchronize deduplicated Jira `IssueLink` records (`tools/orchestration/qa_issues.py`) and fix-bound `RetestReceipt` transitions (`tools/orchestration/qa_lifecycle.py`). Outbound defect creation reuses `JiraClient`, strips secret/PII patterns before leaving the workspace, serializes concurrent creates per occurrence fingerprint, and reconciles ambiguous timeouts by correlation token before creating a new ticket.
+
+### Preconditions and working example
+
+Reading status works offline in any workspace without creating `.synapse/` files. To synchronize transitions against a Jira sandbox, pass `--project` and configure `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` (or `JIRA_PAT`).
+
+```sh
+synapse-hub qa defects --action status --json
+synapse-hub qa defects --action sync --project demo --json
+synapse-hub qa defects --action pause --json
+```
+
+### Denied case, evidence interpretation and recovery
+
+Passing invalid polling bounds such as `synapse-hub qa defects --action status --poll-limit 0 --json` returns exit code `2`. Closure transitions fail closed with `outcome: "blocked_for_review"` and empty `transition_applied` when `fix_sha` is missing or mismatches the run revision, diagnosis confidence is below policy, conflicts are unresolved, the `QualityView` is stale or incomplete, or impacted cases are missing (`partial_retest`). Unauthenticated webhook events are rejected before mutating state.
+
+Inspect `links`, `by_state`, `retests`, `paused`, `manual_overrides` and `blocked_reasons` before relying on issue status. When an ambiguous create response cannot prove remote state, the link stops at `reconcile_required` (`issue_key: null`) instead of filing a duplicate. To recover, pause delivery with `qa defects --action pause --json`, verify the remote Jira key, attach it via `qa defects --action reconcile --fingerprint OCC_ID --issue-key DEMO-1 --json`, and resume with `--action resume`.
+
+## Production Learning (v7.9.0)
+
+[Vietnamese guide](../guides/QA_WORKFLOW.vi.md)
+
+Use `qa incident` to inspect, ingest, disable/enable, quarantine and revoke derived artifacts from sanitized production `Incident` records (`tools/orchestration/qa_incidents.py`), verified red/green/mutation `RegressionProof` templates (`tools/orchestration/qa_regression.py`), and draft-only `CoverageLink` proposals (`tools/orchestration/qa_proposal.py`). Raw customer values are replaced with deterministic synthetic fixtures, unknown fields, credentials, oversized payloads, executable text and direct production replay are rejected fail-closed, and coverage indexes update only after reviewed merge.
+
+### Preconditions and working example
+
+Reading status works offline in any workspace without creating `.synapse/` files. Provide an approved JSON export (`--input`) scoped to `--project` when ingesting, and never connect production endpoints directly.
+
+```sh
+synapse-hub qa incident --action status --json
+synapse-hub qa incident --action disable --json
+synapse-hub qa incident --action enable --json
+```
+
+### Denied case, evidence interpretation and recovery
+
+Running `synapse-hub qa incident --action ingest --json` without `--project` and `--input` returns exit code `2`. The sanitizer also denies unknown fields, secrets, executable/prompt-injection text, oversized payloads, duplicate incident IDs and production replay URLs. Proposals reject missing or tautological oracles, missing/identical snapshots, flaky greens, surviving mutations, duplicates and stale or incomplete `QualityView` projections.
+
+Interpret `incidents`, `needs_oracle`, `drafts`, `merged_cases`, `quarantined`, `revoked` and `intake_enabled` separately from unsupported pattern reasons. Draft proposals never increment `trace_links.json` or `coverage_summary.json` until human review records the merge. To recover or halt learning immediately, run `qa incident --action disable --json`, then `qa incident --action quarantine --incident-id INC_ID --json` or `--action revoke` to delete derived drafts and trace links while preserving immutable QA run reports.
+
 ## Recovery, CI and AI tools
 
 If `.synapse/runtime/qa/history.sqlite3` is deleted or corrupted, rebuild it atomically from verified JSON reports, `.label` files and `trace_links.json`:
@@ -206,7 +250,7 @@ synapse-hub qa history --rebuild --json
 
 Legacy schema 1 reports remain readable as file-only evidence without migration or mutation. If you must fall back to file review, delete the disposable SQLite index and inspect reports directly with `qa review`.
 
-All nine actions (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history`, `learn`, `sync` and `dashboard` return `0` on success and `2` on invalid input.
+All eleven actions (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects`, `incident`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history`, `learn`, `sync`, `dashboard`, `defects` and `incident` return `0` on success and `2` on invalid input.
 
 The read-only MCP tool `synapse_qa_review` accepts `{}` or `{"run_id":"RUN_ID"}` for both schema 1 and schema 2 reports. Use the active workspace or set `SYNAPSE_PROJECT_ROOT` in the server environment. The tool cannot run tests, rebuild indexes or change classifications.
 

@@ -681,3 +681,97 @@ def test_qa_dashboard_cli_and_node_parity(tmp_path: Path) -> None:
     )
     assert bad_node.returncode == 2
 
+
+def test_m42_qa_defects_cli_schema_and_node_parity(tmp_path: Path) -> None:
+    """Verify qa defects CLI schema, read-only status, controls and Node parity."""
+    node_bin = shutil.which("node")
+    assert node_bin, "node runtime required for CLI parity test"
+    ws = tmp_path / "defects_ws"
+    ws.mkdir()
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1")
+
+    def run_cli(runner: list[str], *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*runner, "qa", "defects", *extra],
+            cwd=str(ws),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+
+    py_res = run_cli([sys.executable, str(CLI_PY)], "--action", "status", "--json")
+    node_res = run_cli([node_bin, str(AGENT_QA_JS)], "--action", "status", "--json")
+    assert py_res.returncode == 0, py_res.stdout + py_res.stderr
+    assert node_res.returncode == 0, node_res.stdout + node_res.stderr
+    py_data = json.loads(py_res.stdout)
+    node_data = json.loads(node_res.stdout)
+    assert py_data == node_data
+    assert py_data["links"] == 0 and py_data["retests"] == 0 and py_data["paused"] is False
+    assert not (ws / ".synapse").exists()
+
+    bad_node = run_cli([node_bin, str(AGENT_QA_JS)], "--action", "status", "--poll-limit", "0", "--json")
+    assert bad_node.returncode == 2
+
+    pause_res = run_cli([node_bin, str(AGENT_QA_JS)], "--action", "pause", "--json")
+    assert pause_res.returncode == 0 and json.loads(pause_res.stdout)["paused"] is True
+    rec_res = run_cli(
+        [node_bin, str(AGENT_QA_JS)],
+        "--action", "reconcile", "--fingerprint", "occ-m42", "--issue-key", "DEMO-42", "--json",
+    )
+    assert rec_res.returncode == 0 and json.loads(rec_res.stdout)["issue_key"] == "DEMO-42"
+    resume_res = run_cli([node_bin, str(AGENT_QA_JS)], "--action", "resume", "--json")
+    assert resume_res.returncode == 0 and json.loads(resume_res.stdout)["paused"] is False
+
+    schema = json.loads((REPO_ROOT / "tools" / "tools_schema.json").read_text(encoding="utf-8"))
+    defects_args = schema["tools"]["qa_platform"]["subcommands"]["defects"]["args"]
+    assert {"--action", "--project", "--jira-project", "--fingerprint", "--issue-key", "--poll-limit", "--json"} == set(defects_args)
+
+
+def test_m47_qa_incident_cli_schema_and_node_parity(tmp_path: Path) -> None:
+    """Verify qa incident CLI schema, read-only status, kill switch and Node parity."""
+    node_bin = shutil.which("node")
+    assert node_bin, "node runtime required for CLI parity test"
+    ws = tmp_path / "incident_ws"
+    ws.mkdir()
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1")
+
+    def run_cli(runner: list[str], *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*runner, "qa", "incident", *extra],
+            cwd=str(ws),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+
+    py_res = run_cli([sys.executable, str(CLI_PY)], "--action", "status", "--json")
+    node_res = run_cli([node_bin, str(AGENT_QA_JS)], "--action", "status", "--json")
+    assert py_res.returncode == 0, py_res.stdout + py_res.stderr
+    assert node_res.returncode == 0, node_res.stdout + node_res.stderr
+    py_data = json.loads(py_res.stdout)
+    node_data = json.loads(node_res.stdout)
+    assert py_data == node_data
+    assert py_data["incidents"] == 0 and py_data["merged_cases"] == 0 and py_data["intake_enabled"] is True
+    assert not (ws / ".synapse").exists()
+
+    bad_node = run_cli([node_bin, str(AGENT_QA_JS)], "--action", "ingest", "--json")
+    assert bad_node.returncode == 2
+
+    dis_res = run_cli([node_bin, str(AGENT_QA_JS)], "--action", "disable", "--json")
+    assert dis_res.returncode == 0 and json.loads(dis_res.stdout)["intake_enabled"] is False
+    en_res = run_cli([node_bin, str(AGENT_QA_JS)], "--action", "enable", "--json")
+    assert en_res.returncode == 0 and json.loads(en_res.stdout)["intake_enabled"] is True
+
+    schema = json.loads((REPO_ROOT / "tools" / "tools_schema.json").read_text(encoding="utf-8"))
+    incident_args = schema["tools"]["qa_platform"]["subcommands"]["incident"]["args"]
+    expected = {
+        "--action", "--project", "--input", "--incident-id",
+        "--red-sha", "--green-sha", "--oracle", "--merged-case",
+        "--reviewer", "--merge-sha", "--json",
+    }
+    assert expected == set(incident_args)
+

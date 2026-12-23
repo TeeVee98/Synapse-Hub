@@ -354,3 +354,341 @@ def evaluate_run_healing(
         "proposals": [],
         "skipped_reasons": ["isolated_runner_not_configured"],
     }
+
+
+_INCIDENT_DRAFTS_REL = ".synapse/runtime/qa/incidents/drafts"
+_COVERAGE_LINKS_FILE = ".synapse/runtime/qa/incidents/coverage_links.json"
+_COVERAGE_AUDIT_FILE = ".synapse/runtime/qa/incidents/coverage_audit.jsonl"
+_COVERAGE_SUMMARY_FILE = ".synapse/runtime/qa/incidents/coverage_summary.json"
+_TRACE_LINKS_FILE = ".synapse/runtime/qa/trace_links.json"
+
+
+@dataclass(frozen=True)
+class CoverageLink:
+    """Immutable link from a sanitized incident through draft PR to reviewed merged case."""
+
+    incident_id: str
+    draft_url: str | None
+    merged_case: str | None
+    project: str = ""
+    case_id: str = ""
+    state: str = ""
+    proposal_path: str = ""
+    red_sha: str = ""
+    green_sha: str = ""
+    reviewed_by: str = ""
+    reasons: tuple[str, ...] = ()
+
+
+def _write_json_atomic(path: Path, data: Any) -> None:
+    import os
+    import tempfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        pending = Path(tmp) / "pending"
+        pending.write_bytes(raw)
+        os.replace(pending, path)
+
+
+def _append_coverage_audit(root: Path, entry: dict[str, Any]) -> None:
+    audit_path = root / _COVERAGE_AUDIT_FILE
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    with audit_path.open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(entry, sort_keys=True, ensure_ascii=True) + "\n")
+
+
+def _load_coverage_links(root: Path) -> dict[str, dict[str, Any]]:
+    path = root / _COVERAGE_LINKS_FILE
+    if not path.is_file():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return dict(raw.get("links", {})) if isinstance(raw, dict) and isinstance(raw.get("links"), dict) else {}
+
+
+def _link_from_dict(data: dict[str, Any]) -> CoverageLink:
+    return CoverageLink(
+        incident_id=str(data["incident_id"]),
+        draft_url=str(data["draft_url"]) if data.get("draft_url") else None,
+        merged_case=str(data["merged_case"]) if data.get("merged_case") else None,
+        project=str(data.get("project", "")),
+        case_id=str(data.get("case_id", "")),
+        state=str(data.get("state", "")),
+        proposal_path=str(data.get("proposal_path", "")),
+        red_sha=str(data.get("red_sha", "")),
+        green_sha=str(data.get("green_sha", "")),
+        reviewed_by=str(data.get("reviewed_by", "")),
+        reasons=tuple(str(r) for r in data.get("reasons", ())),
+    )
+
+
+def _link_to_dict(link: CoverageLink) -> dict[str, Any]:
+    return {
+        "incident_id": link.incident_id,
+        "draft_url": link.draft_url,
+        "merged_case": link.merged_case,
+        "project": link.project,
+        "case_id": link.case_id,
+        "state": link.state,
+        "proposal_path": link.proposal_path,
+        "red_sha": link.red_sha,
+        "green_sha": link.green_sha,
+        "reviewed_by": link.reviewed_by,
+        "reasons": list(link.reasons),
+    }
+
+
+def _check_regression_eligibility(
+    root: Path,
+    incident: Any,
+    proof: Any,
+    quality_view: Any,
+    forbidden_canaries: tuple[str, ...],
+) -> tuple[str, str]:
+    from tools.orchestration.qa_incidents import IncidentStore, contains_secret_or_credential
+
+    store = IncidentStore(root)
+    if store.is_intake_disabled():
+        return "rejected_intake_disabled", "intake_disabled"
+    if store.is_quarantined_or_revoked(incident.incident_id):
+        return "rejected_quarantined", "incident_quarantined"
+    if incident.needs_oracle or not incident.expected_behavior:
+        return "rejected_missing_oracle", "missing_oracle"
+    if quality_view is not None and (getattr(quality_view, "stale", False) or getattr(quality_view, "incomplete", 0) > 0):
+        return "rejected_stale_view", "stale_or_incomplete_view"
+    if not proof.verified or proof.evidence_gap or proof.duplicate_of:
+        return "rejected_unverified", proof.evidence_gap or ("duplicate_case" if proof.duplicate_of else "unverified_proof")
+    if not proof.red_sha or not proof.green_sha or proof.red_sha == proof.green_sha:
+        return "rejected_missing_snapshots", "missing_snapshots"
+    if proof.green_clean_runs < 2 or not proof.mutation_caught:
+        return "rejected_weak_proof", "flaky_or_surviving_mutation"
+    if contains_secret_or_credential(proof.generated_code) or any(c and c in proof.generated_code for c in forbidden_canaries):
+        return "rejected_canary_leak", "canary_leak_detected"
+    return "", ""
+
+
+def _build_regression_patch(incident: Any, proof: Any) -> str:
+    header = (
+        f"# Sanitized Incident: {incident.incident_id}\n"
+        f"# Signature: {incident.signature}\n"
+        f"# Red SHA: {proof.red_sha}\n"
+        f"# Green SHA: {proof.green_sha}\n"
+        f"# Case ID: {proof.case_id}\n"
+        f"# Auto-Merge: DISABLED\n"
+    )
+    body = "".join(f"+{line}\n" for line in proof.generated_code.splitlines())
+    return header + f"--- /dev/null\n+++ b/{proof.target_path}\n" + body
+
+
+def propose_regression(
+    root: Path,
+    *,
+    incident: Any,
+    proof: Any,
+    policy: str = "local",
+    authority: HealAuthority | None = None,
+    remote: FakeGitRemote | None = None,
+    quality_view: Any = None,
+    forbidden_canaries: tuple[str, ...] = (),
+) -> CoverageLink:
+    """Create a sanitized draft-only regression proposal without updating coverage before merge."""
+    if policy not in ("local", "draft-pr"):
+        raise ValueError(f"Unsupported regression proposal policy: {policy}")
+    resolved = Path(root).resolve()
+    bad_state, bad_reason = _check_regression_eligibility(resolved, incident, proof, quality_view, forbidden_canaries)
+    if bad_state:
+        return CoverageLink(
+            incident_id=incident.incident_id, draft_url=None, merged_case=None,
+            project=incident.project, case_id=proof.case_id, state=bad_state,
+            red_sha=proof.red_sha, green_sha=proof.green_sha, reasons=(bad_reason,),
+        )
+
+    patch_text = _build_regression_patch(incident, proof)
+    drafts_dir = resolved / _INCIDENT_DRAFTS_REL
+    drafts_dir.mkdir(parents=True, exist_ok=True)
+    patch_path = drafts_dir / f"{incident.incident_id}.patch"
+    patch_path.write_text(patch_text, encoding="utf-8", newline="\n")
+
+    draft_url: str | None = None
+    state = "local_draft_only"
+    reasons: tuple[str, ...] = ("manual_local_path",)
+    if policy == "draft-pr":
+        branch = f"qa-reg/{proof.green_sha[:12]}/{incident.incident_id.lower()}"
+        title = f"test(regression): cover {incident.incident_id} ({incident.operation})"
+        body = (
+            f"Sanitized incident lineage: `{incident.incident_id}` (`{incident.signature}`)\n"
+            f"Red SHA: `{proof.red_sha}` | Green SHA: `{proof.green_sha}` | Clean runs: `{proof.green_clean_runs}`\n"
+            "Auto-Merge: DISABLED (human review required)\n"
+        )
+        draft_url, pub_state, pub_reasons = _publish_if_authorized(
+            project_id=incident.project,
+            head_sha=proof.green_sha,
+            patch_hash=proof.code_sha256[:16] or incident.incident_id,
+            branch_name=branch,
+            pr_title=title,
+            pr_body=body,
+            patch_text=patch_text,
+            authority=authority,
+            remote=remote,
+        )
+        state = "draft_pr_created" if draft_url else "local_draft_only"
+        reasons = pub_reasons if draft_url else ("manual_fallback", *pub_reasons)
+
+    link = CoverageLink(
+        incident_id=incident.incident_id,
+        draft_url=draft_url,
+        merged_case=None,
+        project=incident.project,
+        case_id=proof.case_id,
+        state=state,
+        proposal_path=str(patch_path),
+        red_sha=proof.red_sha,
+        green_sha=proof.green_sha,
+        reasons=reasons,
+    )
+    links = _load_coverage_links(resolved)
+    links[incident.incident_id] = _link_to_dict(link)
+    _write_json_atomic(resolved / _COVERAGE_LINKS_FILE, {"links": links})
+    _append_coverage_audit(resolved, {"action": "propose", "incident_id": incident.incident_id, "state": state})
+    return link
+
+
+def _update_coverage_summary(root: Path, links: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    merged = sorted(k for k, v in links.items() if v.get("state") == "merged")
+    drafts = sorted(k for k, v in links.items() if v.get("state") in ("local_draft_only", "draft_pr_created"))
+    summary = {
+        "merged_count": len(merged),
+        "merged_incidents": merged,
+        "draft_count": len(drafts),
+        "draft_incidents": drafts,
+    }
+    _write_json_atomic(root / _COVERAGE_SUMMARY_FILE, summary)
+    return summary
+
+
+def record_reviewed_merge(
+    root: Path,
+    *,
+    incident_id: str,
+    merged_case: str,
+    reviewer: str,
+    merge_sha: str,
+    requirement_id: str = "",
+) -> CoverageLink:
+    """Record a human-reviewed regression merge and update trace_links and coverage summary."""
+    if not all(val.strip() for val in (incident_id, merged_case, reviewer, merge_sha)):
+        raise ValueError("merge requires incident_id, merged_case, reviewer and merge_sha")
+    resolved = Path(root).resolve()
+    links = _load_coverage_links(resolved)
+    if incident_id not in links:
+        raise KeyError(f"Unknown incident draft: {incident_id}")
+    existing = links[incident_id]
+    if existing.get("state") in ("quarantined", "revoked"):
+        raise ValueError(f"Incident draft is {existing.get('state')}: {incident_id}")
+
+    updated = CoverageLink(
+        incident_id=incident_id,
+        draft_url=str(existing["draft_url"]) if existing.get("draft_url") else None,
+        merged_case=merged_case.strip(),
+        project=str(existing.get("project", "")),
+        case_id=str(existing.get("case_id", "")),
+        state="merged",
+        proposal_path=str(existing.get("proposal_path", "")),
+        red_sha=str(existing.get("red_sha", "")),
+        green_sha=merge_sha.strip(),
+        reviewed_by=reviewer.strip(),
+        reasons=("reviewed_merge",),
+    )
+    links[incident_id] = _link_to_dict(updated)
+    _write_json_atomic(resolved / _COVERAGE_LINKS_FILE, {"links": links})
+
+    trace_path = resolved / _TRACE_LINKS_FILE
+    rows: list[dict[str, Any]] = []
+    if trace_path.is_file():
+        loaded = json.loads(trace_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, list):
+            rows = [r for r in loaded if isinstance(r, dict)]
+    row = {
+        "project": updated.project,
+        "manual_case_id": incident_id,
+        "case_id": updated.merged_case,
+        "requirement_id": requirement_id or incident_id,
+        "revision": merge_sha.strip(),
+    }
+    if row not in rows:
+        rows.append(row)
+    _write_json_atomic(trace_path, rows)
+    _update_coverage_summary(resolved, links)
+    _append_coverage_audit(resolved, {"action": "merge", "incident_id": incident_id, "reviewer": reviewer.strip(), "merge_sha": merge_sha.strip()})
+    return updated
+
+
+def quarantine_regression_proposals(
+    root: Path,
+    *,
+    incident_id: str | None = None,
+    revoke_derived: bool = False,
+) -> dict[str, Any]:
+    """Quarantine regression drafts and optionally revoke derived patches and trace links."""
+    from tools.orchestration.qa_incidents import IncidentStore
+
+    resolved = Path(root).resolve()
+    store = IncidentStore(resolved)
+    links = _load_coverage_links(resolved)
+    targets = [incident_id] if incident_id else sorted(links.keys())
+    quarantined = 0
+    revoked = 0
+    for inc_id in targets:
+        if revoke_derived:
+            store.revoke_derived(inc_id)
+            revoked += 1
+        else:
+            store.quarantine_incident(inc_id, reason="proposal_quarantined")
+            quarantined += 1
+        entry = links.get(inc_id)
+        if not isinstance(entry, dict):
+            continue
+        entry["state"] = "revoked" if revoke_derived else "quarantined"
+        if revoke_derived:
+            p_str = str(entry.get("proposal_path") or "")
+            if p_str:
+                patch_file = Path(p_str)
+                if patch_file.is_file():
+                    patch_file.unlink()
+            entry["proposal_path"] = ""
+    if links:
+        _write_json_atomic(resolved / _COVERAGE_LINKS_FILE, {"links": links})
+        _update_coverage_summary(resolved, links)
+    if revoke_derived:
+        trace_path = resolved / _TRACE_LINKS_FILE
+        if trace_path.is_file():
+            loaded = json.loads(trace_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                kept = [r for r in loaded if not (isinstance(r, dict) and r.get("manual_case_id") in set(targets))]
+                _write_json_atomic(trace_path, kept)
+    _append_coverage_audit(resolved, {"action": "revoke" if revoke_derived else "quarantine", "targets": targets})
+    return {"targets": targets, "quarantined": quarantined, "revoked": revoked}
+
+
+def incident_coverage_status(root: Path, *, project: str | None = None) -> dict[str, Any]:
+    """Return strictly read-only incident intake and post-merge coverage status."""
+    from tools.orchestration.qa_incidents import IncidentStore
+
+    resolved = Path(root).resolve()
+    store_status = IncidentStore(resolved).status(project=project)
+    links = _load_coverage_links(resolved) if (resolved / _COVERAGE_LINKS_FILE).is_file() else {}
+    filtered = [
+        v for v in links.values()
+        if isinstance(v, dict) and (project is None or v.get("project") == project)
+    ]
+    return {
+        "project": project or "all",
+        "incidents": store_status["total"],
+        "needs_oracle": store_status["needs_oracle"],
+        "intake_enabled": store_status["intake_enabled"],
+        "drafts": sum(1 for v in filtered if v.get("state") in ("local_draft_only", "draft_pr_created")),
+        "merged_cases": sum(1 for v in filtered if v.get("state") == "merged"),
+        "quarantined": max(store_status["quarantined"], sum(1 for v in filtered if v.get("state") == "quarantined")),
+        "revoked": max(store_status["revoked"], sum(1 for v in filtered if v.get("state") == "revoked")),
+    }

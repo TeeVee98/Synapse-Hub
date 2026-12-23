@@ -1974,7 +1974,11 @@
         "synapse-hub qa sync --action sync --json",
         "synapse-hub qa sync --action knowledge --json",
         "synapse-hub qa dashboard --json",
-        "synapse-hub qa dashboard --export qa-dashboard.html --json"
+        "synapse-hub qa dashboard --export qa-dashboard.html --json",
+        "synapse-hub qa defects --action status --json",
+        "synapse-hub qa defects --action sync --project demo --json",
+        "synapse-hub qa incident --action status --json",
+        "synapse-hub qa incident --action disable --json"
       ],
       "engine": "python"
     },

@@ -1,0 +1,452 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""Tests for v7.9.0 M45–M46 regression proofs, proposals, merge lineage and CLI routes."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tools.orchestration import qa_platform
+from tools.orchestration.qa_incidents import Incident, IncidentStore, SanitizerPolicy
+from tools.orchestration.qa_proposal import (
+    CoverageLink,
+    FakeGitRemote,
+    HealAuthority,
+    incident_coverage_status,
+    propose_regression,
+    quarantine_regression_proposals,
+    record_reviewed_merge,
+)
+from tools.orchestration.qa_regression import (
+    DEFAULT_PAGE_METHODS,
+    OracleContract,
+    RegressionProof,
+    evaluate_incident_batch,
+    generate_regression_template,
+    run_pytest_snapshot_phase,
+    validate_regression_candidate,
+)
+from tools.orchestration.qa_repair import TrialExecutionResult, TrialOutcome
+from tools.orchestration.qa_view import QualityView
+
+
+def _make_incident(
+    incident_id: str = "INC-100",
+    *,
+    shape: str = "api",
+    operation: str = "checkout.submit",
+    outcome_class: str = "calculation_mismatch",
+    expected_behavior: str = "total_equals_110",
+    needs_oracle: bool = False,
+    signature: str | None = None,
+    build: str = "build-100",
+) -> Incident:
+    return Incident(
+        incident_id=incident_id,
+        build=build,
+        contract_id=f"contract-{incident_id.lower()}",
+        signature=signature or f"sig-{incident_id.lower()}",
+        project="demo",
+        shape=shape,
+        operation=operation,
+        outcome_class=outcome_class,
+        synthetic_inputs=(("amount", "100"), ("tax", "10")),
+        expected_behavior=expected_behavior,
+        needs_oracle=needs_oracle,
+        source_digest="a" * 64,
+        recorded_utc="2026-12-23T01:00:00Z",
+    )
+
+
+def _pass_fail_runner(
+    *,
+    red: TrialExecutionResult | None = None,
+    green_seq: list[TrialExecutionResult] | None = None,
+    mutation: TrialExecutionResult | None = None,
+) -> Any:
+    green_calls = {"n": 0}
+    greens = green_seq or [
+        TrialExecutionResult(outcome=TrialOutcome.PASS, duration_ms=10),
+        TrialExecutionResult(outcome=TrialOutcome.PASS, duration_ms=10),
+    ]
+
+    def _run(phase: str, _code: str, _case_id: str, _work_dir: Path) -> TrialExecutionResult:
+        if phase == "red":
+            return red or TrialExecutionResult(
+                outcome=TrialOutcome.FAIL,
+                failure_signature="AssertionError: expected_total_mismatch",
+                duration_ms=12,
+            )
+        if phase == "green":
+            idx = min(green_calls["n"], len(greens) - 1)
+            green_calls["n"] += 1
+            return greens[idx]
+        return mutation or TrialExecutionResult(
+            outcome=TrialOutcome.FAIL,
+            failure_signature="AssertionError: mutation_regression_caught",
+            duration_ms=11,
+        )
+
+    return _run
+
+
+def test_positive_real_pytest_snapshot_proof_red_green_mutation_and_cleanup(tmp_path: Path) -> None:
+    red_dir = tmp_path / "snap_red"
+    green_dir = tmp_path / "snap_green"
+    mut_dir = tmp_path / "snap_mut"
+    for d in (red_dir, green_dir, mut_dir):
+        d.mkdir()
+    # Known-bad snapshot drops tax
+    (red_dir / "sut_app.py").write_text(
+        "def execute_operation(op, inputs):\n    return {'result': '100', 'status': 200}\n",
+        encoding="utf-8",
+    )
+    # Fixed snapshot adds tax
+    (green_dir / "sut_app.py").write_text(
+        "def execute_operation(op, inputs):\n    return {'result': '110', 'status': 200}\n",
+        encoding="utf-8",
+    )
+    # Deliberate regression snapshot returns wrong value
+    (mut_dir / "sut_app.py").write_text(
+        "def execute_operation(op, inputs):\n    return {'result': '999', 'status': 200}\n",
+        encoding="utf-8",
+    )
+
+    inc = _make_incident("INC-REAL")
+    oracle = OracleContract(
+        expected_behavior="total_equals_110",
+        expected_status=200,
+        expected_field="result",
+        expected_value="110",
+    )
+    snaps = {"red": red_dir, "green": green_dir, "mutation": mut_dir}
+
+    def runner(phase: str, code: str, case_id: str, work_dir: Path) -> TrialExecutionResult:
+        return run_pytest_snapshot_phase(phase, snaps[phase], code, case_id, work_dir, timeout_s=20)
+
+    proof = validate_regression_candidate(
+        inc,
+        oracle,
+        red_sha="1" * 40,
+        green_sha="2" * 40,
+        runner=runner,
+        repeat_green=2,
+    )
+    assert isinstance(proof, RegressionProof)
+    assert proof.verified is True
+    assert proof.red_failed_expected is True
+    assert proof.green_clean_runs == 2
+    assert proof.mutation_caught is True
+    assert proof.cleaned_up is True
+    assert proof.engine == "pytest"
+    assert proof.evidence_gap == ""
+    assert proof.code_sha256
+
+
+def test_positive_ui_playwright_template_uses_page_object_without_raw_selectors_or_sleeps() -> None:
+    inc = _make_incident("INC-UI-1", shape="ui", operation="ui.checkout.submit", outcome_class="wrong_state")
+    oracle = OracleContract(
+        expected_behavior="confirmation_banner_visible",
+        expected_value="confirmed",
+        page_method="CheckoutPage.submit_order",
+    )
+    engine, target, code, gap = generate_regression_template(inc, oracle, known_page_methods=DEFAULT_PAGE_METHODS)
+    assert engine == "playwright"
+    assert target.endswith(".spec.ts")
+    assert gap == ""
+    assert "CheckoutPage" in code and "submit_order" in code
+    assert "expect(" in code
+    assert "afterEach" in code
+    for forbidden in ("waitForTimeout", "xpath=", "document.querySelector", "page.locator('#", "page.locator('."):
+        assert forbidden not in code
+
+
+@pytest.mark.parametrize(
+    ("inc_kwargs", "oracle", "runner_kwargs", "expected_reason"),
+    [
+        ({"needs_oracle": True, "expected_behavior": ""}, OracleContract(expected_behavior=""), {}, "missing_oracle"),
+        (
+            {"outcome_class": "calculation_mismatch"},
+            OracleContract(expected_behavior="calculation_mismatch"),
+            {},
+            "tautological_oracle",
+        ),
+        (
+            {"shape": "graphql", "operation": "graphql.query"},
+            OracleContract(expected_behavior="valid_response"),
+            {},
+            "unsupported_pattern",
+        ),
+        (
+            {"shape": "ui", "operation": "ui.checkout.submit"},
+            OracleContract(expected_behavior="banner_ok", page_method="UnknownPage.do_magic"),
+            {},
+            "missing_page_method",
+        ),
+        (
+            {},
+            OracleContract(expected_behavior="total_equals_110", expected_value="110"),
+            {"red": TrialExecutionResult(outcome=TrialOutcome.PASS)},
+            "red_did_not_fail",
+        ),
+        (
+            {},
+            OracleContract(expected_behavior="total_equals_110", expected_value="110"),
+            {"red": TrialExecutionResult(outcome=TrialOutcome.INFRA_ERROR, failure_signature="ImportError")},
+            "red_did_not_fail",
+        ),
+        (
+            {},
+            OracleContract(expected_behavior="total_equals_110", expected_value="110"),
+            {
+                "green_seq": [
+                    TrialExecutionResult(outcome=TrialOutcome.PASS),
+                    TrialExecutionResult(outcome=TrialOutcome.FAIL, failure_signature="AssertionError"),
+                ]
+            },
+            "green_failed_or_flaky",
+        ),
+        (
+            {},
+            OracleContract(expected_behavior="total_equals_110", expected_value="110"),
+            {"mutation": TrialExecutionResult(outcome=TrialOutcome.PASS)},
+            "mutation_not_caught",
+        ),
+    ],
+)
+def test_negative_regression_candidate_rejects_invalid_oracles_flaky_and_surviving_mutants(
+    inc_kwargs: dict[str, Any],
+    oracle: OracleContract,
+    runner_kwargs: dict[str, Any],
+    expected_reason: str,
+) -> None:
+    inc = _make_incident("INC-NEG", **inc_kwargs)
+    proof = validate_regression_candidate(
+        inc,
+        oracle,
+        red_sha="a" * 40,
+        green_sha="b" * 40,
+        runner=_pass_fail_runner(**runner_kwargs),
+    )
+    assert proof.verified is False
+    assert expected_reason in proof.reasons or proof.evidence_gap == expected_reason
+
+
+def test_negative_duplicate_missing_snapshots_and_canary_leak() -> None:
+    inc = _make_incident("INC-DUP")
+    oracle = OracleContract(expected_behavior="total_equals_110", expected_value="110")
+
+    dup = validate_regression_candidate(
+        inc,
+        oracle,
+        red_sha="a" * 40,
+        green_sha="b" * 40,
+        runner=_pass_fail_runner(),
+        existing_signatures={inc.signature: "case-existing"},
+    )
+    assert dup.verified is False
+    assert dup.duplicate_of == "case-existing"
+    assert "duplicate_case" in dup.reasons
+
+    same_sha = validate_regression_candidate(
+        inc,
+        oracle,
+        red_sha="a" * 40,
+        green_sha="a" * 40,
+        runner=_pass_fail_runner(),
+    )
+    assert same_sha.verified is False
+    assert "missing_snapshots" in same_sha.reasons
+
+    leak = validate_regression_candidate(
+        inc,
+        OracleContract(expected_behavior="total_equals_CANARY_999", expected_value="CANARY_999"),
+        red_sha="a" * 40,
+        green_sha="b" * 40,
+        runner=_pass_fail_runner(),
+        forbidden_canaries=("CANARY_999",),
+    )
+    assert leak.verified is False
+    assert "canary_leak_detected" in leak.reasons
+
+
+def test_positive_20_synthetic_incident_batch_yields_at_least_15_verified_proofs() -> None:
+    items: list[tuple[Incident, OracleContract]] = []
+    for i in range(16):
+        is_ui = i % 2 == 1
+        inc = _make_incident(
+            f"INC-B{i:02d}",
+            shape="ui" if is_ui else "api",
+            operation="ui.checkout.submit" if is_ui else "checkout.submit",
+            outcome_class="wrong_state" if is_ui else "calculation_mismatch",
+            expected_behavior=f"expected_contract_{i}",
+        )
+        oracle = OracleContract(
+            expected_behavior=f"expected_contract_{i}",
+            expected_status=None if is_ui else 200,
+            expected_value=f"ok_{i}",
+            page_method="CheckoutPage.submit_order" if is_ui else "",
+        )
+        items.append((inc, oracle))
+    # 4 unsupported incidents reported separately
+    for j in range(4):
+        inc = _make_incident(
+            f"INC-U{j:02d}",
+            shape="grpc",
+            operation="grpc.stream",
+            outcome_class="timeout",
+            expected_behavior=f"stream_done_{j}",
+        )
+        items.append((inc, OracleContract(expected_behavior=f"stream_done_{j}")))
+
+    report = evaluate_incident_batch(
+        items,
+        red_sha="1" * 40,
+        green_sha="2" * 40,
+        runner=_pass_fail_runner(),
+        forbidden_canaries=("CUST-CANARY-991",),
+    )
+    assert report["total"] == 20
+    assert report["verified_count"] >= 15
+    assert report["unsupported_count"] == 4
+    assert "unsupported_pattern" in report["unsupported_reasons"]
+    for proof in report["proofs"]:
+        if proof.verified:
+            assert proof.red_failed_expected is True
+            assert proof.green_clean_runs >= 2
+            assert proof.mutation_caught is True
+            assert "CUST-CANARY-991" not in proof.generated_code
+
+
+def test_m46_proposal_draft_only_no_premerge_coverage_then_merge_and_kill_switch(tmp_path: Path) -> None:
+    store = IncidentStore(tmp_path)
+    policy = SanitizerPolicy(project="demo")
+    intake = store.ingest(
+        {
+            "incident_id": "INC-M46",
+            "project": "demo",
+            "build": "build-2026-12-01",
+            "contract_id": "cart-v1",
+            "shape": "api",
+            "operation": "checkout.submit",
+            "outcome_class": "calculation_mismatch",
+            "trace_steps": ["checkout.submit"],
+            "customer_inputs": {"email": "secret.customer@example.org"},
+            "expected_behavior": "total_equals_110",
+            "exported_at": "2026-12-23T01:00:00Z",
+        },
+        policy,
+    )
+    assert intake.accepted and intake.incident is not None
+    inc = intake.incident
+    oracle = OracleContract(expected_behavior="total_equals_110", expected_status=200, expected_value="110")
+    proof = validate_regression_candidate(
+        inc, oracle, red_sha="1" * 40, green_sha="2" * 40, runner=_pass_fail_runner(),
+    )
+    assert proof.verified is True
+
+    # Stale QualityView blocks draft eligibility
+    stale_view = QualityView(project="demo", watermark="1", incomplete=0, stale=True)
+    blocked = propose_regression(tmp_path, incident=inc, proof=proof, quality_view=stale_view)
+    assert blocked.draft_url is None and blocked.state == "rejected_stale_view"
+
+    # Manual local draft works without connector, no trace_links created yet
+    local_link = propose_regression(tmp_path, incident=inc, proof=proof, policy="local")
+    assert isinstance(local_link, CoverageLink)
+    assert local_link.state == "local_draft_only"
+    assert local_link.draft_url is None and local_link.merged_case is None
+    assert not (tmp_path / ".synapse/runtime/qa/trace_links.json").exists()
+    assert not (tmp_path / ".synapse/runtime/qa/incidents/coverage_summary.json").exists()
+    patch_file = Path(local_link.proposal_path)
+    assert patch_file.is_file() and b"\r\n" not in patch_file.read_bytes()
+    assert "secret.customer@example.org" not in patch_file.read_text(encoding="utf-8")
+
+    # Authorized draft PR path creates draft only (never auto-merged)
+    remote = FakeGitRemote()
+    auth = HealAuthority(project="demo", allow_draft_pr=True, actor="qa-lead")
+    pr_link = propose_regression(
+        tmp_path, incident=inc, proof=proof, policy="draft-pr", authority=auth, remote=remote,
+    )
+    assert pr_link.state == "draft_pr_created"
+    assert pr_link.draft_url is not None and pr_link.merged_case is None
+    assert not (tmp_path / ".synapse/runtime/qa/trace_links.json").exists()
+
+    # Reviewed merge updates trace_links.json and coverage_summary.json
+    merged = record_reviewed_merge(
+        tmp_path,
+        incident_id=inc.incident_id,
+        merged_case="tests/regressions/test_inc_m46.py::test_regression_inc_m46",
+        reviewer="qa-lead",
+        merge_sha="f" * 40,
+        requirement_id="REQ-46",
+    )
+    assert merged.state == "merged"
+    assert merged.merged_case == "tests/regressions/test_inc_m46.py::test_regression_inc_m46"
+    trace_rows = json.loads((tmp_path / ".synapse/runtime/qa/trace_links.json").read_text(encoding="utf-8"))
+    assert len(trace_rows) == 1 and trace_rows[0]["manual_case_id"] == "INC-M46"
+    cov = json.loads((tmp_path / ".synapse/runtime/qa/incidents/coverage_summary.json").read_text(encoding="utf-8"))
+    assert cov["merged_count"] == 1
+
+    # Kill switch + revoke_derived removes derived artifacts cleanly
+    revoked = quarantine_regression_proposals(tmp_path, incident_id=inc.incident_id, revoke_derived=True)
+    assert revoked["revoked"] == 1
+    assert not patch_file.exists()
+    trace_after = json.loads((tmp_path / ".synapse/runtime/qa/trace_links.json").read_text(encoding="utf-8"))
+    assert trace_after == []
+    status_after = incident_coverage_status(tmp_path, project="demo")
+    assert status_after["revoked"] == 1
+
+
+def test_m46_cli_incident_routes_read_only_status_invalid_and_controls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert qa_platform.main(["incident", "--action", "status", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["incidents"] == 0 and payload["merged_cases"] == 0
+    assert not (tmp_path / ".synapse").exists()
+
+    # Denied missing --input
+    assert qa_platform.main(["incident", "--action", "ingest", "--json"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+
+    # Kill switch disable / enable
+    assert qa_platform.main(["incident", "--action", "disable", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["intake_enabled"] is False
+    assert qa_platform.main(["incident", "--action", "enable", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["intake_enabled"] is True
+
+    # Ingest via JSON file
+    raw_file = tmp_path / "incident_input.json"
+    raw_file.write_text(
+        json.dumps(
+            {
+                "incident_id": "INC-CLI-1",
+                "project": "demo",
+                "build": "b1",
+                "contract_id": "c1",
+                "shape": "api",
+                "operation": "checkout.submit",
+                "outcome_class": "calculation_mismatch",
+                "trace_steps": ["checkout.submit"],
+                "customer_inputs": {"user": "canary"},
+                "expected_behavior": "total_equals_110",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert qa_platform.main(["incident", "--action", "ingest", "--project", "demo", "--input", str(raw_file), "--json"]) == 0
+    ingested = json.loads(capsys.readouterr().out)
+    assert ingested["accepted"] is True and ingested["incident"]["incident_id"] == "INC-CLI-1"
+
+    assert qa_platform.main(["incident", "--action", "quarantine", "--incident-id", "INC-CLI-1", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["quarantined"] == 1
+    assert qa_platform.main(["incident", "--action", "revoke", "--incident-id", "INC-CLI-1", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["revoked"] == 1
