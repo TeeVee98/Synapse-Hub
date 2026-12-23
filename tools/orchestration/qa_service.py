@@ -155,6 +155,7 @@ def validate_event_payload(kind: str, payload: Mapping[str, Any], max_bytes: int
 
 def _init_schema(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA foreign_keys=ON")
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_USER_VERSION:
@@ -257,10 +258,18 @@ class SharedEvidenceService:
         folder.mkdir(parents=True, exist_ok=True)
         return folder / _TAIL_FILE
 
+    def _append_tail_many(self, project: str, events: Sequence[dict[str, Any]]) -> None:
+        if not events:
+            return
+        lines = "".join(
+            json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+            for event in events
+        )
+        with self._tail_path(project).open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(lines)
+
     def _append_tail(self, project: str, event: dict[str, Any]) -> None:
-        line = json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
-        with self._tail_path(project).open("a", encoding="utf-8") as fh:
-            fh.write(line)
+        self._append_tail_many(project, (event,))
 
     def _quota_for(self, project: str) -> ProjectQuota:
         row = self._conn.execute(
@@ -271,15 +280,13 @@ class SharedEvidenceService:
             return ProjectQuota()
         return ProjectQuota(int(row["max_events"]), int(row["max_event_bytes"]), int(row["retention_days"]))
 
-    def _authorize(
+    def _authorize_credentials(
         self,
         project: str,
         principal: str,
         key_id: str,
         allowed_roles: frozenset[str],
-        *,
-        now_utc: str | None = None,
-    ) -> bytes:
+    ) -> tuple[bytes, str | None]:
         prow = self._conn.execute(
             "SELECT role, revoked FROM principals WHERE project=? AND principal=?",
             (project, principal),
@@ -299,9 +306,21 @@ class SharedEvidenceService:
         if int(krow["revoked"]):
             raise PermissionError(f"Key '{key_id}' is revoked")
         expires = krow["expires_utc"]
-        if expires and timestamp(now_utc or _utc_now()) >= timestamp(str(expires)):
+        return bytes.fromhex(str(krow["key_hex"])), (str(expires) if expires else None)
+
+    def _authorize(
+        self,
+        project: str,
+        principal: str,
+        key_id: str,
+        allowed_roles: frozenset[str],
+        *,
+        now_utc: str | None = None,
+    ) -> bytes:
+        auth_key, expires_utc = self._authorize_credentials(project, principal, key_id, allowed_roles)
+        if expires_utc and timestamp(now_utc or _utc_now()) >= timestamp(expires_utc):
             raise PermissionError(f"Key '{key_id}' is expired")
-        return bytes.fromhex(str(krow["key_hex"]))
+        return auth_key
 
     def register_principal(
         self,
@@ -476,22 +495,119 @@ class SharedEvidenceService:
         producer: str,
         key_id: str,
     ) -> tuple[SyncReceipt, ...]:
-        receipts: list[SyncReceipt] = []
-        for item in events:
-            receipts.append(
-                self.append(
-                    project,
-                    str(item["event_id"]),
-                    str(item["kind"]),
-                    int(item["schema_ver"]),
-                    producer,
-                    key_id,
-                    dict(item["payload"]),
-                    str(item["signature"]),
-                    recorded_utc=item.get("recorded_utc"),
-                )
+        label(project)
+        if not events:
+            return ()
+        with self._lock:
+            auth_key, expires_utc = self._authorize_credentials(
+                project, producer, key_id, frozenset({"writer", "admin"})
             )
-        return tuple(receipts)
+            expires_ts = timestamp(expires_utc) if expires_utc else None
+            quota = self._quota_for(project)
+            prepared: list[tuple[str, str, int, str, dict[str, Any], str, str, str]] = []
+            for item in events:
+                event_id = label(str(item["event_id"]))
+                kind = str(item["kind"])
+                schema_ver = int(item["schema_ver"])
+                if schema_ver not in SUPPORTED_EVENT_SCHEMAS:
+                    raise ValueError(f"Unsupported event schema version: {schema_ver}")
+                stamp = str(item.get("recorded_utc") or _utc_now())
+                stamp_ts = timestamp(stamp)
+                if expires_ts is not None and stamp_ts >= expires_ts:
+                    raise PermissionError(f"Key '{key_id}' is expired")
+                payload = dict(item["payload"])
+                validate_event_payload(kind, payload, max_bytes=quota.max_event_bytes)
+                digest = canonical_digest(payload)
+                signature = str(item["signature"])
+                expected_sig = sign_event(auth_key, project, event_id, kind, schema_ver, producer, key_id, digest)
+                if not hmac.compare_digest(expected_sig, signature):
+                    raise PermissionError("Invalid event signature")
+                payload_json = json.dumps(
+                    payload, sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=True
+                )
+                prepared.append((event_id, kind, schema_ver, stamp, payload, payload_json, digest, signature))
+
+            receipts: list[SyncReceipt] = []
+            tail_events: list[dict[str, Any]] = []
+            with self._conn:
+                count = int(
+                    self._conn.execute("SELECT COUNT(*) FROM events WHERE project=?", (project,)).fetchone()[0]
+                )
+                seq_row = self._conn.execute("SELECT next_seq FROM sequences WHERE project=?", (project,)).fetchone()
+                next_seq = int(seq_row["next_seq"]) if seq_row else 1
+                seq_updated = False
+                for event_id, kind, schema_ver, stamp, payload, payload_json, digest, signature in prepared:
+                    existing = self._conn.execute(
+                        "SELECT sequence, payload_digest FROM events WHERE project=? AND event_id=?",
+                        (project, event_id),
+                    ).fetchone()
+                    if existing is not None:
+                        if str(existing["payload_digest"]) != digest:
+                            raise ValueError(f"Digest conflict for event '{event_id}'")
+                        receipts.append(
+                            SyncReceipt(
+                                project=project,
+                                sequence=int(existing["sequence"]),
+                                digest=digest,
+                                accepted=True,
+                                event_id=event_id,
+                                duplicate=True,
+                                reason="duplicate",
+                            )
+                        )
+                        continue
+                    if kind != "tombstone" and count >= quota.max_events:
+                        raise ValueError(f"Project '{project}' exceeded event quota ({quota.max_events})")
+                    seq = next_seq
+                    next_seq += 1
+                    seq_updated = True
+                    self._conn.execute(
+                        "INSERT INTO events(project, sequence, event_id, kind, schema_ver, producer, key_id, "
+                        "recorded_utc, payload_json, payload_digest, signature) "
+                        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            project,
+                            seq,
+                            event_id,
+                            kind,
+                            schema_ver,
+                            producer,
+                            key_id,
+                            stamp,
+                            payload_json,
+                            digest,
+                            signature,
+                        ),
+                    )
+                    count += 1
+                    tail_events.append(
+                        asdict(
+                            LogEvent(
+                                project,
+                                seq,
+                                event_id,
+                                kind,
+                                schema_ver,
+                                producer,
+                                key_id,
+                                stamp,
+                                payload,
+                                digest,
+                                signature,
+                            )
+                        )
+                    )
+                    receipts.append(
+                        SyncReceipt(project=project, sequence=seq, digest=digest, accepted=True, event_id=event_id)
+                    )
+                if seq_updated:
+                    self._conn.execute(
+                        "INSERT INTO sequences(project, next_seq) VALUES(?, ?) "
+                        "ON CONFLICT(project) DO UPDATE SET next_seq=excluded.next_seq",
+                        (project, next_seq),
+                    )
+            self._append_tail_many(project, tail_events)
+            return tuple(receipts)
 
     def _current_watermark(self, project: str) -> int:
         row = self._conn.execute("SELECT next_seq FROM sequences WHERE project=?", (project,)).fetchone()

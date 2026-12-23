@@ -281,6 +281,28 @@ def _navigate_and_status(cdp: _CdpClient, url: str) -> int:
     return 0
 
 
+def _shutdown_chrome(cdp: _CdpClient | None, proc: subprocess.Popen | None) -> None:
+    if cdp is not None:
+        try:
+            cdp.call("Browser.close")
+        except (OSError, RuntimeError) as exc:
+            sys.stderr.write(f"Browser.close failed during teardown: {exc}\n")
+        finally:
+            cdp.close()
+    if proc is not None:
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+        if proc.stderr is not None:
+            proc.stderr.close()
+
+
 def test_real_browser_command_center_probe(tmp_path: Path) -> None:
     chrome_bin = _find_chrome()
     svc = _seed_browser_service(tmp_path)
@@ -291,8 +313,8 @@ def test_real_browser_command_center_probe(tmp_path: Path) -> None:
     proc = None
     cdp = None
     pages_visited: list[str] = []
-    try:
-        with tempfile.TemporaryDirectory() as profile_dir:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile_dir:
+        try:
             proc, page_ws = _launch_chrome(chrome_bin, Path(profile_dir))
             cdp = _CdpClient(page_ws)
             cdp.call("Page.enable")
@@ -379,13 +401,9 @@ def test_real_browser_command_center_probe(tmp_path: Path) -> None:
             assert probe.accounts == 3 and probe.pages == 5 and probe.accessible is True
             with pytest.raises(FrozenInstanceError):
                 probe.accessible = False  # type: ignore[misc]
-    finally:
-        if cdp is not None:
-            cdp.close()
-        if proc is not None:
-            proc.terminate()
-            proc.wait(timeout=5)
-        server.shutdown()
-        server.server_close()
-        srv_thread.join(timeout=3)
-        svc.close()
+        finally:
+            _shutdown_chrome(cdp, proc)
+            server.shutdown()
+            server.server_close()
+            srv_thread.join(timeout=3)
+            svc.close()

@@ -219,7 +219,8 @@ def _extract_event_buckets(
 
 
 def _build_run_record(run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    cases = payload.get("cases") if isinstance(payload.get("cases"), list) else []
+    raw_cases = payload.get("cases")
+    cases: list[Any] = raw_cases if isinstance(raw_cases, list) else []
     normalized_cases: list[dict[str, Any]] = []
     for raw in cases:
         if not isinstance(raw, Mapping):

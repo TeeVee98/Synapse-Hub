@@ -194,6 +194,39 @@ def test_positive_batch_append_and_loopback_http(tmp_path: Path) -> None:
     receipts = svc.append_batch("alpha", items, producer="writer-a", key_id="k1")
     assert [r.sequence for r in receipts] == [1, 2, 3]
     assert all(r.accepted for r in receipts)
+    tail_bytes = (svc.storage_dir / "alpha" / "events.jsonl").read_bytes()
+    assert b"\r\n" not in tail_bytes and tail_bytes.count(b"\n") == 3
+
+    # Atomic rollback on mid-batch digest conflict leaves DB and tail untouched
+    conflict_payload = {"run_id": "batch-0", "status": "failed"}
+    conflict_digest = qa_service.canonical_digest(conflict_payload)
+    new_payload = {"run_id": "batch-new", "status": "passed"}
+    new_digest = qa_service.canonical_digest(new_payload)
+    with pytest.raises(ValueError, match="conflict"):
+        svc.append_batch(
+            "alpha",
+            [
+                {
+                    "event_id": "b-new",
+                    "kind": "run_summary",
+                    "schema_ver": 2,
+                    "payload": new_payload,
+                    "signature": qa_service.sign_event(WRITER_KEY, "alpha", "b-new", "run_summary", 2, "writer-a", "k1", new_digest),
+                },
+                {
+                    "event_id": "b-0",
+                    "kind": "run_summary",
+                    "schema_ver": 2,
+                    "payload": conflict_payload,
+                    "signature": qa_service.sign_event(WRITER_KEY, "alpha", "b-0", "run_summary", 2, "writer-a", "k1", conflict_digest),
+                },
+            ],
+            producer="writer-a",
+            key_id="k1",
+        )
+    after_tail = (svc.storage_dir / "alpha" / "events.jsonl").read_bytes()
+    assert after_tail == tail_bytes
+    assert svc._conn.execute("SELECT COUNT(*) FROM events WHERE project='alpha'").fetchone()[0] == 3
 
     server = qa_service.create_http_server(svc, host="127.0.0.1", port=0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

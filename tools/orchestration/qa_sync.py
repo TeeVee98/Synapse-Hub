@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import tempfile
 import time
-from typing import Any
+from typing import Any, Sequence
 
 from tools.orchestration.qa_execution import confined
 from tools.orchestration.qa_service import (
@@ -80,11 +80,20 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def _append_jsonl(path: Path, entry: dict[str, Any]) -> None:
+def _append_jsonl_many(path: Path, entries: Sequence[dict[str, Any]]) -> None:
+    if not entries:
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(line)
+    lines = "".join(
+        json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+        for entry in entries
+    )
+    with path.open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(lines)
+
+
+def _append_jsonl(path: Path, entry: dict[str, Any]) -> None:
+    _append_jsonl_many(path, (entry,))
 
 
 def load_binding(root: Path) -> dict[str, Any] | None:
@@ -264,6 +273,7 @@ def flush_outbox(
         if fail_after_batches is not None and batches >= fail_after_batches:
             raise RuntimeError("Upload interrupted mid-batch")
         chunk = pending[start : start + batch_size]
+        eligible: list[tuple[dict[str, Any], str, dict[str, Any]]] = []
         for entry in chunk:
             rkey = f"{entry['event_id']}:{entry['payload_digest']}"
             if retries.get(rkey, 0) >= max_retries:
@@ -279,34 +289,73 @@ def flush_outbox(
                 key_id,
                 str(entry["payload_digest"]),
             )
-            try:
-                receipt = service.append(
-                    project,
-                    str(entry["event_id"]),
-                    str(entry["kind"]),
-                    int(entry["schema_ver"]),
-                    principal,
-                    key_id,
-                    dict(entry["payload"]),
-                    sig,
+            eligible.append(
+                (
+                    entry,
+                    rkey,
+                    {
+                        "event_id": str(entry["event_id"]),
+                        "kind": str(entry["kind"]),
+                        "schema_ver": int(entry["schema_ver"]),
+                        "payload": dict(entry["payload"]),
+                        "signature": sig,
+                    },
                 )
-            except ValueError as exc:
-                if "conflict" in str(exc).lower():
-                    _append_jsonl(folder / _CONFLICTS_FILE, {**entry, "reason": str(exc), "at_utc": _utc_iso()})
-                    conflicts += 1
-                    continue
-                retries[rkey] = retries.get(rkey, 0) + 1
-                _atomic_write_json(folder / _RETRIES_FILE, retries)
-                raise
-            except PermissionError:
-                retries[rkey] = retries.get(rkey, 0) + 1
-                _atomic_write_json(folder / _RETRIES_FILE, retries)
-                raise
-            _append_jsonl(folder / _SENT_FILE, {"event_id": receipt.event_id, "payload_digest": receipt.digest, "sequence": receipt.sequence})
-            if receipt.duplicate:
-                duplicates += 1
+            )
+        if eligible:
+            try:
+                receipts = service.append_batch(
+                    project,
+                    [item for _, _, item in eligible],
+                    producer=principal,
+                    key_id=key_id,
+                )
+            except (ValueError, PermissionError):
+                for entry, rkey, item in eligible:
+                    try:
+                        receipt = service.append(
+                            project,
+                            item["event_id"],
+                            item["kind"],
+                            item["schema_ver"],
+                            principal,
+                            key_id,
+                            item["payload"],
+                            item["signature"],
+                        )
+                    except ValueError as exc:
+                        if "conflict" in str(exc).lower():
+                            _append_jsonl(folder / _CONFLICTS_FILE, {**entry, "reason": str(exc), "at_utc": _utc_iso()})
+                            conflicts += 1
+                            continue
+                        retries[rkey] = retries.get(rkey, 0) + 1
+                        _atomic_write_json(folder / _RETRIES_FILE, retries)
+                        raise
+                    except PermissionError:
+                        retries[rkey] = retries.get(rkey, 0) + 1
+                        _atomic_write_json(folder / _RETRIES_FILE, retries)
+                        raise
+                    _append_jsonl(
+                        folder / _SENT_FILE,
+                        {"event_id": receipt.event_id, "payload_digest": receipt.digest, "sequence": receipt.sequence},
+                    )
+                    if receipt.duplicate:
+                        duplicates += 1
+                    else:
+                        pushed += 1
             else:
-                pushed += 1
+                _append_jsonl_many(
+                    folder / _SENT_FILE,
+                    [
+                        {"event_id": r.event_id, "payload_digest": r.digest, "sequence": r.sequence}
+                        for r in receipts
+                    ],
+                )
+                for receipt in receipts:
+                    if receipt.duplicate:
+                        duplicates += 1
+                    else:
+                        pushed += 1
         batches += 1
     remaining = len(_outbox_pending_entries(folder))
     result = {"pushed": pushed, "duplicates": duplicates, "conflicts": conflicts, "pending": remaining}
@@ -341,11 +390,13 @@ def pull_updates(
         page = service.pull(project, principal=principal, key_id=key_id, signature=sig, cursor=cursor, limit=limit)
         watermark = int(page["watermark"])
         events = page["events"]
+        new_events: list[dict[str, Any]] = []
         for ev in events:
             if str(ev["event_id"]) not in seen_ids:
-                _append_jsonl(folder / _REPLICA_FILE, ev)
+                new_events.append(ev)
                 seen_ids.add(str(ev["event_id"]))
                 pulled += 1
+        _append_jsonl_many(folder / _REPLICA_FILE, new_events)
         cursor = int(page["next_cursor"])
         if len(events) < limit:
             break
