@@ -832,7 +832,9 @@
       "group": "core_and_setup",
       "args": [
         {
-          "flags": ["topic"],
+          "flags": [
+            "topic"
+          ],
           "nargs": "*",
           "metavar": "COMMAND",
           "help": {
@@ -841,13 +843,23 @@
           }
         },
         {
-          "flags": ["--lang", "-l"],
-          "choices": ["en", "vi"],
+          "flags": [
+            "--lang",
+            "-l"
+          ],
+          "choices": [
+            "en",
+            "vi"
+          ],
           "dest": "help_lang",
-          "help": {"$t": "opt_lang"}
+          "help": {
+            "$t": "opt_lang"
+          }
         },
         {
-          "flags": ["--start"],
+          "flags": [
+            "--start"
+          ],
           "action": "store_true",
           "dest": "show_start",
           "help": {
@@ -1960,7 +1972,9 @@
         "synapse-hub qa run --distributed trial --project demo --merge --json",
         "synapse-hub qa sync --action status --json",
         "synapse-hub qa sync --action sync --json",
-        "synapse-hub qa sync --action knowledge --json"
+        "synapse-hub qa sync --action knowledge --json",
+        "synapse-hub qa dashboard --json",
+        "synapse-hub qa dashboard --export qa-dashboard.html --json"
       ],
       "engine": "python"
     },
@@ -8212,33 +8226,104 @@
         "id": "automation",
         "en": "Test automation and CI",
         "vi": "Kiểm thử tự động và CI",
-        "steps": [["doctor", 0], ["lint", 0], ["verify", 1]]
+        "steps": [
+          [
+            "doctor",
+            0
+          ],
+          [
+            "lint",
+            0
+          ],
+          [
+            "verify",
+            1
+          ]
+        ]
       },
       {
         "id": "assistant",
         "en": "Connect an AI assistant",
         "vi": "Kết nối trợ lý AI",
-        "steps": [["skills", 0], ["setup", 0]]
+        "steps": [
+          [
+            "skills",
+            0
+          ],
+          [
+            "setup",
+            0
+          ]
+        ]
       },
       {
         "id": "manual",
         "en": "Manual QA and Excel",
         "vi": "Kiểm thử thủ công và Excel",
-        "steps": [["manual", 0], ["export-excel", 2]]
+        "steps": [
+          [
+            "manual",
+            0
+          ],
+          [
+            "export-excel",
+            2
+          ]
+        ]
       }
     ],
     "tasks": {
-      "setup": ["cai dat du an", "thiet lap du an", "set up project"],
-      "doctor": ["kiem tra moi truong", "check project health", "check environment"],
-      "verify": ["kiem tra du an", "check project", "quality gates"],
-      "qa": ["lap ke hoach kiem thu", "chay kiem thu", "xem bang chung", "run tests", "review evidence"],
-      "lint": ["tim loi kiem thu", "find test issues"],
-      "fix": ["sua loi tu dong", "auto fix"],
-      "distill": ["tom tat log", "summarize ci logs"],
-      "export-excel": ["xuat excel", "export excel", "export test cases"],
-      "sync-rules": ["dong bo quy tac", "sync rules"],
-      "heal": ["tra cuu loi", "repair history"],
-      "mcp-serve": ["khoi dong mcp", "start mcp"]
+      "setup": [
+        "cai dat du an",
+        "thiet lap du an",
+        "set up project"
+      ],
+      "doctor": [
+        "kiem tra moi truong",
+        "check project health",
+        "check environment"
+      ],
+      "verify": [
+        "kiem tra du an",
+        "check project",
+        "quality gates"
+      ],
+      "qa": [
+        "lap ke hoach kiem thu",
+        "chay kiem thu",
+        "xem bang chung",
+        "run tests",
+        "review evidence"
+      ],
+      "lint": [
+        "tim loi kiem thu",
+        "find test issues"
+      ],
+      "fix": [
+        "sua loi tu dong",
+        "auto fix"
+      ],
+      "distill": [
+        "tom tat log",
+        "summarize ci logs"
+      ],
+      "export-excel": [
+        "xuat excel",
+        "export excel",
+        "export test cases"
+      ],
+      "sync-rules": [
+        "dong bo quy tac",
+        "sync rules"
+      ],
+      "heal": [
+        "tra cuu loi",
+        "repair history"
+      ],
+      "mcp-serve": [
+        "khoi dong mcp",
+        "start mcp"
+      ]
     },
     "en": {
       "title": "Matching commands",

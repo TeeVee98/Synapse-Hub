@@ -1281,6 +1281,539 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
     ))
 
 
+@dataclass(frozen=True)
+class DashboardResult:
+    """Read-only Quality Command Center rendering or query receipt."""
+
+    watermark: str
+    authorized: bool
+    case_count: int
+    project: str = ""
+    stale: bool = False
+    incomplete: int = 0
+    mode: str = "local"
+    html_path: str = ""
+    url: str = ""
+
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_DASH_CSP = "default-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"
+
+
+def _b64url_encode(raw: bytes) -> str:
+    import base64
+
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(text: str) -> bytes:
+    import base64
+
+    pad = "=" * ((4 - len(text) % 4) % 4)
+    return base64.urlsafe_b64decode((text + pad).encode("ascii"))
+
+
+def issue_dashboard_token(
+    secret: bytes,
+    project: str,
+    principal: str,
+    key_id: str,
+    key: bytes,
+    *,
+    ttl_s: int = 3600,
+    now: float | None = None,
+) -> str:
+    """Sign a short-lived scoped session token for read-only dashboard requests."""
+    import hashlib
+    import hmac
+    import time
+
+    if not isinstance(secret, bytes) or len(secret) < 32:
+        raise ValueError("session secret must be at least 32 bytes")
+    if not isinstance(key, bytes) or len(key) < 32:
+        raise ValueError("principal key must be at least 32 bytes")
+    if type(ttl_s) is not int or ttl_s < 1:
+        raise ValueError("ttl_s must be an integer >= 1")
+    issued = int(time.time() if now is None else now)
+    body = {
+        "p": project,
+        "u": principal,
+        "k": key_id,
+        "kh": key.hex(),
+        "exp": issued + ttl_s,
+    }
+    encoded = _b64url_encode(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(secret, encoded.encode("ascii"), hashlib.sha256).digest()
+    return f"{encoded}.{_b64url_encode(sig)}"
+
+
+def verify_dashboard_token(secret: bytes, token: str, *, now: float | None = None) -> Dict[str, Any]:
+    """Validate token signature and expiry without bypassing live service auth."""
+    import hashlib
+    import hmac
+    import time
+
+    if not isinstance(secret, bytes) or len(secret) < 32:
+        raise ValueError("session secret must be at least 32 bytes")
+    if not isinstance(token, str) or "." not in token:
+        raise ValueError("Malformed dashboard token")
+    encoded, sig_text = token.split(".", 1)
+    expected = _b64url_encode(hmac.new(secret, encoded.encode("ascii"), hashlib.sha256).digest())
+    if not hmac.compare_digest(expected, sig_text):
+        raise ValueError("Invalid dashboard token signature")
+    payload = json.loads(_b64url_decode(encoded).decode("utf-8"))
+    current = time.time() if now is None else now
+    if float(payload.get("exp", 0)) <= current:
+        raise ValueError("Dashboard token expired")
+    return {
+        "project": str(payload["p"]),
+        "principal": str(payload["u"]),
+        "key_id": str(payload["k"]),
+        "key": bytes.fromhex(str(payload["kh"])),
+    }
+
+
+def _view_to_dict(view: Any) -> Dict[str, Any]:
+    if isinstance(view, dict):
+        return view
+    if hasattr(view, "__dataclass_fields__"):
+        return asdict(view)
+    return dict(view)
+
+
+def _cc_css() -> str:
+    return (
+        "*,*::before,*::after{box-sizing:border-box}"
+        "body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;overflow-x:hidden}"
+        "header,nav,main,footer{max-width:1120px;margin:0 auto;padding:12px 16px}"
+        "header{border-bottom:1px solid #334155;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}"
+        "nav{display:flex;flex-wrap:wrap;gap:12px;border-bottom:1px solid #1e293b}"
+        "a{color:#38bdf8;text-decoration:none}a:hover{text-decoration:underline}"
+        ":focus-visible{outline:2px solid #38bdf8;outline-offset:2px}"
+        ".banner{padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:14px}"
+        ".banner-stale{background:#451a03;border:1px solid #f59e0b;color:#fde68a}"
+        ".banner-fresh{background:#052e16;border:1px solid #22c55e;color:#bbf7d0}"
+        ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}"
+        ".card{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:12px;min-width:0}"
+        ".card h3{margin:0 0 6px;font-size:12px;color:#94a3b8;text-transform:uppercase}"
+        ".val{font-size:22px;font-weight:700;word-break:break-word}"
+        ".sub{font-size:12px;color:#cbd5e1;margin-top:4px}"
+        ".filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;align-items:end}"
+        ".filters label{display:flex;flex-direction:column;font-size:12px;color:#cbd5e1;gap:4px}"
+        ".filters input,.filters select,.filters button{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:6px 8px;font-size:13px}"
+        ".filters button{background:#0284c7;border-color:#0284c7;color:#fff;cursor:pointer}"
+        ".table-wrap{overflow-x:auto;max-width:100%}"
+        "table{width:100%;border-collapse:collapse;font-size:13px}"
+        "th,td{text-align:left;padding:8px;border-bottom:1px solid #334155;vertical-align:top;word-break:break-word}"
+        ".pager{display:flex;gap:12px;margin-top:12px;align-items:center;font-size:13px}"
+        "@media (max-width:640px){header,nav,main,footer{padding:10px}.grid{grid-template-columns:1fr 1fr}.val{font-size:18px}}"
+        "@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important;transition:none!important}}"
+    )
+
+
+def _escape(value: Any) -> str:
+    return html_lib.escape(str("" if value is None else value), quote=True)
+
+
+def _append_token(url: str, auth_query: str) -> str:
+    if not auth_query:
+        return url
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}{auth_query}"
+
+
+def _build_kpi_html(d: Dict[str, Any]) -> str:
+    sc = d.get("status_counts") or {}
+    unk = d.get("unknown_counts") or {}
+    flaky = d.get("flaky_denominators") or {}
+    risk = d.get("risk_calibration") or {}
+    rep = d.get("repair_outcomes") or {}
+    rel = d.get("release_readiness") or {}
+    cards = [
+        ("Total Cases", d.get("total_cases", 0), f"Passed {sc.get('passed', 0)} / Failed {sc.get('failed', 0)} / Skipped {sc.get('skipped', 0)} / Blocked {sc.get('blocked', 0)}"),
+        ("Duration", f"{d.get('total_duration_ms', 0)} ms", f"Missing timing samples: {d.get('missing_timing_samples', 0)}"),
+        ("Unknowns", unk.get("category_unknown", 0), f"Incomplete reports: {d.get('incomplete', 0)}"),
+        ("Flaky Rate", f"{flaky.get('flaky_count', 0)} / {flaky.get('eligible_cases', 0)}", f"Insufficient cases: {flaky.get('insufficient_cases', 0)}"),
+        ("Risk Calibration", f"{risk.get('numerator', 0)} / {risk.get('denominator', 0)}", "Confirmed high-risk failures / scored"),
+        ("Repairs", f"{rep.get('verified', 0)} / {rep.get('total', 0)}", f"Rejected: {rep.get('rejected', 0)} / Pending: {rep.get('pending', 0)}"),
+        ("Readiness", _escape(rel.get("state", "HOLD")), f"Watermark: {_escape(d.get('watermark', '0'))}"),
+    ]
+    return "".join(
+        f'<div class="card"><h3>{_escape(title)}</h3><div class="val">{_escape(val)}</div><div class="sub">{_escape(sub)}</div></div>'
+        for title, val, sub in cards
+    )
+
+
+def _build_runs_rows(d: Dict[str, Any], project: str, auth_query: str) -> str:
+    runs = d.get("runs") or ()
+    if not runs:
+        return '<tr><td colspan="6">No runs match the current scope.</td></tr>'
+    parts: List[str] = []
+    for run in runs:
+        rid = str(run.get("run_id", ""))
+        href = _escape(_append_token(f"/projects/{project}/runs/{rid}", auth_query))
+        parts.append(
+            f'<tr><td><a href="{href}">{_escape(rid)}</a></td>'
+            f'<td>{_escape(run.get("build", ""))}</td>'
+            f'<td>{_escape(run.get("branch", ""))}</td>'
+            f'<td>{_escape(run.get("engine", ""))}</td>'
+            f'<td>{_escape(run.get("case_count", 0))} ({_escape(run.get("failed_count", 0))} failed)</td>'
+            f'<td>{_escape(run.get("duration_ms", 0))} ms</td></tr>'
+        )
+    return "".join(parts)
+
+
+def _build_case_rows(d: Dict[str, Any], project: str, auth_query: str) -> str:
+    timelines = d.get("case_timelines") or ()
+    if not timelines:
+        return '<tr><td colspan="3">No case timelines available.</td></tr>'
+    parts: List[str] = []
+    for item in timelines[:50]:
+        cid = str(item.get("case_id", ""))
+        hist = item.get("history") or []
+        latest = hist[-1] if hist else {}
+        href = _escape(_append_token(f"/projects/{project}/cases/{cid}", auth_query))
+        parts.append(
+            f'<tr><td><a href="{href}">{_escape(cid)}</a></td>'
+            f'<td>{_escape(latest.get("status", "unknown"))}</td>'
+            f'<td>{len(hist)} run(s)</td></tr>'
+        )
+    return "".join(parts)
+
+
+def _build_filter_form_html(base_url: str, filters: Dict[str, str], token_val: str) -> str:
+    token_input = f'<input type="hidden" name="token" value="{_escape(token_val)}">' if token_val else ""
+    cur_status = filters.get("status")
+    opts = "".join(
+        f'<option value="{st}"{" selected" if cur_status == st else ""}>{st}</option>'
+        for st in ("passed", "failed", "skipped", "blocked")
+    )
+    b_val = _escape(filters.get("build", ""))
+    br_val = _escape(filters.get("branch", ""))
+    e_val = _escape(filters.get("engine", ""))
+    return (
+        f'<form class="filters" method="get" action="{_escape(base_url)}" aria-label="Filter quality runs">'
+        f'{token_input}'
+        f'<label for="filter-build">Build<input id="filter-build" name="build" value="{b_val}"></label>'
+        f'<label for="filter-branch">Branch<input id="filter-branch" name="branch" value="{br_val}"></label>'
+        f'<label for="filter-engine">Engine<input id="filter-engine" name="engine" value="{e_val}"></label>'
+        f'<label for="filter-status">Status<select id="filter-status" name="status">'
+        f'<option value="">All</option>{opts}</select></label>'
+        f'<button type="submit">Apply Filters</button></form>'
+    )
+
+
+def render_quality_command_center_html(
+    view: Any,
+    *,
+    api_base: str = "",
+    auth_query: str = "",
+    active_filters: Optional[Dict[str, str]] = None,
+) -> str:
+    """Render standalone offline-safe, XSS-escaped Quality Command Center HTML."""
+    import urllib.parse
+
+    d = _view_to_dict(view)
+    project = str(d.get("project", "local"))
+    stale = bool(d.get("stale", False))
+    banner_cls = "banner banner-stale" if stale else "banner banner-fresh"
+    stale_attr = "true" if stale else "false"
+    last_sync = _escape(d.get("last_sync_utc") or "never")
+    banner_text = (
+        f"STALE SYNC — Last sync: {last_sync}. Do not attest release until fresh."
+        if stale
+        else f"FRESH — Last sync: {last_sync}. Watermark: {_escape(d.get('watermark', '0'))}."
+    )
+    token_val = urllib.parse.parse_qs(auth_query).get("token", [""])[0] if auth_query else ""
+    pg = d.get("pagination") or {"page": 1, "page_size": 50, "total_runs": 0}
+    page, page_size, total_runs = int(pg.get("page", 1)), int(pg.get("page_size", 50)), int(pg.get("total_runs", 0))
+    base_url = f"/projects/{urllib.parse.quote(project, safe='')}/overview"
+    prev_link = f'<a href="{_escape(_append_token(f"{base_url}?page={page - 1}&page_size={page_size}", auth_query))}">Previous</a>' if page > 1 else ""
+    next_link = f'<a href="{_escape(_append_token(f"{base_url}?page={page + 1}&page_size={page_size}", auth_query))}">Next</a>' if page * page_size < total_runs else ""
+    issue_items = "".join(
+        f'<li>{_escape(ref.get("issue_key", ""))} — {_escape(ref.get("decision") or "linked")}</li>'
+        for ref in (d.get("issue_references") or ())
+    ) or "<li>None linked.</li>"
+    safe_json = json.dumps(d, ensure_ascii=True, default=str).replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
+    form_html = _build_filter_form_html(base_url, active_filters or {}, token_val)
+    return (
+        f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>Quality Command Center — {_escape(project)}</title><style>{_cc_css()}</style></head><body>'
+        f'<header><div><h1 style="margin:0;font-size:20px">Quality Command Center</h1>'
+        f'<div class="sub">Project: <strong>{_escape(project)}</strong> | Read-Only View | Watermark: {_escape(d.get("watermark", "0"))}</div></div>'
+        f'<span class="sub">Synapse Hub · Thế Vị (@TeeVee98)</span></header>'
+        f'<nav aria-label="Command Center navigation"><a href="{_escape(_append_token(base_url, auth_query))}">Overview</a>'
+        f'<a href="#runs-section">Runs</a><a href="#cases-section">Cases</a><a href="#issues-section">Issues</a></nav>'
+        f'<main role="main" data-api-base="{_escape(api_base)}">'
+        f'<div class="{banner_cls}" role="status" aria-live="polite" data-stale="{stale_attr}">{banner_text}</div>'
+        f'<section class="grid" aria-label="Reconciled metrics">{_build_kpi_html(d)}</section>{form_html}'
+        f'<section id="runs-section"><h2>Runs ({total_runs})</h2><div class="table-wrap">'
+        f'<table><thead><tr><th>Run</th><th>Build</th><th>Branch</th><th>Engine</th><th>Cases</th><th>Duration</th></tr></thead>'
+        f'<tbody>{_build_runs_rows(d, project, auth_query)}</tbody></table></div>'
+        f'<div class="pager">{prev_link}<span>Page {page}</span>{next_link}</div></section>'
+        f'<section id="cases-section"><h2>Cases</h2><div class="table-wrap">'
+        f'<table><thead><tr><th>Case</th><th>Latest Status</th><th>History</th></tr></thead>'
+        f'<tbody>{_build_case_rows(d, project, auth_query)}</tbody></table></div></section>'
+        f'<section id="issues-section"><h2>Issue References</h2><ul>{issue_items}</ul></section>'
+        f'<script type="application/json" id="quality-view-data">{safe_json}</script>'
+        f'</main><footer><div class="sub">Read-only projection — no write actions permitted.</div></footer></body></html>'
+    )
+
+
+def render_drilldown_html(kind: str, detail: Dict[str, Any], *, auth_query: str = "") -> str:
+    """Render XSS-safe HTML deep-link view for one run or case."""
+    import urllib.parse
+
+    project = str(detail.get("project", ""))
+    ov_href = _escape(_append_token(f"/projects/{urllib.parse.quote(project, safe='')}/overview", auth_query))
+    if kind == "run":
+        title = f"Run {detail.get('run_id', '')}"
+        row_parts: List[str] = []
+        for c in detail.get("cases") or ():
+            cid = c.get("case_id", "")
+            case_href = _escape(_append_token(f"/projects/{project}/cases/{cid}", auth_query))
+            row_parts.append(
+                f'<tr><td><a href="{case_href}">{_escape(cid)}</a></td><td>{_escape(c.get("name", ""))}</td>'
+                f'<td>{_escape(c.get("status", ""))}</td><td>{_escape(c.get("duration_ms"))}</td></tr>'
+            )
+        rows = "".join(row_parts)
+        body = (
+            f'<h2>{_escape(title)}</h2>'
+            f'<div class="sub">Build: {_escape(detail.get("build"))} | Branch: {_escape(detail.get("branch"))} | Engine: {_escape(detail.get("engine"))}</div>'
+            f'<div class="table-wrap"><table><thead><tr><th>Case</th><th>Name</th><th>Status</th><th>Duration (ms)</th></tr></thead>'
+            f'<tbody>{rows}</tbody></table></div>'
+        )
+    else:
+        title = f"Case {detail.get('case_id', '')}"
+        triage = detail.get("triage") or {}
+        row_parts = []
+        for item in detail.get("timeline") or ():
+            rid = item.get("run_id", "")
+            run_href = _escape(_append_token(f"/projects/{project}/runs/{rid}", auth_query))
+            row_parts.append(
+                f'<tr><td><a href="{run_href}">{_escape(rid)}</a></td><td>{_escape(item.get("build", ""))}</td>'
+                f'<td>{_escape(item.get("status", ""))}</td><td>{_escape(item.get("duration_ms"))}</td></tr>'
+            )
+        rows = "".join(row_parts)
+        body = (
+            f'<h2>{_escape(title)}</h2>'
+            f'<div class="sub">Triage: {_escape(triage.get("effective_label", "none"))} | '
+            f'Issues: {_escape(", ".join(detail.get("issue_keys") or ()) or "none")} | '
+            f'Decisions: {_escape(", ".join(detail.get("decisions") or ()) or "none")}</div>'
+            f'<div class="table-wrap"><table><thead><tr><th>Run</th><th>Build</th><th>Status</th><th>Duration (ms)</th></tr></thead>'
+            f'<tbody>{rows}</tbody></table></div>'
+        )
+    return (
+        f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>{_escape(title)} — {_escape(project)}</title><style>{_cc_css()}</style></head><body>'
+        f'<header><div><h1 style="margin:0;font-size:20px">{_escape(title)}</h1>'
+        f'<div class="sub">Project: {_escape(project)} | Watermark: {_escape(detail.get("watermark", "0"))}</div></div></header>'
+        f'<nav aria-label="Breadcrumb"><a href="{ov_href}">Back to Overview</a></nav>'
+        f'<main role="main">{body}</main></body></html>'
+    )
+
+
+class QualityDashboardApp:
+    """Thread-safe read-only request router for Quality Command Center."""
+
+    def __init__(
+        self,
+        service: Any = None,
+        *,
+        root: Optional[Any] = None,
+        session_secret: Optional[bytes] = None,
+        max_staleness_s: int = 300,
+    ) -> None:
+        from pathlib import Path
+        from tools.orchestration.qa_view import QualityIndex
+
+        self.service = service
+        self.root = Path(root).resolve() if root is not None else Path.cwd().resolve()
+        self.session_secret = session_secret or os.urandom(32)
+        self.max_staleness_s = max_staleness_s
+        self.index = QualityIndex()
+
+    def _extract_auth(self, headers: Any, qs: Dict[str, List[str]]) -> Tuple[Optional[Dict[str, Any]], str]:
+        auth_header = headers.get("Authorization", "") if headers else ""
+        token = ""
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:].strip()
+        elif qs.get("token"):
+            token = qs["token"][0]
+        if not token:
+            return None, ""
+        claims = verify_dashboard_token(self.session_secret, token)
+        return claims, f"token={token}"
+
+    def _query_from_qs(self, project: str, qs: Dict[str, List[str]]) -> Tuple[Any, Dict[str, str]]:
+        from tools.orchestration.qa_view import QualityQuery
+
+        def _opt(name: str) -> Optional[str]:
+            val = qs.get(name, [""])[0].strip()
+            return val or None
+
+        page = int(qs.get("page", ["1"])[0])
+        page_size = int(qs.get("page_size", ["50"])[0])
+        query = QualityQuery(
+            project=project,
+            build=_opt("build"),
+            branch=_opt("branch"),
+            engine=_opt("engine"),
+            status=_opt("status"),
+            since_utc=_opt("since"),
+            until_utc=_opt("until"),
+            case_id=_opt("case_id"),
+            page=page,
+            page_size=page_size,
+        )
+        filters = {k: v for k in ("build", "branch", "engine", "status") if (v := _opt(k))}
+        return query, filters
+
+    def _deny(self, status: int, wants_json: bool, msg: str) -> Tuple[int, str, bytes]:
+        if wants_json:
+            return status, "application/json; charset=utf-8", json.dumps({"error": msg}).encode("utf-8")
+        html = (
+            f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{status} {_escape(msg)}</title></head>'
+            f'<body><main role="main"><h1>{status} {_escape(msg)}</h1></main></body></html>'
+        )
+        return status, "text/html; charset=utf-8", html.encode("utf-8")
+
+    def handle_get(self, raw_path: str, headers: Any) -> Tuple[int, str, bytes]:
+        import urllib.parse
+        from tools.orchestration.qa_view import (
+            build_local_quality_view,
+            build_service_quality_view,
+            drilldown_case,
+            drilldown_run,
+        )
+
+        parsed = urllib.parse.urlparse(raw_path)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+        wants_json = path.startswith("/api/v1/")
+        if self.service is None:
+            query, filters = self._query_from_qs("local", qs)
+            view = build_local_quality_view(self.root, project="local", query=query, max_staleness_s=self.max_staleness_s)
+            if wants_json:
+                return 200, "application/json; charset=utf-8", json.dumps(asdict(view), ensure_ascii=True).encode("utf-8")
+            html = render_quality_command_center_html(view, active_filters=filters)
+            return 200, "text/html; charset=utf-8", html.encode("utf-8")
+
+        try:
+            claims, auth_q = self._extract_auth(headers, qs)
+        except (ValueError, KeyError, TypeError):
+            return self._deny(401, wants_json, "Unauthorized")
+        if claims is None:
+            return self._deny(401, wants_json, "Unauthorized")
+
+        parts = [p for p in path.split("/") if p]
+        if parts == []:
+            project = claims["project"]
+            target_kind = "overview"
+            target_id = ""
+        elif len(parts) >= 3 and parts[0] == "projects":
+            project, target_kind = parts[1], parts[2]
+            target_id = parts[3] if len(parts) >= 4 else ""
+        elif len(parts) >= 5 and parts[:3] == ["api", "v1", "projects"]:
+            project, target_kind = parts[3], parts[4]
+            target_id = parts[5] if len(parts) >= 6 else ""
+        else:
+            return self._deny(404, wants_json, "Not Found")
+
+        if project != claims["project"]:
+            return self._deny(403, wants_json, "Forbidden")
+        try:
+            if target_kind == "overview":
+                query, filters = self._query_from_qs(project, qs)
+                view = build_service_quality_view(
+                    self.service, project=project, principal=claims["principal"],
+                    key_id=claims["key_id"], key=claims["key"], query=query,
+                    max_staleness_s=self.max_staleness_s, index=self.index,
+                )
+                if wants_json:
+                    return 200, "application/json; charset=utf-8", json.dumps(asdict(view), ensure_ascii=True).encode("utf-8")
+                return 200, "text/html; charset=utf-8", render_quality_command_center_html(view, auth_query=auth_q, active_filters=filters).encode("utf-8")
+            if target_kind == "runs" and target_id:
+                detail = drilldown_run(
+                    self.service, project=project, run_id=target_id,
+                    principal=claims["principal"], key_id=claims["key_id"], key=claims["key"], index=self.index,
+                )
+                if wants_json:
+                    return 200, "application/json; charset=utf-8", json.dumps(detail, ensure_ascii=True).encode("utf-8")
+                return 200, "text/html; charset=utf-8", render_drilldown_html("run", detail, auth_query=auth_q).encode("utf-8")
+            if target_kind == "cases" and target_id:
+                detail = drilldown_case(
+                    self.service, project=project, case_id=target_id,
+                    principal=claims["principal"], key_id=claims["key_id"], key=claims["key"], index=self.index,
+                )
+                if wants_json:
+                    return 200, "application/json; charset=utf-8", json.dumps(detail, ensure_ascii=True).encode("utf-8")
+                return 200, "text/html; charset=utf-8", render_drilldown_html("case", detail, auth_query=auth_q).encode("utf-8")
+        except PermissionError:
+            return self._deny(403, wants_json, "Forbidden")
+        except KeyError:
+            return self._deny(404, wants_json, "Not Found")
+        except ValueError as exc:
+            return self._deny(400, wants_json, str(exc))
+        return self._deny(404, wants_json, "Not Found")
+
+
+def create_quality_dashboard_server(
+    service: Any = None,
+    *,
+    root: Optional[Any] = None,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    session_secret: Optional[bytes] = None,
+    max_staleness_s: int = 300,
+) -> Tuple[Any, QualityDashboardApp]:
+    """Create a loopback-only, strictly read-only Quality Command Center HTTP server."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    if host not in _LOOPBACK_HOSTS:
+        raise ValueError(f"Dashboard server must bind loopback interface only, got: {host}")
+    app = QualityDashboardApp(service=service, root=root, session_secret=session_secret, max_staleness_s=max_staleness_s)
+
+    class _Handler(BaseHTTPRequestHandler):
+        def _write(self, status: int, content_type: str, body: bytes, allow: str = "") -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", _DASH_CSP)
+            self.send_header("Cache-Control", "no-store")
+            if allow:
+                self.send_header("Allow", allow)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _reject_write(self) -> None:
+            self._write(405, "application/json; charset=utf-8", b'{"error":"method_not_allowed"}', allow="GET, HEAD")
+
+        def do_GET(self) -> None:  # noqa: N802
+            status, ctype, body = app.handle_get(self.path, self.headers)
+            self._write(status, ctype, body)
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            status, ctype, body = app.handle_get(self.path, self.headers)
+            self._write(status, ctype, body)
+
+        do_POST = _reject_write  # noqa: N815
+        do_PUT = _reject_write  # noqa: N815
+        do_DELETE = _reject_write  # noqa: N815
+        do_PATCH = _reject_write  # noqa: N815
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+    server = ThreadingHTTPServer((host, port), _Handler)
+    return server, app
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Synapse-Hub Unified All-in-One Observability Portal Renderer")
     parser.add_argument("--port", type=int, default=8088, help="Port to bind server (default: 8088)")

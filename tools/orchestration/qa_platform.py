@@ -875,6 +875,18 @@ def main(argv: list[str] | None = None) -> int:
     sync.add_argument("--max-staleness", type=int, default=300, help="Replica staleness threshold in seconds")
     sync.add_argument("--lake-db", default=None, help="Optional FederatedKnowledgeLake SQLite path")
     sync.add_argument("--json", action="store_true", help="Print JSON")
+
+    dash = commands.add_parser("dashboard", help="Render or inspect a read-only Quality Command Center view")
+    dash.add_argument("--project", default=None, help="Project scope identifier")
+    dash.add_argument("--build", default=None, help="Filter by build identifier")
+    dash.add_argument("--branch", default=None, help="Filter by branch name")
+    dash.add_argument("--engine", default=None, help="Filter by test engine")
+    dash.add_argument("--status", choices=("passed", "failed", "skipped", "blocked"), default=None, help="Filter by case status")
+    dash.add_argument("--page", type=int, default=1, help="One-based page number")
+    dash.add_argument("--page-size", type=int, default=50, help="Runs per page (1-500)")
+    dash.add_argument("--max-staleness", type=int, default=300, help="Staleness threshold in seconds")
+    dash.add_argument("--export", default=None, help="Export standalone read-only HTML file")
+    dash.add_argument("--json", action="store_true", help="Print JSON")
     args = parser.parse_args(argv)
     root = Path.cwd().resolve()
     try:
@@ -964,6 +976,7 @@ def _register_default_routes() -> None:
         ("history", _route_history),
         ("learn", _route_learn),
         ("sync", qa_routes.run_sync),
+        ("dashboard", qa_routes.run_dashboard),
     ):
         qa_routes.register_route(name, fn)
 

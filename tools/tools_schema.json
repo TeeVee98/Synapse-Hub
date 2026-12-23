@@ -6550,12 +6550,14 @@
         "history",
         "learn",
         "worker",
-        "sync"
+        "sync",
+        "dashboard"
       ],
       "outputs": [
         "QA plan, normalized report or classification",
         "Signed shadow manifest, worker receipt or verified run bundle",
-        "Replica sync status, projection or reviewed knowledge view"
+        "Replica sync status, projection or reviewed knowledge view",
+        "Read-only Quality Command Center receipt and view"
       ],
       "args": {},
       "subcommands": {
@@ -6891,6 +6893,70 @@
               "type": "string",
               "required": false,
               "help": "Optional FederatedKnowledgeLake SQLite path"
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Print JSON"
+            }
+          }
+        },
+        "dashboard": {
+          "args": {
+            "--project": {
+              "type": "string",
+              "required": false,
+              "help": "Project scope identifier"
+            },
+            "--build": {
+              "type": "string",
+              "required": false,
+              "help": "Filter by build identifier"
+            },
+            "--branch": {
+              "type": "string",
+              "required": false,
+              "help": "Filter by branch name"
+            },
+            "--engine": {
+              "type": "string",
+              "required": false,
+              "help": "Filter by test engine"
+            },
+            "--status": {
+              "type": "string",
+              "choices": [
+                "passed",
+                "failed",
+                "skipped",
+                "blocked"
+              ],
+              "required": false,
+              "help": "Filter by case status"
+            },
+            "--page": {
+              "type": "integer",
+              "default": 1,
+              "required": false,
+              "help": "One-based page number"
+            },
+            "--page-size": {
+              "type": "integer",
+              "default": 50,
+              "required": false,
+              "help": "Runs per page (1-500)"
+            },
+            "--max-staleness": {
+              "type": "integer",
+              "default": 300,
+              "required": false,
+              "help": "Staleness threshold in seconds"
+            },
+            "--export": {
+              "type": "string",
+              "required": false,
+              "help": "Export standalone read-only HTML file"
             },
             "--json": {
               "type": "boolean",

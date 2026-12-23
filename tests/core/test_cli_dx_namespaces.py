@@ -635,3 +635,49 @@ def test_m33_node_cli_qa_sync_contract(tmp_path: Path) -> None:
     know_res = invoke("sync", "--action", "knowledge", "--json")
     assert know_res.returncode == 0, know_res.stdout + know_res.stderr
     assert json.loads(know_res.stdout)["scope"] == "alpha:reviewed"
+
+
+def test_qa_dashboard_cli_and_node_parity(tmp_path: Path) -> None:
+    """Verify qa dashboard --json parity across Python CLI and Node entry point."""
+    node_bin = shutil.which("node")
+    assert node_bin, "node runtime required for CLI parity test"
+    ws = tmp_path / "dash_ws"
+    ws.mkdir()
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1")
+    py_res = subprocess.run(
+        [sys.executable, str(CLI_PY), "qa", "dashboard", "--json"],
+        cwd=str(ws),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+    )
+    node_res = subprocess.run(
+        [node_bin, str(AGENT_QA_JS), "qa", "dashboard", "--json"],
+        cwd=str(ws),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+    )
+    assert py_res.returncode == 0, py_res.stdout + py_res.stderr
+    assert node_res.returncode == 0, node_res.stdout + node_res.stderr
+    py_data = json.loads(py_res.stdout)
+    node_data = json.loads(node_res.stdout)
+    assert py_data["authorized"] is True and node_data["authorized"] is True
+    assert py_data["case_count"] == node_data["case_count"] == 0
+    assert py_data["mode"] == node_data["mode"] == "local"
+    assert not (ws / ".synapse").exists()
+    bad_node = subprocess.run(
+        [node_bin, str(AGENT_QA_JS), "qa", "dashboard", "--page", "0", "--json"],
+        cwd=str(ws),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+    )
+    assert bad_node.returncode == 2
+

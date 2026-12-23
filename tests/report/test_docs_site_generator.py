@@ -83,6 +83,8 @@ def test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links(tmp_path:
     assert "v7.4.0" in vi_qa_guide and "--heal-authority" in vi_qa_guide and "local_patch_only" in vi_qa_guide
     assert "Shared QA Intelligence (v7.6.0)" in en_qa_guide and "qa sync" in en_qa_guide and "ReplicaState" in en_qa_guide and "KnowledgeView" in en_qa_guide
     assert "v7.6.0" in vi_qa_guide and "qa sync" in vi_qa_guide and "ReplicaState" in vi_qa_guide and "KnowledgeView" in vi_qa_guide
+    assert "Quality Command Center (v7.7.0)" in en_qa_guide and "qa dashboard" in en_qa_guide and "QualityView" in en_qa_guide and "DashboardResult" in en_qa_guide
+    assert "v7.7.0" in vi_qa_guide and "qa dashboard" in vi_qa_guide and "QualityView" in vi_qa_guide and "DashboardResult" in vi_qa_guide
 
     # Localized Vietnamese portal catalogs and sidebar parity
     assert (gen / "vi" / "skills" / "index.md").is_file()

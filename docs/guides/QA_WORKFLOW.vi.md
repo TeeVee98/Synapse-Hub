@@ -168,6 +168,28 @@ Chạy `synapse-hub qa sync --action push --json` khi thiếu `SYNAPSE_QA_SYNC_K
 
 Khi đính chính nhãn phân loại (`product` sang `environment`) hoặc ghi nhận `tombstone`, các bản ghi `KnowledgeView` phái sinh sẽ bị thu hồi (`withdrawn` tăng) mà không thay đổi kết luận bất biến của lượt chạy cũ. Để khôi phục khi projection cục bộ lỗi, chạy `synapse-hub qa sync --action rebuild --json`, hoặc khôi phục dịch vụ trung tâm từ snapshot có chữ ký kèm tệp đuôi `events.jsonl`. Khi cần tạm dừng đồng bộ, ngừng gọi `qa sync` và giữ nguyên các báo cáo bất biến cục bộ.
 
+## Trung tâm chỉ huy chất lượng (v7.7.0)
+
+[English](../guides/QA_WORKFLOW.en.md)
+
+Dùng `qa dashboard` để xuất hoặc kiểm tra khung nhìn chỉ đọc `QualityView` (`tools/orchestration/qa_view.py`) và báo cáo HTML độc lập `DashboardResult` (`tools/dashboard/serve_dashboard.py`) cho cả workspace ngoại tuyến lẫn dịch vụ `SharedEvidenceService` có xác thực. Bảng điều khiển tuyệt đối không có thao tác ghi qua HTTP hay MCP, thoát ký tự HTML với nhãn chưa tin cậy, và không tạo tệp dưới `.synapse/` khi đọc cục bộ.
+
+### Điều kiện tiên quyết và ví dụ chạy
+
+Với chế độ cục bộ ngoại tuyến, chạy trực tiếp tại thư mục dự án (không cần dịch vụ nền). Với chế độ nhóm, liên kết trước bằng `qa sync --action bind` và cấp biến môi trường `SYNAPSE_QA_SYNC_KEY` (cùng `SYNAPSE_QA_SERVICE_KEY`).
+
+```sh
+synapse-hub qa dashboard --json
+synapse-hub qa dashboard --engine pytest --status failed --page 1 --page-size 25 --json
+synapse-hub qa dashboard --export qa-dashboard.html --json
+```
+
+### Trường hợp bị từ chối, diễn giải bằng chứng và khôi phục
+
+Truyền tham số phân trang sai như `synapse-hub qa dashboard --page 0 --json` trả mã thoát `2`. Trên máy chủ loopback có xác thực, mọi lệnh ghi (`POST`/`PUT`/`DELETE`/`PATCH`) trả `405 Method Not Allowed`, thiếu/sai token trả `401`, và tài khoản chéo dự án hoặc đã thu hồi nhận ngay `403` với không dòng dữ liệu nào trên cả trang tổng quan lẫn deep link.
+
+Luôn đối chiếu `watermark`, `total_cases` (bằng `passed + failed + skipped + blocked`), `missing_timing_samples`, `unknown_counts`, tử số/mẫu số độ chập chờn và hiệu chuẩn rủi ro, cùng `incomplete`. Khi `stale: true` (hoặc banner HTML hiển thị `data-stale="true"`), không xác nhận phát hành. Để khôi phục, chạy `synapse-hub qa sync --action sync --json` (hoặc `rebuild`) rồi xuất lại bằng `qa dashboard --export ...`.
+
 ## Khôi phục, CI và AI
 
 Nếu tệp chỉ mục `.synapse/runtime/qa/history.sqlite3` bị xóa hoặc hỏng, dựng lại nguyên tử từ các báo cáo JSON hợp lệ, tệp `.label` và `trace_links.json`:
@@ -178,6 +200,6 @@ synapse-hub qa history --rebuild --json
 
 Báo cáo cũ schema 1 vẫn đọc được trực tiếp ở cấp tệp. Khi cần quay về chế độ cũ, có thể xóa chỉ mục SQLite tạm thời và dùng `qa review` trên các báo cáo đã lưu.
 
-Cả tám lệnh (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history`, `learn` và `sync` trả `0` khi thành công và `2` khi lỗi đầu vào.
+Cả chín lệnh (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`) đều hỗ trợ `--json`. `run` và `review` trả `0` khi đạt, `1` khi có lỗi, `2` khi bị chặn hoặc đầu vào sai. `plan`, `feedback`, `history`, `learn`, `sync` và `dashboard` trả `0` khi thành công và `2` khi lỗi đầu vào.
 
 Công cụ MCP chỉ đọc `synapse_qa_review` nhận `{}` hoặc `{"run_id":"RUN_ID"}` và hỗ trợ cả schema 1 lẫn schema 2 trong phạm vi workspace hiện tại (`SYNAPSE_PROJECT_ROOT`), không chạy test, không dựng lại chỉ mục và không sửa nhãn.

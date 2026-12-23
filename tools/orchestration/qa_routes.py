@@ -39,7 +39,7 @@ def registered_routes() -> tuple[str, ...]:
 
 def route_contract() -> dict[str, dict[str, bool]]:
     """Return read-only metadata describing registered qa CLI route contracts."""
-    read_only = {"plan", "review", "history"}
+    read_only = {"plan", "review", "history", "dashboard"}
     return {
         name: {"registered": True, "read_only": name in read_only, "opt_in_heal": name == "run"}
         for name in registered_routes()
@@ -198,3 +198,58 @@ def run_sync(args: Any, root: Path) -> tuple[dict[str, Any], int]:
         if action == "pull":
             return qa_sync.pull_updates(root, svc, key=sync_key), 0
         return asdict(qa_sync.sync_replica(root, svc, key=sync_key)), 0
+
+
+def run_dashboard(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    """Render or inspect a read-only Quality Command Center view."""
+    from dataclasses import asdict
+    import os
+    from tools.dashboard.serve_dashboard import DashboardResult, render_quality_command_center_html
+    from tools.orchestration import qa_service, qa_sync, qa_view
+
+    page = int(getattr(args, "page", 1))
+    page_size = int(getattr(args, "page_size", 50))
+    max_staleness = int(getattr(args, "max_staleness", 300))
+    if max_staleness < 1:
+        raise ValueError("max_staleness must be >= 1")
+    project_arg = getattr(args, "project", None)
+    binding = qa_sync.load_binding(root)
+    use_service = (
+        binding is not None
+        and (project_arg is None or project_arg == binding.get("project"))
+        and bool(os.environ.get("SYNAPSE_QA_SYNC_KEY") or os.environ.get("SYNAPSE_QA_KEY"))
+    )
+    target_project = str(binding["project"]) if use_service and binding is not None else (project_arg or "local")
+    query = qa_view.QualityQuery(
+        project=target_project,
+        build=getattr(args, "build", None),
+        branch=getattr(args, "branch", None),
+        engine=getattr(args, "engine", None),
+        status=getattr(args, "status", None),
+        page=page,
+        page_size=page_size,
+    )
+    if use_service and binding is not None:
+        sync_key = _load_hex_key("SYNAPSE_QA_SYNC_KEY", "SYNAPSE_QA_KEY")
+        svc_key = _load_hex_key("SYNAPSE_QA_SERVICE_KEY", "SYNAPSE_QA_SYNC_KEY")
+        with qa_service.SharedEvidenceService(Path(binding["service_dir"]), service_key=svc_key) as svc:
+            view = qa_view.build_service_quality_view(
+                svc, project=target_project, principal=str(binding["principal"]),
+                key_id=str(binding["key_id"]), key=sync_key, query=query, max_staleness_s=max_staleness,
+            )
+        mode = "service"
+    else:
+        view = qa_view.build_local_quality_view(root, project=project_arg, query=query, max_staleness_s=max_staleness)
+        mode = "local"
+    export_arg = getattr(args, "export", None)
+    html_path = ""
+    if export_arg:
+        target = Path(export_arg).resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(render_quality_command_center_html(view), encoding="utf-8")
+        html_path = str(target)
+    receipt = DashboardResult(
+        watermark=view.watermark, authorized=True, case_count=view.total_cases,
+        project=view.project, stale=view.stale, incomplete=view.incomplete, mode=mode, html_path=html_path,
+    )
+    return {**asdict(receipt), "view": asdict(view)}, 0

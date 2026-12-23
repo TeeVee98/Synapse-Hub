@@ -174,6 +174,28 @@ Running `synapse-hub qa sync --action push --json` without `SYNAPSE_QA_SYNC_KEY`
 
 Superseding a triage label (`product` to `environment`) or appending a `tombstone` withdraws derived `KnowledgeView` entries (`withdrawn` count increments) without mutating historical run verdicts. To recover from a corrupted local replica projection, run `synapse-hub qa sync --action rebuild --json`, or restore the central service from a signed snapshot plus append-only `events.jsonl` tail. To pause replication, stop invoking `qa sync` and retain local immutable reports.
 
+## Quality Command Center (v7.7.0)
+
+[Vietnamese guide](../guides/QA_WORKFLOW.vi.md)
+
+Use `qa dashboard` to render or inspect a strictly read-only `QualityView` (`tools/orchestration/qa_view.py`) and standalone `DashboardResult` HTML report (`tools/dashboard/serve_dashboard.py`) across local offline workspaces or an authenticated `SharedEvidenceService`. The dashboard exposes zero write actions over HTTP or MCP, escapes untrusted labels before rendering, and creates no files under `.synapse/` when reading local evidence.
+
+### Preconditions and working example
+
+For offline local inspection, run from any project directory containing `.synapse/runtime/qa/` reports (or an empty workspace to verify zero-case honesty). For shared service views, bind with `qa sync --action bind` and supply `SYNAPSE_QA_SYNC_KEY` (and `SYNAPSE_QA_SERVICE_KEY`).
+
+```sh
+synapse-hub qa dashboard --json
+synapse-hub qa dashboard --engine pytest --status failed --page 1 --page-size 25 --json
+synapse-hub qa dashboard --export qa-dashboard.html --json
+```
+
+### Denied case, evidence interpretation and recovery
+
+Passing invalid pagination such as `synapse-hub qa dashboard --page 0 --json` returns exit code `2`. On the authenticated loopback HTTP server, `POST`/`PUT`/`DELETE`/`PATCH` return `405 Method Not Allowed`, missing or invalid tokens return `401`, and cross-project or revoked principals immediately return `403` with zero rows across overview and deep links.
+
+Check `watermark`, `total_cases` (matching `passed + failed + skipped + blocked`), `missing_timing_samples`, `unknown_counts`, explicit flaky and risk numerators/denominators, and `incomplete` before relying on totals. When `stale: true` (or the HTML banner shows `data-stale="true"`), do not attest a release. To recover offline, run `synapse-hub qa sync --action sync --json` (or `rebuild`) and re-export with `qa dashboard --export ...`.
+
 ## Recovery, CI and AI tools
 
 If `.synapse/runtime/qa/history.sqlite3` is deleted or corrupted, rebuild it atomically from verified JSON reports, `.label` files and `trace_links.json`:
@@ -184,7 +206,7 @@ synapse-hub qa history --rebuild --json
 
 Legacy schema 1 reports remain readable as file-only evidence without migration or mutation. If you must fall back to file review, delete the disposable SQLite index and inspect reports directly with `qa review`.
 
-All eight actions (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history`, `learn` and `sync` return `0` on success and `2` on invalid input.
+All nine actions (`plan`, `run`, `worker`, `review`, `feedback`, `history`, `learn`, `sync`, `dashboard`) support `--json`. `run` and `review` return `0` for passed, `1` for failed and `2` for blocked or invalid input. `plan`, `feedback`, `history`, `learn`, `sync` and `dashboard` return `0` on success and `2` on invalid input.
 
 The read-only MCP tool `synapse_qa_review` accepts `{}` or `{"run_id":"RUN_ID"}` for both schema 1 and schema 2 reports. Use the active workspace or set `SYNAPSE_PROJECT_ROOT` in the server environment. The tool cannot run tests, rebuild indexes or change classifications.
 
