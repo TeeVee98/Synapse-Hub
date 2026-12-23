@@ -247,6 +247,78 @@ def _load_retries(folder: Path) -> dict[str, int]:
     return {str(k): int(v) for k, v in json.loads(path.read_text(encoding="utf-8")).items()}
 
 
+def _prepare_outbox_chunk(
+    chunk: Sequence[dict[str, Any]],
+    retries: dict[str, int],
+    max_retries: int,
+    *,
+    key: bytes,
+    project: str,
+    principal: str,
+    key_id: str,
+) -> tuple[list[tuple[dict[str, Any], str, dict[str, Any]]], int]:
+    eligible: list[tuple[dict[str, Any], str, dict[str, Any]]] = []
+    exhausted = 0
+    for entry in chunk:
+        rkey = f"{entry['event_id']}:{entry['payload_digest']}"
+        if retries.get(rkey, 0) >= max_retries:
+            exhausted += 1
+            continue
+        sig = sign_event(
+            key, project, str(entry["event_id"]), str(entry["kind"]),
+            int(entry["schema_ver"]), principal, key_id, str(entry["payload_digest"]),
+        )
+        eligible.append((
+            entry, rkey,
+            {
+                "event_id": str(entry["event_id"]),
+                "kind": str(entry["kind"]),
+                "schema_ver": int(entry["schema_ver"]),
+                "payload": dict(entry["payload"]),
+                "signature": sig,
+            },
+        ))
+    return eligible, exhausted
+
+
+def _flush_outbox_fallback(
+    folder: Path,
+    service: SharedEvidenceService,
+    *,
+    project: str,
+    principal: str,
+    key_id: str,
+    eligible: Sequence[tuple[dict[str, Any], str, dict[str, Any]]],
+    retries: dict[str, int],
+) -> tuple[int, int, int]:
+    pushed = duplicates = conflicts = 0
+    for entry, rkey, item in eligible:
+        try:
+            receipt = service.append(
+                project, item["event_id"], item["kind"], item["schema_ver"],
+                principal, key_id, item["payload"], item["signature"],
+            )
+        except ValueError as exc:
+            if "conflict" in str(exc).lower():
+                _append_jsonl(folder / _CONFLICTS_FILE, {**entry, "reason": str(exc), "at_utc": _utc_iso()})
+                conflicts += 1
+                continue
+            retries[rkey] = retries.get(rkey, 0) + 1
+            _atomic_write_json(folder / _RETRIES_FILE, retries)
+            raise
+        except PermissionError:
+            retries[rkey] = retries.get(rkey, 0) + 1
+            _atomic_write_json(folder / _RETRIES_FILE, retries)
+            raise
+        _append_jsonl(
+            folder / _SENT_FILE,
+            {"event_id": receipt.event_id, "payload_digest": receipt.digest, "sequence": receipt.sequence},
+        )
+        duplicates += int(receipt.duplicate)
+        pushed += int(not receipt.duplicate)
+    return pushed, duplicates, conflicts
+
+
 def flush_outbox(
     root: Path,
     service: SharedEvidenceService,
@@ -261,9 +333,7 @@ def flush_outbox(
         raise ValueError("Invalid batch_size")
     binding = _require_binding(root)
     folder = _sync_dir(root)
-    project = str(binding["project"])
-    principal = str(binding["principal"])
-    key_id = str(binding["key_id"])
+    project, principal, key_id = str(binding["project"]), str(binding["principal"]), str(binding["key_id"])
     pending = _outbox_pending_entries(folder)
     if not pending:
         return {"pushed": 0, "duplicates": 0, "conflicts": 0, "pending": 0}
@@ -272,93 +342,34 @@ def flush_outbox(
     for start in range(0, len(pending), batch_size):
         if fail_after_batches is not None and batches >= fail_after_batches:
             raise RuntimeError("Upload interrupted mid-batch")
-        chunk = pending[start : start + batch_size]
-        eligible: list[tuple[dict[str, Any], str, dict[str, Any]]] = []
-        for entry in chunk:
-            rkey = f"{entry['event_id']}:{entry['payload_digest']}"
-            if retries.get(rkey, 0) >= max_retries:
-                exhausted += 1
-                continue
-            sig = sign_event(
-                key,
-                project,
-                str(entry["event_id"]),
-                str(entry["kind"]),
-                int(entry["schema_ver"]),
-                principal,
-                key_id,
-                str(entry["payload_digest"]),
-            )
-            eligible.append(
-                (
-                    entry,
-                    rkey,
-                    {
-                        "event_id": str(entry["event_id"]),
-                        "kind": str(entry["kind"]),
-                        "schema_ver": int(entry["schema_ver"]),
-                        "payload": dict(entry["payload"]),
-                        "signature": sig,
-                    },
-                )
-            )
+        eligible, chunk_exhausted = _prepare_outbox_chunk(
+            pending[start : start + batch_size], retries, max_retries,
+            key=key, project=project, principal=principal, key_id=key_id,
+        )
+        exhausted += chunk_exhausted
         if eligible:
             try:
                 receipts = service.append_batch(
-                    project,
-                    [item for _, _, item in eligible],
-                    producer=principal,
-                    key_id=key_id,
+                    project, [item for _, _, item in eligible], producer=principal, key_id=key_id
                 )
             except (ValueError, PermissionError):
-                for entry, rkey, item in eligible:
-                    try:
-                        receipt = service.append(
-                            project,
-                            item["event_id"],
-                            item["kind"],
-                            item["schema_ver"],
-                            principal,
-                            key_id,
-                            item["payload"],
-                            item["signature"],
-                        )
-                    except ValueError as exc:
-                        if "conflict" in str(exc).lower():
-                            _append_jsonl(folder / _CONFLICTS_FILE, {**entry, "reason": str(exc), "at_utc": _utc_iso()})
-                            conflicts += 1
-                            continue
-                        retries[rkey] = retries.get(rkey, 0) + 1
-                        _atomic_write_json(folder / _RETRIES_FILE, retries)
-                        raise
-                    except PermissionError:
-                        retries[rkey] = retries.get(rkey, 0) + 1
-                        _atomic_write_json(folder / _RETRIES_FILE, retries)
-                        raise
-                    _append_jsonl(
-                        folder / _SENT_FILE,
-                        {"event_id": receipt.event_id, "payload_digest": receipt.digest, "sequence": receipt.sequence},
-                    )
-                    if receipt.duplicate:
-                        duplicates += 1
-                    else:
-                        pushed += 1
+                p, d, c = _flush_outbox_fallback(
+                    folder, service, project=project, principal=principal,
+                    key_id=key_id, eligible=eligible, retries=retries,
+                )
+                pushed, duplicates, conflicts = pushed + p, duplicates + d, conflicts + c
             else:
                 _append_jsonl_many(
                     folder / _SENT_FILE,
-                    [
-                        {"event_id": r.event_id, "payload_digest": r.digest, "sequence": r.sequence}
-                        for r in receipts
-                    ],
+                    [{"event_id": r.event_id, "payload_digest": r.digest, "sequence": r.sequence} for r in receipts],
                 )
-                for receipt in receipts:
-                    if receipt.duplicate:
-                        duplicates += 1
-                    else:
-                        pushed += 1
+                duplicates += sum(1 for r in receipts if r.duplicate)
+                pushed += sum(1 for r in receipts if not r.duplicate)
         batches += 1
-    remaining = len(_outbox_pending_entries(folder))
-    result = {"pushed": pushed, "duplicates": duplicates, "conflicts": conflicts, "pending": remaining}
+    result = {
+        "pushed": pushed, "duplicates": duplicates,
+        "conflicts": conflicts, "pending": len(_outbox_pending_entries(folder)),
+    }
     if exhausted:
         result["exhausted"] = exhausted
     return result

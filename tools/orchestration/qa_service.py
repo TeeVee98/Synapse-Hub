@@ -487,6 +487,104 @@ class SharedEvidenceService:
             self._append_tail(project, event_doc)
             return SyncReceipt(project=project, sequence=seq, digest=digest, accepted=True, event_id=event_id)
 
+    def _prepare_batch_items(
+        self,
+        project: str,
+        events: Sequence[dict[str, Any]],
+        *,
+        producer: str,
+        key_id: str,
+        auth_key: bytes,
+        expires_ts: float | None,
+        quota: ProjectQuota,
+    ) -> list[tuple[str, str, int, str, dict[str, Any], str, str, str]]:
+        prepared: list[tuple[str, str, int, str, dict[str, Any], str, str, str]] = []
+        for item in events:
+            event_id = label(str(item["event_id"]))
+            kind = str(item["kind"])
+            schema_ver = int(item["schema_ver"])
+            if schema_ver not in SUPPORTED_EVENT_SCHEMAS:
+                raise ValueError(f"Unsupported event schema version: {schema_ver}")
+            stamp = str(item.get("recorded_utc") or _utc_now())
+            if expires_ts is not None and timestamp(stamp) >= expires_ts:
+                raise PermissionError(f"Key '{key_id}' is expired")
+            payload = dict(item["payload"])
+            validate_event_payload(kind, payload, max_bytes=quota.max_event_bytes)
+            digest = canonical_digest(payload)
+            signature = str(item["signature"])
+            expected_sig = sign_event(auth_key, project, event_id, kind, schema_ver, producer, key_id, digest)
+            if not hmac.compare_digest(expected_sig, signature):
+                raise PermissionError("Invalid event signature")
+            payload_json = json.dumps(
+                payload, sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=True
+            )
+            prepared.append((event_id, kind, schema_ver, stamp, payload, payload_json, digest, signature))
+        return prepared
+
+    def _insert_batch_tx(
+        self,
+        project: str,
+        prepared: Sequence[tuple[str, str, int, str, dict[str, Any], str, str, str]],
+        *,
+        producer: str,
+        key_id: str,
+        quota: ProjectQuota,
+    ) -> tuple[list[SyncReceipt], list[dict[str, Any]]]:
+        receipts: list[SyncReceipt] = []
+        tail_events: list[dict[str, Any]] = []
+        with self._conn:
+            count = int(
+                self._conn.execute("SELECT COUNT(*) FROM events WHERE project=?", (project,)).fetchone()[0]
+            )
+            seq_row = self._conn.execute("SELECT next_seq FROM sequences WHERE project=?", (project,)).fetchone()
+            next_seq = int(seq_row["next_seq"]) if seq_row else 1
+            seq_updated = False
+            for event_id, kind, schema_ver, stamp, payload, payload_json, digest, signature in prepared:
+                existing = self._conn.execute(
+                    "SELECT sequence, payload_digest FROM events WHERE project=? AND event_id=?",
+                    (project, event_id),
+                ).fetchone()
+                if existing is not None:
+                    if str(existing["payload_digest"]) != digest:
+                        raise ValueError(f"Digest conflict for event '{event_id}'")
+                    receipts.append(
+                        SyncReceipt(
+                            project=project, sequence=int(existing["sequence"]), digest=digest,
+                            accepted=True, event_id=event_id, duplicate=True, reason="duplicate",
+                        )
+                    )
+                    continue
+                if kind != "tombstone" and count >= quota.max_events:
+                    raise ValueError(f"Project '{project}' exceeded event quota ({quota.max_events})")
+                seq = next_seq
+                next_seq += 1
+                seq_updated = True
+                self._conn.execute(
+                    "INSERT INTO events(project, sequence, event_id, kind, schema_ver, producer, key_id, "
+                    "recorded_utc, payload_json, payload_digest, signature) "
+                    "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (project, seq, event_id, kind, schema_ver, producer, key_id, stamp, payload_json, digest, signature),
+                )
+                count += 1
+                tail_events.append(
+                    asdict(
+                        LogEvent(
+                            project, seq, event_id, kind, schema_ver, producer,
+                            key_id, stamp, payload, digest, signature,
+                        )
+                    )
+                )
+                receipts.append(
+                    SyncReceipt(project=project, sequence=seq, digest=digest, accepted=True, event_id=event_id)
+                )
+            if seq_updated:
+                self._conn.execute(
+                    "INSERT INTO sequences(project, next_seq) VALUES(?, ?) "
+                    "ON CONFLICT(project) DO UPDATE SET next_seq=excluded.next_seq",
+                    (project, next_seq),
+                )
+        return receipts, tail_events
+
     def append_batch(
         self,
         project: str,
@@ -504,108 +602,13 @@ class SharedEvidenceService:
             )
             expires_ts = timestamp(expires_utc) if expires_utc else None
             quota = self._quota_for(project)
-            prepared: list[tuple[str, str, int, str, dict[str, Any], str, str, str]] = []
-            for item in events:
-                event_id = label(str(item["event_id"]))
-                kind = str(item["kind"])
-                schema_ver = int(item["schema_ver"])
-                if schema_ver not in SUPPORTED_EVENT_SCHEMAS:
-                    raise ValueError(f"Unsupported event schema version: {schema_ver}")
-                stamp = str(item.get("recorded_utc") or _utc_now())
-                stamp_ts = timestamp(stamp)
-                if expires_ts is not None and stamp_ts >= expires_ts:
-                    raise PermissionError(f"Key '{key_id}' is expired")
-                payload = dict(item["payload"])
-                validate_event_payload(kind, payload, max_bytes=quota.max_event_bytes)
-                digest = canonical_digest(payload)
-                signature = str(item["signature"])
-                expected_sig = sign_event(auth_key, project, event_id, kind, schema_ver, producer, key_id, digest)
-                if not hmac.compare_digest(expected_sig, signature):
-                    raise PermissionError("Invalid event signature")
-                payload_json = json.dumps(
-                    payload, sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=True
-                )
-                prepared.append((event_id, kind, schema_ver, stamp, payload, payload_json, digest, signature))
-
-            receipts: list[SyncReceipt] = []
-            tail_events: list[dict[str, Any]] = []
-            with self._conn:
-                count = int(
-                    self._conn.execute("SELECT COUNT(*) FROM events WHERE project=?", (project,)).fetchone()[0]
-                )
-                seq_row = self._conn.execute("SELECT next_seq FROM sequences WHERE project=?", (project,)).fetchone()
-                next_seq = int(seq_row["next_seq"]) if seq_row else 1
-                seq_updated = False
-                for event_id, kind, schema_ver, stamp, payload, payload_json, digest, signature in prepared:
-                    existing = self._conn.execute(
-                        "SELECT sequence, payload_digest FROM events WHERE project=? AND event_id=?",
-                        (project, event_id),
-                    ).fetchone()
-                    if existing is not None:
-                        if str(existing["payload_digest"]) != digest:
-                            raise ValueError(f"Digest conflict for event '{event_id}'")
-                        receipts.append(
-                            SyncReceipt(
-                                project=project,
-                                sequence=int(existing["sequence"]),
-                                digest=digest,
-                                accepted=True,
-                                event_id=event_id,
-                                duplicate=True,
-                                reason="duplicate",
-                            )
-                        )
-                        continue
-                    if kind != "tombstone" and count >= quota.max_events:
-                        raise ValueError(f"Project '{project}' exceeded event quota ({quota.max_events})")
-                    seq = next_seq
-                    next_seq += 1
-                    seq_updated = True
-                    self._conn.execute(
-                        "INSERT INTO events(project, sequence, event_id, kind, schema_ver, producer, key_id, "
-                        "recorded_utc, payload_json, payload_digest, signature) "
-                        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            project,
-                            seq,
-                            event_id,
-                            kind,
-                            schema_ver,
-                            producer,
-                            key_id,
-                            stamp,
-                            payload_json,
-                            digest,
-                            signature,
-                        ),
-                    )
-                    count += 1
-                    tail_events.append(
-                        asdict(
-                            LogEvent(
-                                project,
-                                seq,
-                                event_id,
-                                kind,
-                                schema_ver,
-                                producer,
-                                key_id,
-                                stamp,
-                                payload,
-                                digest,
-                                signature,
-                            )
-                        )
-                    )
-                    receipts.append(
-                        SyncReceipt(project=project, sequence=seq, digest=digest, accepted=True, event_id=event_id)
-                    )
-                if seq_updated:
-                    self._conn.execute(
-                        "INSERT INTO sequences(project, next_seq) VALUES(?, ?) "
-                        "ON CONFLICT(project) DO UPDATE SET next_seq=excluded.next_seq",
-                        (project, next_seq),
-                    )
+            prepared = self._prepare_batch_items(
+                project, events, producer=producer, key_id=key_id,
+                auth_key=auth_key, expires_ts=expires_ts, quota=quota,
+            )
+            receipts, tail_events = self._insert_batch_tx(
+                project, prepared, producer=producer, key_id=key_id, quota=quota
+            )
             self._append_tail_many(project, tail_events)
             return tuple(receipts)
 

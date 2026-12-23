@@ -3,6 +3,7 @@
 """Verification evidence within a single test body."""
 
 import ast
+from functools import lru_cache
 import re
 import textwrap
 from dataclasses import dataclass
@@ -42,6 +43,12 @@ TAUTOLOGY_PATTERN = re.compile(
 _CALL = re.compile(r"(?<![\w.])([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)\s*\(")
 _DECL = re.compile(r"\b(?:function|def|void|class|Task|public|private|static|new)\s+$")
 _JS_TEST = re.compile(r"(?<![\w.])(?:test|it)(?:\.(?:only|skip|fixme))?\s*\(")
+_ASSERT_STMT = re.compile(r"\bassert\b(?!\s*[.=;])\s+\S")
+_WS = re.compile(r"\s+")
+_CHAIN_ASSERT = re.compile(r"\.(should|and|failure|success)\s*\(")
+_JS_LOCAL_FUNC = re.compile(r"\bfunction\s+(\w+)\s*\([^)]*\)\s*\{")
+_MOCK_REG = re.compile(r"\b(?:http|rest)\.(?:get|post|put|delete|patch)\s*\(")
+_MOCK_DELAY = re.compile(r"\b(?:waitForTimeout|sleep)\s*\(")
 
 
 def has_assertion(span: TestSpan | str, policy: FilePolicy | tuple[str, ...],
@@ -49,17 +56,17 @@ def has_assertion(span: TestSpan | str, policy: FilePolicy | tuple[str, ...],
     code = span.body if isinstance(span, TestSpan) else span
     patterns = policy.patterns if isinstance(policy, FilePolicy) else policy
     clean = TAUTOLOGY_PATTERN.sub(" ", code)
-    if re.search(r"\bassert\b(?!\s*[.=;])\s+\S", clean):
+    if _ASSERT_STMT.search(clean):
         return True
     for match in _CALL.finditer(clean):
         if _DECL.search(clean[max(0, match.start()-50):match.start()]):
             continue
-        name = re.sub(r"\s+", "", match[1])
+        name = _WS.sub("", match[1])
         if name in proven_calls or any(name.startswith(p[:-1]) if p.endswith("*") else name == p for p in patterns):
             return True
         if ASSERTION_PATTERN.search(name + "("):
             return True
-    return bool(re.search(r"\.(should|and|failure|success)\s*\(", clean))
+    return bool(_CHAIN_ASSERT.search(clean))
 
 
 def balanced_end(code: str, start: int) -> int:
@@ -116,22 +123,31 @@ def python_action_names(raw: str) -> set[str]:
     return names
 
 
+@lru_cache(maxsize=64)
+def _local_action_patterns(source: str) -> tuple[re.Pattern[str], ...]:
+    if "function" not in source:
+        return ()
+    patterns: list[re.Pattern[str]] = []
+    for match in _JS_LOCAL_FUNC.finditer(source):
+        end = balanced_end(source, match.end() - 1)
+        if end > 0 and not has_assertion(source[match.end():end - 1], ()):
+            patterns.append(re.compile(r"(?<![\w.])" + re.escape(match[1]) + r"(?=\s*\()"))
+    return tuple(patterns)
+
+
 def without_action_calls(code: str, source: str) -> str:
     """Remove evidence from visible local functions whose bodies only perform actions."""
-    for match in re.finditer(r"\bfunction\s+(\w+)\s*\([^)]*\)\s*\{", source):
-        end = balanced_end(source, match.end()-1)
-        if end > 0 and not has_assertion(source[match.end():end-1], ()):
-            code = re.sub(r"(?<![\w.])" + re.escape(match[1]) + r"(?=\s*\()", "action", code)
+    for pat in _local_action_patterns(source):
+        code = pat.sub("action", code)
     return code
 
 
 def mock_latency_lines(code: str) -> set[int]:
     lines: set[int] = set()
-    registration = re.compile(r"\b(?:http|rest)\.(?:get|post|put|delete|patch)\s*\(")
-    for match in registration.finditer(code):
+    for match in _MOCK_REG.finditer(code):
         end = balanced_end(code, match.end()-1)
         if end < 0 or "=>" not in code[match.start():end]:
             continue
-        for delay in re.finditer(r"\b(?:waitForTimeout|sleep)\s*\(", code[match.start():end]):
+        for delay in _MOCK_DELAY.finditer(code[match.start():end]):
             lines.add(code.count("\n", 0, match.start()+delay.start())+1)
     return lines
