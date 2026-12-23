@@ -860,7 +860,9 @@ def test_m59_qa_harness_cli_schema_and_node_parity(tmp_path: Path) -> None:
     harness_args = schema["tools"]["qa_platform"]["subcommands"]["harness"]["args"]
     assert {
         "harness_op", "--surface-root", "--policy-hash", "--mode",
-        "--k", "--loop-mode", "--dry-run", "--live", "--seed", "--max-cost-usd", "--json",
+        "--k", "--loop-mode", "--dry-run", "--live", "--seed", "--max-cost-usd",
+        "--library-action", "--domain", "--library-root", "--prefix-limit", "--runs-file",
+        "--json",
     } == set(harness_args)
 
 
@@ -899,4 +901,75 @@ def test_m65_qa_harness_evolve_cli_schema_and_node_parity(tmp_path: Path) -> Non
     assert run_cli([sys.executable, str(CLI_PY)], "harness", "evolve", "--live", "--dry-run", "--json").returncode == 2
     live_env = dict(env, SYNAPSE_HARNESS_EVOLVE="1")
     assert run_cli([sys.executable, str(CLI_PY)], "harness", "evolve", "--live", "--json", extra_env=live_env).returncode == 2
+
+
+def test_m71_qa_harness_library_and_report_cli_parity(tmp_path: Path) -> None:
+    """Verify qa harness library/report Node parity, zero writes on read-only, None honesty, and MCP read-only."""
+    node_bin = shutil.which("node")
+    assert node_bin, "node runtime required for CLI parity test"
+    ws = tmp_path / "m71_ws"
+    ws.mkdir()
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1")
+
+    def run_cli(runner: list[str], *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*runner, "qa", *extra],
+            cwd=str(ws),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+
+    py_list = run_cli([sys.executable, str(CLI_PY)], "harness", "library", "--library-action", "list", "--json")
+    nd_list = run_cli([node_bin, str(AGENT_QA_JS)], "harness", "library", "--library-action", "list", "--json")
+    assert py_list.returncode == 0 and nd_list.returncode == 0
+    list_data = json.loads(py_list.stdout)
+    assert list_data == json.loads(nd_list.stdout)
+    assert list_data["library"]["entry_count"] == 0 and list_data["library"]["index_exists"] is False
+    assert not (ws / ".synapse").exists()
+
+    py_rep = run_cli([sys.executable, str(CLI_PY)], "harness", "library", "--library-action", "replay", "--json")
+    nd_rep = run_cli([node_bin, str(AGENT_QA_JS)], "harness", "library", "--library-action", "replay", "--json")
+    assert py_rep.returncode == 0 and nd_rep.returncode == 0
+    rep_data = json.loads(py_rep.stdout)
+    assert rep_data == json.loads(nd_rep.stdout)
+    assert rep_data["replay_bound"]["leaked_future"] == 0
+    assert rep_data["replay_bound"]["deterministic"] is True
+    assert rep_data["replay_bound"]["confounded_count"] == 1
+    assert not (ws / ".synapse").exists()
+
+    # Empty report returns honest None noise floor
+    py_empty = run_cli([sys.executable, str(CLI_PY)], "harness", "report", "--json")
+    assert py_empty.returncode == 0
+    empty_data = json.loads(py_empty.stdout)["harness_report"]
+    assert empty_data["runs_evaluated"] == 0 and empty_data["k1_noise_floor_pt"] is None
+
+    # Mixed units + None score honesty
+    runs_file = ws / "runs.json"
+    runs_file.write_text(json.dumps([
+        {"k": 1, "fell_back": False, "keep_base": False, "verify_ok": True, "pytest_ok": True, "mutation_score": 88.0, "delta_mutation": 2.0, "unit": "pct"},
+        {"k": 1, "fell_back": True, "keep_base": True, "verify_ok": True, "pytest_ok": True, "mutation_score": 84.0, "delta_mutation": 0.04, "unit": "ratio"},
+        {"k": 1, "fell_back": False, "keep_base": False, "verify_ok": None, "pytest_ok": True, "mutation_score": None, "delta_mutation": None},
+    ]), encoding="utf-8")
+    py_rpt = run_cli([sys.executable, str(CLI_PY)], "harness", "report", "--runs-file", "runs.json", "--json")
+    nd_rpt = run_cli([node_bin, str(AGENT_QA_JS)], "harness", "report", "--runs-file", "runs.json", "--json")
+    assert py_rpt.returncode == 0 and nd_rpt.returncode == 0
+    rpt_data = json.loads(py_rpt.stdout)
+    assert rpt_data == json.loads(nd_rpt.stdout)
+    hr = rpt_data["harness_report"]
+    assert hr["runs_evaluated"] == 3
+    assert hr["fell_back_count"] == 1 and hr["keep_base_count"] == 1
+    assert hr["unscored_none_count"] == 1
+    assert hr["k1_scored_count"] == 2
+    assert len(hr["mixed_unit_warnings"]) >= 1
+    assert not (ws / ".synapse").exists()
+
+    # Keep MCP strictly read-only for harness library
+    mcp_dir = REPO_ROOT / "tools" / "mcp"
+    for py_file in mcp_dir.glob("*.py"):
+        txt = py_file.read_text(encoding="utf-8")
+        assert "experience_library" not in txt
+
 

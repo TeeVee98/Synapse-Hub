@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 import shutil
-from typing import Mapping
+from typing import Any, Mapping, Sequence
 
 from tools.context.output_budget import _slice_utf8_head
 from tools.harness import leak_tripwire
@@ -106,6 +106,24 @@ def _materialize_deliverables_names(
     written_tree["deliverables/NAMES_ONLY.txt"] = body
 
 
+def render_library_section(entries: Sequence[Any]) -> dict[str, str]:
+    """Render non-confounded LibraryEntry records into evidence-tree markdown entries."""
+    rendered: dict[str, str] = {}
+    for entry in sorted(entries, key=lambda e: (e.task_seq, e.entry_id)):
+        if entry.verdict == "confounded":
+            raise ValueError(f"Refusing to inject confounded entry into evidence tree: {entry.entry_id}")
+        rendered[f"{entry.entry_id}.md"] = (
+            f"# {entry.entry_id}\n\n"
+            f"- domain: {entry.domain}\n"
+            f"- verdict: {entry.verdict}\n"
+            f"- component: {entry.component}\n"
+            f"- cue: {entry.cue}\n"
+            f"- evidence: {entry.evidence}\n\n"
+            f"{entry.lesson}\n"
+        )
+    return rendered
+
+
 def build_evidence_tree(
     base_dir: Path,
     task_id: str,
@@ -114,6 +132,7 @@ def build_evidence_tree(
     deliverables_mode: str = "full",
     max_obs_bytes: int = DEFAULT_MAX_OBSERVATION_BYTES,
     redact_canaries: bool = True,
+    library_entries: Sequence[Any] | None = None,
 ) -> EvidencePack:
     """Materialize a bounded, redacted 8-subdir context tree validated by leak_tripwire."""
     if not isinstance(task_id, str) or not _SAFE_TASK_ID_RE.fullmatch(task_id):
@@ -125,6 +144,11 @@ def build_evidence_tree(
     for sec in sections:
         if sec not in _VALID_SUBDIRS:
             raise ValueError(f"Unknown evidence tree section: {sec}")
+    merged_sections: dict[str, dict[str, str]] = {k: dict(v) for k, v in sections.items()}
+    if library_entries is not None:
+        lib_docs = render_library_section(library_entries)
+        if lib_docs:
+            merged_sections.setdefault("library", {}).update(lib_docs)
 
     ctx_root = Path(base_dir).resolve() / "context"
     if ctx_root.exists():
@@ -136,8 +160,8 @@ def build_evidence_tree(
     truncated: list[str] = []
     any_redacted = False
     try:
-        for sec in sorted(sections):
-            entries = sections[sec]
+        for sec in sorted(merged_sections):
+            entries = merged_sections[sec]
             if sec == "deliverables" and deliverables_mode == "names":
                 if entries:
                     _materialize_deliverables_names(ctx_root, entries, written_tree)

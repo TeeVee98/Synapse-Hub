@@ -836,8 +836,8 @@ def _add_extended_parsers(commands: Any) -> None:
 
 
 def _add_v81_parsers(commands: Any) -> None:
-    harness = commands.add_parser("harness", help="Inspect, validate, or dry-run evolve editable harness surfaces and anti-leak boundaries")
-    harness.add_argument("harness_op", nargs="?", choices=("inspect", "validate", "evolve"), default="inspect", help="Harness operation")
+    harness = commands.add_parser("harness", help="Inspect, validate, dry-run evolve, manage library, or report on editable harness surfaces")
+    harness.add_argument("harness_op", nargs="?", choices=("inspect", "validate", "evolve", "library", "report"), default="inspect", help="Harness operation")
     harness.add_argument("--surface-root", default=".", help="Project-relative directory to inspect")
     harness.add_argument("--policy-hash", default="v8.1.0-default", help="Active policy hash binding")
     harness.add_argument("--mode", choices=("full", "names"), default="full", help="Leak scan mode")
@@ -847,6 +847,11 @@ def _add_v81_parsers(commands: Any) -> None:
     harness.add_argument("--live", action="store_true", help="Opt into live model-backed evolution (requires SYNAPSE_HARNESS_EVOLVE=1)")
     harness.add_argument("--seed", type=int, default=42, help="Seed for blind Tier-2 anonymized shuffling")
     harness.add_argument("--max-cost-usd", type=float, default=1.0, help="Hard USD ceiling for evolution budget ledger")
+    harness.add_argument("--library-action", choices=("list", "prune", "replay"), default="list", help="Causal library action")
+    harness.add_argument("--domain", default=None, help="Optional QA domain filter for causal library")
+    harness.add_argument("--library-root", default=".synapse/runtime/harness_library", help="Project-relative causal library directory")
+    harness.add_argument("--prefix-limit", type=int, default=None, help="Optional exclusive task_seq bound for prefix-safe reads")
+    harness.add_argument("--runs-file", default=None, help="Optional project-relative JSON list of run summaries for harness report")
     harness.add_argument("--json", action="store_true", help="Print JSON")
 
     guide = commands.add_parser("guide", help="Advisory bilingual QA intake, workflow preview, 5-line run brief and weekly comparison")

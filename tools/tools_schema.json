@@ -6959,7 +6959,9 @@
               "choices": [
                 "inspect",
                 "validate",
-                "evolve"
+                "evolve",
+                "library",
+                "report"
               ],
               "default": "inspect",
               "required": false,
@@ -7026,6 +7028,38 @@
               "default": 1.0,
               "required": false,
               "help": "Hard USD ceiling for evolution budget ledger"
+            },
+            "--library-action": {
+              "type": "string",
+              "choices": [
+                "list",
+                "prune",
+                "replay"
+              ],
+              "default": "list",
+              "required": false,
+              "help": "Causal library action"
+            },
+            "--domain": {
+              "type": "string",
+              "required": false,
+              "help": "Optional QA domain filter for causal library"
+            },
+            "--library-root": {
+              "type": "string",
+              "default": ".synapse/runtime/harness_library",
+              "required": false,
+              "help": "Project-relative causal library directory"
+            },
+            "--prefix-limit": {
+              "type": "integer",
+              "required": false,
+              "help": "Optional exclusive task_seq bound for prefix-safe reads"
+            },
+            "--runs-file": {
+              "type": "string",
+              "required": false,
+              "help": "Optional project-relative JSON list of run summaries for harness report"
             },
             "--json": {
               "type": "boolean",

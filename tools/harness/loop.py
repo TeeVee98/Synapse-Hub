@@ -6,11 +6,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Mapping
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
 
+from tools.harness import leak_tripwire
 from tools.harness.adapter_qa import ProbeResult
 from tools.harness.budget_ledger import BudgetLedger, BudgetTracker
 from tools.harness.evidence_tree import EvidencePack
+from tools.harness.experience_library import ExperienceLibrary
 from tools.harness.surface import (
     HarnessSurface,
     SurfaceSpec,
@@ -22,6 +25,21 @@ from tools.harness.surface import (
 
 ProposerFn = Callable[[str, int, Mapping[str, str], int], Mapping[str, str]]
 ProbeFn = Callable[[str, Mapping[str, str]], ProbeResult]
+
+
+@dataclass(frozen=True)
+class ReplayBound:
+    """Verification summary of prefix-safe causal library replay across a task stream."""
+
+    prefix_size: int
+    leaked_future: int
+    deterministic: bool
+    index_digest: str = ""
+    retrieval_sets: dict[str, tuple[str, ...]] | None = None
+    admitted_count: int = 0
+    confounded_count: int = 0
+    collisions_rejected: int = 0
+    canaries_blocked: int = 0
 
 
 @dataclass(frozen=True)
@@ -37,6 +55,7 @@ class EvolutionRun:
     candidates: dict[str, dict[str, str]] | None = None
     probes: dict[str, ProbeResult] | None = None
     retries_preserved: int = 0
+    retrieved_entry_ids: tuple[str, ...] = ()
 
 
 def demo_proposer_fn(role: str, replica: int, current: Mapping[str, str], attempt: int) -> dict[str, str]:
@@ -169,6 +188,72 @@ def _run_replica(
     return cands, probes, fell_back, preserved, comp_tree
 
 
+def _check_replay_hits(hits: Sequence[Any], seq: int, domain: str) -> int:
+    return sum(
+        1 for entry in hits
+        if entry.task_seq >= seq or entry.verdict == "confounded" or entry.domain != domain
+    )
+
+
+def replay_library_stream(
+    tasks: Sequence[Mapping[str, Any]],
+    *,
+    library_root: Path,
+    surface: HarnessSurface | SurfaceSpec,
+    loop_mode: str = "agg",
+    existing_descriptions: Mapping[str, str] | None = None,
+    top_k: int = 5,
+) -> ReplayBound:
+    """Replay causal lessons strictly in task_seq order with prefix-only retrieval checks."""
+    lib = ExperienceLibrary(
+        library_root,
+        loop_mode=loop_mode,
+        existing_descriptions=existing_descriptions,
+    )
+    clean_leak = leak_tripwire.LeakVerdict(clean=True, hits=(), mode="full")
+    ordered = sorted(tasks, key=lambda item: (int(item["task_seq"]), str(item["lesson"].task_id)))
+    retrieval_sets: dict[str, tuple[str, ...]] = {}
+    counts = {"admitted": 0, "confounded": 0, "collisions": 0, "canaries": 0}
+    leaked_future = 0
+
+    for item in ordered:
+        seq = int(item["task_seq"])
+        lesson = item["lesson"]
+        now = item.get("now")
+        hits = lib.retrieve_top_k(lesson.domain, lesson.cue, k=top_k, before_task_seq=seq, now=now)
+        leaked_future += _check_replay_hits(hits, seq, lesson.domain)
+        retrieval_sets[lesson.task_id] = tuple(e.entry_id for e in hits)
+        adm = lib.record(
+            lesson,
+            task_seq=seq,
+            surface=surface,
+            leak=item.get("leak", clean_leak),
+            verifier_backed=bool(item.get("verifier_backed", True)),
+            now=now,
+        )
+        bucket = (
+            "admitted" if adm.admitted
+            else "confounded" if adm.archived_telemetry
+            else "collisions" if adm.reason == "gate9_collision"
+            else "canaries" if adm.quarantined
+            else ""
+        )
+        if bucket:
+            counts[bucket] += 1
+
+    return ReplayBound(
+        prefix_size=len(ordered),
+        leaked_future=leaked_future,
+        deterministic=(leaked_future == 0),
+        index_digest=lib.index_digest(),
+        retrieval_sets=retrieval_sets,
+        admitted_count=counts["admitted"],
+        confounded_count=counts["confounded"],
+        collisions_rejected=counts["collisions"],
+        canaries_blocked=counts["canaries"],
+    )
+
+
 def propose_probe_compose(
     pack: EvidencePack,
     ledger: BudgetLedger | BudgetTracker,
@@ -179,6 +264,10 @@ def propose_probe_compose(
     k: int = 1,
     proposer_fn: ProposerFn | None = None,
     probe_fn: ProbeFn | None = None,
+    library: ExperienceLibrary | None = None,
+    domain: str = "",
+    cue: str = "",
+    before_task_seq: int | None = None,
 ) -> EvolutionRun:
     """Run orthogonal INV/DOM Propose-Probe-Compose enforcing R=4k, P=3k and retry preservation."""
     if not pack.root_path:
@@ -187,6 +276,12 @@ def propose_probe_compose(
         raise ValueError(f"Unsupported loop mode: {mode}")
     if isinstance(k, bool) or not isinstance(k, int) or k < 1:
         raise ValueError("k must be a positive integer")
+    retrieved_ids: tuple[str, ...] = ()
+    if library is not None:
+        if library.loop_mode != mode:
+            raise ValueError(f"Library loop_mode '{library.loop_mode}' must match evolution mode '{mode}'")
+        retrieved = library.retrieve_top_k(domain, cue, k=5, before_task_seq=before_task_seq)
+        retrieved_ids = tuple(e.entry_id for e in retrieved)
     spec = _coerce_spec(surface)
     tracker = _ensure_tracker(ledger, mode, k)
     proposer = proposer_fn if proposer_fn is not None else demo_proposer_fn
@@ -224,4 +319,5 @@ def propose_probe_compose(
         candidates=all_cands,
         probes=all_probes,
         retries_preserved=total_preserved,
+        retrieved_entry_ids=retrieved_ids,
     )

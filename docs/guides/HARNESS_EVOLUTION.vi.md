@@ -64,3 +64,20 @@ synapse-hub qa harness evolve --dry-run --k 1 --json
 - **Cổng opt-in chạy live:** Chế độ gọi mô hình thực mặc định tắt và thất bại đóng trừ khi có ĐỒNG THỜI cờ `--live` và `SYNAPSE_HARNESS_EVOLVE=1` (cùng adapter nhà cung cấp được cấu hình).
 - **Lựa chọn Hai Tầng tất định ưu tiên:** Tầng 1 loại mọi ứng viên trượt `verify_all`, `pytest` hoặc `micro_mutator >= 80%`. Quá giờ hoặc lỗi giám khảo giữ nguyên `None` (chưa chấm điểm), không bao giờ ép thành đạt hoặc `0.0`. `base` luôn nằm trong nhóm ứng viên và thắng khi ứng viên mới tụt độ nhạy mutation dưới `80%` (trường hợp bị phủ quyết). Tầng 2 phá hòa ẩn danh theo seed (`A..Z`).
 - **Hoàn tác:** Đặt `SYNAPSE_HARNESS_EVOLVE=0`, không dùng `--live`, hủy worktree nháp và tiếp tục dùng harness tĩnh v8.0.0.
+
+## 7. Thư viện kinh nghiệm nhân quả và báo cáo (v8.3.0)
+
+Sử dụng bộ prompt theo miền QA có kiểu dữ liệu rõ ràng, gán nhãn nhân quả và truy xuất theo tiền tố có giới hạn TTL để tận dụng kinh nghiệm đã kiểm chứng mà không làm nhiễm bẩn ngữ cảnh đề xuất:
+
+```sh
+synapse-hub qa harness library --library-action list --json
+synapse-hub qa harness library --library-action replay --json
+synapse-hub qa harness report --json
+```
+
+- **Năm bộ prompt miền QA (`tools/harness/prompt_packs.py`):** Gói bất biến ASCII bao gồm `web_pom`, `api_contract`, `flaky_triage`, `manual_rbt`, và `security_dast`, neo vào `AGENTS.md §0-§1.1` và được `leak_tripwire` kiểm tra loại bỏ từ đo lường bị cấm.
+- **Nhãn nhân quả và loại trừ `confounded` (`tools/harness/causal_reflector.py`):** Mọi chỉnh sửa ứng viên (kể cả ứng viên bị loại) đều được so khớp với `base` và gắn nhãn `helped`, `hurt`, `no observed effect`, hoặc `confounded`. Thay đổi đa thành phần không có bằng chứng cô lập luôn bị gắn `confounded` kể cả khi được chọn (được chấp nhận không đồng nghĩa có bằng chứng nhân quả). Kết quả `None` chưa chấm điểm sẽ phát `NO_ENTRY`.
+- **Chống đầu độc, TTL và cổng va chạm Gate 9 (`tools/harness/experience_library.py`):** Mục hợp lệ được lưu tách biệt theo chế độ (`agg`/`seq`) tại `.synapse/runtime/harness_library/` dưới dạng `entries.json`, `INDEX.md`, `EXPERIENCE.md`, và `components/<domain>/<entry_id>.md`. Chỉ bài học có xác minh, không phải `confounded`, vượt qua `leak_tripwire`, lọc mẫu nhạy cảm, đúng bề mặt chỉnh sửa, giới hạn `4096` byte và độ tương đồng va chạm Gate 9 TF-IDF `< 0.75` mới được nạp. Bản ghi `confounded` chỉ lưu làm telemetry tại `telemetry/confounded.jsonl` và không bao giờ đưa vào ngữ cảnh proposer.
+- **Phát lại an toàn theo tiền tố (`tools/harness/loop.py`):** `replay_library_stream` chỉ đọc các mục có `task_seq` nhỏ hơn tác vụ hiện tại trong cùng miền và cô lập hoàn toàn `agg`/`seq`, đảm bảo `leaked_future == 0` và mã băm `INDEX.md` tất định qua nhiều lần chạy.
+- **Chẩn đoán, cắt tỉa và cách ly khôi phục:** Chạy `synapse-hub qa harness library --library-action prune --json` để áp dụng TTL `90` ngày, trần `2048` mục và dọn tệp thành phần mồ côi. Khi nghi ngờ dữ liệu bất thường, hãy cách ly hoặc xóa `.synapse/runtime/harness_library/` và chạy lại `qa harness validate --json`.
+- **Diễn giải báo cáo (`qa harness report`):** Báo cáo `k1_noise_floor_pt` (chỉ tính khi có `>= 2` độ lệch `k=1` đã chấm; nếu không trả `None`), `fell_back`, `KEEP_BASE`, `unscored_none_count` (không bao giờ ép `None` thành `0.0`) và `mixed_unit_warnings` khi trộn đơn vị tỷ lệ (`0..1`) với điểm phần trăm (`> 1`). Các công cụ MCP tiếp tục giữ chế độ chỉ đọc.

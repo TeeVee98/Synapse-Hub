@@ -1986,7 +1986,10 @@
         "synapse-hub qa guide --goal \"Reduce daily checkout regression work\" --locale en --json",
         "synapse-hub qa guide --run-id RUN_ID --locale en",
         "synapse-hub qa guide --weekly --env staging --json",
-        "synapse-hub qa harness evolve --dry-run --k 1 --json"
+        "synapse-hub qa harness evolve --dry-run --k 1 --json",
+        "synapse-hub qa harness library --library-action list --json",
+        "synapse-hub qa harness library --library-action replay --json",
+        "synapse-hub qa harness report --json"
       ],
       "engine": "python"
     },

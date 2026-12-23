@@ -730,6 +730,9 @@ def test_m60_harness_evolution_bilingual_guides_and_links() -> None:
         "synapse-hub qa harness inspect --json",
         "synapse-hub qa harness validate --json",
         "synapse-hub qa harness evolve --dry-run --k 1 --json",
+        "synapse-hub qa harness library --library-action list --json",
+        "synapse-hub qa harness library --library-action replay --json",
+        "synapse-hub qa harness report --json",
     }
     assert required_cmds.issubset(qa_examples)
 
@@ -752,6 +755,17 @@ def test_m60_harness_evolution_bilingual_guides_and_links() -> None:
             "R=4k",
             "P=3k",
             "KEEP_BASE",
+            "web_pom",
+            "api_contract",
+            "flaky_triage",
+            "manual_rbt",
+            "security_dast",
+            "confounded",
+            "0.75",
+            "2048",
+            "k1_noise_floor_pt",
+            "mixed_unit_warnings",
+            ".synapse/runtime/harness_library/",
         ):
             assert token in text, f"Missing {token} in {rel}"
         for cmd in required_cmds:

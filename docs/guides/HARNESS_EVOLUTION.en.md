@@ -64,3 +64,20 @@ synapse-hub qa harness evolve --dry-run --k 1 --json
 - **Opt-in live gate:** Live model-backed evolution is disabled by default and fails closed unless BOTH `--live` and `SYNAPSE_HARNESS_EVOLVE=1` are explicitly supplied (together with a configured provider adapter).
 - **Two-Tier deterministic-first selection:** Tier 1 rejects any candidate failing `verify_all`, `pytest`, or `micro_mutator >= 80%`. Timeouts and judge errors stay `None` (unscored) and are never coerced to pass or `0.0`. `base` remains in the pool and wins whenever a candidate drops mutation sensitivity below `80%` (mutation-vetoed case). Tier 2 performs seeded blind anonymized tie-breaking (`A..Z`).
 - **Rollback:** Set `SYNAPSE_HARNESS_EVOLVE=0`, avoid `--live`, discard draft worktrees, and remain on the static v8.0.0 harness.
+
+## 7. Causal Experience Library and Reporting (v8.3.0)
+
+Use typed domain prompt packs, causal attribution, and TTL-bounded prefix-safe retrieval to keep future runs grounded without poisoning proposer context:
+
+```sh
+synapse-hub qa harness library --library-action list --json
+synapse-hub qa harness library --library-action replay --json
+synapse-hub qa harness report --json
+```
+
+- **Five QA domain prompt packs (`tools/harness/prompt_packs.py`):** Frozen ASCII practitioner packs cover `web_pom`, `api_contract`, `flaky_triage`, `manual_rbt`, and `security_dast`, anchored to `AGENTS.md §0-§1.1` and validated through `leak_tripwire` against prohibited measurement terms.
+- **Causal verdicts and `confounded` exclusion (`tools/harness/causal_reflector.py`):** Every candidate edit is diffed against `base` (including rejected candidates) and tagged `helped`, `hurt`, `no observed effect`, or `confounded`. Multi-component edits without isolated execution proof are forced to `confounded` even if adopted (`adopted` is not causal proof). Unscored `None` outcomes yield `NO_ENTRY`.
+- **Anti-poisoning, TTL, and Gate 9 collision guard (`tools/harness/experience_library.py`):** Admitted entries are stored per topology (`agg`/`seq`) under `.synapse/runtime/harness_library/` as `entries.json`, `INDEX.md`, `EXPERIENCE.md`, and `components/<domain>/<entry_id>.md`. Only verifier-backed non-`confounded` lessons passing `leak_tripwire`, sensitive-pattern checks, surface scoping, `4096`-byte bounds, and Gate 9 TF-IDF collision similarity `< 0.75` are admitted. `confounded` records are archived strictly as telemetry under `telemetry/confounded.jsonl` and never injected into proposer context.
+- **Prefix-safe replay (`tools/harness/loop.py`):** `replay_library_stream` reads strictly earlier entries (`task_seq < current`) per domain and keeps `agg` and `seq` stores isolated, guaranteeing `leaked_future == 0` and deterministic `INDEX.md` digests across repeated runs.
+- **Diagnostics, pruning, and quarantine recovery:** Run `synapse-hub qa harness library --library-action prune --json` to enforce the `90`-day TTL and `2048`-entry cap and remove stale component files. If poisoned or sensitive entries are suspected, quarantine or delete `.synapse/runtime/harness_library/` and re-run `qa harness validate --json`.
+- **Report interpretation (`qa harness report`):** Reports `k1_noise_floor_pt` (requires `>= 2` scored `k=1` deltas; otherwise `None`), `fell_back`, `KEEP_BASE`, `unscored_none_count` (never coercing `None` to `0.0`), and `mixed_unit_warnings` when proportion (`0..1`) and percentage-point (`> 1`) deltas are mixed. MCP tools remain strictly read-only.

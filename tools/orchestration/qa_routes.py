@@ -104,6 +104,27 @@ def render_qa_output(data: dict[str, Any]) -> str:
         )
     if "decision_id" in data and "outcome" in data and "reasons" in data:
         return f"QA gate  {data['outcome']}  {data['decision_id']}  reasons={','.join(data['reasons'])}"
+    if "harness_report" in data:
+        rep = data["harness_report"]
+        return (
+            f"QA harness report  runs={rep['runs_evaluated']}  fell_back={rep['fell_back_count']}  "
+            f"keep_base={rep['keep_base_count']}  unscored_none={rep['unscored_none_count']}  "
+            f"k1_noise_floor_pt={rep['k1_noise_floor_pt']}  warnings={len(rep['mixed_unit_warnings'])}"
+        )
+    if "library_action" in data:
+        act = data["library_action"]
+        if act == "replay":
+            rb = data["replay_bound"]
+            return (
+                f"QA harness library replay  prefix={rb['prefix_size']}  admitted={rb['admitted_count']}  "
+                f"confounded={rb['confounded_count']}  leaked_future={rb['leaked_future']}  "
+                f"deterministic={rb['deterministic']}"
+            )
+        lib = data["library"]
+        return (
+            f"QA harness library {act}  mode={lib['loop_mode']}  entries={lib['entry_count']}  "
+            f"removed={lib.get('removed', 0)}  index_exists={lib['index_exists']}"
+        )
     if "evolution_run" in data:
         ev = data["evolution_run"]
         bl = data["budget_ledger"]
@@ -578,8 +599,189 @@ def _run_harness_evolve(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     return payload, 0
 
 
+def _run_harness_library(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    from dataclasses import asdict
+    import tempfile
+    from tools.harness import causal_reflector, experience_library, loop, prompt_packs, surface
+    from tools.orchestration.qa_execution import confined
+
+    action = str(getattr(args, "library_action", "list") or "list")
+    if action not in ("list", "prune", "replay"):
+        raise ValueError(f"Unsupported library action: {action}")
+    loop_mode = str(getattr(args, "loop_mode", "agg") or "agg")
+    if loop_mode not in ("agg", "seq"):
+        raise ValueError(f"Unsupported loop mode: {loop_mode}")
+    domain = getattr(args, "domain", None)
+    if domain is not None:
+        prompt_packs.get_prompt_pack(str(domain))
+    prefix_limit = getattr(args, "prefix_limit", None)
+    if prefix_limit is not None and (isinstance(prefix_limit, bool) or not isinstance(prefix_limit, int) or prefix_limit < 1):
+        raise ValueError("prefix_limit must be a positive integer")
+    rel_lib = str(getattr(args, "library_root", ".synapse/runtime/harness_library") or ".synapse/runtime/harness_library")
+    lib_root = confined(root, rel_lib)
+
+    if action == "replay":
+        surf = surface.SurfaceSpec(
+            name="cli-replay-surface",
+            always_on_paths=("AGENTS.md",),
+            skill_roots=("skills",),
+            script_roots=("tools/harness",),
+            always_on_max=4096,
+        )
+        base_ts = 1_700_000_000
+        sample_tasks = []
+        domains = (str(domain),) if domain else prompt_packs.VALID_DOMAINS
+        for idx, dom in enumerate(domains, 1):
+            les = causal_reflector.CausalLesson(
+                task_id=f"demo-{idx}",
+                verdict="helped",
+                cue=f"{dom} baseline check",
+                lesson=f"Isolated {dom} adjustment stabilized verification outcome.",
+                evidence="verdict=helped; components=1; tier1=pass->pass; delta_pts=+2.0; status=adopted",
+                domain=dom,
+                component="tools/harness/helper.py",
+                candidate_label="inv-1",
+                isolated=True,
+                delta_mutation=2.0,
+                adopted=True,
+                source_hash=f"{idx:016x}",
+            )
+            sample_tasks.append({"task_seq": idx, "lesson": les, "now": base_ts + idx})
+        conf_idx = len(sample_tasks) + 1
+        sample_tasks.append({
+            "task_seq": conf_idx,
+            "lesson": causal_reflector.CausalLesson(
+                task_id=f"demo-{conf_idx}",
+                verdict="confounded",
+                cue="mixed multi edit",
+                lesson="Multi-component change lacks isolated proof.",
+                evidence="verdict=confounded; components=2; tier1=pass->pass; delta_pts=+1.0; status=adopted",
+                domain=domains[0],
+                component="",
+                candidate_label="compose-1",
+                isolated=False,
+                delta_mutation=1.0,
+                adopted=True,
+                source_hash=f"{conf_idx:016x}",
+            ),
+            "now": base_ts + conf_idx,
+        })
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            rb = loop.replay_library_stream(sample_tasks, library_root=Path(tmp_dir), surface=surf, loop_mode=loop_mode)
+        return {
+            "op": "library",
+            "library_action": "replay",
+            "valid": rb.leaked_future == 0 and rb.deterministic,
+            "replay_bound": asdict(rb),
+        }, 0
+
+    entries_file = lib_root / loop_mode / "entries.json"
+    if not entries_file.is_file():
+        return {
+            "op": "library",
+            "library_action": action,
+            "valid": True,
+            "library": {
+                "loop_mode": loop_mode,
+                "library_root": rel_lib,
+                "index_exists": False,
+                "entry_count": 0,
+                "removed": 0,
+            },
+            "entries": [],
+        }, 0
+
+    lib = experience_library.ExperienceLibrary(lib_root, loop_mode=loop_mode)
+    removed = lib.prune() if action == "prune" else 0
+    rows = lib.retain(prefix_limit) if prefix_limit is not None else lib.retain(10**12)
+    if domain is not None:
+        rows = tuple(r for r in rows if r.domain == domain)
+    return {
+        "op": "library",
+        "library_action": action,
+        "valid": True,
+        "library": {
+            "loop_mode": loop_mode,
+            "library_root": rel_lib,
+            "index_exists": (lib_root / loop_mode / "INDEX.md").is_file(),
+            "entry_count": len(rows),
+            "removed": removed,
+        },
+        "entries": [asdict(r) for r in rows],
+    }, 0
+
+
+def _run_harness_report(args: Any, root: Path) -> tuple[dict[str, Any], int]:
+    import json
+    from tools.orchestration.qa_execution import confined
+
+    runs_rel = getattr(args, "runs_file", None)
+    runs: list[dict[str, Any]] = []
+    if runs_rel:
+        runs_path = confined(root, str(runs_rel))
+        if not runs_path.is_file():
+            raise ValueError(f"Missing harness runs file: {runs_rel}")
+        loaded = json.loads(runs_path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, list):
+            raise ValueError("Harness runs file must contain a JSON array")
+        runs = [item for item in loaded if isinstance(item, dict)]
+
+    total = len(runs)
+    fell_back_count = sum(1 for r in runs if bool(r.get("fell_back")))
+    keep_base_count = sum(1 for r in runs if bool(r.get("keep_base")))
+    unscored_none_count = 0
+    k1_deltas: list[float] = []
+    units_seen: set[str] = set()
+    ratio_seen = False
+    pct_seen = False
+    for r in runs:
+        unit_raw = str(r.get("unit", "") or "").strip().lower()
+        if unit_raw:
+            units_seen.add(unit_raw)
+        score = r.get("mutation_score")
+        delta = r.get("delta_mutation")
+        if (
+            score is None
+            or delta is None
+            or r.get("verify_ok") is None
+            or r.get("pytest_ok") is None
+        ):
+            unscored_none_count += 1
+            continue
+        if isinstance(delta, bool) or not isinstance(delta, (int, float)):
+            unscored_none_count += 1
+            continue
+        val = float(delta)
+        if 0.0 < abs(val) <= 1.0 and unit_raw in ("ratio", "proportion", ""):
+            ratio_seen = True
+        elif abs(val) > 1.0:
+            pct_seen = True
+        if r.get("k", 1) == 1:
+            k1_deltas.append(val)
+
+    warnings: list[str] = []
+    if len(units_seen) > 1:
+        warnings.append(f"Mixed units declared across runs: {', '.join(sorted(units_seen))}")
+    if ratio_seen and pct_seen:
+        warnings.append("Possible mixed proportion (0..1) and percentage-point (>1) deltas detected")
+
+    noise_floor = round(max(k1_deltas) - min(k1_deltas), 4) if len(k1_deltas) >= 2 else None
+    report = {
+        "runs_evaluated": total,
+        "fell_back_count": fell_back_count,
+        "fell_back_rate": round(fell_back_count / total, 4) if total else 0.0,
+        "keep_base_count": keep_base_count,
+        "keep_base_rate": round(keep_base_count / total, 4) if total else 0.0,
+        "unscored_none_count": unscored_none_count,
+        "k1_scored_count": len(k1_deltas),
+        "k1_noise_floor_pt": noise_floor,
+        "mixed_unit_warnings": warnings,
+    }
+    return {"op": "report", "valid": True, "harness_report": report}, 0
+
+
 def run_harness(args: Any, root: Path) -> tuple[dict[str, Any], int]:
-    """Read-only inspection, validation, and dry-run evolution of editable harness surfaces."""
+    """Read-only inspection, validation, dry-run evolution, library management, and reporting."""
     from dataclasses import asdict
     from tools.orchestration.qa_execution import confined
 
@@ -591,6 +793,10 @@ def run_harness(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     op = str(getattr(args, "harness_op", "inspect") or "inspect")
     if op == "evolve":
         return _run_harness_evolve(args, root)
+    if op == "library":
+        return _run_harness_library(args, root)
+    if op == "report":
+        return _run_harness_report(args, root)
     if op not in ("inspect", "validate"):
         raise ValueError(f"Unsupported harness operation: {op}")
     rel_root = str(getattr(args, "surface_root", ".") or ".")
