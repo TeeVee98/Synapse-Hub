@@ -142,3 +142,30 @@ def test_storage_requires_256_bit_keys_and_compatible_wire_format():
         assert decoded == ({"value": 3} if length == 32 else None)
     box = base64.b64decode(s.encrypt(key, {"demo": "{}"})["demo"])
     assert AESGCM(key).decrypt(box[:12], box[12:], b"demo") == b"{}"
+
+
+def test_boundary_review_key_preserves_newline_bytes_on_windows(tmp_path, monkeypatch):
+    import desktop.storage as storage
+
+    root = tmp_path.resolve() / "qa"
+    expected = b"\n" * 16 + bytes(range(16))
+    seen_flags = []
+    real_open = storage.os.open
+
+    def spy_open(path, flags, mode=0o777):
+        if str(path).endswith("review.key") or str(path).endswith("cycle.lock"):
+            seen_flags.append((os.path.basename(str(path)), flags))
+        return real_open(path, flags, mode)
+
+    monkeypatch.setattr(storage.secrets, "token_bytes", lambda n: expected[:n])
+    monkeypatch.setattr(storage.os, "open", spy_open)
+    service().request(root, {"op": "view"})
+    key_bytes = (root / "private/review.key").read_bytes()
+    assert len(key_bytes) == 32
+    assert key_bytes == expected
+    key_flags = [flags for name, flags in seen_flags if name == "review.key"]
+    lock_flags = [flags for name, flags in seen_flags if name == "cycle.lock"]
+    assert key_flags == [storage.off.key_write_flags()]
+    if os.name == "nt":
+        assert all(flags & os.O_BINARY for flags in key_flags)
+        assert all(flags & os.O_BINARY for flags in lock_flags)

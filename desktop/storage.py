@@ -47,7 +47,7 @@ def locked(root, wait=False):
     private(root)
     path = root / "cycle.lock"
     private(path)
-    with os.fdopen(os.open(path, os.O_CREAT | os.O_RDWR, 0o600), "r+b") as stream:
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0), 0o600), "r+b") as stream:
         if os.name == "nt":
             import msvcrt
             try:
@@ -71,7 +71,7 @@ def settings(root):
     folder.mkdir(mode=0o700, exist_ok=True)
     if not key.exists():
         control.check(not db.exists())
-        with os.fdopen(os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as output:
+        with os.fdopen(os.open(key, off.key_write_flags(), 0o600), "wb") as output:
             output.write(secrets.token_bytes(32))
     control.check(key.stat().st_size == 32)
     if not path.exists():
