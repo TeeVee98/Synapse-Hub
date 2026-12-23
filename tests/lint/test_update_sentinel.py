@@ -386,9 +386,11 @@ def test_channel_update_positive(tmp_path, monkeypatch):
     for key in ("CI", "GITHUB_ACTIONS", "AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE"):
         monkeypatch.delenv(key, raising=False)
     from io import BytesIO
-    with patch("urllib.request.urlopen", return_value=BytesIO(b'{"info":{"version":"9.0.0"}}')) as fetch:
+    next_ver = f"{us.parse_semver(us.get_local_version())[0] + 1}.0.0"
+    payload = json.dumps({"info": {"version": next_ver}}).encode("utf-8")
+    with patch("urllib.request.urlopen", return_value=BytesIO(payload)) as fetch:
         available, _, remote = us.check_for_updates(force=True, notify=False)
-    assert available and remote == "9.0.0"
+    assert available and remote == next_ver
     assert fetch.call_args.args[0].full_url.startswith("https://pypi.org/")
 
 
