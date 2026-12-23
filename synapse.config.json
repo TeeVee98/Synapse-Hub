@@ -144,5 +144,23 @@
     "ignore_rules": {},
     "overrides": [],
     "disabled_rules": []
+  },
+  "computer_use": {
+    "enabled": false,
+    "default_mode": "dry-run",
+    "planner_backend": "host_mcp",
+    "sidecar_ws_url": "ws://127.0.0.1:8765/v1/session",
+    "allowed_apps": [],
+    "deny_apps": [
+      "1Password",
+      "Keychain Access",
+      "Terminal"
+    ],
+    "egress_allowlist": [
+      "127.0.0.1",
+      "localhost"
+    ],
+    "voice_language": "vi",
+    "require_comment_confirmation": true
   }
 }

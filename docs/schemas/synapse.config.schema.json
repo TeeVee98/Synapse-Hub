@@ -193,6 +193,51 @@
         "auto_start": { "type": "boolean", "default": true },
         "idle_timeout_sec": { "type": "number", "minimum": 1, "default": 1800 }
       }
+    },
+    "computer_use": {
+      "type": "object",
+      "description": "Optional Hybrid Synapse Computer Use Engine configuration (disabled by default)",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "default_mode": {
+          "type": "string",
+          "enum": ["read-only", "dry-run", "background", "drive"],
+          "default": "dry-run"
+        },
+        "planner_backend": {
+          "type": "string",
+          "enum": ["host_mcp", "agy_cli", "codex_cli", "claude_cli", "ollama_local"],
+          "default": "host_mcp"
+        },
+        "sidecar_ws_url": {
+          "type": "string",
+          "default": "ws://127.0.0.1:8765/v1/session"
+        },
+        "allowed_apps": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        },
+        "deny_apps": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["1Password", "Keychain Access", "Terminal"]
+        },
+        "egress_allowlist": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["127.0.0.1", "localhost"]
+        },
+        "voice_language": {
+          "type": "string",
+          "default": "vi"
+        },
+        "require_comment_confirmation": {
+          "type": "boolean",
+          "default": true
+        }
+      }
     }
   },
   "required": ["version"],

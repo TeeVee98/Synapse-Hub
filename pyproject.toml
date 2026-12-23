@@ -35,6 +35,8 @@ Issues = "https://github.com/TeeVee98/Synapse-Hub/issues"
 contracts = ["hypothesis>=6.100.0"]
 excel = ["openpyxl>=3.1.0"]
 vision = ["Pillow>=10.0.0"]
+computer-use = ["Pillow>=10.0.0"]
+voice = ["sounddevice>=0.5.0"]
 treesitter = ["tree-sitter>=0.23.0", "tree-sitter-language-pack>=0.6.0"]
 ai-optimizer = ["dspy-ai>=2.5.0", "textgrad>=0.1.0"]
 extras = ["openpyxl>=3.1.0", "Pillow>=10.0.0", "dspy-ai>=2.5.0", "textgrad>=0.1.0"]
