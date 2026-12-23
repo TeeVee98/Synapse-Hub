@@ -13,6 +13,7 @@ from tools.lint import update_sentinel as sentinel
 
 ROOT = Path(__file__).resolve().parents[2]
 HOOK = ROOT / "ai-agents/hooks/session_start.py"
+_NEXT_MAJOR_VERSION = f"{sentinel.parse_semver(sentinel.get_local_version())[0] + 1}.0.0"
 
 
 def invoke(tmp_path, host, newer=False):
@@ -23,7 +24,7 @@ def invoke(tmp_path, host, newer=False):
         env.pop(key, None)
     if newer:
         with patch.object(sentinel, "CACHE_FILE", str(tmp_path / ".agent_memory/update_cache.json")):
-            sentinel.write_update_cache({"latest_remote_version": "8.8.8", "last_check_timestamp": time.time()})
+            sentinel.write_update_cache({"latest_remote_version": _NEXT_MAJOR_VERSION, "last_check_timestamp": time.time()})
     else:
         env["SYNAPSE_OFFLINE"] = "1"
     res = subprocess.run([sys.executable, "-I", str(HOOK), "--host", host], cwd=client, env=env,
@@ -35,7 +36,7 @@ def invoke(tmp_path, host, newer=False):
 def test_hook_positive(tmp_path):
     notice = invoke(tmp_path, "claude", newer=True)["hookSpecificOutput"]
     assert notice["hookEventName"] == "SessionStart"
-    assert "8.8.8" in notice["additionalContext"]
+    assert _NEXT_MAJOR_VERSION in notice["additionalContext"]
 
 
 def test_hook_boundary(tmp_path):
@@ -60,7 +61,7 @@ def test_hook_negative(tmp_path):
 def test_hook_cli_resilience(tmp_path):
     step = invoke(tmp_path, "antigravity", newer=True)["injectSteps"][0]["systemMessage"]
     assert "agent-qa update" in step["systemMessage"]
-    assert "8.8.8" in step["metadata"]["user_markdown"]
+    assert _NEXT_MAJOR_VERSION in step["metadata"]["user_markdown"]
 
 
 def test_hook_reports_worker_start_failure(tmp_path):

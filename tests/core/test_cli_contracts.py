@@ -251,7 +251,8 @@ def test_channel_update_cli_positive(tmp_path, monkeypatch, capsys):
     import update_sentinel as sentinel
     from unittest.mock import patch
     monkeypatch.setattr(sentinel, "CACHE_FILE", str(tmp_path / "cache.json"))
-    sentinel.write_update_cache({"latest_remote_version": "9.0.0", "last_check_timestamp": time.time()})
+    next_ver = f"{sentinel.parse_semver(sentinel.get_local_version())[0] + 1}.0.0"
+    sentinel.write_update_cache({"latest_remote_version": next_ver, "last_check_timestamp": time.time()})
     monkeypatch.setattr(sys, "argv", ["agent-qa", "update", "--status", "--json"])
     with patch.object(sentinel, "perform_update") as apply, patch.object(sentinel, "execute_update") as execute, patch.dict(os.environ, {}, clear=True):
         import pytest
