@@ -175,7 +175,7 @@ Khung dự án gồm `pages/`, `tests/`, `synapse.config.json`. Với cấu trú
 Commit tệp `.synapse.json` vào kho mã nguồn và thêm bước sau vào workflow:
 
 ```yaml
-- uses: TeeVee98/Synapse-Hub@v7.7.0
+- uses: TeeVee98/Synapse-Hub@v9.1.0
   with:
     mode: target
     config: .synapse.json
@@ -389,7 +389,7 @@ Chỉ bỏ `--dry-run` sau khi kiểm tra danh sách tệp sẽ gỡ (có thể 
 <details>
 <summary><b>Thông số phiên bản & Hướng dẫn rút gọn log báo lỗi</b></summary>
 
-> **Phiên bản:** `v7.7.0` | **Quy mô:** 52 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 176 Lệnh CLI (253 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
+> **Phiên bản:** `v9.1.0` | **Quy mô:** 52 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 176 Lệnh CLI (253 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
 
 Khi gửi báo lỗi, đính kèm phiên bản, lệnh, mã thoát và ví dụ tối thiểu. Với log CI dài, rút gọn trước bằng lệnh sau và xóa thông tin nhạy cảm:
 
