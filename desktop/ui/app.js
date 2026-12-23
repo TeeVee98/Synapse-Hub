@@ -1,8 +1,18 @@
 // Synapse Hub by Thế Vị (@TeeVee98) | MIT
 "use strict";
 const $ = id => document.getElementById(id);
-const t = key => VI[key] || key;
+let language=localStorage.getItem("language")==="vi"?"vi":"en";
+const t=key=>(language==="vi"?VI:EN)[key] || EN[key] || key;
+const locale=()=>language==="vi"?"vi-VN":"en-US";
 const icons = {
+  dashboard:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  chat:"M3 5q0-2 2-2h14q2 0 2 2v11q0 2-2 2H9l-6 4z M8 9h8M8 13h5",
+  computer:"M10 17H3V4h18v9M6 21h4M13 11l8 5-4 1-2 5z",
+  skills:"M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6",
+  projects:"M3 6h18v14H3z M8 6V3h8v3M3 11h18M10 11v3h4v-3",
+  performance:"M2 13h5l3-9 4 16 3-10 2 3h3",
+  send:"M12 20V4M5 11l7-7 7 7",
+  stop:"M5 5h14v14H5z",
   logo:"M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M7.8 11.6l3 3 5.8-6",
   review:"M8 4H5a2 2 0 0 0-2 2v14h16v-7M8 10l4 4L22 3",
   sources:"M3 5h7l2 3h9v12H3z M3 11h18",
@@ -49,15 +59,43 @@ function input(type,attrs={}){return Object.assign(el("input"),{type,autocomplet
 function truncate(text,cls=""){return Object.assign(el("span","ellipsis "+cls,text),{title:text})}
 function chip(text,cls=""){return el("span","chip "+cls,text)}
 function hint(text){return el("p","hint",text)}
-const format=n=>Number(n).toLocaleString("vi-VN");
-const date=n=>n?new Date(n*86400000).toLocaleDateString("vi-VN",{timeZone:"UTC"}):"—";
+const format=n=>Number(n).toLocaleString(locale());
+const date=n=>n?new Date(n*86400000).toLocaleDateString(locale(),{timeZone:"UTC"}):"—";
 const ms=n=>n==null?"—":format(n)+" ms";
 const origin=row=>row.origin==="ci"?"CI":t("local");
 const invoke=(cmd)=>window.__TAURI__.core.invoke("request",{input:cmd});
 const kinds=["product","automation","environment","data"];
-const tabs=["review","results","reports","sources"];
-let data, page, active, selected, draft, busy=false, toastTimer, resultScope=0, scope=0, filter="pending";
-const project=n=>data.projects[n]||t("source")+" #"+n;
+const tabs=["dashboard","review","results","computer","reports","performance","projects","sources","chat","skills"];
+const navGroups={dashboard:"navOverview",review:"navAnalysis",results:"navExecution",computer:"navAutomation",reports:"navReports",projects:"navProjects",chat:"navTools"};
+const assistantSkillsByTab={
+  dashboard:["manual-qa-and-rtm-bridge","rbt-manual-testing"],
+  review:["failure-autopsy-and-healing","systematic-debugging"],
+  results:["file-and-report-validator","verification-before-completion"],
+  computer:["cu-live","playwright-live-interaction"],
+  reports:["file-and-report-validator","manual-qa-and-rtm-bridge"],
+  performance:["web-vitals-and-performance-profiler","backend-load-and-stress-patterns"],
+  projects:["manual-qa-and-rtm-bridge","graphify-impact-analyzer"],
+  sources:["file-and-report-validator","review-spec"],
+  chat:["manual","rbt-manual-testing"],
+  skills:["manual-qa-and-rtm-bridge","solo"]
+};
+let railCollapsed=localStorage.getItem("railCollapsed")==="1";
+let lastAssistantTrigger=null;
+let data, page, active, selected, draft, busy=false, toastTimer, resultScope=0, scope=0, activeBuild="", filter="pending";
+function projectIds(){
+  if(!data)return [];
+  const fromEntries=(data.entries||[]).map(e=>e.scope);
+  const fromProjects=Object.keys(data.projects||{}).map(Number).filter(Number.isFinite);
+  return [...new Set([...fromEntries,...fromProjects])].sort((a,b)=>a-b);
+}
+function rawProjectName(n){
+  return data?.projects?.[n]||t("source")+" #"+n;
+}
+function project(n){
+  const raw=rawProjectName(n);
+  const same=projectIds().filter(id=>rawProjectName(id)===raw);
+  return same.length>1?raw+" #"+n:raw;
+}
 function toast(text,problem=false){
   clearTimeout(toastTimer);
   const note=$("notice");
@@ -65,31 +103,155 @@ function toast(text,problem=false){
   note.onclick=()=>{note.hidden=true};
   toastTimer=setTimeout(()=>note.hidden=true,problem?7500:1900);
 }
+async function renderReportsEvidencePanel(){
+  const host=$("reports");
+  if(!host||!window.qcReportSummaryEnabled)return;
+  let bar=$("qcReportsBar");
+  if(!bar){
+    bar=el("div","info");
+    bar.id="qcReportsBar";
+    host.prepend(bar);
+  }
+  const pid=window.qcRunsUI?.projectId||window.qcCasesState?.projectId||"";
+  if(!pid){
+    bar.replaceChildren(el("div","scopeNote",chip(t("zeroDenominator"),"badgeMuted")));
+    return;
+  }
+  try{
+    const sum=await invoke({op:"qc_report_summary",project_id:pid,build_id:activeBuild||"B1"});
+    const exportBtn=button("exportSummary",async()=>{
+      try{
+        const exp=await invoke({op:"qc_report_export",project_id:pid,build_id:activeBuild||"B1"});
+        const copyBtn=button("copy",async()=>{
+          try{await navigator.clipboard.writeText(exp.markdown);copyBtn.textContent=t("copied")}
+          catch(_){toast(t("unavailable"),true)}
+        },"quiet");
+        const xlsxBtn=button("actionExport",async()=>{
+          try{
+            const xl=await invoke({op:"qc_report_export",project_id:pid,build_id:activeBuild||"B1",format:"xlsx"});
+            if(!xl.xlsx_base64)return toast(t("unavailable"),true);
+            const raw=atob(xl.xlsx_base64);
+            const bytes=new Uint8Array(raw.length);
+            for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+            const blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+            const url=URL.createObjectURL(blob);
+            const a=document.createElement("a");
+            a.href=url;a.download=xl.filename||"synapse-qa-report.xlsx";
+            document.body.appendChild(a);a.click();a.remove();
+            setTimeout(()=>URL.revokeObjectURL(url),1500);
+            toast(t("stateSuccess"));
+          }catch(_){toast(t("unavailable"),true)}
+        },"primary","save");
+        xlsxBtn.id="qcExportXlsxBtn";
+        xlsxBtn.append(document.createTextNode(" .xlsx"));
+        dialog(t("reportsAnalytics"),[
+          chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||"openpyxl unavailable"),"badgeMuted"),
+          el("pre","",exp.markdown),
+          el("div","line",copyBtn,exp.excel_capability?.supported?xlsxBtn:null)
+        ],null,null,true);
+      }catch(_){toast(t("unavailable"),true)}
+    },"primary","save");
+    exportBtn.id="qcExportReportBtn";
+    const sub=el("div","subnav",
+      button("testExecution",()=>switchTab("runs")),
+      button("coverage",()=>switchTab("cases")),
+      button("failureAnalysis",()=>switchTab("review")),
+      button("performance",()=>switchTab("performance")),
+      button("results",()=>switchTab("results")),
+      el("span","spacer"),
+      exportBtn);
+    const kpis=el("div","queueGrid",
+      el("div","queueCard",el("div","queueHead",el("span","",t("manualTesting")),chip("source=manual","badgeMuted")),
+        el("strong","",sum.manual.pass_ratio==="unknown"?t("zeroDenominator"):sum.manual.pass_ratio),
+        el("p","",`n=${sum.manual.denominator} · ${t("markBlocked")}=${sum.manual.blocked} · ${t("markSkipped")}=${sum.manual.skipped}`)),
+      el("div","queueCard",el("div","queueHead",el("span","",t("localQA")),chip("source=vault","badgeMuted")),
+        el("strong","",format(sum.vault.observations)),
+        el("p","",`${t("timeWindow")}: latest ${sum.vault.sample_limit}`)),
+      el("div","queueCard",el("div","queueHead",el("span","",t("performance")),chip("source=performance","badgeMuted")),
+        el("strong","",format(sum.performance.samples)),
+        el("p","",t("reportHint"))));
+    const gaps=(sum.stale_gaps||[]).length?el("div","scopeNote",...sum.stale_gaps.map(g=>chip(g,"badgeMuted"))):null;
+    bar.replaceChildren(sub,kpis,gaps);
+  }catch(_){
+    bar.replaceChildren(el("div","scopeNote",chip(t("unavailable"),"badgeMuted")));
+  }
+}
 function switchTab(tab){
-  if(!data || !tabs.includes(tab))return;
+  if(!tabs.includes(tab))return;
+  if(!data){
+    if(!["skills","chat","computer"].includes(tab))return refresh();
+    $("boot").hidden=true;document.querySelector("main").hidden=false;
+  }
+  if(active!==tab)$("notice").hidden=true;
   for(const name of tabs){
     $(name).hidden=name!==tab;
     $("tab-"+name).setAttribute("aria-selected",String(name===tab));
     $("tab-"+name).tabIndex=name===tab?0:-1;
   }
   active=tab;
+  $("heading").textContent=t(tab);
+  const ai=["skills","chat","computer"].includes(tab);
+  $("refresh").title=t(ai?"refreshAI":"refresh");
+  $("refresh").setAttribute("aria-label",$("refresh").title);
+  $("refresh").onclick=ai?refreshProviders:refresh;
+  if(tab==="dashboard")renderDashboard();
+  if(tab==="review")renderReviewOriginStrip();
+  if(tab==="reports")renderReportsEvidencePanel();
+  if(["skills","chat","computer"].includes(tab))showStudio(tab);
+  if(!$("assistantDrawer").hidden)renderAssistantDrawer();
+  updateGlobalStopBar();
 }
 function lock(value){
   busy=value;
   $("refresh").classList.toggle("working",value);
   document.querySelectorAll("#refresh,#settings,#filter,#scope,#query,#prev,#next,#queue,#detail,#sources,dialog form").forEach(e=>e.inert=value);
 }
+function showVaultRetryBanner(retryAction){
+  const main=document.querySelector("main");
+  if(!main)return;
+  let banner=$("vaultRetryBanner");
+  if(!banner){
+    banner=el("div","stateBanner warning");
+    banner.id="vaultRetryBanner";
+    banner.setAttribute("role","alert");
+    main.prepend(banner);
+  }
+  const btn=button("retryNow",retryAction,"primary","refresh");
+  btn.id="retryVaultBtn";
+  banner.replaceChildren(icon("error"),el("span","",t("vaultBusyRetry")),el("span","spacer"),btn);
+  banner.hidden=false;
+}
+function clearVaultRetryBanner(){
+  const banner=$("vaultRetryBanner");
+  if(banner){banner.hidden=true;banner.replaceChildren()}
+}
 async function perform(fn){
   if(busy)return;
   lock(true);
-  try{await fn()}
+  try{
+    await fn();
+    clearVaultRetryBanner();
+  }
   catch(err){
-    const text=t(VI[err]?err:"unavailable");
+    const text=t(typeof VI!=="undefined"&&VI[err]?err:"unavailable");
     if($("modal").open){
       const errBox=$("formError");if(errBox)errBox.textContent=text;
     }else if(!data){
-      $("boot").replaceChildren(icon("error"),text,button("refresh",refresh,"primary"));
-    }else toast(text,true);
+      if(active)toast(text,true);
+      else $("boot").replaceChildren(icon("error"),text,button("refresh",refresh,"primary"));
+    }else{
+      if(err==="busy"){
+        showVaultRetryBanner(()=>{
+          const priorDraft=draft;
+          perform(fn).then(()=>{
+            if(priorDraft&&draft!==priorDraft){
+              document.querySelector('.options [data-key="'+priorDraft+'"]')?.click();
+            }
+          });
+        });
+      }
+      toast(text,true);
+    }
   }finally{lock(false)}
 }
 function refresh(){
@@ -106,7 +268,7 @@ function apply(snapshot,next=snapshot.queue){
   $("activity").classList.toggle("paused",!data.enabled);
   renderTables();renderSources();
   loadQueue(next,selected);
-  switchTab(active||(page.total?"review":"sources"));
+  switchTab(active||"dashboard");
   if(data.level!=="ok")toast(t(data.level),true);
 }
 function updateStorage(){
@@ -125,8 +287,25 @@ async function changePage(number=0){
   });
   $("scope").value=scope;$("filter").value=filter;
 }
+function renderReviewOriginStrip(){
+  const host=$("review");
+  if(!host)return;
+  let strip=$("reviewOriginStrip");
+  if(!window.qcRunsUI?.enabled){if(strip)strip.hidden=true;return}
+  if(!strip){
+    strip=el("div","scopeNote");
+    strip.id="reviewOriginStrip";
+    host.prepend(strip);
+  }
+  strip.hidden=false;
+  const vaultBadge=chip(t("localQA")+" (vault)");
+  const manualBtn=button("manualTesting",()=>switchTab("runs"),"quiet","runs");
+  manualBtn.id="reviewOpenManual";
+  strip.replaceChildren(vaultBadge,manualBtn,hint(t("noAutoPublish")));
+}
 function loadQueue(result,preferred){
   page=result;
+  renderReviewOriginStrip();
   data.used=page.used;updateStorage();
   $("pendingCount").textContent=format(page.pending);
   $("counter").textContent=format(page.classified)+" / "+format(page.total);
@@ -178,7 +357,7 @@ function choose(row){
   const error=row.detail?.message||t("noMessage");
   const expand=button("details",()=>dialog(t("failure"),[el("h3","",title(row)),hint([project(row.source),origin(row),date(row.day),row.id.slice(0,5)+"/"+(row.position+1),row.token].join(" · ")),el("pre","",error),hint(t("errorHint"))],null,null,true),"quiet","expand");
   expand.id="expand";
-  const box=el("div","errorbox",el("div","between",el("div","line",icon("error"),t("failure")),expand),el("pre","",error));
+  const box=el("div","errorbox",el("div","between",el("div","line",icon("error"),t("failure")),el("div","line",button("askAI",()=>previewDraft(row),"quiet","chat"),expand)),el("pre","",error));
   const choices=el("div","options");
   const save=button("save",()=>saveRow(row,draft),"primary","save");save.id="save";save.disabled=true;
   for(const [index,key] of kinds.entries()){
@@ -224,29 +403,38 @@ function selectScope(source,tab){
   if(busy)return;
   perform(async()=>{
     const snap=await invoke({op:"view",source});
+    const nextQueue=await invoke({op:"list",source,page:0,filter});
     resultScope=source;
+    scope=source;
     data.recent=snap.recent;data.reports=snap.reports;
-    renderTables();if(active==="sources")switchTab(tab);
+    renderTables();
+    loadQueue(nextQueue,selected);
+    if(tab==="dashboard"||active==="dashboard")renderDashboard();
+    if(["sources","projects"].includes(active)&&tab&&tab!==active)switchTab(tab);
   });
 }
 function renderTables(){
-  for(const tab of ["results","reports"]){
+  for(const tab of ["results","reports","performance"]){
     const select=el("select");select.setAttribute("aria-label",t("project"));
     const ids=[...new Set(data.entries.map(e=>e.scope))];
     options(select,[[0,t("allProjects")],...ids.map(id=>[id,project(id)])],resultScope);
     select.onchange=()=>{const id=Number(select.value);select.value=resultScope;selectScope(id,tab)};
     const results=tab==="results";
-    const titleBar=el("div","title",el("div","",el("h1","",t(results?"recent":"latest")),results?null:el("small","",t("reportHint"))),select);
+    const titleBar=el("div","title",el("div","",el("h1","",t(results?"recent":tab==="reports"?"latest":"performance")),results?null:el("small","",t("reportHint"))),select);
     const content=results?table(["project","code","status","origin","duration","attempt","date"],
       data.recent.map(row=>[truncate(project(row.source)),el("code","",row.token),
         chip(t(row.outcome),["fail","error"].includes(row.outcome)?"fail":""),origin(row),ms(row.duration),row.attempt||"—",date(row.day)]),"emptyResults"):
       table(["project","format","origin","requests","failed","average","P95","date"],
-        data.reports.map(row=>[truncate(project(row.source)),el("div","",row.framework,el("small","",row.format)),origin(row),
-          row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),"emptyReports");
+        data.reports.filter(row=>tab==="reports"||row.requests!=null).map(row=>[truncate(project(row.source)),el("div","",row.framework,el("small","",row.format)),origin(row),
+          row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),tab==="reports"?"emptyReports":"noPerf");
     $(tab).replaceChildren(titleBar,content);
   }
 }
 function renderSources(){
+  const ids=[...new Set(data.entries.map(e=>e.scope))];
+  $("projects").replaceChildren(el("div","title",el("h1","",t("projects")+" · "+format(ids.length)),button("add",addDialog,"primary","add")),
+    table(["project","sources",""],ids.map(id=>[truncate(project(id)),format(data.entries.filter(e=>e.scope===id).length),
+      el("div","line",...["results","reports","performance"].map(key=>button(key,()=>selectScope(id,key))))]),"emptySources"));
   const stats=el("div","stats");
   for(const [key,value,glyph] of [["collected",format(data.observations),"results"],["archives",format(data.archives),"github"],
     ["used",(data.used/1048576).toFixed(1)+" / "+data.limit/1048576+" MiB","data"]]){
@@ -256,7 +444,7 @@ function renderSources(){
   const pause=button(data.enabled?"pause":"resume",()=>edit({op:data.enabled?"pause":"resume"}));
   const rows=data.entries.map(entry=>{
     const info=el("div","",el("b","",truncate(project(entry.scope))),truncate(entry.name,"muted"));
-    const last=entry.at?new Date(entry.at*1000).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"}):t("never");
+    const last=entry.at?new Date(entry.at*1000).toLocaleString(locale(),{dateStyle:"short",timeStyle:"short"}):t("never");
     const remove=button("remove",()=>dialog(t("confirm"),[el("h3","",project(entry.scope)),hint(entry.name),hint(t("preserve"))],
       "remove",()=>edit({op:"remove",id:entry.id})),"quiet");
     return [info,el("div","line",icon(entry.ci?"github":"sources"),entry.ci?"GitHub":t("local")),
@@ -336,12 +524,100 @@ async function pick(auto){
   const ok=dialog(t("detect"),fields,"approve",()=>send(true));
   ok.disabled=true;checks.forEach(item=>item.onchange=()=>ok.disabled=!checks.some(x=>x.checked));
 }
-function init(){
-  document.querySelectorAll("[data-icon]").forEach(e=>e.append(icon(e.dataset.icon)));
+function applyRailState(){
+  document.body.classList.toggle("rail-collapsed",railCollapsed);
+  const toggle=$("toggleRail");
+  if(!toggle)return;
+  toggle.setAttribute("aria-expanded",String(!railCollapsed));
+  toggle.title=t(railCollapsed?"expandRail":"collapseRail");
+  toggle.setAttribute("aria-label",toggle.title);
+  toggle.replaceChildren(icon(railCollapsed?"right":"left"));
+}
+function updateGlobalStopBar(){
+  const bar=$("globalStopBar");
+  if(!bar)return;
+  const activePanic=$("computer")?.querySelector(".panic");
+  bar.hidden=!activePanic;
+  if(!activePanic){bar.replaceChildren();return}
+  const stopBtn=button("stopBrowser",()=>activePanic.click(),"panic","stop");
+  stopBtn.id="globalStopBtn";
+  bar.replaceChildren(icon("stop"),el("span","",t("browserRunning")),el("span","hint",t("stopHint")),stopBtn);
+}
+function renderAssistantDrawer(){
+  const drawer=$("assistantDrawer");
+  if(!drawer)return;
+  const head=el("div","drawerHead",el("h2","",t("assistantTitle")));
+  head.querySelector("h2").id="assistantDrawerTitle";
+  const closeBtn=button("",closeAssistantDrawer,"icon","close");
+  closeBtn.id="closeAssistant";
+  closeBtn.setAttribute("aria-label",t("closeAssistant"));
+  head.append(closeBtn);
+  const currentTab=active||"dashboard";
+  const selectedRow=currentTab==="review"&&page?page.rows.find(r=>r.id===selected):null;
+  const ctxSummary=selectedRow?title(selectedRow):t("assistantNoContext");
+  const modeBadges=el("div","badgeRow",
+    chip(t("assistantGuidanceOnly"),"badgeMuted"),
+    chip(t("assistantDeterministic"),"badgeMuted"),
+    chip(t("assistantAuthorized"),"badgeMuted"));
+  const ctxSection=el("div","drawerSection",
+    el("h3","",t(currentTab)),
+    el("p","",ctxSummary),
+    hint(t("assistantHint")),
+    modeBadges);
+  const privacySection=el("div","drawerSection",
+    hint(t("assistantPrivacyNote")),
+    hint(t("assistantDraftReview")));
+  const skillIds=assistantSkillsByTab[currentTab]||["manual-qa-and-rtm-bridge"];
+  const recSection=el("div","drawerSection",el("h3","",t("assistantRecommended")));
+  for(const sid of skillIds){
+    const labelText=(language==="vi"&&typeof VI!=="undefined"&&VI["skill_"+sid.replaceAll("-","_")])||sid;
+    const item=button("",()=>{
+      if(typeof chosen!=="undefined"&&chosen.size<4)chosen.add(sid);
+      closeAssistantDrawer();
+      switchTab("skills");
+    },"quiet","skills");
+    item.append(" "+labelText);
+    item.style.justifyContent="flex-start";
+    recSection.append(item);
+  }
+  const actions=el("div","actionsRow",
+    button("sendToChat",()=>{closeAssistantDrawer();switchTab("chat")},"primary","chat"),
+    button("skills",()=>{closeAssistantDrawer();switchTab("skills")},"","skills"));
+  const activePanic=$("computer")?.querySelector(".panic");
+  if(activePanic){
+    actions.append(button("stopBrowser",()=>activePanic.click(),"panic","stop"));
+  }
+  drawer.replaceChildren(head,ctxSection,recSection,privacySection,actions);
+}
+function openAssistantDrawer(trigger){
+  lastAssistantTrigger=trigger||document.activeElement;
+  const drawer=$("assistantDrawer");
+  drawer.hidden=false;
+  $("openAssistant")?.setAttribute("aria-expanded","true");
+  renderAssistantDrawer();
+  $("closeAssistant")?.focus();
+}
+function closeAssistantDrawer(){
+  const drawer=$("assistantDrawer");
+  if(drawer.hidden)return;
+  drawer.hidden=true;
+  $("openAssistant")?.setAttribute("aria-expanded","false");
+  if(lastAssistantTrigger&&typeof lastAssistantTrigger.focus==="function"){
+    lastAssistantTrigger.focus();
+  }
+  lastAssistantTrigger=null;
+}
+function translate(){
+  document.documentElement.lang=language;
+  for(const code of ["en","vi"])$(code).setAttribute("aria-pressed",String(code===language));
+  document.querySelector("nav").replaceChildren();
   document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t(e.dataset.t));
   document.querySelectorAll("[data-tip]").forEach(e=>{e.title=t(e.dataset.tip);e.setAttribute("aria-label",e.title)});
   tabs.forEach(tab=>{
-    const b=button(tab,()=>switchTab(tab),"",tab);
+    const group=navGroups[tab];
+    if(group)document.querySelector("nav").append(el("span","group",t(group)));
+    const b=button("",()=>switchTab(tab),"",tab);
+    b.append(el("span","",t(tab)));b.title=t(tab);b.setAttribute("aria-label",t(tab));
     b.id="tab-"+tab;b.setAttribute("role","tab");b.setAttribute("aria-controls",tab);
     $(tab).setAttribute("role","tabpanel");$(tab).setAttribute("aria-labelledby",b.id);
     if(tab==="review"){const count=el("small");count.id="pendingCount";b.append(count)}
@@ -349,19 +625,50 @@ function init(){
   });
   options($("filter"),["pending","reviewed","all",...kinds].map(key=>[key,t(key)]),filter);
   $("query").placeholder=t("search");$("query").setAttribute("aria-label",t("search"));
+  applyRailState();
+  updateGlobalStopBar();
+  if(!$("assistantDrawer").hidden)renderAssistantDrawer();
+}
+function init(){
+  document.querySelectorAll("[data-icon]").forEach(e=>e.append(icon(e.dataset.icon)));
+  translate();
+  $("toggleRail").onclick=()=>{
+    railCollapsed=!railCollapsed;
+    localStorage.setItem("railCollapsed",railCollapsed?"1":"0");
+    applyRailState();
+  };
+  $("openAssistant").setAttribute("aria-expanded","false");
+  $("openAssistant").onclick=()=>{
+    if($("assistantDrawer").hidden)openAssistantDrawer($("openAssistant"));
+    else closeAssistantDrawer();
+  };
+  if(typeof MutationObserver!=="undefined"&&$("computer")){
+    new MutationObserver(updateGlobalStopBar).observe($("computer"),{childList:true,subtree:true});
+  }
+  for(const code of ["en","vi"])$(code).onclick=()=>{
+    if(language===code || busy)return;
+    const choice=draft;
+    language=code;localStorage.setItem("language",code);translate();
+    if(data)apply(data,page);
+    else if(active)switchTab(active);
+    if(choice && draft!==choice)document.querySelector('.options [data-key="'+choice+'"]')?.click();
+  };
   $("query").oninput=()=>{if(!busy)renderQueue()};
   $("scope").onchange=$("filter").onchange=()=>changePage();
   $("prev").onclick=()=>changePage(page.page-1);$("next").onclick=()=>changePage(page.page+1);
   $("modal").onclose=()=>{if(!$("modal").open)$("modal").replaceChildren()};
   $("refresh").onclick=refresh;$("settings").onclick=()=>{if(data)settings()};
   document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&!$("modal").open&&!$("assistantDrawer").hidden&&!event.repeat){
+      event.preventDefault();closeAssistantDrawer();return;
+    }
     if(active==="review" && !$("modal").open && !busy && !event.repeat &&
        (event.ctrlKey||event.metaKey) && event.key==="Enter"){
       event.preventDefault();$("save")?.click();return;
     }
-    if(!data||$("modal").open||event.ctrlKey||event.altKey||event.metaKey)return;
-    if(event.target.closest("nav")&&["ArrowRight","ArrowLeft"].includes(event.key)){
-      event.preventDefault();const i=(tabs.indexOf(active)+(event.key==="ArrowRight"?1:3))%4;
+    if($("modal").open||event.ctrlKey||event.altKey||event.metaKey)return;
+    if(event.target.closest("nav")&&["ArrowRight","ArrowLeft","ArrowDown","ArrowUp"].includes(event.key)){
+      event.preventDefault();const i=(tabs.indexOf(active)+(["ArrowRight","ArrowDown"].includes(event.key)?1:tabs.length-1))%tabs.length;
       switchTab(tabs[i]);$("tab-"+active).focus();return;
     }
     if(active!=="review"||busy||event.target.closest("input,select")||event.repeat)return;

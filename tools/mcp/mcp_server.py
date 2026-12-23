@@ -78,6 +78,21 @@ class McpServerRuntimeConfigDTO:
     port: int = DEFAULT_HTTP_PORT
     auth_token: Optional[str] = None
     allowed_origins: Tuple[str, ...] = ()
+    include_cu_tools: bool = False
+
+
+def _load_opt_in_cu_tools() -> List[Dict[str, Any]]:
+    """Lazily load opt-in Computer Use MCP tools without affecting baseline startup."""
+    from tools.mcp.mcp_cu_tools import CU_MCP_TOOLS
+
+    return [dict(tool) for tool in CU_MCP_TOOLS]
+
+
+def _dispatch_opt_in_cu_tool(tool_name: str, arguments: Dict[str, Any]) -> str:
+    """Lazily dispatch an opt-in Computer Use MCP tool."""
+    from tools.mcp.mcp_cu_tools import dispatch_cu_mcp_tool
+
+    return dispatch_cu_mcp_tool(tool_name, arguments)
 
 
 def _extract_cli_flag_map(argv: Sequence[str]) -> Dict[str, Optional[str]]:
@@ -114,6 +129,10 @@ def parse_mcp_server_cli_args(
     flags = _extract_cli_flag_map(argv)
 
     raw_tools = flags["--tools"] if flags["--tools"] is not None else (env_map.get("SYNAPSE_MCP_TOOLS", "").strip() or None)
+    include_cu_tools = env_map.get("SYNAPSE_MCP_INCLUDE_CU", "").strip().lower() in ("1", "true", "yes")
+    if include_cu_tools or (raw_tools is not None and "synapse_cu_" in raw_tools):
+        valid_names.update(str(tool["name"]) for tool in _load_opt_in_cu_tools())
+        include_cu_tools = True
     raw_compat = (
         flags["--schema-compat"]
         if flags["--schema-compat"] is not None
@@ -185,6 +204,7 @@ def parse_mcp_server_cli_args(
         port=port,
         auth_token=auth_token,
         allowed_origins=allowed_origins,
+        include_cu_tools=include_cu_tools,
     )
 
 
@@ -1001,7 +1021,10 @@ def _select_mcp_tools(runtime_config: Optional[McpServerRuntimeConfigDTO]) -> Li
     tools_out: List[Dict[str, Any]] = []
     allowed = set(runtime_config.allowed_tools) if (runtime_config and runtime_config.allowed_tools) else None
     minimal = bool(runtime_config and runtime_config.schema_compat == "minimal")
-    for tool in MCP_TOOLS:
+    candidates: List[Dict[str, Any]] = list(MCP_TOOLS)
+    if runtime_config is not None and runtime_config.include_cu_tools:
+        candidates.extend(_load_opt_in_cu_tools())
+    for tool in candidates:
         if allowed is not None and tool["name"] not in allowed:
             continue
         raw_schema = tool.get("inputSchema")
@@ -1040,7 +1063,15 @@ def _handle_rpc_tools_call(
                 arguments["cwd"],
                 allow_non_workspace_cwd=bool(runtime_config and runtime_config.allow_non_workspace_cwd),
             )
-        output_text = handle_tool_call(str(tool_name or ""), arguments)
+        if (
+            isinstance(tool_name, str)
+            and tool_name.startswith("synapse_cu_")
+            and runtime_config is not None
+            and runtime_config.include_cu_tools
+        ):
+            output_text = _dispatch_opt_in_cu_tool(tool_name, arguments if isinstance(arguments, dict) else {})
+        else:
+            output_text = handle_tool_call(str(tool_name or ""), arguments)
         cap_bytes = runtime_config.inline_max_bytes if runtime_config else DEFAULT_INLINE_MAX_BYTES
         capped = enforce_mcp_inline_cap(str(tool_name or "mcp_tool"), output_text, max_bytes=cap_bytes, spill_dir=spill_dir)
         return {

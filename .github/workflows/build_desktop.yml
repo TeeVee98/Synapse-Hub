@@ -195,6 +195,19 @@ jobs:
           }
           $found | ForEach-Object { Write-Host "Verified bundle: $($_.FullName)" }
 
+      - name: Run desktop contract and distribution readiness tests (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          .venv/bin/python -m pytest -q tests/desktop/test_qc_package.py tests/desktop/package_contract.py tests/desktop/jobs_contract.py tests/desktop/watch_contract.py
+
+      - name: Run desktop contract and distribution readiness tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\.venv\Scripts\python.exe -m pytest -q tests/desktop/test_qc_package.py tests/desktop/package_contract.py tests/desktop/jobs_contract.py tests/desktop/watch_contract.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload desktop bundle artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

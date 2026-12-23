@@ -267,6 +267,41 @@ def record_solo_swarm_event(
         _solo_phase_certifier._REPO_ROOT = prev_root
 
 
+def resolve_solo_execution_surface(
+    task_summary: str,
+    *,
+    has_api: bool = False,
+    has_dom: bool = False,
+    has_mobile_session: bool = False,
+    has_desktop_ax: bool = False,
+    sidecar_available: bool = False,
+    enabled_override: Optional[bool] = None,
+) -> Optional[Any]:
+    """Opt-in SurfaceRouter hook; returns None when computer_use.enabled is false."""
+    enabled = enabled_override
+    if enabled is None:
+        cfg_path = os.path.join(_REPO_ROOT, "synapse.config.json")
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as fh:
+                cfg = json.load(fh)
+            cu_cfg = cfg.get("computer_use", {}) if isinstance(cfg, dict) else {}
+            enabled = bool(cu_cfg.get("enabled", False)) if isinstance(cu_cfg, dict) else False
+        except (OSError, ValueError):
+            enabled = False
+    if not enabled:
+        return None
+    from tools.computer_use.surface_router import select_execution_surface
+
+    return select_execution_surface(
+        task_summary,
+        has_api=has_api,
+        has_dom=has_dom,
+        has_mobile_session=has_mobile_session,
+        has_desktop_ax=has_desktop_ax,
+        sidecar_available=sidecar_available,
+    )
+
+
 def certify_red_phase(*args: Any, **kwargs: Any) -> Dict[str, Any]:
     with _sync_solo_runtime():
         return _certify_red_phase_impl(*args, **kwargs)

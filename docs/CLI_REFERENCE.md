@@ -9,7 +9,7 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 
 ## 1. Tổng Quan Bề Mặt CLI
 
-### Danh Mục Lệnh (176 Lệnh Chuẩn, 253 Tên Khả Dụng (Gồm Bí Danh) xem qua `synapse-hub --help --all`)
+### Danh Mục Lệnh (178 Lệnh Chuẩn, 255 Tên Khả Dụng (Gồm Bí Danh) xem qua `synapse-hub --help --all`)
 
 - **Core CLI**: `15` lệnh (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
 - **Nhóm lệnh**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`95`)

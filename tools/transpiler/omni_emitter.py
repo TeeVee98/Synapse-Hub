@@ -29,6 +29,7 @@ except ImportError:
 
 
 import re
+import json
 from typing import Any, Dict, List, Tuple
 
 from tools.transpiler.universal_ir import (
@@ -57,6 +58,145 @@ def _to_prop_ident(raw: str, prefix: str = "el") -> str:
         return prefix
     parts = [prefix] + [t.capitalize() for t in tokens[:3]]
     return "".join(parts)
+
+
+def _verified_locator(loc: LocatorIR, ts: bool) -> str:
+    """Bind frame locators on the active page, including open shadow roots."""
+    method = "frameLocator" if ts else "frame_locator"
+    parts = loc.value.split(" >> internal:control=enter-frame >> ")
+    base = "page" + "".join(f".{method}({json.dumps(frame)})" for frame in parts[:-1])
+    if loc.strategy == LocatorStrategy.ROLE:
+        role, _, name = loc.value.partition("[name='")
+        label = json.dumps(name.removesuffix("']"))
+        if ts:
+            return f"{base}.getByRole({json.dumps(role)}, {{ name: {label} }}).first()"
+        return f"{base}.get_by_role({json.dumps(role)}, name={label}).first"
+    strategy = {
+        LocatorStrategy.TEST_ID: ("getByTestId", "get_by_test_id"),
+        LocatorStrategy.LABEL: ("getByLabel", "get_by_label"),
+        LocatorStrategy.PLACEHOLDER: ("getByPlaceholder", "get_by_placeholder"),
+        LocatorStrategy.TEXT: ("getByText", "get_by_text"),
+    }.get(loc.strategy, ("locator", "locator"))
+    return f"{base}.{strategy[0 if ts else 1]}({json.dumps(parts[-1])})" + (".first()" if ts else ".first")
+
+
+def _verified_steps(project: ProjectIR, ts: bool) -> List[str]:
+    """Emit the actual ordered checks instead of the generic recorded-flow URL check."""
+    steps = project.test_cases[0].steps
+    page_class = project.pages[0].name
+    bind = f"flow = new {page_class}(page)" if ts else f"flow = {page_class}(page)"
+    lines = []
+    if any(s.description == "assert_network" for s in steps):
+        lines.extend([
+            "const seen: [string, string, number][] = [];",
+            'page.context().on("response", r => {',
+            "  const url = new URL(r.url());",
+            "  seen.push([r.request().method(), url.origin + url.pathname, r.status()]);",
+            "  if (seen.length > 100) seen.shift();",
+            "});",
+        ] if ts else [
+            "from collections import deque",
+            "from urllib.parse import urlsplit",
+            "seen = deque(maxlen=100)",
+            "def response_key(r):",
+            "    url = urlsplit(r.url)",
+            "    return (r.request.method, url.scheme + '://' + url.netloc + url.path, r.status)",
+            'page.context.on("response", lambda r: seen.append(response_key(r)))',
+        ])
+    for i, step in enumerate(steps, 1):
+        action = "goto" if step.action == ActionType.GOTO else step.description
+        raw, value = step.target or "", step.value or ""
+        arg = value or raw
+        q = json.dumps
+        loc = f"flow.{raw}"
+        param = q(value)
+        if action in ("dialog", "fill") and value == "[REDACTED]":
+            name = f"CU_INPUT_{i}"
+            if ts:
+                lines.append(f'if (process.env.{name} === undefined) throw new Error("Missing {name}");')
+            param = f"process.env.{name}!" if ts else f'os.environ["{name}"]'
+        def call(js: str, py: str = "") -> None:
+            lines.append("await " + js + ";" if ts else (py or js))
+
+        if action == "goto":
+            call(f"page.goto({param})")
+        elif action in ("click", "check", "uncheck", "hover"):
+            call(f"{loc}.{action}()")
+        elif action == "fill":
+            call(f"{loc}.fill({param})")
+        elif action == "press":
+            call(f"{loc}.press({q(value or 'Enter')})")
+        elif action == "select":
+            call(f"{loc}.selectOption({param})", f"{loc}.select_option({param})")
+        elif action == "wait_for":
+            call(f"expect({loc}).toBeVisible()", f"expect({loc}).to_be_visible()")
+        elif action == "assert_text":
+            call(f"expect({loc}).toContainText({param}, {{ ignoreCase: true, useInnerText: true }})",
+                 f"expect({loc}).to_contain_text({param}, ignore_case=True, use_inner_text=True)")
+        elif action == "assert_url":
+            call(f"expect.poll(() => page.url().toLowerCase()).toContain({param}.toLowerCase())",
+                 f"expect(page).to_have_url(re.compile(re.escape({param}), re.I))")
+        elif action == "assert_network":
+            method, url = raw.split(" ", 1)
+            status = int(value)
+            if ts:
+                call(f"expect.poll(() => seen.some(([m, u, s]) => m === {q(method)} && u.includes({q(url)}) && s === {status})).toBe(true)")
+            else:
+                lines.extend([
+                    f"def matched_{i}(entry):",
+                    f"    return entry[0] == {q(method)} and {q(url)} in entry[1] and entry[2] == {status}",
+                    f"if not any(map(matched_{i}, seen)):",
+                    f'    page.context.wait_for_event("response", predicate=lambda r: matched_{i}(response_key(r)), timeout=3000)',
+                    f"assert any(map(matched_{i}, seen))",
+                ])
+        elif action == "mock_route":
+            mock = json.loads(value)
+            body, status = q(q(mock["body"])), int(mock["status"])
+            call(f'page.context().route({q(raw)}, route => route.fulfill({{ status: {status}, contentType: "application/json", body: {body} }}))',
+                 f'page.context.route({q(raw)}, lambda route: route.fulfill(status={status}, content_type="application/json", body={body}))')
+        elif action == "upload_file":
+            path = q("uploads/" + value.removeprefix("uploads/"))
+            call(f"{loc}.setInputFiles({path})", f"{loc}.set_input_files({path})")
+        elif action == "drag_drop":
+            call(f"{loc}.dragTo(flow.dropTarget{i})", f"{loc}.drag_to(flow.dropTarget{i})")
+        elif action == "dialog":
+            choice = "dismiss()" if raw == "dismiss" else f"accept({param})"
+            lines.append(f'page.once("dialog", d => d.{choice});' if ts else f'page.once("dialog", lambda d: d.{choice})')
+        elif action == "tab_new":
+            lines.append("page = await page.context().newPage();" if ts else "page = page.context.new_page()")
+            if arg:
+                call(f"page.goto({q(arg)})")
+            lines.append(bind + (";" if ts else ""))
+        elif action in ("tab_close", "tab_switch"):
+            pages = "page.context().pages()" if ts else "page.context.pages"
+            tab = f"{pages}[{int(arg)}]" if arg else "page"
+            if action == "tab_close":
+                call(tab + ".close()")
+                lines.append(f"if (page.isClosed()) page = {pages}[0];" if ts else f"if page.is_closed(): page = {pages}[0]")
+            else:
+                lines.append(f"page = {tab}" + (";" if ts else ""))
+            call("page.bringToFront()", "page.bring_to_front()")
+            lines.append(bind + (";" if ts else ""))
+        elif action == "viewport":
+            w, h = map(int, arg.split(","))
+            dims = q({"width": w, "height": h})
+            call(f"page.setViewportSize({dims})", f"page.set_viewport_size({dims})")
+        elif action == "emulate_media":
+            call(f"page.emulateMedia({{ colorScheme: {q(arg)} }})", f"page.emulate_media(color_scheme={q(arg)})")
+        elif action == "scroll":
+            if value == "into_view":
+                call(f"{loc}.scrollIntoViewIfNeeded()", f"{loc}.scroll_into_view_if_needed()")
+            elif arg in ("top", "bottom"):
+                position = "0" if arg == "top" else "document.documentElement.scrollHeight"
+                call(f'page.evaluate("() => window.scrollTo(0, {position})")')
+            else:
+                x, y = map(int, arg.split(","))
+                call(f"page.mouse.wheel({x}, {y})")
+        elif action == "screenshot":
+            call("page.screenshot()")
+        elif action != "tab_list":
+            raise ValueError("Unsupported recorded action")
+    return [("  " if ts else "    ") + line for line in lines]
 
 
 class OmniEmitter:
@@ -220,18 +360,22 @@ export async function safeInteract(
     @classmethod
     def _emit_playwright_ts(cls, project: ProjectIR) -> Dict[str, str]:
         files: Dict[str, str] = {}
-        files["helpers/safeInteract.ts"] = cls._emit_safe_interact_helper()
+        verified = project.source_framework == "verified-session"
+        if not verified:
+            files["helpers/safeInteract.ts"] = cls._emit_safe_interact_helper()
         all_pages, step_locator_map = cls._build_pom_context(project)
 
         for page in all_pages:
             code = [
+                'import { Page, Locator } from "@playwright/test";' if verified else
                 'import { Page, Locator, expect } from "@playwright/test";',
-                'import { safeInteract } from "../helpers/safeInteract";',
                 "",
                 f"export class {page.name} {{",
                 "  readonly page: Page;",
             ]
 
+            if not verified:
+                code.insert(1, 'import { safeInteract } from "../helpers/safeInteract";')
             for loc in page.locators:
                 code.append(f"  readonly {loc.name}: Locator;")
 
@@ -242,7 +386,9 @@ export async function safeInteract(
             ])
 
             for loc in page.locators:
-                if loc.strategy == LocatorStrategy.ROLE:
+                if verified:
+                    code.append(f"    this.{loc.name} = {_verified_locator(loc, True)};")
+                elif loc.strategy == LocatorStrategy.ROLE:
                     role_parts = loc.value.split("[name='")
                     role_name = escape_js(role_parts[0])
                     acc_name = escape_js(role_parts[1].rstrip("']") if len(role_parts) > 1 else "")
@@ -294,10 +440,9 @@ export async function safeInteract(
             files[f"pages/{page.name}.ts"] = "\n".join(code)
 
         if project.test_cases:
-            t_code = [
-                'import { test, expect } from "@playwright/test";',
-                'import { safeInteract } from "../helpers/safeInteract";',
-            ]
+            t_code = ['import { test, expect } from "@playwright/test";']
+            if not verified:
+                t_code.append('import { safeInteract } from "../helpers/safeInteract";')
             page_vars = {}
             for page in all_pages:
                 t_code.append(f'import {{ {page.name} }} from "../pages/{page.name}";')
@@ -307,9 +452,14 @@ export async function safeInteract(
             for tc in project.test_cases:
                 t_code.extend([
                     f"test('{escape_js(tc.id)}: {escape_js(tc.title)}', async ({{ page }}) => {{",
-                    "  const uniqueCode = 'AUTO_' + Date.now();",
                 ])
-
+                if verified:
+                    binding = "let" if any(s.description.startswith("tab_") for s in tc.steps) else "const"
+                    t_code.append(f"  {binding} flow = new {all_pages[0].name}(page);")
+                    t_code.extend(_verified_steps(project, True))
+                    t_code.append("});\n")
+                    continue
+                t_code.append("  const uniqueCode = 'AUTO_' + Date.now();")
                 if tc.hermetic_fixtures:
                     t_code.append("  // --- [Hermetic Test Pre-flight Fixture Setup] ---")
                     for hf in tc.hermetic_fixtures:
@@ -361,6 +511,7 @@ export async function safeInteract(
     # -------------------------------------------------------------------------
     @classmethod
     def _emit_playwright_python(cls, project: ProjectIR) -> Dict[str, str]:
+        verified = project.source_framework == "verified-session"
         files: Dict[str, str] = {}
         all_pages, step_locator_map = cls._build_pom_context(project)
 
@@ -374,7 +525,9 @@ export async function safeInteract(
                 "        self.page = page",
             ]
             for loc in page.locators:
-                if loc.strategy == LocatorStrategy.ROLE:
+                if verified:
+                    code.append(f"        self.{loc.name} = {_verified_locator(loc, False)}")
+                elif loc.strategy == LocatorStrategy.ROLE:
                     role_parts = loc.value.split("[name='")
                     r_name = escape_java(role_parts[0])
                     acc = escape_java(role_parts[1].rstrip("']") if len(role_parts) > 1 else "")
@@ -384,6 +537,9 @@ export async function safeInteract(
                 else:
                     code.append(f'        self.{loc.name} = page.locator("{escape_java(loc.value)}")')
 
+            if verified:
+                files[f"pages/{page.name}.py"] = "\n".join(code) + "\n"
+                continue
             code.extend([
                 "",
                 "    def verify_loaded(self):",
@@ -415,6 +571,8 @@ export async function safeInteract(
                 "import pytest",
                 "from playwright.sync_api import Page",
             ]
+            if verified:
+                t_code = ["import os", "import re", "from playwright.sync_api import Page, expect"]
             page_vars = {}
             for page in all_pages:
                 t_code.append(f"from pages.{page.name} import {page.name}")
@@ -427,8 +585,13 @@ export async function safeInteract(
                 t_code.extend([
                     f"def test_{func_name}(page: Page):",
                     f'    """{escape_java(tc.id)}: {escape_java(tc.title)}"""',
-                    "    unique_code = f'AUTO_{uuid.uuid4().hex[:8]}'",
                 ])
+                if verified:
+                    t_code.append(f"    flow = {all_pages[0].name}(page)")
+                    t_code.extend(_verified_steps(project, False))
+                    t_code.append("")
+                    continue
+                t_code.append("    unique_code = f'AUTO_{uuid.uuid4().hex[:8]}'")
                 for page in all_pages:
                     t_code.append(f"    {page_vars[page.name]} = {page.name}(page)")
 

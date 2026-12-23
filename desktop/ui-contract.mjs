@@ -1,9 +1,45 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 // SPDX-License-Identifier: MIT
-import {chromium} from "playwright-core";
 import assert from "node:assert/strict";
-const browser = await chromium.launch({channel:"chrome", headless:true});
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+
+function loadPlaywright() {
+  const candidates = [
+    "playwright-core",
+    path.join(os.homedir(), "Library/Caches/synapse-tauri-build/node_modules/playwright-core"),
+    "/opt/homebrew/lib/node_modules/@playwright/test/node_modules/playwright-core",
+  ];
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch (err) {
+      if (err && err.code !== "MODULE_NOT_FOUND") throw err;
+    }
+  }
+  throw new Error("Unable to locate playwright-core. Install it or set NODE_PATH.");
+}
+
+function resolvePython() {
+  if (process.env.PYTHON) return process.env.PYTHON;
+  const cached = path.join(os.homedir(), "Library/Caches/synapse-tauri-build/buildpy/bin/python3");
+  if (fs.existsSync(cached)) return cached;
+  return process.platform === "win32" ? "python" : "python3";
+}
+
+const { chromium } = loadPlaywright();
+const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "synapse-ui-contract-"));
+let browser;
 try {
+  execFileSync(resolvePython(), [path.join(here, "package.py"), "--stage-ui", stageDir], { stdio: "pipe" });
+  browser = await chromium.launch({ channel: "chrome", headless: true });
  const page=await browser.newPage({viewport:{width:1150,height:776}});
  page.setDefaultTimeout(3000);
  const errors=[];
@@ -17,6 +53,20 @@ try {
     message:"Error: Expected checkout summary to be visible.\nExpected: 2 items\nReceived: 1 item\n\nCall log:\n  - waiting for cart summary <img src=x onerror=alert(1)>"}}));
   window.calls=[];
   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+    if(action==="studio"){
+      window.commands??=[];
+      window.commands.push(input);
+      if(input.op==="catalog")return {skills:[{id:"manual",domain:"workflow",summary:"/manual"}],
+        sources:[{id:"codex_cli",installed:true},{id:"deterministic_only",installed:true}]};
+      if(input.op==="models")return {resolved:"codex_cli",models:[{id:"sample",label:"Sample",fast:true,efforts:["high"]}]};
+      if(input.op==="events")return {events:[{event:"chat_done",chat:true,text:"**Answer** <img src=x>"}],cursor:1,running:false};
+      if(input.op==="chat")return {ok:true};
+      if(input.op==="stop")return {ok:true};
+      if(input.op==="record-start")return {ok:true,recording:true,verified:false,exportable:false};
+      if(input.op==="record-stop")return {ok:true,recording:false,verified:false,exportable:false,steps:[{action:"click",target:"#btn",verified:false},{action:"fill",target:"#user",value:"{{INPUT_1}}",verified:false}]};
+      if(input.op==="record-discard")return {ok:true,discarded:true,verified:false,exportable:false};
+      throw Error("Unexpected command");
+    }
     if(action==="choose")return "/sample/QA";
     window.calls.push(input.op);
     if(input.op==="preview")return {hints:["Playwright"],formats:["XML"],folders:["/sample/QA/reports"]};
@@ -35,11 +85,14 @@ try {
        {id:"2",scope:2,name:"/sample/Hotel Demo/allure-results",kind:"allure",at:0}]});
   }}};
  });
- await page.goto(new URL("ui/index.html",import.meta.url).href);
+ await page.goto(pathToFileURL(path.join(stageDir, "index.html")).href);
  await page.locator("#tab-review").waitFor();
  const click=selector=>page.locator(selector).click();
  const capture=async name=>{if(process.env.PREVIEW) await page.screenshot({path:process.env.PREVIEW+"/"+name+".png"})};
  const pixels=async()=>page.evaluate(()=>({width:document.body.scrollWidth,height:document.body.scrollHeight,view:[innerWidth,innerHeight]}));
+ await page.locator("#dashboard").waitFor();
+ assert.equal(await page.locator("html").getAttribute("lang"),"en");
+ await capture("dashboard");
  await click("#tab-review");
  await page.locator("#caseTitle").waitFor();
  assert.equal(await page.locator("#save").isDisabled(),true);
@@ -69,7 +122,7 @@ try {
   }
   return {p95:times.sort((a,b)=>a-b)[45],max:Math.max(...times),calls:window.calls};
  });
- assert.deepEqual(perf.calls,["view"]);
+ assert.deepEqual(perf.calls.filter(c=>c!=="qc_capabilities"),["view"]);
  assert.equal(await page.locator("#save").isEnabled(),true);
  await page.keyboard.press("Control+Enter");
  await page.waitForFunction(()=>window.calls.includes("set"));
@@ -100,7 +153,403 @@ try {
  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
  await click("#tab-review");
  await capture("dark");
+ await click("#vi");
+ assert.equal(await page.locator("html").getAttribute("lang"),"vi");
+ assert.equal(await page.locator("#tab-chat").innerText(),await page.evaluate(()=>VI.chat));
+ await click("#en");
+ await page.getByRole("button",{name:"Ask AI"}).click();
+ const preview=await page.locator("dialog pre").innerText();
+ assert.ok(preview.includes("1,335 ms")&&!/TC_|Received|Demo/.test(preview));
+ await page.getByRole("button",{name:"Add to draft"}).click();
+ await page.locator("#connect").waitFor();
+ assert.equal(await page.locator("#chat textarea").inputValue(),preview);
+ assert.deepEqual(await page.evaluate(()=>window.commands.map(c=>c.op)),["catalog"]);
+ await click("#tab-skills");
+ await click(".skill");
+ await page.getByRole("button",{name:"Use in Chat"}).click();
+ await click("#connect");
+ await page.getByRole("button",{name:"Allow",exact:true}).click();
+ await page.getByLabel("Model",{exact:true}).selectOption("sample");
+ await page.getByLabel("Reasoning",{exact:true}).selectOption("high");
+ await click("#chat .toggle");
+ await capture("chat");
+ await page.getByRole("button",{name:"Send",exact:true}).click();
+ await page.locator(".answer").waitFor();
+ assert.equal(await page.locator(".answer img").count(),0);
+ const sent=await page.evaluate(()=>window.commands.find(c=>c.op==="chat"));
+ assert.ok(sent.allow_ai&&!sent.allow_browser&&sent.body.fast);
+ assert.equal(sent.body.goal,preview);
+ assert.equal(sent.body.effort,"high");
+ assert.deepEqual(sent.body.skills,["manual"]);
+ await click("#tab-computer");
+ await page.locator("#computer textarea").fill("Check title");
+ assert.equal(await page.locator("#computer input[type=url]").count(),0);
+ await capture("computer");
+ await page.getByRole("button",{name:"Run",exact:true}).click();
+ await page.getByRole("button",{name:"Cancel",exact:true}).click();
+ assert.equal(await page.evaluate(()=>window.commands.some(c=>c.op==="run")),false);
+ // M22: Opt-in Record & Replay controls (placeholder-only, export blocked until verified replay).
+ await click("#recordToggleBtn");
+ await page.locator("#recordingBanner").waitFor({state:"visible"});
+ assert.equal(await page.locator("#computer").getByRole("button",{name:"Export Playwright"}).count(),0);
+ await click("#recordStopBtn");
+ await page.locator("#recordAssertionInput").waitFor({state:"visible"});
+ assert.match(await page.locator("#computer").innerText(),/\{\{INPUT_1\}\}/);
+ await click("#recordDiscardBtn");
+ assert.equal(await page.locator("#recordAssertionInput").count(),0);
+ await click("#tab-performance");
+ assert.match(await page.locator("#performance").innerText(),/k6/);
+ await page.setViewportSize({width:840,height:610});
+ await click("#vi");
+ for(const tab of ["dashboard","projects","skills","chat","computer","performance","review"]){
+   await click("#tab-"+tab);
+   const size=await pixels();
+   assert.ok(size.width<=840&&size.height<=610,tab);
+ }
+ await page.reload();
+ await page.locator("#dashboard").waitFor();
+ assert.equal(await page.locator("html").getAttribute("lang"),"vi");
+ // M4: Verify workflow-grouped navigation parity, rail collapse persistence, assistant drawer focus return, and draft retention.
+ const groups=await page.locator("nav .group").allInnerTexts();
+ assert.ok(groups.length>=7,"Expected grouped QA workflow sections, got: "+JSON.stringify(groups));
+ const tabIds=await page.locator("nav [role=tab]").evaluateAll(nodes=>nodes.map(n=>n.id));
+ for(const id of ["tab-dashboard","tab-review","tab-results","tab-computer","tab-reports","tab-performance","tab-projects","tab-sources","tab-chat","tab-skills"]){
+   assert.ok(tabIds.includes(id),"Missing legacy tab "+id);
+ }
+ await page.setViewportSize({width:1150,height:776});
+ await click("#en");
+ await click("#toggleRail");
+ assert.equal(await page.evaluate(()=>document.body.classList.contains("rail-collapsed")),true);
+ assert.equal(await page.locator("#toggleRail").getAttribute("aria-expanded"),"false");
+ await page.reload();
+ await page.locator("#dashboard").waitFor();
+ assert.equal(await page.evaluate(()=>document.body.classList.contains("rail-collapsed")),true);
+ await click("#toggleRail");
+ assert.equal(await page.evaluate(()=>document.body.classList.contains("rail-collapsed")),false);
+ await click("#tab-chat");
+ await page.locator("#chat textarea").fill("Keep this draft");
+ await click("#tab-review");
+ await page.locator("#openAssistant").focus();
+ await click("#openAssistant");
+ await page.locator("#assistantDrawer").waitFor({state:"visible"});
+ const drawerText=await page.locator("#assistantDrawer").innerText();
+ assert.match(drawerText,/AI guidance only/i);
+ assert.match(drawerText,/No private QA data/i);
+ assert.match(drawerText,/Recommended skills/i);
+ await page.keyboard.press("Escape");
+ await page.locator("#assistantDrawer").waitFor({state:"hidden"});
+ assert.equal(await page.evaluate(()=>document.activeElement?.id),"openAssistant");
+ await click("#tab-chat");
+ assert.equal(await page.locator("#chat textarea").inputValue(),"Keep this draft");
+ await click("#tab-dashboard");
+ assert.equal(await page.locator("#globalStopBar").isHidden(),true);
+ await page.evaluate(()=>{
+   const stopBtn=document.createElement("button");
+   stopBtn.className="panic";
+   stopBtn.textContent="Stop";
+   stopBtn.onclick=()=>{window.globalStopTriggered=true;};
+   document.getElementById("computer").appendChild(stopBtn);
+ });
+ await page.locator("#globalStopBar").waitFor({state:"visible"});
+ await click("#globalStopBtn");
+ assert.equal(await page.evaluate(()=>window.globalStopTriggered===true),true);
+ // M5: Actionable work-queue dashboard checks (empty sources, same-name disambiguation, shared filter, busy retry).
+ const emptyPage=await browser.newPage({viewport:{width:1150,height:776}});
+ emptyPage.setDefaultTimeout(3000);
+ await emptyPage.addInitScript(()=>{
+   window.__TAURI__={core:{invoke:async(action)=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},
+       queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},
+       recent:[],reports:[],entries:[]};
+   }}};
+ });
+ await emptyPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await emptyPage.locator("#dashboard .firstLaunch").waitFor({state:"visible"});
+ assert.match(await emptyPage.locator("#dashboard").innerText(),/Start your QA workspace/i);
+ assert.equal(await emptyPage.getByRole("button",{name:"Create local project"}).isDisabled(),true);
+ assert.equal(await emptyPage.getByRole("button",{name:"Import cases"}).isDisabled(),true);
+ assert.equal(await emptyPage.getByRole("button",{name:"Connect reports"}).isEnabled(),true);
+ await emptyPage.close();
+
+ const dupPage=await browser.newPage({viewport:{width:1150,height:776}});
+ dupPage.setDefaultTimeout(3000);
+ await dupPage.addInitScript(()=>{
+   window.failNextList=false;
+   const records=[
+     {id:"a.1",day:20800,source:1,origin:"local",token:"A1",attempt:1,duration:100,position:0,outcome:"fail",occurrences:1,retry:null,version:0,label:"pending",detail:{title:"Fail A",message:"Err A"}},
+     {id:"b.1",day:20800,source:2,origin:"ci",token:"B1",attempt:1,duration:200,position:0,outcome:"fail",occurrences:2,retry:null,version:0,label:"pending",detail:{title:"Fail B",message:"Err B"}},
+     {id:"b.2",day:20800,source:2,origin:"ci",token:"B2",attempt:1,duration:150,position:1,outcome:"pass",occurrences:1,retry:null,version:0,label:"pending",detail:{title:"Pass B",message:""}}
+   ];
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     if(action==="pick_project_root")return "/sample/trusted-proj";
+     if(action==="project_run"){
+       window.projCalls??=[];window.projCalls.push(input);
+       if(input.op==="project-plan")return {project_root:input.project_root,selection_digest:"a".repeat(64),paths:["test_checkout.py"],runtime_ready:true,reason:""};
+       if(input.op==="project-stop")return {ok:true,stopped:true};
+       return {ok:true,exit_code:0,selection_digest:input.selection_digest,paths:["test_checkout.py"],source:"hub"};
+     }
+     if(input.op==="list"&&window.failNextList){window.failNextList=false;throw "busy";}
+     const filtered=records.filter(r=>!input.source||r.source===input.source);
+     const queue={rows:filtered,sources:[1,2],total:3,page_size:100,page:0,classified:0,pending:3,matches:filtered.length,used:1024};
+     if(input.op==="list")return structuredClone(queue);
+     return structuredClone({enabled:true,level:"ok",used:1024,limit:268435456,observations:300,archives:2,
+       projects:{"1":"Checkout","2":"Checkout"},queue,recent:filtered,reports:[],
+       entries:[{id:"e1",scope:1,name:"r1",kind:"junit",at:1780000000},{id:"e2",scope:2,name:"r2",kind:"junit",ci:true,at:1780000000}]});
+   }}};
+ });
+ await dupPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await dupPage.locator("#globalScopeSelect").waitFor({state:"visible"});
+ const optionLabels=await dupPage.locator("#globalScopeSelect option").allInnerTexts();
+ assert.ok(optionLabels.some(t=>t.includes("Checkout #1")),"Missing disambiguated Checkout #1: "+JSON.stringify(optionLabels));
+ assert.ok(optionLabels.some(t=>t.includes("Checkout #2")),"Missing disambiguated Checkout #2: "+JSON.stringify(optionLabels));
+ assert.equal(await dupPage.locator(".queueCard").count()>=4,true);
+ assert.equal(await dupPage.locator(".queueCard[data-supported=false] button").first().isDisabled(),true);
+ await dupPage.locator("#globalScopeSelect").selectOption("2");
+ await dupPage.waitForFunction(()=>document.querySelector(".scopeNote")?.innerText.includes("Selected project"));
+ assert.match(await dupPage.locator(".scopeNote").innerText(),/All projects total/i);
+ await dupPage.locator("#tab-results").click();
+ assert.equal(await dupPage.locator("#results select").inputValue(),"2");
+ await dupPage.locator("#tab-review").click();
+ await dupPage.keyboard.press("1");
+ assert.equal(await dupPage.locator("#save").isEnabled(),true);
+ await dupPage.evaluate(()=>{window.failNextList=true;});
+ await dupPage.locator("#filter").selectOption("all");
+ await dupPage.locator("#vaultRetryBanner").waitFor({state:"visible"});
+ assert.equal(await dupPage.locator("#save").isEnabled(),true);
+ await dupPage.locator("#retryVaultBtn").click();
+ await dupPage.locator("#vaultRetryBanner").waitFor({state:"hidden"});
+ await dupPage.close();
+ // M11: Capability-gated Test Management UI (#tab-cases).
+ assert.equal(await page.locator("#tab-cases").count(),0,"#tab-cases must stay unmounted without qc_capabilities");
+ const qcPage=await browser.newPage({viewport:{width:1150,height:776}});
+ qcPage.setDefaultTimeout(3000);
+ const qcErrors=[];
+ qcPage.on("pageerror",e=>qcErrors.push(e.message));
+ await qcPage.addInitScript(()=>{
+   const projects=[];
+   const reqs=[];
+   const cases=[];
+   const suites=[];
+   const links=[];
+   let seq=1;
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     if(action==="pick_project_root")return "/sample/trusted-proj";
+     if(action==="project_run"){
+       window.projCalls??=[];window.projCalls.push(input);
+       if(input.op==="project-plan")return {project_root:input.project_root,selection_digest:"a".repeat(64),paths:["test_checkout.py"],runtime_ready:true,reason:""};
+       if(input.op==="project-stop")return {ok:true,stopped:true};
+       return {ok:true,exit_code:0,selection_digest:input.selection_digest,paths:["test_checkout.py"],source:"hub"};
+     }
+     if(action==="pick_qc_file"){
+       return {source_handle:"import.xlsx",size:128,grant:{purpose:"import",project_id:projects[0]?.project_id||"p1",digest:"abc",expires_at_ms:Date.now()+60000,nonce:"n1"}};
+     }
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_requirement_list","qc_requirement_save","qc_case_list","qc_case_save","qc_case_approve","qc_case_archive","qc_suite_list","qc_suite_save","qc_link_save","qc_coverage_view","qc_case_lint","qc_checklist_query","qc_import_preview","qc_import_commit"],reserved_ops:[]};
+     if(op==="qc_project_list")return {projects:structuredClone(projects)};
+     if(op==="qc_project_save"){const p={project_id:"prj_"+(seq++),name:input.name,revision:1};projects.push(p);return structuredClone(p);}
+     if(op==="qc_requirement_list")return {requirements:reqs.filter(r=>r.project_id===input.project_id)};
+     if(op==="qc_requirement_save"){const r={...input,content_digest:"dig_"+seq++,conflict_flag:false};reqs.push(r);return structuredClone(r);}
+     if(op==="qc_case_list")return {cases:cases.filter(c=>c.project_id===input.project_id&&(input.include_archived||c.status!=="archived"))};
+     if(op==="qc_case_save"){
+       const cid=input.case_id||"TC-"+seq++;
+       const existing=cases.find(c=>c.project_id===input.project_id&&c.case_id===cid);
+       const rev=existing?(existing.status==="draft"?existing.revision:existing.revision+1):1;
+       const obj={project_id:input.project_id,case_id:cid,revision:rev,row_version:1,status:"draft",title:input.title,preconditions:input.preconditions||"",test_data:input.test_data||"",priority:input.priority||"P1",requirement_refs:input.requirement_refs||[],steps:input.steps||[]};
+       if(existing&&existing.status==="draft")Object.assign(existing,obj); else cases.push(obj);
+       return structuredClone(obj);
+     }
+     if(op==="qc_case_approve"){const c=cases.find(x=>x.project_id===input.project_id&&x.case_id===input.case_id&&x.revision===input.revision);c.status="approved";c.row_version++;return structuredClone(c);}
+     if(op==="qc_case_archive"){const c=cases.find(x=>x.project_id===input.project_id&&x.case_id===input.case_id&&x.revision===input.revision);c.status="archived";c.row_version++;return structuredClone(c);}
+     if(op==="qc_suite_list")return {suites:suites.filter(s=>s.project_id===input.project_id)};
+     if(op==="qc_suite_save"){suites.push({...input,revision:1,cases:input.cases.map(([case_id,case_revision],position)=>({case_id,case_revision,position}))});return {project_id:input.project_id,suite_id:input.suite_id,name:input.name,count:input.cases.length};}
+     if(op==="qc_link_save"){links.push(input);return input;}
+     if(op==="qc_case_lint")return {lint_result:{passed:true,defects:[]},missing_fields:[],missing_oracles:[]};
+     if(op==="qc_checklist_query")return {result:{fields:{email:["valid format","empty rejected"]}}};
+     if(op==="qc_coverage_view"){
+       const pr=reqs.filter(r=>r.project_id===input.project_id);
+       const rows=pr.map(r=>({requirement_id:r.external_id,state:"reviewed",linked_cases:["TC-1"],missing_oracle:false}));
+       return {designed:pr.length,total:pr.length,verified_passed:0,design_ratio:pr.length?`${pr.length}/${pr.length}`:"unknown",verified_ratio:pr.length?`0/${pr.length}`:"unknown",candidate_build:input.candidate_build||"B1",rows};
+     }
+     if(op==="qc_import_preview")return {source_handle:input.source_handle,filename:"import.xlsx",sheet:"Sheet1",kind:"cases",row_count:1,column_mapping:{case_id:"ID",action:"Action",expected:"Expected"},cases:[{case_id:"TC-IMP",title:"Imported case",priority:"P1",steps:[{ordinal:1,action:"Open",expected:"Shown"}]}],requirements:[],conflicts:["Conflicting AC-01"],errors:[],digest:"abc",truncated:false};
+     if(op==="qc_import_commit")return {status:"committed",cases_saved:1,requirements_saved:0,digest:"abc"};
+     throw Error("Unexpected op "+op);
+   }}};
+ });
+ await qcPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await qcPage.locator("#tab-cases").waitFor({state:"visible"});
+ await qcPage.locator("#tab-cases").click();
+ await qcPage.locator("#qcNewProject").click();
+ await qcPage.locator("#modal input").fill("Alpha");
+ await qcPage.locator("#modal button[type=submit]").click();
+ await qcPage.locator("#qcNewProject").click();
+ await qcPage.locator("#modal input").fill("Beta");
+ await qcPage.locator("#modal button[type=submit]").click();
+ await qcPage.locator("#qcNewCase").click();
+ await qcPage.locator("#qcCaseTitle").fill("Verify login");
+ await qcPage.locator("#qcStepAction0").fill("Click sign in");
+ await qcPage.locator("#qcStepExpected0").fill("Dashboard loads");
+ // Attempting to switch project while dirty triggers Save/Discard dialog
+ const firstProj=await qcPage.locator("#qcProjectSelect option").first().getAttribute("value");
+ await qcPage.locator("#qcProjectSelect").selectOption(firstProj);
+ await qcPage.locator("#modal").waitFor({state:"visible"});
+ assert.match(await qcPage.locator("#modal").innerText(),/Unsaved changes/i);
+ await qcPage.getByRole("button",{name:"Keep editing"}).click();
+ await qcPage.locator("#qcSaveCase").click();
+ await qcPage.locator("#qcApproveCase").waitFor({state:"visible"});
+ await qcPage.locator("#qcApproveCase").click();
+ await qcPage.waitForFunction(()=>document.querySelector("#cases")?.innerText.includes("Approved"));
+ // M19: Open approved case in Automation Studio with explicit dry-run simulation warning.
+ await qcPage.locator("#qcOpenInStudio").waitFor({state:"visible"});
+ await qcPage.locator("#qcOpenInStudio").click();
+ await qcPage.locator("#computer textarea").waitFor({state:"visible"});
+ assert.match(await qcPage.locator("#computer textarea").inputValue(),/Verify login/);
+ assert.match(await qcPage.locator("#computer").innerText(),/never marked passed/i);
+ await qcPage.locator("#tab-cases").click();
+ await qcPage.locator("#qcSubCoverage").click();
+ assert.match(await qcPage.locator("#cases").innerText(),/Coverage/i);
+ await qcPage.locator("#qcSubCases").click();
+ await qcPage.locator("#qcImportCases").click();
+ await qcPage.locator("#modal").waitFor({state:"visible"});
+ assert.match(await qcPage.locator("#modal").innerText(),/Conflicting AC-01/);
+ await qcPage.keyboard.press("Escape");
+ // M17: Offline deterministic checklist + contextual AI outbound preview (cancel sends nothing).
+ await qcPage.locator("#qcChecklistBtn").click();
+ await qcPage.locator("#modal").waitFor({state:"visible"});
+ assert.match(await qcPage.locator("#modal").innerText(),/Deterministic Hub tool/i);
+ await qcPage.keyboard.press("Escape");
+ await qcPage.locator("#qcAiDraftBtn").click();
+ await qcPage.locator("#modal textarea").waitFor({state:"visible"});
+ assert.match(await qcPage.locator("#modal").innerText(),/No private QA data/i);
+ await qcPage.getByRole("button",{name:"Cancel"}).click();
+ assert.deepEqual(await qcPage.evaluate(()=>window.commands?.map(c=>c.op)||[]),[]);
+ await qcPage.setViewportSize({width:840,height:610});
+ const qcSize=await qcPage.evaluate(()=>({width:document.body.scrollWidth,height:document.body.scrollHeight}));
+ assert.ok(qcSize.width<=840&&qcSize.height<=610,JSON.stringify(qcSize));
+ assert.deepEqual(qcErrors,[]);
+ await qcPage.close();
+ // M13: Capability-gated Manual Testing UI (#tab-runs).
+ assert.equal(await page.locator("#tab-runs").count(),0,"#tab-runs must stay unmounted without qc_run_start");
+ const runPage=await browser.newPage({viewport:{width:1150,height:776}});
+ runPage.setDefaultTimeout(3000);
+ const runErrors=[];
+ runPage.on("pageerror",e=>runErrors.push(e.message));
+ await runPage.addInitScript(()=>{
+   const projects=[{project_id:"prj_r1",name:"Checkout",revision:1}];
+   const cases=[{project_id:"prj_r1",case_id:"TC-10",revision:1,row_version:2,status:"approved",title:"Apply coupon",priority:"P0",preconditions:"Cart ready",test_data:"SAVE10",requirement_refs:["AC-01"],steps:[{ordinal:1,action:"Enter SAVE10",expected:"10% discount"}]}];
+   const runs=[];
+   let seq=1;
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     if(action==="pick_project_root")return "/sample/trusted-proj";
+     if(action==="project_run"){
+       window.projCalls??=[];window.projCalls.push(input);
+       if(input.op==="project-plan")return {project_root:input.project_root,selection_digest:"a".repeat(64),paths:["test_checkout.py"],runtime_ready:true,reason:""};
+       if(input.op==="project-stop")return {ok:true,stopped:true};
+       return {ok:true,exit_code:0,selection_digest:input.selection_digest,paths:["test_checkout.py"],source:"hub"};
+     }
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_requirement_list","qc_case_list","qc_case_save","qc_suite_list","qc_coverage_view","qc_run_start","qc_run_list","qc_run_get","qc_run_step","qc_run_pause","qc_run_resume","qc_run_finish","qc_run_retest","qc_run_summary","qc_report_summary","qc_report_export"],reserved_ops:[]};
+     if(op==="qc_project_list")return {projects};
+     if(op==="qc_requirement_list")return {requirements:[]};
+     if(op==="qc_case_list")return {cases};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_coverage_view")return {designed:0,total:0,verified_passed:0,design_ratio:"unknown",verified_ratio:"unknown",candidate_build:"B1",rows:[]};
+     if(op==="qc_run_list")return {runs:structuredClone(runs)};
+     if(op==="qc_run_start"){
+       const r={run_id:"run_"+seq++,project_id:input.project_id,suite_id:null,build_id:input.build_id,environment:input.environment,status:"active",attempts:[{attempt_id:"att_"+seq++,case_id:"TC-10",case_revision:1,title:"Apply coupon",parent_id:null,result:"pending",reason:"",row_version:1,evidence:[],steps:[{ordinal:1,action:"Enter SAVE10",expected:"10% discount",actual:"",verdict:"pending",reason:""}]}]};
+       runs.push(r);return structuredClone(r);
+     }
+     if(op==="qc_run_get")return structuredClone(runs.find(r=>r.run_id===input.run_id));
+     if(op==="qc_run_step"){
+       const r=runs.find(x=>x.run_id===input.run_id);
+       const a=r.attempts.find(x=>x.attempt_id===input.attempt_id);
+       const s=a.steps.find(x=>x.ordinal===input.ordinal);
+       s.actual=input.actual;s.verdict=input.verdict;s.reason=input.reason||"";
+       a.result="running";a.row_version++;
+       return {attempt_id:a.attempt_id,result:a.result,run_id:r.run_id};
+     }
+     if(op==="qc_run_pause"){const r=runs.find(x=>x.run_id===input.run_id);r.status="paused";return structuredClone(r);}
+     if(op==="qc_run_resume"){const r=runs.find(x=>x.run_id===input.run_id);r.status="active";return structuredClone(r);}
+     if(op==="qc_run_finish"){
+       const r=runs.find(x=>x.run_id===input.run_id);
+       const a=r.attempts.find(x=>x.attempt_id===input.attempt_id);
+       a.result=a.steps.some(s=>s.verdict==="failed")?"failed":"passed";a.row_version++;
+       r.status="finished";return {attempt_id:a.attempt_id,result:a.result,run_id:r.run_id};
+     }
+     if(op==="qc_run_retest"){
+       const r=runs.find(x=>x.run_id===input.run_id);
+       const orig=r.attempts.find(x=>x.attempt_id===input.failed_attempt_id);
+       const rt={attempt_id:"att_"+seq++,case_id:orig.case_id,case_revision:orig.case_revision,title:orig.title,parent_id:orig.attempt_id,result:"pending",reason:"retest:"+input.build_id,row_version:1,evidence:[],steps:[{ordinal:1,action:"Enter SAVE10",expected:"10% discount",actual:"",verdict:"pending",reason:""}]};
+       r.attempts.push(rt);r.status="active";
+       return {attempt_id:rt.attempt_id,parent_id:rt.parent_id,result:rt.result,run_id:r.run_id};
+     }
+     if(op==="qc_run_summary")return {passed:0,failed:1,blocked:0,skipped:0,pending:0,running:0,denominator:1,pass_ratio:"0/1",markdown:"# Manual Run\nTC-10 failed"};
+     if(op==="qc_finding_save")return {draft_id:"bug_1",project_id:input.project_id,case_id:"TC-10",case_revision:1,attempt_id:input.attempt_id,origin:"manual",status:"draft",title:"Defect in TC-10 (v1)",preview_markdown:"# Defect in TC-10 (v1)\n- Origin: manual\n- Build: B1\n- Local draft only (never auto-published).\n- Evidence status: missing evidence"};
+     if(op==="qc_finding_list")return {findings:[]};
+     if(op==="qc_report_summary")return {project_id:input.project_id,build_id:"B1",time_window:"selected_build",release_authorization:false,stale_gaps:["No trusted Hub project projection attached"],manual:{passed:0,failed:1,blocked:0,skipped:0,pending:0,denominator:1,pass_ratio:"0/1",source:"manual"},vault:{source:"vault",attached:true,observations:0,pending:0,sample_limit:100},hub:{source:"hub",attached:false,runner_invoked:false},performance:{source:"performance",samples:0,rows:[]}};
+     if(op==="qc_report_export"){
+       if(input.format==="xlsx")return {markdown:"# Synapse QA Report",filename:"synapse-qa-report.xlsx",xlsx_base64:"UEsDBAoAAAAAAA==",excel_capability:{supported:true,engine:"stdlib_openxml",reason:"Offline Excel (.xlsx) export ready (stdlib OpenXML, no openpyxl required)."},release_authorization:false};
+       return {markdown:"# Synapse QA Report\n- Disclaimer: Informational summary only; never implies release authorization.\n| Pass Ratio | 0/1 |",excel_capability:{supported:true,engine:"stdlib_openxml",reason:"Offline Excel (.xlsx) export ready (stdlib OpenXML, no openpyxl required)."},release_authorization:false};
+     }
+     throw Error("Unexpected op "+op);
+   }}};
+ });
+ await runPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await runPage.locator("#tab-runs").waitFor({state:"visible"});
+ await runPage.locator("#tab-runs").click();
+ await runPage.locator("#qcStartRun").click();
+ await runPage.locator("#modal button[type=submit]").click();
+ await runPage.locator("#qcFinishAttemptBtn").waitFor({state:"visible"});
+ assert.equal(await runPage.locator("#qcFinishAttemptBtn").isDisabled(),true);
+ await runPage.locator("#qcActualInput").fill("500 error");
+ await runPage.locator("#qcVerdictFailed").click();
+ await runPage.locator("#qcSaveStepBtn").click();
+ await runPage.waitForFunction(()=>document.querySelector("#qcFinishAttemptBtn")?.disabled===false);
+ await runPage.locator("#qcFinishAttemptBtn").click();
+ await runPage.locator("#qcRetestBtn").waitFor({state:"visible"});
+ await runPage.locator("#qcBugDraftBtn").click();
+ assert.match(await runPage.locator("#modal pre").innerText(),/Defect in TC-10/);
+ assert.match(await runPage.locator("#modal pre").innerText(),/Origin: manual/);
+ await runPage.keyboard.press("Escape");
+ await runPage.locator("#qcRetestBtn").click();
+ await runPage.locator("#modal input").fill("B2");
+ await runPage.locator("#modal button[type=submit]").click();
+ await runPage.waitForFunction(()=>document.querySelector("#runs")?.innerText.includes("retest:B2"));
+ assert.match(await runPage.locator("#runs").innerText(),/First attempt/i);
+ assert.match(await runPage.locator("#runs").innerText(),/Latest outcome/i);
+ await runPage.locator("#qcRunSummaryBtn").click();
+ assert.match(await runPage.locator("#modal pre").innerText(),/TC-10 failed/);
+ await runPage.keyboard.press("Escape");
+ // M25: Independent project regression subview inside #runs (never auto-executes).
+ await runPage.locator("#qcSubRegression").click();
+ assert.match(await runPage.locator("#runs").innerText(),/separate explicit grant/i);
+ await runPage.locator("#qcBindProjectBtn").click();
+ await runPage.locator("#qcPreviewRegBtn").click();
+ await runPage.waitForFunction(()=>document.querySelector("#runs")?.innerText.includes("test_checkout.py"));
+ assert.equal(await runPage.evaluate(()=>window.projCalls.some(c=>c.op==="project-execute")),false);
+ await runPage.locator("#tab-review").click();
+ await runPage.locator("#reviewOriginStrip").waitFor({state:"visible"});
+ assert.match(await runPage.locator("#reviewOriginStrip").innerText(),/vault/i);
+ // M27: Evidence-backed Reports KPIs, denominator disclosure, drill-down, and export modal.
+ await runPage.locator("#tab-reports").click();
+ await runPage.locator("#qcReportsBar").waitFor({state:"visible"});
+ assert.match(await runPage.locator("#reports").innerText(),/0\/1/);
+ await runPage.locator("#qcExportReportBtn").click();
+ assert.match(await runPage.locator("#modal pre").innerText(),/never implies release authorization/i);
+ await runPage.locator("#qcExportXlsxBtn").waitFor({state:"visible"});
+ assert.match(await runPage.locator("#modal").innerText(),/\.xlsx/i);
+ await runPage.keyboard.press("Escape");
+ await runPage.setViewportSize({width:840,height:610});
+ const runSize=await runPage.evaluate(()=>({width:document.body.scrollWidth,height:document.body.scrollHeight}));
+ assert.ok(runSize.width<=840&&runSize.height<=610,JSON.stringify(runSize));
+ assert.deepEqual(runErrors,[]);
+ await runPage.close();
  assert.deepEqual(errors,[]);
  assert.deepEqual(requests,[]);
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
-}finally{await browser.close()}
+}finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}

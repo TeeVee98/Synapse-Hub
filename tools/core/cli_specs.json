@@ -744,6 +744,16 @@
       "tools.core.cli_daemon",
       "main",
       "admin"
+    ],
+    "cmd_cu": [
+      "tools.computer_use",
+      "cmd_cu",
+      "contrib"
+    ],
+    "cmd_voice": [
+      "tools.computer_use",
+      "cmd_voice",
+      "contrib"
     ]
   },
   "core_commands": [
@@ -7986,6 +7996,44 @@
           }
         }
       ]
+    },
+    {
+      "name": "cu",
+      "group": "core_and_setup",
+      "handler": "cmd_cu",
+      "namespace": "contrib",
+      "domain_group": "contrib",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "description": {
+        "$en": "Optional Hybrid Synapse Computer Use Engine",
+        "$vi": "Optional Hybrid Synapse Computer Use Engine"
+      },
+      "summary_en": "Inspect, route, or run optional Computer Use commands (doctor, observe, run)",
+      "summary_vi": "Inspect, route, or run optional Computer Use commands (doctor, observe, run)",
+      "examples": [
+        "agent-qa cu doctor --json"
+      ]
+    },
+    {
+      "name": "voice",
+      "group": "core_and_setup",
+      "handler": "cmd_voice",
+      "namespace": "contrib",
+      "domain_group": "contrib",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "description": {
+        "$en": "Optional Vietnamese Voice QA Pipeline",
+        "$vi": "Optional Vietnamese Voice QA Pipeline"
+      },
+      "summary_en": "Check optional Vietnamese voice STT/VAD dependencies",
+      "summary_vi": "Check optional Vietnamese voice STT/VAD dependencies",
+      "examples": [
+        "agent-qa voice listen --language vi --json"
+      ]
     }
   ],
   "allowed_subcommands": [
@@ -8044,6 +8092,7 @@
     "cove",
     "coverage",
     "cso-ledger",
+    "cu",
     "cvss",
     "cyclonedx",
     "daemon",
@@ -8237,6 +8286,7 @@
     "verify-manual",
     "version",
     "visual-mask",
+    "voice",
     "vpat",
     "watch",
     "wcag-audit",

@@ -367,3 +367,14 @@ Third-Party Borrowings (idea- and text-level)
 72. x1xhlol/system-prompts-and-models-of-ai-tools (https://github.com/x1xhlol/system-prompts-and-models-of-ai-tools) -
     GNU General Public License v3.0, Copyright (c) 2024 x1xhlol. System prompt structures and
     token efficiency patterns analyzed as empirical reference only; zero GPL code bundled.
+
+73. walidboulanouar/freefall (https://github.com/walidboulanouar/freefall) -
+    MIT License, Copyright (c) 2026 Freefall contributors. Selective pure-Python ideas and
+    protocol contracts adapted for the optional Synapse Computer Use Engine (VAD/early
+    transcript lookahead, HiDPI coordinate mapping, OS shell deny patterns, and loopback
+    WebSocket sidecar owner-proof framing). Monolithic brain/loop.py, server/session.py,
+    local_speech.py, dexter.py, and FreefallApp SwiftUI UI are excluded.
+
+74. aievolutionpl/Voice-control-agent (https://github.com/aievolutionpl/Voice-control-agent) -
+    MIT License. Referenced via Freefall's MIT attribution for Windows key-map conventions
+    in optional cross-platform desktop action documentation; no GPL/AGPL code bundled.
