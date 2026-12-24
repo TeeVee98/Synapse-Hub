@@ -11,7 +11,7 @@ def office_or_calculator(raw: str) -> tuple[str, str] | None:
     folded = fold_diacritics(raw)
     calc = re.fullmatch(
         r"(?:mo|open) (?:calculator|may tinh|calc)(?:,| roi| va| and| then) "
-        r"(?:tinh|calculate|compute) ([0-9]{1,7} *[+*-] *[0-9]{1,7})[.!]?", folded)
+        r"(?:tinh|calculate|compute) ([0-9]{1,7}(?:\.[0-9]{1,4})? *[+\-*/] *[0-9]{1,7}(?:\.[0-9]{1,4})?)[.!]?", folded)
     if calc:
         return "calc.exe", "calculate:" + calc[1].replace(" ", "")
     sheet = re.fullmatch(

@@ -30,12 +30,15 @@ import tools.computer_use.chat_workspace as workspace
 from tools.computer_use.contracts import CuMode, PlannerBackend
 from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
 from tools.computer_use.drivers import native_desktop_driver, paint_plan
+from tools.computer_use.grounding.ax_matcher import fold_diacritics
 import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.killswitch import CuKillSwitch
 from tools.computer_use.live_operator import run_autonomous_qa_session
 from tools.computer_use.planner_cli import (
     CliRunnerFn,
+    QuotaExceededError,
     discover_subscription_cli_backends,
+    probe_provider_health,
     resolve_fastest_cli_backend,
 )
 from tools.computer_use.session_daemon import DriverFactory, WarmBrowserSessionState, _safe_input
@@ -44,7 +47,7 @@ from tools.contrib.openxml_guard import safe_open_zip
 
 HEADER = "X-Synapse-Ui-Token"
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
-SOURCES = ("auto", "agy_cli", "codex_cli", "claude_cli", "ollama_local", "deterministic_only")
+SOURCES = ("auto", "agy_cli", "codex_cli", "claude_cli", "gemini_cli", "ollama_local", "deterministic_only")
 MAX_UPLOAD = 5 * 1024 * 1024
 ROOT = Path(".synapse/runtime/computer_use")
 Payload = dict[str, object]
@@ -71,13 +74,31 @@ def _web_url(url: str) -> None:
         raise Rejected(400, "Unsafe URL")
 
 
-def _backend_status(available: Optional[dict[PlannerBackend, Optional[str]]] = None) -> list[Payload]:
+def _backend_status(
+    available: Optional[dict[PlannerBackend, Optional[str]]] = None,
+    *,
+    include_health: bool = False,
+) -> list[Payload]:
     found = available if available is not None else discover_subscription_cli_backends()
     ready: set[str] = {key for key, path in found.items() if path and key in SOURCES}
     if ready:
         ready.add("auto")
     ready.add("deterministic_only")
-    return [{"id": key, "installed": key in ready} for key in SOURCES]
+    rows: list[Payload] = []
+    for key in SOURCES:
+        entry: Payload = {"id": key, "installed": key in ready}
+        if include_health and key not in ("auto", "deterministic_only"):
+            health = probe_provider_health(key, found.get(cast(PlannerBackend, key)))
+            entry.update({
+                "authenticated": health.authenticated,
+                "available": health.available,
+                "quota_status": health.quota_status,
+                "supports_vision": health.supports_vision,
+                "supports_streaming": health.supports_streaming,
+                "supports_persistent_session": health.supports_persistent_session,
+            })
+        rows.append(entry)
+    return rows
 
 
 def _source(name: str, *, available: Optional[dict[PlannerBackend, Optional[str]]] = None) -> PlannerBackend:
@@ -155,6 +176,9 @@ class ChatState:
         self.seq = 0
         self.worker: Optional[threading.Thread] = None
         self.switch = CuKillSwitch()
+        self.pause_event = threading.Event()
+        self._redirect_queue: deque[str] = deque(maxlen=4)
+        self._last_run_body: Optional[Payload] = None
         self.pending: Optional[str] = None
         self.decision: Optional[bool] = None
         self.closing = False
@@ -273,7 +297,7 @@ class ChatState:
         return found
 
     def backend_status(self, *, force: bool = False) -> list[Payload]:
-        return _backend_status(self._discover_backends(force=force))
+        return _backend_status(self._discover_backends(force=force), include_health=force)
 
     def model_list(self, name: str) -> Payload:
         if name not in SOURCES:
@@ -318,12 +342,51 @@ class ChatState:
             self.turn = turn
             self.chat = chat
             self.switch = CuKillSwitch()
+            self.pause_event.clear()
+            self._redirect_queue.clear()
             if not chat:
+                self._last_run_body = dict(body)
                 self.exportable = False
             self.worker = threading.Thread(target=self._chat if chat else self._execute, args=(run, turn),
                                            daemon=True, name="cu-chat-run")
             self.worker.start()
         return {"ok": True}
+
+    def pause(self) -> Payload:
+        with self.condition:
+            if not self.worker:
+                raise Rejected(409, "No active session to pause")
+            self.pause_event.set()
+            if self.desktop_driver:
+                self.desktop_driver.clear_overlay()
+            self.publish("paused", reason="user_pause", chat=self.chat)
+        return {"ok": True, "paused": True}
+
+    def resume(self) -> Payload:
+        with self.condition:
+            if not self.worker:
+                raise Rejected(409, "No active session to resume")
+            self.pause_event.clear()
+            self.publish("resumed", chat=self.chat)
+        return {"ok": True, "paused": False}
+
+    def redirect(self, new_goal: object) -> Payload:
+        if not isinstance(new_goal, str) or not new_goal.strip() or len(new_goal) > 16000 or not _safe_input(new_goal):
+            raise Rejected(400, "Enter a valid replacement goal")
+        with self.condition:
+            if not self.worker:
+                raise Rejected(409, "No active session to redirect")
+            self._redirect_queue.append(new_goal.strip())
+            self.publish("redirected", goal=new_goal.strip()[:200], chat=self.chat)
+        return {"ok": True}
+
+    def retry(self) -> Payload:
+        with self.condition:
+            self._idle()
+            if not self._last_run_body:
+                raise Rejected(409, "No previous run available to retry")
+            body = dict(self._last_run_body)
+        return self.start_run(body, chat=False)
 
     def _chat(self, run: Run, turn: workspace.Turn) -> None:
         result: Payload = {"chat": True}
@@ -345,12 +408,15 @@ class ChatState:
                 raise ValueError("Invalid response")
             result["text"] = answer
             event = "chat_done"
+        except PermissionError:
+            result["reason"] = "login"
+        except QuotaExceededError:
+            result["reason"] = "quota"
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             result["reason"] = "timeout" if isinstance(exc, subprocess.TimeoutExpired) else "provider"
-            if isinstance(exc, PermissionError):
-                result["reason"] = "login"
             result["backend"] = turn.source
         finally:
+            turn.close()
             with self.condition:
                 if not self.switch.check_state():
                     if event == "chat_done":
@@ -427,6 +493,7 @@ class ChatState:
         with self.condition:
             if self.worker and not self.switch.check_state():
                 self.switch.trip("User stop")
+                self.pause_event.clear()
                 self.pending = None
                 self.condition.notify_all()
                 if self.turn:
@@ -450,8 +517,9 @@ class ChatState:
                 final = dict(data)
                 return
             fields: Payload = {k: data[k] for k in ("turn", "step", "action", "target", "ok", "latency_ms",
+                      "act_ms", "observe_ms", "plan_ms", "total_ms", "ai_calls", "execution_mode", "tree_hash",
                       "screenshot", "evidence_chain_valid", "network_errors", "console_errors",
-                      "elements", "steps", "compiler", "mode", "stage") if k in data}
+                      "elements", "steps", "compiler", "mode", "stage", "reason", "goal") if k in data}
             if event == "session_start":
                 fields["backend"] = run.source
                 resolved = data["backend"]
@@ -481,8 +549,8 @@ class ChatState:
                         mode=run.mode,
                     )
                 if (sys.platform == "win32" and run.mode == "drive" and instant.kind == "open_app"
-                        and instant.target in {"notepad.exe", "calc.exe", "scalc.exe", "soffice.exe", "swriter.exe",
-                                               "simpress.exe", "mspaint.exe"}):
+                        and instant.target in {"notepad.exe", "wordpad.exe", "explorer.exe", "calc.exe",
+                                               "scalc.exe", "soffice.exe", "swriter.exe", "simpress.exe", "mspaint.exe"}):
                     native = native_desktop_driver.NativeDesktopDriver()
                     with self.condition:
                         self.desktop_driver = native
@@ -573,7 +641,15 @@ class ChatState:
                 )
                 with self.condition:
                     desktop_drv.channel = self._windows_channel
-                    if desk_plan is None and desktop_intent[1]:
+                    matched_apps = {
+                        spec.display_name
+                        for alias, spec in instant_launcher.APP_ALIASES.items()
+                        if len(alias) >= 3 and re.search(rf"\b{re.escape(alias)}\b", fold_diacritics(run.goal))
+                    }
+                    if desk_plan is None and len(matched_apps) >= 2:
+                        desktop_drv.allow_multi_app = True
+                        desktop_drv.requested_target = None
+                    elif desk_plan is None and desktop_intent[1]:
                         desktop_drv.requested_target = desktop_intent[1]
                         desktop_drv.allow_drawing = bool(sys.platform == "win32" and desktop_intent[1] == "mspaint.exe"
                                                          and paint_plan.subject(run.goal))
@@ -588,6 +664,8 @@ class ChatState:
                     evidence_dir=ev_dir, killswitch=self.switch, on_event=stream,
                     screenshot_every_step=False, planner_runner=turn.planner, resume_fn=self._pause,
                     confirm_comment_fn=lambda draft: self._pause("comment_confirmation_required", draft),
+                    pause_event=self.pause_event,
+                    redirect_goal_fn=lambda: self._redirect_queue.popleft() if self._redirect_queue else None,
                 )
                 if result.status == "done" and result.passed_steps > 0 and not result.failed_steps:
                     final = {"event": "done", "turns": result.turns, "passed_steps": result.passed_steps,
@@ -639,12 +717,16 @@ class ChatState:
             final = {"event": "error", "reason": str(exc)}
         except PermissionError:
             final = {"event": "error", "stage": "providerSignIn"}
+        except QuotaExceededError:
+            final = {"event": "error", "stage": "providerQuota"}
         except subprocess.TimeoutExpired:
             final = {"event": "error", "stage": "providerUnavailable"}
         except Exception as exc:
             # Planner and browser exceptions may contain page data or command arguments.
             final = {"event": "error", "reason": f"Run failed ({type(exc).__name__}). Check the source and inputs."}
         finally:
+            turn.close()
+            self.pause_event.clear()
             with self.condition:
                 self.turn = None
                 self.launching = None

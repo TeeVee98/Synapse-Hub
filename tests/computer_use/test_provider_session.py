@@ -40,3 +40,44 @@ def test_resilience_canceled_planner_does_not_start_a_child():
     turn.cancel()
     with pytest.raises(InterruptedError):
         turn.planner([], "example", {}, 45)
+
+
+def test_m3_persistent_stream_resume_quota_and_delta_prompt(monkeypatch):
+    """M3 contracts: QuotaExceededError, gemini_cli discovery, persistent agy stream, codex resume, and delta prompt."""
+    from tools.computer_use import planner_cli as cli
+
+    # Positive: gemini_cli in discovery & probe_provider_health DTO
+    discovered = cli.discover_subscription_cli_backends(platform="win32")
+    assert "gemini_cli" in discovered
+    health = cli.probe_provider_health("agy_cli", None, force=True)
+    assert health.provider_id == "agy_cli"
+    assert health.installed is False
+    assert health.available is False
+    assert health.supports_vision is True
+    assert health.supports_persistent_session is True
+
+    # Negative: quota/rate-limit errors raise QuotaExceededError (never silently swallowed or switched)
+    assert cli.is_quota_error("HTTP 429 rate limit exceeded: quota exhausted") is True
+    assert cli.is_quota_error("Usage limit reached, please try again later") is True
+    assert cli.is_quota_error("SyntaxError in prompt") is False
+    qerr = cli.QuotaExceededError("codex_cli", "429 quota exhausted")
+    assert qerr.provider == "codex_cli"
+
+    # Boundary: codex resume argv places flags BEFORE session_id and omits exec-only flags
+    resume_argv = ws.codex_resume_arguments("codex", "thread-abc", ws.validate({}, [], False), None)
+    assert "resume" in resume_argv
+    assert "thread-abc" in resume_argv
+    assert "--no-read-memories" not in resume_argv
+    assert "--web-search" not in resume_argv
+    assert resume_argv.index("--effort") < resume_argv.index("thread-abc")
+
+    # Resilience: desktop prompt supports compact batching and delta observation format
+    prompt = cli._build_fenced_prompt(
+        "Switch tabs",
+        {"surface": "desktop_ax", "app": "wordpad", "window_bound": True, "delta_mode": True,
+         "added": [{"ref": "@win1", "label": "View"}], "removed": [], "elements": []},
+        (),
+    )
+    assert "delta_mode" in prompt
+    assert "draw_strokes" in prompt
+    assert "up to 5" in prompt.lower() or "1-5" in prompt

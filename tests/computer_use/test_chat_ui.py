@@ -143,7 +143,7 @@ def test_positive_stream_screenshots_backend_switch_export_and_close(app):
     assert code == 200
     ready = {b["id"]: b["installed"] for b in info["backends"]}
     assert ready == {"auto": True, "agy_cli": False, "codex_cli": True, "claude_cli": True,
-                     "ollama_local": False, "deterministic_only": True}
+                     "gemini_cli": False, "ollama_local": False, "deterministic_only": True}
     assert c.request("/api/export-playwright", {})[0] == 409
     assert c.run()[0] == 202
     events = c.until("done")
@@ -427,3 +427,45 @@ def test_cli_resilience_stop_releases_bridge_waiting_for_input():
     driver._proc = bridge
     asyncio.run(driver.emergency_stop())
     assert driver.stopped and driver._proc is None and bridge.stdin.closed
+
+
+def test_m6_workspace_pause_resume_redirect_retry_and_quota(tmp_path):
+    """M6 contracts: pause/resume/redirect/retry ops and QuotaExceededError stage mapping."""
+    from desktop import workspace
+    from tools.computer_use.chat_ui import ChatState, Rejected
+    from tools.computer_use.planner_cli import QuotaExceededError
+    import threading
+
+    state = ChatState(tmp_path / "m6", None, None)
+    try:
+        # Negative: idle session rejects pause/resume/redirect/retry cleanly
+        for op in ("pause", "resume", "retry"):
+            with pytest.raises(Rejected):
+                workspace.dispatch(state, {"op": op})
+        with pytest.raises(Rejected):
+            workspace.dispatch(state, {"op": "redirect", "body": {"goal": ""}})
+
+        # Positive: active worker accepts pause/resume/redirect
+        gate = threading.Event()
+        def _fake_worker():
+            gate.wait(timeout=3)
+        t = threading.Thread(target=_fake_worker, daemon=True)
+        t.start()
+        state.worker = t
+        try:
+            assert workspace.dispatch(state, {"op": "pause"})["paused"] is True
+            assert state.pause_event.is_set() is True
+            assert workspace.dispatch(state, {"op": "resume"})["paused"] is False
+            assert state.pause_event.is_set() is False
+            assert workspace.dispatch(state, {"op": "redirect", "body": {"goal": "Next goal"}})["ok"] is True
+            assert list(state._redirect_queue) == ["Next goal"]
+        finally:
+            gate.set()
+            t.join(timeout=2)
+            state.worker = None
+
+        # Quota error class preserves provider name without auto-switch
+        err = QuotaExceededError("codex_cli", "429 limit")
+        assert err.provider == "codex_cli"
+    finally:
+        state.close_workspace()

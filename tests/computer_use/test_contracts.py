@@ -66,6 +66,7 @@ def test_cu_contracts_positive_literals_and_dtos() -> None:
         "agy_cli",
         "codex_cli",
         "claude_cli",
+        "gemini_cli",
         "ollama_local",
     )
     assert get_args(cu_contracts.ExecutionSurface) == (

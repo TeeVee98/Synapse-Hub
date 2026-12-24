@@ -33,6 +33,17 @@ DesktopRunner = Callable[[List[str]], Tuple[int, str, str]]
 
 _SENSITIVE_ROLES = frozenset({"AXSecureTextField"})
 _SENSITIVE_LABEL_RE = re.compile(r"(?:password|passwd|pwd|otp|passcode|pin|secret|cvv|token)", re.IGNORECASE)
+_DESTRUCTIVE_LABEL_RE = re.compile(
+    r"(?:delete|remove|xóa|xoa|send|gửi|gui|submit|publish|pay|purchase|thanh\s+toán|format|uninstall|reset\s+all)",
+    re.IGNORECASE,
+)
+
+
+def _is_wsl_proc_version() -> bool:
+    try:
+        return "microsoft" in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower()
+    except OSError:
+        return False
 _ACCESSIBILITY_ERR_RE = re.compile(
     r"(?:not allowed assistive access|-25211|\b1002\b|accessibility permission|assistive)",
     re.IGNORECASE,
@@ -373,11 +384,37 @@ class NativeDesktopDriver:
         self.approve_control: Optional[Callable[[str], bool]] = None
         self.requested_target: Optional[str] = None
         self.allow_drawing: bool = False
+        self.allow_multi_app: bool = False
+        self._obs_timestamp: float = 0.0
+        self._obs_tree_hash: str = ""
+        self._last_screenshot_path: str = ""
+        self.last_mode: str = ""
+        self.last_human_interference: bool = False
         self._linux_pid: Optional[int] = None
         self._linux_names: List[str] = []
         self._native_runner = runner is None
         self.channel: Optional[Any] = None
         self._use_windows = self.platform == "win32" and runner is None
+
+    def runtime_env(self) -> str:
+        """Distinguish Windows, macOS, WSL, and native Ubuntu/Linux Desktop."""
+        if self.platform == "win32":
+            return "windows"
+        if self.platform == "darwin":
+            return "macos"
+        if os.environ.get("WSL_DISTRO_NAME") or _is_wsl_proc_version():
+            return "wsl"
+        return "ubuntu_desktop"
+
+    def clear_overlay(self) -> bool:
+        """Hide the click-through AI cursor overlay cleanly (safe no-op if no active bridge)."""
+        if not self._use_windows or self.channel is None:
+            return True
+        try:
+            reply = self._windows_call({"action": "clear_overlay", "target": ""})
+            return reply.get("ok") is True
+        except (OSError, RuntimeError, ValueError):
+            return False
 
     def capabilities(self) -> CuSidecarCapabilitiesDTO:
         os_name: SidecarOsName = "macos" if self.platform == "darwin" else ("windows" if self.platform == "win32" else "linux")
@@ -435,45 +472,70 @@ class NativeDesktopDriver:
         reply: Dict[str, Any] = channel.request(payload)
         return reply
 
-    def _windows_action(self, verb: str, target: str, value: str) -> Dict[str, Any]:
+    def _windows_action(self, verb: str, target: str, value: str, *, _retried: bool = False) -> Dict[str, Any]:
         opening = verb in ("open_app", "focus_app")
         self.last_detail = ""
+        self.last_mode = ""
+        self.last_human_interference = False
         if opening:
             self._binding.clear()
             self._last_elements.clear()
+            self._obs_timestamp = 0.0
+            self._obs_tree_hash = ""
             target = self._resolve_open_target(target) or ""
             if not target:
                 return {}
         elif not self._binding or self._is_sensitive_target(target):
             return {}
         label = ""
-        if verb in ("type", "fill") and target == "focused" and self.active_app != "notepad":
-            if not self.approve_control or not self.approve_control(f"{self.active_app} · {verb} · focused"):
-                self.last_detail = "Action not approved."
-                return {}
-        elif verb in ("click", "fill") or (verb == "type" and target != "focused"):
-            from tools.computer_use.drivers.windows_plan import match_control
-            observation = self._windows_action("observe", "" if target.startswith("@win") else target, "180")
-            controls = observation.get("elements", [])
-            ref = match_control(controls, target)
-            if not ref:
-                self.last_detail = "A unique, enabled control was not found. Inspect the window again."
-                return {}
-            control = next(item for item in controls if item.get("ref") == ref)
-            label = control.get("label", "")
+        if verb in ("click", "double_click", "right_click", "fill") or (verb == "type" and target != "focused"):
+            cached = self._last_elements.get(target)
+            if cached is not None and cached.get("enabled", True) is not False and not cached.get("sensitive"):
+                # Cache-first dispatch: skip redundant pre-action observe round-trip!
+                label = str(cached.get("label") or "")
+            else:
+                from tools.computer_use.drivers.windows_plan import match_control
+                observation = self._windows_action("observe", "" if target.startswith("@win") else target, "180")
+                controls = observation.get("elements", [])
+                ref = match_control(controls, target)
+                if not ref:
+                    self.last_detail = "A unique, enabled control was not found. Inspect the window again."
+                    return {}
+                control = next(item for item in controls if item.get("ref") == ref)
+                label = str(control.get("label", ""))
+                target = ref
             if self._is_sensitive_target(label):
                 return {}
-            if not control.get("navigation") and not str(control.get("role", "")).endswith(".TabItem"):
-                if not self.approve_control or not self.approve_control(
-                    f"{self.active_app} · {verb} · {label or control.get('role', '')}"
-                ):
+            # Fail-closed confirmation for destructive/external controls even if no callback is attached.
+            if _DESTRUCTIVE_LABEL_RE.search(label):
+                if not self.approve_control or not self.approve_control(f"{self.active_app} · {verb} · {label}"):
                     self.last_detail = "Action not approved."
                     return {}
-            target = ref
+        elif verb in ("type", "fill") and target == "focused" and self.active_app not in ("notepad", "wordpad", "swriter", "soffice.bin"):
+            if _DESTRUCTIVE_LABEL_RE.search(value):
+                if not self.approve_control or not self.approve_control(f"{self.active_app} · {verb} · focused"):
+                    self.last_detail = "Action not approved."
+                    return {}
         payload = dict(self._binding, action=verb, target=target, value=value)
         if label:
             payload["label"] = label
         reply = self._windows_call(payload)
+        if reply.get("human_interference") is True:
+            self.last_human_interference = True
+            self.last_detail = str(reply.get("error") or "Paused: user mouse movement detected.")
+            return {}
+        if (not _retried and not opening and verb in ("click", "double_click", "right_click", "fill")
+                and target.startswith("@win") and reply.get("ok") is not True
+                and "moved or disappeared" in str(reply.get("error", "")).lower() and label):
+            # Single stale-ref self-heal retry: re-observe fresh controls and re-match by unique label.
+            self._last_elements.clear()
+            fresh_obs = self._windows_action("observe", "", "180")
+            from tools.computer_use.drivers.windows_plan import match_control
+            raw_fresh_els = fresh_obs.get("elements")
+            fresh_els = raw_fresh_els if isinstance(raw_fresh_els, list) else []
+            new_ref = match_control(fresh_els, label)
+            if new_ref:
+                return self._windows_action(verb, new_ref, value, _retried=True)
         raw_hwnd, raw_pid = reply.get("hwnd"), reply.get("pid")
         if (
             self.stopped
@@ -493,6 +555,18 @@ class NativeDesktopDriver:
         self._binding = binding
         if opening:
             self.active_app = Path(target).stem
+        if reply.get("mode"):
+            self.last_mode = str(reply["mode"])
+        if reply.get("screenshot_path"):
+            self._last_screenshot_path = str(reply["screenshot_path"])
+        if reply.get("tree_hash"):
+            self._obs_tree_hash = str(reply["tree_hash"])
+        if verb == "observe":
+            self._obs_timestamp = time.monotonic()
+            self._last_elements.clear()
+            for item in reply.get("elements") or []:
+                if isinstance(item, dict) and item.get("ref"):
+                    self._last_elements[str(item["ref"])] = item
         self.last_detail = str(reply.get("detail") or "")
         return reply
 
@@ -636,8 +710,11 @@ class NativeDesktopDriver:
         return {
             "ok": True,
             "surface": "desktop_ax",
+            "runtime_env": self.runtime_env(),
             "app": app_seen,
             "title": str(parsed.get("title") or ""),
+            "tree_hash": str(parsed.get("tree_hash") or self._obs_tree_hash),
+            "observe_ms": parsed.get("observe_ms", 0.0),
             "running_apps": list(parsed.get("running_apps") or []),
             "installed_apps": installed_names,
             "elements": elements,
@@ -687,11 +764,14 @@ class NativeDesktopDriver:
         if policy.effective_mode != "drive":
             return self._receipt(verb, target, value, policy.effective_mode, True, t0)
 
-        if self.requested_target is not None and (verb == "open_url" or (
+        if not self.allow_multi_app and self.requested_target is not None and (verb == "open_url" or (
                 verb in ("open_app", "focus_app") and value) or (
                 verb in ("open_app", "focus_app") and self._resolve_open_target(target) != self.requested_target)):
             self.last_detail = "The planner requested a different application or URL."
             return self._receipt(verb, target, value, mode, False, t0, "CU_E005_POLICY_BLOCKED")
+        if verb == "clear_overlay":
+            ok = self.clear_overlay()
+            return self._receipt(verb, target, value, mode, ok, t0)
         if verb in ("type", "fill") and self._is_sensitive_target(target):
             return self._receipt(verb, target, value, mode, False, t0, "CU_E004_PASSWORD_MASK_HOLD")
 
@@ -725,10 +805,13 @@ class NativeDesktopDriver:
                     ok = bool(self._windows_action("open_app", "mspaint.exe", "draw:scene:" + scene))
             if not ok:
                 err_code = "CU_E005_POLICY_BLOCKED"
-        elif self._use_windows and verb in ("observe", "open_app", "focus_app", "type", "fill", "click", "scroll", "press", "shortcut"):
+        elif self._use_windows and verb in (
+            "observe", "open_app", "focus_app", "type", "fill", "click", "double_click", "right_click",
+            "mouse_click", "mouse_drag", "draw_strokes", "screenshot", "scroll", "press", "shortcut",
+        ):
             ok = bool(self._windows_action(verb, target, value))
             if not ok:
-                err_code = "CU_E001_SIDECAR_UNAVAILABLE"
+                err_code = "CU_E008_HUMAN_TAKEOVER" if self.last_human_interference else "CU_E001_SIDECAR_UNAVAILABLE"
         elif verb in ("open_app", "focus_app"):
             resolved = self._resolve_open_target(target)
             if resolved is None:

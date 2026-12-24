@@ -121,6 +121,14 @@ def dispatch(state, request):
         return state.confirm(body)
     if op == "stop":
         return state.stop()
+    if op == "pause":
+        return state.pause()
+    if op == "resume":
+        return state.resume()
+    if op == "redirect":
+        return state.redirect(body.get("goal", ""))
+    if op == "retry":
+        return state.retry()
     if op == "new-chat":
         return state.new_chat()
     if op in ("export", "close-browser"):

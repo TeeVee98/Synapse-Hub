@@ -44,22 +44,26 @@ def windows_registrations() -> Iterator[Tuple[str, str]]:
         return
     import winreg
     key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"
-    roots = [Path(os.environ[k]).resolve() for k in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432") if os.environ.get(k)]
-    for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
-        try:
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | view) as parent:
-                for i in range(winreg.QueryInfoKey(parent)[0]):
-                    try:
-                        exe = winreg.EnumKey(parent, i).lower()
-                        if not re.fullmatch(r"[\w. +()-]+\.exe", exe) or re.search(
-                                r"unins|update|install|setup|helper|python|pwsh|powershell|terminal|winget|wsl|unopkg|diagcmd|node\.exe|script", exe):
+    raw_roots = [os.environ[k] for k in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432") if os.environ.get(k)]
+    if os.environ.get("LOCALAPPDATA"):
+        raw_roots.append(str(Path(os.environ["LOCALAPPDATA"]) / "Programs"))
+    roots = [Path(r).resolve() for r in raw_roots]
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                with winreg.OpenKey(hive, key, 0, winreg.KEY_READ | view) as parent:
+                    for i in range(winreg.QueryInfoKey(parent)[0]):
+                        try:
+                            exe = winreg.EnumKey(parent, i).lower()
+                            if not re.fullmatch(r"[\w. +()-]+\.exe", exe) or re.search(
+                                    r"unins|update|install|setup|helper|python|pwsh|powershell|terminal|winget|wsl|unopkg|diagcmd|node\.exe|script", exe):
+                                continue
+                            with winreg.OpenKey(parent, exe) as handle:
+                                path = Path(os.path.expandvars(winreg.QueryValueEx(handle, "")[0].strip('"')))
+                            if path.is_absolute() and path.is_file() and path.resolve().name.lower() == exe and any(
+                                    path.resolve().is_relative_to(r) for r in roots):
+                                yield path.stem, exe
+                        except (ValueError, AttributeError, OSError):
                             continue
-                        with winreg.OpenKey(parent, exe) as handle:
-                            path = Path(os.path.expandvars(winreg.QueryValueEx(handle, "")[0].strip('"')))
-                        if path.is_absolute() and path.is_file() and path.resolve().name.lower() == exe and any(
-                                path.resolve().is_relative_to(r) for r in roots):
-                            yield path.stem, exe
-                    except (ValueError, AttributeError, OSError):
-                        continue
-        except OSError:
-            continue
+            except OSError:
+                continue

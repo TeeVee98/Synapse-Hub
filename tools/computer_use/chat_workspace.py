@@ -8,20 +8,30 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 import json
+import logging
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 import threading
-from typing import Optional
+import time
+from typing import Callable, Optional
 
 from tools.computer_use.contracts import PlannerBackend
 from tools.computer_use.planner_cli import (
-    CliRunnerFn, LIVE_TURN_OUTPUT_SCHEMA, build_cli_argv, build_stripped_child_env,
+    CliRunnerFn,
+    LIVE_TURN_OUTPUT_SCHEMA,
+    QuotaExceededError,
+    build_cli_argv,
+    build_stripped_child_env,
+    is_auth_error,
+    is_quota_error,
+    record_provider_quota_status,
 )
 
 HUB = Path(__file__).resolve().parents[2]
+_LOGGER = logging.getLogger(__name__)
 LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent")
 MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,126}")
 
@@ -143,6 +153,8 @@ def discover_models(source: str, binary: str) -> list[Model]:
     if source == "claude_cli":
         return [Model("sonnet", "Sonnet", ("low", "medium", "high")),
                 Model("opus", "Opus", ("low", "medium", "high", "max")), Model("haiku", "Haiku")]
+    if source == "gemini_cli":
+        return [Model("gemini-2.5-flash", "Gemini 2.5 Flash"), Model("gemini-2.5-pro", "Gemini 2.5 Pro")]
     if source not in ("agy_cli", "ollama_local"):
         return []
     agy = source == "agy_cli"
@@ -229,8 +241,37 @@ def arguments(source: PlannerBackend, binary: str, options: Options) -> list[str
     return args
 
 
+def codex_resume_arguments(
+    binary: str,
+    thread_id: str,
+    options: Options,
+    schema_path: Optional[str] = None,
+    image_path: Optional[str] = None,
+) -> list[str]:
+    """Build codex exec resume argv with flags strictly BEFORE thread_id (omits exec-only flags)."""
+    effort = options.effort or (options.model.efforts[0] if options.model.id and options.model.efforts else "low")
+    args = [
+        binary, "exec", "resume",
+        "--skip-git-repo-check",
+        "--ignore-user-config",
+        "--effort", effort,
+        "--reasoning-summary", "none",
+        "--verbosity", "low",
+        "--json",
+    ]
+    if options.model.id:
+        args.extend(["--model", options.model.variant(options.effort)])
+    if schema_path:
+        args.extend(["--output-schema", schema_path])
+    if image_path:
+        args.extend(["-i", image_path])
+    args.extend([thread_id, "-"])
+    return args
+
+
 class Turn:
-    """One cancelable invocation at a time. Prompts travel over UTF-8 stdin."""
+    """Cancelable invocation supporting warm persistent agy NDJSON & codex exec resume sessions."""
+
     def __init__(self, source: PlannerBackend, binary: str, options: Options, runner: Optional[CliRunnerFn]):
         self.source = source
         self.binary = binary
@@ -239,17 +280,78 @@ class Turn:
         self.lock = threading.Lock()
         self.canceled = False
         self.child: Optional[subprocess.Popen[str]] = None
+        self._warm_agy: Optional[subprocess.Popen[str]] = None
+        self._warm_dir: Optional[tempfile.TemporaryDirectory[str]] = None
+        self._codex_thread_id: Optional[str] = None
+        self._codex_dir: Optional[tempfile.TemporaryDirectory[str]] = None
+        self.last_telemetry: dict[str, object] = {}
+        self._last_ttfa_ms: float = 0.0
+        self._last_tokens_in: int = 0
+        self._last_tokens_out: int = 0
+        self.on_delta: Optional[Callable[[str], None]] = None
 
     def cancel(self) -> None:
         with self.lock:
             self.canceled = True
-            if self.child and self.child.poll() is None:
-                self.child.kill()
+            for proc in (self.child, self._warm_agy):
+                if proc and proc.poll() is None:
+                    proc.kill()
+        self.close()
 
-    def planner(self, argv: list[str], prompt: str, env: dict[str, str], timeout: float) -> str:
-        return self.call(prompt, timeout, planning=True)
+    def close(self) -> None:
+        """Tear down any persistent subprocess and isolated temp directory cleanly."""
+        with self.lock:
+            agy_proc, self._warm_agy = self._warm_agy, None
+            wdir, self._warm_dir = self._warm_dir, None
+            cdir, self._codex_dir = self._codex_dir, None
+            self._codex_thread_id = None
+        if agy_proc is not None:
+            try:
+                if agy_proc.stdin and not agy_proc.stdin.closed:
+                    agy_proc.stdin.close()
+                if agy_proc.poll() is None:
+                    agy_proc.terminate()
+                    agy_proc.wait(timeout=2)
+            except (OSError, subprocess.SubprocessError) as exc:
+                try:
+                    agy_proc.kill()
+                except OSError as kill_exc:
+                    _LOGGER.debug("Failed to kill warm agy process: %s", kill_exc)
+                _LOGGER.debug("Warm agy teardown fallback: %s", exc)
+        for td in (wdir, cdir):
+            if td is not None:
+                try:
+                    td.cleanup()
+                except OSError as exc:
+                    _LOGGER.debug("Temp dir cleanup deferred: %s", exc)
 
-    def call(self, prompt: str, timeout: float, *, planning: bool = False) -> str:
+    def planner(
+        self,
+        argv: list[str],
+        prompt: str,
+        env: dict[str, str],
+        timeout: float,
+        *,
+        image_path: Optional[str] = None,
+    ) -> str:
+        return self.call(prompt, timeout, planning=True, image_path=image_path)
+
+    def _classify_error(self, detail: str) -> None:
+        if is_quota_error(detail):
+            record_provider_quota_status(self.source, "quota_exhausted")
+            raise QuotaExceededError(self.source, f"Provider quota or rate limit reached ({self.source}).")
+        if is_auth_error(detail):
+            raise PermissionError("CLI sign-in required")
+
+    def call(
+        self,
+        prompt: str,
+        timeout: float,
+        *,
+        planning: bool = False,
+        image_path: Optional[str] = None,
+    ) -> str:
+        t0 = time.perf_counter()
         if self.options.guides:
             guides = {key: skill_text(key) for key in self.options.guides}
             prompt = ("Apply the following Hub guides to your answer. Do not execute commands, change files, "
@@ -258,7 +360,20 @@ class Turn:
         args = arguments(self.source, self.binary, self.options)
         env = _environment(self.source)
         if self.runner:
-            return self.runner(args, prompt, env, timeout)
+            out = self.runner(args, prompt, env, timeout)
+            self.last_telemetry = {
+                "ttfa_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "plan_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "tokens_in": 0, "tokens_out": 0, "reused_session": False,
+            }
+            return out
+
+        if self.source == "agy_cli" and planning:
+            return self._call_agy_persistent(args, prompt, env, timeout, t0)
+
+        if self.source == "codex_cli" and planning:
+            return self._call_codex_streaming(args, prompt, env, timeout, t0, image_path=image_path)
+
         if self.source == "agy_cli":
             prompt = json.dumps({"event": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n"
         with tempfile.TemporaryDirectory(prefix="synapse-chat-") as folder:
@@ -267,27 +382,227 @@ class Turn:
                 schema.write_text(json.dumps(LIVE_TURN_OUTPUT_SCHEMA), encoding="utf-8")
                 args.extend(["--output-schema" if self.source == "codex_cli" else "--json-schema", str(schema)])
             if self.source == "codex_cli":
+                if image_path:
+                    args.extend(["-i", image_path])
                 args.append("-")
             output = self._invoke(args, prompt, folder, env, timeout)
+        self.last_telemetry = {
+            "ttfa_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "plan_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "tokens_in": 0, "tokens_out": 0, "reused_session": False,
+        }
         return reply_text(self.source, output)
 
-    def _invoke(self, args: list[str], prompt: str, folder: str, env: dict[str, str], timeout: float) -> str:
+    def _call_agy_persistent(
+        self, args: list[str], prompt: str, env: dict[str, str], timeout: float, t0: float,
+    ) -> str:
+        """Keep one warm agy.exe stream-json process across all turns (~23x faster Turn 2 TTFA)."""
+        reused = False
         with self.lock:
             if self.canceled:
                 raise InterruptedError
-            child = subprocess.Popen(args, cwd=folder, env=env, shell=False, text=True, encoding="utf-8",
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            self.child = child
+            if self._warm_agy is None or self._warm_agy.poll() is not None:
+                if self._warm_dir is None:
+                    self._warm_dir = tempfile.TemporaryDirectory(prefix="synapse-agy-")
+                schema = Path(self._warm_dir.name) / "plan.json"
+                if not schema.is_file():
+                    schema.write_text(json.dumps(LIVE_TURN_OUTPUT_SCHEMA), encoding="utf-8")
+                spawn_args = [*args, "--json-schema", str(schema)]
+                self._warm_agy = subprocess.Popen(
+                    spawn_args, cwd=self._warm_dir.name, env=env, shell=False,
+                    text=True, encoding="utf-8", errors="replace",
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+            else:
+                reused = True
+            proc = self._warm_agy
+            self.child = proc
+
+        ttfa_ms = 0.0
+        tokens_in = 0
+        tokens_out = 0
+        deadline = time.monotonic() + timeout
         try:
-            text, diagnostics = child.communicate(input=prompt, timeout=timeout)
+            assert proc.stdin is not None and proc.stdout is not None
+            payload = json.dumps({"event": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n"
+            proc.stdin.write(payload)
+            proc.stdin.flush()
+            while True:
+                if self.canceled:
+                    raise InterruptedError
+                if time.monotonic() > deadline:
+                    raise subprocess.TimeoutExpired(args, timeout)
+                line = proc.stdout.readline()
+                if not line:
+                    err_text = ""
+                    try:
+                        if proc.stderr is not None:
+                            err_text = proc.stderr.read() or ""
+                    except OSError as exc:
+                        _LOGGER.debug("Failed to read agy stderr: %s", exc)
+                    self._classify_error(err_text)
+                    raise ValueError("Provider stream ended unexpectedly")
+                if ttfa_ms == 0.0:
+                    ttfa_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                stripped = line.strip()
+                if not stripped.startswith("{"):
+                    continue
+                if self.on_delta is not None:
+                    self.on_delta(stripped[:160])
+                try:
+                    ev = json.loads(stripped)
+                except ValueError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                if ev.get("event") == "error" or ev.get("type") == "error":
+                    self._classify_error(json.dumps(ev))
+                    raise ValueError("Provider returned error event")
+                if ev.get("event") == "result" and isinstance(ev.get("result"), dict):
+                    res = ev["result"]
+                    usage = res.get("usage")
+                    if isinstance(usage, dict):
+                        tokens_in = int(usage.get("input_tokens") or 0)
+                        tokens_out = int(usage.get("output_tokens") or 0)
+                    if res.get("status") != "SUCCESS":
+                        self._classify_error(json.dumps(res))
+                        raise ValueError("Provider did not complete this turn")
+                    text = res.get("response")
+                    if not isinstance(text, str) or not text.strip():
+                        raise ValueError("Empty assistant reply")
+                    self.last_telemetry = {
+                        "ttfa_ms": ttfa_ms,
+                        "plan_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                        "tokens_in": tokens_in, "tokens_out": tokens_out, "reused_session": reused,
+                    }
+                    return text.strip()
+        except Exception:
+            self.close()
+            raise
+        finally:
+            with self.lock:
+                self.child = None
+
+    def _call_codex_streaming(
+        self,
+        exec_args: list[str],
+        prompt: str,
+        env: dict[str, str],
+        timeout: float,
+        t0: float,
+        *,
+        image_path: Optional[str] = None,
+    ) -> str:
+        """Stream codex exec JSONL line-by-line, reusing thread via codex exec resume."""
+        if self._codex_dir is None:
+            self._codex_dir = tempfile.TemporaryDirectory(prefix="synapse-codex-")
+        folder = self._codex_dir.name
+        schema = Path(folder) / "plan.json"
+        if not schema.is_file():
+            schema.write_text(json.dumps(LIVE_TURN_OUTPUT_SCHEMA), encoding="utf-8")
+
+        attempts = []
+        if self._codex_thread_id:
+            attempts.append((True, codex_resume_arguments(self.binary, self._codex_thread_id, self.options, str(schema), image_path)))
+        fresh = [*exec_args, "--output-schema", str(schema)]
+        if image_path:
+            fresh.extend(["-i", image_path])
+        fresh.append("-")
+        attempts.append((False, fresh))
+
+        last_err: Optional[Exception] = None
+        for is_resume, run_args in attempts:
+            self._last_ttfa_ms = 0.0
+            self._last_tokens_in = 0
+            self._last_tokens_out = 0
+            try:
+                output = self._invoke(run_args, prompt, folder, env, timeout)
+                answer = reply_text("codex_cli", output)
+                self.last_telemetry = {
+                    "ttfa_ms": self._last_ttfa_ms or round((time.perf_counter() - t0) * 1000.0, 2),
+                    "plan_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                    "tokens_in": self._last_tokens_in,
+                    "tokens_out": self._last_tokens_out,
+                    "reused_session": is_resume,
+                }
+                return answer
+            except (PermissionError, QuotaExceededError, InterruptedError, subprocess.TimeoutExpired):
+                raise
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                last_err = exc
+                if is_resume:
+                    self._codex_thread_id = None
+                    continue
+                raise
+        if last_err:
+            raise last_err
+        raise ValueError("Codex returned no response")
+
+    def _invoke(self, args: list[str], prompt: str, folder: str, env: dict[str, str], timeout: float) -> str:
+        t0 = time.perf_counter()
+        with self.lock:
+            if self.canceled:
+                raise InterruptedError
+            child = subprocess.Popen(
+                args, cwd=folder, env=env, shell=False, text=True, encoding="utf-8", errors="replace",
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            self.child = child
+        raw_lines: list[str] = []
+        try:
+            stdin_pipe = getattr(child, "stdin", None)
+            stdout_pipe = getattr(child, "stdout", None)
+            if stdin_pipe is None or stdout_pipe is None:
+                text, diagnostics = child.communicate(input=prompt, timeout=timeout)
+                if child.returncode:
+                    self._classify_error(text + diagnostics)
+                    raise ValueError("Provider rejected request")
+                return text
+            stdin_pipe.write(prompt)
+            stdin_pipe.close()
+            deadline = time.monotonic() + timeout
+            for line in stdout_pipe:
+                if self.canceled:
+                    child.kill()
+                    raise InterruptedError
+                if time.monotonic() > deadline:
+                    child.kill()
+                    child.wait(timeout=2)
+                    raise subprocess.TimeoutExpired(args, timeout)
+                if self._last_ttfa_ms == 0.0:
+                    self._last_ttfa_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                raw_lines.append(line)
+                stripped = line.strip()
+                if not stripped.startswith("{"):
+                    continue
+                if self.on_delta is not None:
+                    self.on_delta(stripped[:160])
+                try:
+                    ev = json.loads(stripped)
+                except ValueError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                etype = ev.get("type")
+                if etype == "thread.started" and isinstance(ev.get("thread_id"), str):
+                    self._codex_thread_id = ev["thread_id"]
+                elif etype == "turn.completed" and isinstance(ev.get("usage"), dict):
+                    u = ev["usage"]
+                    self._last_tokens_in = int(u.get("input_tokens") or 0)
+                    self._last_tokens_out = int(u.get("output_tokens") or 0)
+            child.wait(timeout=5)
+            text = "".join(raw_lines)
+            diagnostics = child.stderr.read() if child.stderr else ""
             if child.returncode:
-                if re.search(r"not logged in|authentication required|please (?:log|sign) in", text + diagnostics, re.I):
-                    raise PermissionError("CLI sign-in required")
+                self._classify_error(text + diagnostics)
                 raise ValueError("Provider rejected request")
             return text
         except subprocess.TimeoutExpired:
             child.kill()
-            child.communicate()
+            try:
+                child.communicate(timeout=2)
+            except (OSError, subprocess.SubprocessError) as exc:
+                _LOGGER.debug("Child process drain after timeout failed: %s", exc)
             raise
         finally:
             with self.lock:

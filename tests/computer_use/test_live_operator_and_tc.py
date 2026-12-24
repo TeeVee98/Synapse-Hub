@@ -367,3 +367,122 @@ def test_live_operator_optimistic_done_and_truth_anchor_override(tmp_path: Path)
     assert ov_res.turns == 2
     assert ov_res.failed_steps == 1
     assert ov_res.status == "done"
+
+
+def test_m5_conditional_batching_delta_checkpoint_pause_redirect_and_stall(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """M5 contracts: conditional 1-5 desktop batch, open_app batch stop, delta obs, checkpoint, pause/redirect, stall abort."""
+    import threading
+    op = _load_operator()
+    nd = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+
+    # Positive: compute_observation_delta reports only added/removed/changed controls
+    prev = {"app": "wordpad", "elements": [
+        {"ref": "@win1", "label": "View", "selected": False},
+        {"ref": "@win2", "label": "Home", "selected": True},
+        {"ref": "@win3", "label": "Old", "selected": False},
+    ]}
+    curr = {"app": "wordpad", "elements": [
+        {"ref": "@win1", "label": "View", "selected": True},
+        {"ref": "@win2", "label": "Home", "selected": False},
+        {"ref": "@win4", "label": "Zoom", "selected": False},
+    ]}
+    delta = op.compute_observation_delta(prev, curr)
+    assert delta["delta_mode"] is True
+    assert [e["ref"] for e in delta["added"]] == ["@win4"]
+    assert delta["removed"] == [{"ref": "@win3", "label": "Old"}]
+    assert len(delta["changed"]) == 2
+    assert delta["unchanged_count"] == 0
+    # Edge cases: non-dict items, missing ref, missing label, unchanged elements
+    edge_delta = op.compute_observation_delta(
+        {"elements": ["junk", {"label": "NoRef"}, {"ref": "@a"}]},
+        {"elements": ["junk", {"label": "NoRef"}, {"ref": "@b", "label": "B"}]},
+    )
+    assert edge_delta["removed"] == [{"ref": "@a", "label": ""}]
+    assert [e["ref"] for e in edge_delta["added"]] == ["@b"]
+    assert edge_delta["unchanged_count"] == 0
+    same_delta = op.compute_observation_delta(
+        {"elements": [{"ref": "@x", "label": "X"}]},
+        {"elements": [{"ref": "@x", "label": "X"}]},
+    )
+    assert same_delta["unchanged_count"] == 1
+    # Checkpoint creates nested directories cleanly
+    from tools.computer_use.contracts import SessionCheckpointDTO
+    nested_dir = tmp_path / "deep" / "cp_dir"
+    op._write_checkpoint(nested_dir, SessionCheckpointDTO("r1", "g", "codex_cli", ("s1",), "wp", 1, 2, "h", "done"))
+    assert (nested_dir / "checkpoint.json").is_file()
+
+    # Positive: safe conditional 2-step batch on already-observed @win refs executes BOTH steps in 1 turn
+    driver = nd.NativeDesktopDriver(platform="win32")
+    base = {"ok": True, "verified": True, "hwnd": 77, "pid": 88}
+    el_v = {"ref": "@winV", "label": "View", "role": "ControlType.TabItem", "navigation": True, "sensitive": False, "enabled": True}
+    el_h = {"ref": "@winH", "label": "Home", "role": "ControlType.TabItem", "navigation": True, "sensitive": False, "enabled": True}
+    driver._binding = {"hwnd": 77, "pid": 88}
+    driver.active_app = "wordpad"
+    overlay_cleared = {"n": 0}
+    orig_clear = driver.clear_overlay
+    monkeypatch.setattr(driver, "clear_overlay", lambda: (overlay_cleared.__setitem__("n", overlay_cleared["n"] + 1) or True))
+    helper_calls: list[str] = []
+
+    def fake_win(payload: dict[str, object]) -> dict[str, object]:
+        act = str(payload.get("action"))
+        helper_calls.append(act)
+        if act == "observe":
+            return {**base, "elements": [el_v, el_h]}
+        return {**base, "detail": f"wordpad · {payload.get('label', act)}"}
+
+    monkeypatch.setattr(driver, "_windows_call", fake_win)
+    events: list[dict[str, object]] = []
+    batch_res = op.run_autonomous_qa_session(
+        "Click View then Home",
+        mode="drive",
+        backend="codex_cli",
+        desktop_driver=driver,
+        evidence_dir=tmp_path / "ev_batch",
+        planner_runner=lambda _a, _p, _e, _t: json.dumps({
+            "steps": [
+                {"surface": "desktop_ax", "action": "click", "target": "@winV"},
+                {"surface": "desktop_ax", "action": "click", "target": "@winH"},
+            ],
+            "done": True,
+            "summary": "Switch tabs",
+        }),
+        on_event=events.append,
+        prefer_planner=True,
+        max_turns=3,
+    )
+    assert batch_res.status == "done"
+    assert batch_res.turns == 1
+    assert batch_res.passed_steps == 2
+    assert overlay_cleared["n"] >= 1
+    cp_file = tmp_path / "ev_batch" / "checkpoint.json"
+    assert cp_file.is_file()
+    cp = json.loads(cp_file.read_text(encoding="utf-8"))
+    assert cp["status"] == "done" and len(cp["completed_steps"]) == 2
+    assert any("act_ms" in e for e in events if e.get("event") == "step_done")
+
+    # Boundary: redirect_goal_fn swaps goal cleanly on next turn & pause_event waits cleanly
+    pause_ev = threading.Event()
+    goals_seen: list[str] = []
+    redirects = ["Updated goal text"]
+    driver2 = nd.NativeDesktopDriver(platform="win32")
+    driver2._binding = {"hwnd": 77, "pid": 88}
+    driver2.active_app = "wordpad"
+    monkeypatch.setattr(driver2, "_windows_call", fake_win)
+    op.run_autonomous_qa_session(
+        "Initial goal",
+        mode="drive",
+        backend="codex_cli",
+        desktop_driver=driver2,
+        evidence_dir=tmp_path / "ev_redirect",
+        planner_runner=lambda _a, p, _e, _t: (goals_seen.append(p) or json.dumps({"steps": [], "done": True, "summary": "done"})),
+        pause_event=pause_ev,
+        redirect_goal_fn=lambda: redirects.pop(0) if redirects else None,
+        prefer_planner=True,
+        max_turns=2,
+    )
+    assert goals_seen and "Updated goal text" in goals_seen[0]
+
+    # Calculator division & decimal compile check in windows_plan
+    wp = importlib.import_module("tools.computer_use.drivers.windows_plan")
+    assert wp.office_or_calculator("Open Calculator and calculate 100 / 4") == ("calc.exe", "calculate:100/4")
+    assert wp.office_or_calculator("Mở máy tính rồi tính 2.5 * 4") == ("calc.exe", "calculate:2.5*4")

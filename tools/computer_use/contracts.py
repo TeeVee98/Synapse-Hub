@@ -10,7 +10,9 @@ from dataclasses import dataclass
 from typing import Dict, Literal, Optional, Protocol, Tuple
 
 CuMode = Literal["read-only", "dry-run", "background", "drive"]
-PlannerBackend = Literal["host_mcp", "agy_cli", "codex_cli", "claude_cli", "ollama_local"]
+PlannerBackend = Literal["host_mcp", "agy_cli", "codex_cli", "claude_cli", "gemini_cli", "ollama_local"]
+ProviderAuthState = Literal["signed_in", "login_required", "unknown"]
+ProviderQuotaState = Literal["ok", "rate_limited", "quota_exhausted", "unknown"]
 ExecutionSurface = Literal[
     "instant",
     "cli_api",
@@ -165,6 +167,55 @@ class LiveSessionResultDTO:
     evidence_dir: str
     bug_draft: Optional[str] = None
     error_code: Optional[CuErrorCode] = None
+
+
+@dataclass(frozen=True)
+class ProviderHealthDTO:
+    """Safe, non-secret readiness metadata for a local AI provider CLI."""
+
+    provider_id: str
+    installed: bool
+    authenticated: ProviderAuthState
+    available: bool
+    quota_status: ProviderQuotaState
+    supports_vision: bool
+    supports_streaming: bool
+    supports_persistent_session: bool
+    cli_path: Optional[str] = None
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class SessionTelemetryDTO:
+    """Per-session latency and token telemetry for benchmarks and UI metrics."""
+
+    observe_ms: float
+    ttfa_ms: float
+    plan_ms: float
+    act_ms: float
+    verify_ms: float
+    total_ms: float
+    turns: int
+    ai_calls: int
+    tokens_in: int
+    tokens_out: int
+    self_healed_count: int
+    execution_mode: str
+
+
+@dataclass(frozen=True)
+class SessionCheckpointDTO:
+    """Persisted checkpoint verifying window state before resume."""
+
+    run_id: str
+    goal: str
+    backend: str
+    completed_steps: Tuple[str, ...]
+    active_app: str
+    hwnd: int
+    pid: int
+    obs_hash: str
+    status: str
 
 
 class ObservationProvider(Protocol):
