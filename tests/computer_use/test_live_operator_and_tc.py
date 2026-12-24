@@ -389,8 +389,27 @@ def test_m5_conditional_batching_delta_checkpoint_pause_redirect_and_stall(tmp_p
     delta = op.compute_observation_delta(prev, curr)
     assert delta["delta_mode"] is True
     assert [e["ref"] for e in delta["added"]] == ["@win4"]
-    assert [e["ref"] for e in delta["removed"]] == ["@win3"]
+    assert delta["removed"] == [{"ref": "@win3", "label": "Old"}]
     assert len(delta["changed"]) == 2
+    assert delta["unchanged_count"] == 0
+    # Edge cases: non-dict items, missing ref, missing label, unchanged elements
+    edge_delta = op.compute_observation_delta(
+        {"elements": ["junk", {"label": "NoRef"}, {"ref": "@a"}]},
+        {"elements": ["junk", {"label": "NoRef"}, {"ref": "@b", "label": "B"}]},
+    )
+    assert edge_delta["removed"] == [{"ref": "@a", "label": ""}]
+    assert [e["ref"] for e in edge_delta["added"]] == ["@b"]
+    assert edge_delta["unchanged_count"] == 0
+    same_delta = op.compute_observation_delta(
+        {"elements": [{"ref": "@x", "label": "X"}]},
+        {"elements": [{"ref": "@x", "label": "X"}]},
+    )
+    assert same_delta["unchanged_count"] == 1
+    # Checkpoint creates nested directories cleanly
+    from tools.computer_use.contracts import SessionCheckpointDTO
+    nested_dir = tmp_path / "deep" / "cp_dir"
+    op._write_checkpoint(nested_dir, SessionCheckpointDTO("r1", "g", "codex_cli", ("s1",), "wp", 1, 2, "h", "done"))
+    assert (nested_dir / "checkpoint.json").is_file()
 
     # Positive: safe conditional 2-step batch on already-observed @win refs executes BOTH steps in 1 turn
     driver = nd.NativeDesktopDriver(platform="win32")

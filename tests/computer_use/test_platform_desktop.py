@@ -137,7 +137,6 @@ def test_ambiguous_linux_control_is_not_invoked(monkeypatch):
 
 def test_m4_catalog_cache_first_dispatch_multi_app_and_wsl_env(monkeypatch):
     """M4 contracts: wordpad/explorer catalog, cache-first @win click + stale heal, multi-app guard, WSL env."""
-    import sys
     # Positive: wordpad & explorer aliases exist in cross-platform catalog
     assert "wordpad" in il.APP_ALIASES
     assert "explorer" in il.APP_ALIASES
