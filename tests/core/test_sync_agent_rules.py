@@ -668,5 +668,112 @@ class TestSyncAgentRulesHubOnlyFailClosed(unittest.TestCase):
             self.assertNotIn("FileNotFoundError", stderr.getvalue())
 
 
+class TestSyncAgentRulesMutationHardening(unittest.TestCase):
+    """C13 hardening tests targeting DTO immutability, Codex global rendering, bridge profiles, and AST extraction."""
+
+    def test_dto_dataclasses_are_frozen(self):
+        from dataclasses import FrozenInstanceError
+
+        client_dto = sar.ClientBridgeRuleBundleDTO("client", "ok", 0, "synapse.config.json")
+        codex_dto = sar.CodexBridgeBundleDTO("client", "ok", "cfg", 0)
+        profile_dto = sar.ZeroCeremonyProfileDTO("starter", 10, 0, False, True, "ok")
+        ast_dto = sar.RuleAstBundleDTO("inv", "- inv", "chk", 1)
+
+        with self.assertRaises(FrozenInstanceError):
+            client_dto.mode = "mutated"  # type: ignore[misc]
+        with self.assertRaises(FrozenInstanceError):
+            codex_dto.hub_paths_leaked = 1  # type: ignore[misc]
+        with self.assertRaises(FrozenInstanceError):
+            profile_dto.passed = False  # type: ignore[misc]
+        with self.assertRaises(FrozenInstanceError):
+            ast_dto.invariant_count = 99  # type: ignore[misc]
+
+    def test_render_codex_global_modes_and_invalid(self):
+        self.assertEqual(sar.render_codex_global("compact"), sar.COMPACT_CODEX_GLOBAL)
+        full_text = sar.render_codex_global("full")
+        self.assertEqual(full_text, sar.generate_codex_agents_md(is_template=True))
+        self.assertNotIn("tools/core/", full_text)
+        with self.assertRaises(ValueError):
+            sar.render_codex_global("invalid")  # type: ignore[arg-type]
+
+    def test_generate_client_bridge_markdown_profiles_and_boundaries(self):
+        starter = sar.generate_client_bridge_markdown("starter")
+        self.assertEqual(starter.profile, "starter")
+        self.assertFalse(starter.mutation_required)
+        self.assertLess(starter.bridge_line_count, 35)
+        self.assertEqual(starter.hub_paths_leaked, 0)
+        self.assertTrue(starter.passed)
+        self.assertTrue(starter.content.endswith("\n"))
+
+        standard = sar.generate_client_bridge_markdown("standard")
+        self.assertEqual(standard.profile, "standard")
+        self.assertFalse(standard.mutation_required)
+        self.assertEqual(standard.hub_paths_leaked, 0)
+        self.assertTrue(standard.passed)
+        self.assertIn("Standard Profile", standard.content)
+
+        enterprise = sar.generate_client_bridge_markdown("enterprise")
+        self.assertEqual(enterprise.profile, "enterprise")
+        self.assertTrue(enterprise.mutation_required)
+        self.assertEqual(enterprise.hub_paths_leaked, 0)
+        self.assertTrue(enterprise.passed)
+        self.assertEqual(enterprise.content, sar.generate_claude_md(is_template=True).strip() + "\n")
+
+        for bad_profile in ("unknown", "", "   "):
+            with self.assertRaises(ValueError):
+                sar.generate_client_bridge_markdown(bad_profile)
+
+        # Boundary: starter with 35 lines fails `< 35` cap
+        with patch.object(sar, "STARTER_CLIENT_BRIDGE_MD", "\n".join(f"line {i}" for i in range(35))):
+            over_cap = sar.generate_client_bridge_markdown("starter")
+            self.assertEqual(over_cap.bridge_line_count, 35)
+            self.assertFalse(over_cap.passed)
+
+        # Negative: leaked Hub path fails closed
+        with patch.object(sar, "STARTER_CLIENT_BRIDGE_MD", "Run tools/core/foo.py"):
+            leaked = sar.generate_client_bridge_markdown("starter")
+            self.assertEqual(leaked.hub_paths_leaked, 1)
+            self.assertFalse(leaked.passed)
+
+        # Boundary: empty standard content still appends trailing newline (`line_count == 1`)
+        with patch.object(sar, "STANDARD_CLIENT_BRIDGE_MD", ""):
+            empty_std = sar.generate_client_bridge_markdown("standard")
+            self.assertEqual(empty_std.content, "\n")
+            self.assertEqual(empty_std.bridge_line_count, 1)
+            self.assertTrue(empty_std.passed)
+
+    def test_extract_agents_md_sections_fallback_and_unnumbered(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            missing_path = os.path.join(tmp_dir, "MISSING_AGENTS.md")
+            fallback = sar.extract_agents_md_sections(missing_path)
+            self.assertEqual(fallback.invariants_markdown, sar.CANONICAL_INVARIANTS_MD)
+            self.assertEqual(fallback.checklist_markdown, sar.CANONICAL_CHECKLIST_MD)
+            self.assertEqual(fallback.invariant_count, 17)
+
+            custom_path = os.path.join(tmp_dir, "AGENTS.md")
+            with open(custom_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "## 1. ALWAYS — Universal Invariants\n"
+                    "- First rule\n"
+                    "- Second rule\n"
+                    "\n---\n"
+                    "## 1.1 PRE-FLIGHT REASONING CHECKLIST\n"
+                    "Custom checklist body\n"
+                    "\n---\n"
+                )
+            parsed = sar.extract_agents_md_sections(custom_path)
+            self.assertEqual(parsed.invariant_count, 2)
+            self.assertIn("- First rule", parsed.invariants_markdown)
+            self.assertEqual(parsed.checklist_markdown, "Custom checklist body")
+
+    def test_build_client_bridge_bundle_hub_vs_client(self):
+        hub_bundle = sar.build_client_bridge_bundle(mode="hub")
+        self.assertEqual(hub_bundle.mode, "hub")
+        self.assertGreater(hub_bundle.hub_paths_leaked, 0)
+        client_bundle = sar.build_client_bridge_bundle(mode="client")
+        self.assertEqual(client_bundle.mode, "client")
+        self.assertEqual(client_bundle.hub_paths_leaked, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
