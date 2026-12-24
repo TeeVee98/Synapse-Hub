@@ -498,3 +498,37 @@ def test_scale_100k_cases_concurrent_overview_p95_under_2s(tmp_path: Path) -> No
         assert p95_s < 2.0, f"100k overview p95 {p95_s:.4f}s exceeded 2.0s SLA"
     finally:
         svc.close()
+
+
+def test_w1_04_local_quality_view_includes_incident_coverage(tmp_path: Path) -> None:
+    """QualityView exposes read-only incident_coverage and preserves it across _with_freshness."""
+    from tools.orchestration.qa_incidents import IncidentStore, SanitizerPolicy
+
+    qv = _view()
+    empty_view = qv.build_local_quality_view(tmp_path, project="demo")
+    assert empty_view.incident_coverage["incidents"] == 0
+    assert empty_view.incident_coverage["merged_cases"] == 0
+    assert not (tmp_path / ".synapse").exists()
+
+    store = IncidentStore(tmp_path)
+    intake = store.ingest(
+        {
+            "incident_id": "INC-VIEW-1",
+            "project": "demo",
+            "build": "b1",
+            "contract_id": "c1",
+            "shape": "api",
+            "operation": "checkout.submit",
+            "outcome_class": "calculation_mismatch",
+            "trace_steps": ["checkout.submit"],
+            "customer_inputs": {"x": "1"},
+            "expected_behavior": "total_equals_110",
+        },
+        SanitizerPolicy(project="demo"),
+    )
+    assert intake.accepted is True
+    view = qv.build_local_quality_view(tmp_path, project="demo")
+    assert view.incident_coverage["project"] == "demo"
+    assert view.incident_coverage["incidents"] == 1
+    refreshed = qv._with_freshness(view, 300, None)
+    assert refreshed.incident_coverage == view.incident_coverage

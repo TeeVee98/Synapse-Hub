@@ -41,5 +41,43 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_SEQUENCE: ${{ inputs.sequence }}
+          RELEASE_REPO_ID: ${{ github.repository_id }}
+          RELEASE_AUDIENCE: community
+          RELEASE_COMMIT: ${{ github.sha }}
+          RELEASE_KEY_ID: ${{ vars.KNOWLEDGE_SIGNING_KEY_ID }}
+          RELEASE_EXPIRES_UTC: ${{ vars.KNOWLEDGE_EXPIRES_UTC }}
+          RELEASE_PRIVATE_KEY_PEM: ${{ secrets.KNOWLEDGE_SIGNING_PRIVATE_KEY_PEM }}
+          RELEASE_PINNED_KEYS_JSON: ${{ vars.KNOWLEDGE_PINNED_KEYS_JSON }}
+          CARDS_DIR: knowledge
+          REVOKED_JSON_PATH: revoked.json
         run: |
-          python -c "print('Stage draft snapshot via tools.hub.network_release.build_knowledge_release:', '$RELEASE_TAG', '$RELEASE_SEQUENCE')"
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from tools.hub.network_release import build_knowledge_release, verify_staged_release
+
+          now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          rev_path = Path(os.environ["REVOKED_JSON_PATH"])
+          revoked = json.loads(rev_path.read_text(encoding="utf-8")) if rev_path.is_file() else []
+          seq = int(os.environ["RELEASE_SEQUENCE"])
+          rel = build_knowledge_release(
+              Path(os.environ["CARDS_DIR"]),
+              revoked_digests=revoked,
+              repository_id=os.environ["RELEASE_REPO_ID"],
+              audience=os.environ["RELEASE_AUDIENCE"],
+              tag=os.environ["RELEASE_TAG"],
+              sequence=seq,
+              source_commit=os.environ["RELEASE_COMMIT"],
+              key_id=os.environ["RELEASE_KEY_ID"],
+              expires_utc=os.environ["RELEASE_EXPIRES_UTC"],
+              now_utc=now_utc,
+              private_key_pem=os.environ["RELEASE_PRIVATE_KEY_PEM"],
+          )
+          pinned = json.loads(os.environ["RELEASE_PINNED_KEYS_JSON"])
+          if not verify_staged_release(rel, pinned_keys=pinned, min_sequence=seq, now_utc=now_utc):
+              sys.exit(1)
+          print(rel.manifest_digest)
+          PY

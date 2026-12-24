@@ -17,7 +17,7 @@ import sqlite3
 import tempfile
 from typing import Any
 
-from tools.orchestration.qa_case import canonical_project_id
+from tools.orchestration.qa_case import canonical_project_id, sanitize_display_name
 
 SCHEMA_USER_VERSION = 1
 _INDEX_REL = ".synapse/runtime/qa/history.sqlite3"
@@ -225,8 +225,8 @@ def ingest_report(
                     meta["env"],
                     int(att["attempt"]),
                     file_path,
-                    str(att.get("suite") or ""),
-                    str(att.get("name") or ""),
+                    sanitize_display_name(str(att.get("suite") or ""), kind="suite"),
+                    sanitize_display_name(str(att.get("name") or ""), kind="case"),
                     str(att.get("param_token") or ""),
                     att_outcome,
                     att.get("duration_ms"),
@@ -488,8 +488,8 @@ def _scan_reports_readonly(
                     "exclude_from_product_stats": bool(meta["exclude_from_product_stats"]),
                     "file_path": str(row["path"]),
                     "case_id": str(att["case_id"]),
-                    "suite": str(att.get("suite") or ""),
-                    "name": str(att.get("name") or ""),
+                    "suite": sanitize_display_name(str(att.get("suite") or ""), kind="suite"),
+                    "name": sanitize_display_name(str(att.get("name") or ""), kind="case"),
                     "param_token": str(att.get("param_token") or ""),
                     "attempt": int(att["attempt"]),
                     "outcome": str(att["outcome"]),
@@ -541,7 +541,12 @@ def load_attempts(
     try:
         with closing(_connect(db_path)) as db:
             return [
-                {**dict(row), "exclude_from_product_stats": bool(row["exclude_from_product_stats"])}
+                {
+                    **dict(row),
+                    "suite": sanitize_display_name(str(row["suite"] or ""), kind="suite"),
+                    "name": sanitize_display_name(str(row["name"] or ""), kind="case"),
+                    "exclude_from_product_stats": bool(row["exclude_from_product_stats"]),
+                }
                 for row in db.execute(sql, params).fetchall()
             ]
     except sqlite3.Error:

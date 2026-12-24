@@ -165,3 +165,33 @@ def test_m81_tc50_denies_non_interactive_expired_replay_changed_fields_and_secre
     # Changed account/visibility denied
     assert nc.authorize_card(card, grant, "2026-12-23T04:01:00Z", policy=pol, current_account="bob") is False
     assert nc.authorize_card(card, grant, "2026-12-23T04:01:00Z", policy=pol, current_visibility="private") is False
+
+
+def test_w1_08_commit_message_sensitive_regex_and_endpoint_binding() -> None:
+    """Positive, negative, boundary, and resilience checks for W1-08 (RC-073)."""
+    card = _card()
+    pol = _policy()
+
+    # Benign attribution containing substring 'sk-' inside 'task-' must NOT be rejected
+    preview = nc.build_disclosure_preview(
+        card, pol, repository_full_name="TeeVee98/Synapse-Knowledge",
+        visibility="public", account="alice", attribution="alice-task-1", branch="contrib/card-task",
+    )
+    assert preview.commit_message
+    assert nb.card_digest(card)[:12] in preview.commit_message
+
+    # Sensitive attribution like password= must be rejected
+    with pytest.raises(ValueError, match="protected|secret|sensitive"):
+        nc.build_disclosure_preview(
+            card, pol, repository_full_name="TeeVee98/Synapse-Knowledge",
+            visibility="public", account="alice", attribution="alice password=secret123", branch="contrib/c",
+        )
+
+    # Changed audience_repo_id vs grant.endpoint_id must fail authorization
+    grant = nc.issue_contribution_grant(
+        preview, pol, project_ref="p", subject_ref="alice",
+        now_utc="2026-12-23T04:00:00Z", interactive_confirmed=True,
+    )
+    other_repo_pol = np_mod.SharingPolicy("community", True, True, 3, "repo-999", "github")
+    assert nc.authorize_card(card, grant, "2026-12-23T04:01:00Z", policy=pol) is True
+    assert nc.authorize_card(card, grant, "2026-12-23T04:01:00Z", policy=other_repo_pol) is False

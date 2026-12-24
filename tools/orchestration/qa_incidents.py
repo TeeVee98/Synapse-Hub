@@ -13,6 +13,8 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import threading
+import time
 from typing import Any, Mapping, Sequence
 
 from tools.orchestration.qa_execution import confined
@@ -65,13 +67,18 @@ _BUILD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
 _SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
 _CREDENTIAL_PATTERNS = (
     re.compile(r"(?i)\bbearer\s+\S+"),
+    re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/=]{6,}"),
     re.compile(r"(?i)\b(?:gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{12,}"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}"),
     re.compile(r"-----BEGIN[^-]*PRIVATE\s+KEY-----"),
-    re.compile(r"(?i)\b(?:password|passwd|api[_-]?key|secret)\s*[:=]\s*\S+"),
+    re.compile(r"(?i)\b(?:password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|session[_-]?id|secret)\s*[:=]\s*\S+"),
     re.compile(r"(?i)\b(?:set-cookie|cookie)\s*:"),
     re.compile(r"(?i)https?://[^/\s:@]+:[^/\s@]+@"),
+)
+_PII_PATTERNS = (
+    re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+    re.compile(r"\b(?:CUST|CUSTOMER|CANARY)[-_][A-Za-z0-9_-]+\b"),
 )
 _EXECUTABLE_PATTERNS = (
     re.compile(r"(?i)<\s*script\b"),
@@ -135,13 +142,34 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_LOCKS_GUARD = threading.Lock()
+_PATH_LOCKS: dict[Path, threading.RLock] = {}
+
+
+def _path_lock(base: Path) -> threading.RLock:
+    key = base.resolve()
+    with _LOCKS_GUARD:
+        lock = _PATH_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _PATH_LOCKS[key] = lock
+        return lock
+
+
 def _atomic_write_json(path: Path, data: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         pending = Path(tmp) / "pending"
         pending.write_bytes(raw)
-        os.replace(pending, path)
+        for attempt in range(8):
+            try:
+                os.replace(pending, path)
+                return
+            except PermissionError:
+                if attempt == 7:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
 
 
 def _append_jsonl_lf(path: Path, entry: Mapping[str, Any]) -> None:
@@ -225,6 +253,9 @@ def _validate_raw_payload(
     operation = str(raw.get("operation", "")).strip()
     if not policy.allow_production_replay and _PROD_REPLAY_RE.search(operation):
         return "production_replay_forbidden", ("operation",)
+    expected_behavior = str(raw.get("expected_behavior") or "")
+    if expected_behavior and any(pattern.search(expected_behavior) for pattern in _PII_PATTERNS):
+        return "pii_detected", ("expected_behavior",)
     return _validate_normalized_fields(raw, policy)
 
 
@@ -258,6 +289,8 @@ def _validate_normalized_fields(
         return "invalid_trace_steps", ("trace_steps",)
     if not all(isinstance(s, str) and _SAFE_TOKEN_RE.match(s.strip()) for s in steps):
         return "invalid_trace_steps", ("trace_steps",)
+    if not policy.allow_production_replay and any(_PROD_REPLAY_RE.search(s) for s in steps):
+        return "production_replay_forbidden", ("trace_steps",)
     inputs = raw.get("customer_inputs", {})
     if not isinstance(inputs, Mapping):
         return "invalid_customer_inputs", ("customer_inputs",)
@@ -323,39 +356,56 @@ class IncidentStore:
         return not bool(ctl.get("intake_enabled", True))
 
     def set_intake_enabled(self, enabled: bool) -> dict[str, Any]:
-        ctl = {"intake_enabled": bool(enabled), "updated_utc": _utc_now()}
-        _atomic_write_json(self.control_path, ctl)
-        _append_jsonl_lf(self.audit_path, {"action": "intake_toggle", "intake_enabled": bool(enabled), "ts": ctl["updated_utc"]})
-        return ctl
+        with _path_lock(self.base):
+            ctl = {"intake_enabled": bool(enabled), "updated_utc": _utc_now()}
+            _atomic_write_json(self.control_path, ctl)
+            _append_jsonl_lf(self.audit_path, {"action": "intake_toggle", "intake_enabled": bool(enabled), "ts": ctl["updated_utc"]})
+            return ctl
 
     def is_quarantined_or_revoked(self, incident_id: str) -> bool:
-        data = _load_json(self.quarantine_path, {"items": {}})
-        item = data.get("items", {}).get(incident_id)
-        return isinstance(item, dict) and item.get("state") in ("quarantined", "revoked")
+        with _path_lock(self.base):
+            data = _load_json(self.quarantine_path, {"items": {}})
+            item = data.get("items", {}).get(incident_id)
+            return isinstance(item, dict) and item.get("state") in ("quarantined", "revoked")
 
-    def quarantine_incident(self, incident_id: str, reason: str = "manual") -> dict[str, Any]:
+    def quarantine_incident(self, incident_id: str, reason: str = "manual", *, project: str = "") -> dict[str, Any]:
         if not _ID_RE.match(incident_id):
             raise ValueError(f"Invalid incident_id: {incident_id}")
-        data = _load_json(self.quarantine_path, {"items": {}})
-        items = dict(data.get("items", {}))
-        items[incident_id] = {"state": "quarantined", "reason": redact_text(reason)[:120], "updated_utc": _utc_now()}
-        _atomic_write_json(self.quarantine_path, {"items": items})
-        _append_jsonl_lf(self.audit_path, {"action": "quarantine", "incident_id": incident_id, "ts": _utc_now()})
-        return {"incident_id": incident_id, "quarantined": True, "reason": items[incident_id]["reason"]}
+        with _path_lock(self.base):
+            store = _load_json(self.store_path, {"incidents": {}})
+            existing_proj = str((store.get("incidents", {}).get(incident_id) or {}).get("project") or "")
+            data = _load_json(self.quarantine_path, {"items": {}})
+            items = dict(data.get("items", {}))
+            items[incident_id] = {
+                "state": "quarantined",
+                "project": project or existing_proj,
+                "reason": redact_text(reason)[:120],
+                "updated_utc": _utc_now(),
+            }
+            _atomic_write_json(self.quarantine_path, {"items": items})
+            _append_jsonl_lf(self.audit_path, {"action": "quarantine", "incident_id": incident_id, "ts": _utc_now()})
+            return {"incident_id": incident_id, "quarantined": True, "reason": items[incident_id]["reason"]}
 
-    def revoke_derived(self, incident_id: str) -> dict[str, Any]:
+    def revoke_derived(self, incident_id: str, *, project: str = "") -> dict[str, Any]:
         if not _ID_RE.match(incident_id):
             raise ValueError(f"Invalid incident_id: {incident_id}")
-        data = _load_json(self.quarantine_path, {"items": {}})
-        items = dict(data.get("items", {}))
-        items[incident_id] = {"state": "revoked", "reason": "derived_data_revoked", "updated_utc": _utc_now()}
-        _atomic_write_json(self.quarantine_path, {"items": items})
-        store = _load_json(self.store_path, {"incidents": {}})
-        incidents = dict(store.get("incidents", {}))
-        removed = incidents.pop(incident_id, None) is not None
-        _atomic_write_json(self.store_path, {"incidents": incidents})
-        _append_jsonl_lf(self.audit_path, {"action": "revoke", "incident_id": incident_id, "removed": removed, "ts": _utc_now()})
-        return {"incident_id": incident_id, "revoked": True, "removed_record": removed}
+        with _path_lock(self.base):
+            store = _load_json(self.store_path, {"incidents": {}})
+            incidents = dict(store.get("incidents", {}))
+            existing_proj = str((incidents.get(incident_id) or {}).get("project") or "")
+            data = _load_json(self.quarantine_path, {"items": {}})
+            items = dict(data.get("items", {}))
+            items[incident_id] = {
+                "state": "revoked",
+                "project": project or existing_proj,
+                "reason": "derived_data_revoked",
+                "updated_utc": _utc_now(),
+            }
+            _atomic_write_json(self.quarantine_path, {"items": items})
+            removed = incidents.pop(incident_id, None) is not None
+            _atomic_write_json(self.store_path, {"incidents": incidents})
+            _append_jsonl_lf(self.audit_path, {"action": "revoke", "incident_id": incident_id, "removed": removed, "ts": _utc_now()})
+            return {"incident_id": incident_id, "revoked": True, "removed_record": removed}
 
     def ingest(
         self,
@@ -367,52 +417,55 @@ class IncidentStore:
     ) -> IncidentIntakeResult:
         """Validate, sanitize, correlate and persist one incident export."""
         label(policy.project)
-        if not policy.intake_enabled or self.is_intake_disabled():
-            return IncidentIntakeResult(accepted=False, incident=None, reason="intake_disabled")
-        reason, bad_fields = _validate_raw_payload(raw, policy)
-        if reason:
-            return IncidentIntakeResult(accepted=False, incident=None, reason=reason, rejected_fields=bad_fields)
+        with _path_lock(self.base):
+            if not policy.intake_enabled or self.is_intake_disabled():
+                return IncidentIntakeResult(accepted=False, incident=None, reason="intake_disabled")
+            reason, bad_fields = _validate_raw_payload(raw, policy)
+            if reason:
+                return IncidentIntakeResult(accepted=False, incident=None, reason=reason, rejected_fields=bad_fields)
 
-        inc_id = str(raw["incident_id"]).strip()
-        store = _load_json(self.store_path, {"incidents": {}})
-        incidents = dict(store.get("incidents", {}))
-        if inc_id in incidents:
-            return IncidentIntakeResult(accepted=False, incident=None, reason="duplicate_incident")
+            inc_id = str(raw["incident_id"]).strip()
+            if self.is_quarantined_or_revoked(inc_id):
+                return IncidentIntakeResult(accepted=False, incident=None, reason="incident_revoked_or_quarantined")
+            store = _load_json(self.store_path, {"incidents": {}})
+            incidents = dict(store.get("incidents", {}))
+            if inc_id in incidents:
+                return IncidentIntakeResult(accepted=False, incident=None, reason="duplicate_incident")
 
-        shape = str(raw["shape"]).strip().lower()
-        operation = str(raw["operation"]).strip()
-        outcome = str(raw["outcome_class"]).strip().lower()
-        steps = tuple(str(s).strip() for s in raw["trace_steps"])
-        contract_id = str(raw["contract_id"]).strip()
-        raw_expected = str(raw.get("expected_behavior") or "").strip()
-        if not raw_expected and oracle_catalog:
-            raw_expected = str(oracle_catalog.get(contract_id) or "").strip()
-            if contains_secret_or_credential(raw_expected) or contains_executable_text(raw_expected):
-                return IncidentIntakeResult(accepted=False, incident=None, reason="executable_text_rejected")
-        needs_oracle = not bool(raw_expected)
-        digest = hashlib.sha256(
-            json.dumps(raw, sort_keys=True, ensure_ascii=True).encode("utf-8")
-        ).hexdigest()
-        incident = Incident(
-            incident_id=inc_id,
-            build=str(raw["build"]).strip(),
-            contract_id=contract_id,
-            signature=_compute_signature(policy.project, shape, operation, outcome, steps),
-            project=policy.project,
-            shape=shape,
-            operation=operation,
-            outcome_class=outcome,
-            synthetic_inputs=sanitize_customer_inputs(raw.get("customer_inputs", {}), inc_id),
-            expected_behavior=raw_expected,
-            issue_key=_correlate_issue_key(raw, policy.project, issue_links),
-            needs_oracle=needs_oracle,
-            source_digest=digest,
-            recorded_utc=_utc_now(),
-        )
-        incidents[inc_id] = _incident_to_dict(incident)
-        _atomic_write_json(self.store_path, {"incidents": incidents})
-        _append_jsonl_lf(self.audit_path, {"action": "ingest", "incident_id": inc_id, "project": policy.project, "needs_oracle": needs_oracle, "ts": incident.recorded_utc})
-        return IncidentIntakeResult(accepted=True, incident=incident, needs_oracle=needs_oracle)
+            shape = str(raw["shape"]).strip().lower()
+            operation = str(raw["operation"]).strip()
+            outcome = str(raw["outcome_class"]).strip().lower()
+            steps = tuple(str(s).strip() for s in raw["trace_steps"])
+            contract_id = str(raw["contract_id"]).strip()
+            raw_expected = str(raw.get("expected_behavior") or "").strip()
+            if not raw_expected and oracle_catalog:
+                raw_expected = str(oracle_catalog.get(contract_id) or "").strip()
+                if contains_secret_or_credential(raw_expected) or contains_executable_text(raw_expected):
+                    return IncidentIntakeResult(accepted=False, incident=None, reason="executable_text_rejected")
+            needs_oracle = not bool(raw_expected)
+            digest = hashlib.sha256(
+                json.dumps(raw, sort_keys=True, ensure_ascii=True).encode("utf-8")
+            ).hexdigest()
+            incident = Incident(
+                incident_id=inc_id,
+                build=str(raw["build"]).strip(),
+                contract_id=contract_id,
+                signature=_compute_signature(policy.project, shape, operation, outcome, steps),
+                project=policy.project,
+                shape=shape,
+                operation=operation,
+                outcome_class=outcome,
+                synthetic_inputs=sanitize_customer_inputs(raw.get("customer_inputs", {}), inc_id),
+                expected_behavior=raw_expected,
+                issue_key=_correlate_issue_key(raw, policy.project, issue_links),
+                needs_oracle=needs_oracle,
+                source_digest=digest,
+                recorded_utc=_utc_now(),
+            )
+            incidents[inc_id] = _incident_to_dict(incident)
+            _atomic_write_json(self.store_path, {"incidents": incidents})
+            _append_jsonl_lf(self.audit_path, {"action": "ingest", "incident_id": inc_id, "project": policy.project, "needs_oracle": needs_oracle, "ts": incident.recorded_utc})
+            return IncidentIntakeResult(accepted=True, incident=incident, needs_oracle=needs_oracle)
 
     def list_incidents(self, *, project: str | None = None) -> list[Incident]:
         if not self.store_path.is_file():
@@ -433,8 +486,12 @@ class IncidentStore:
         """Return strictly read-only intake summary without creating any files."""
         items = self.list_incidents(project=project)
         q_items = _load_json(self.quarantine_path, {"items": {}}).get("items", {}) if self.quarantine_path.is_file() else {}
-        quarantined = sum(1 for v in q_items.values() if isinstance(v, dict) and v.get("state") == "quarantined")
-        revoked = sum(1 for v in q_items.values() if isinstance(v, dict) and v.get("state") == "revoked")
+        scoped_q = [
+            v for v in q_items.values()
+            if isinstance(v, dict) and (project is None or v.get("project") == project)
+        ]
+        quarantined = sum(1 for v in scoped_q if v.get("state") == "quarantined")
+        revoked = sum(1 for v in scoped_q if v.get("state") == "revoked")
         intake_enabled = not self.is_intake_disabled() if self.control_path.is_file() else True
         return {
             "project": project or "all",

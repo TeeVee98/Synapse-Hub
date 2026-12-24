@@ -496,6 +496,31 @@ def propose_regression(
     if policy not in ("local", "draft-pr"):
         raise ValueError(f"Unsupported regression proposal policy: {policy}")
     resolved = Path(root).resolve()
+    from tools.orchestration.qa_execution import confined
+    from tools.orchestration.qa_incidents import _ID_RE
+
+    if not _ID_RE.match(str(incident.incident_id)):
+        return CoverageLink(
+            incident_id=str(incident.incident_id), draft_url=None, merged_case=None,
+            project=incident.project, case_id=proof.case_id, state="rejected_invalid_id",
+            red_sha=proof.red_sha, green_sha=proof.green_sha, reasons=("invalid_incident_id",),
+        )
+    links = _load_coverage_links(resolved)
+    prev = links.get(incident.incident_id)
+    if isinstance(prev, dict) and prev.get("state") == "merged":
+        return CoverageLink(
+            incident_id=incident.incident_id,
+            draft_url=str(prev["draft_url"]) if prev.get("draft_url") else None,
+            merged_case=str(prev["merged_case"]) if prev.get("merged_case") else None,
+            project=str(prev.get("project", incident.project)),
+            case_id=str(prev.get("case_id", proof.case_id)),
+            state="merged",
+            proposal_path=str(prev.get("proposal_path", "")),
+            red_sha=str(prev.get("red_sha", proof.red_sha)),
+            green_sha=str(prev.get("green_sha", proof.green_sha)),
+            reviewed_by=str(prev.get("reviewed_by", "")),
+            reasons=("already_merged",),
+        )
     bad_state, bad_reason = _check_regression_eligibility(resolved, incident, proof, quality_view, forbidden_canaries)
     if bad_state:
         return CoverageLink(
@@ -507,7 +532,7 @@ def propose_regression(
     patch_text = _build_regression_patch(incident, proof)
     drafts_dir = resolved / _INCIDENT_DRAFTS_REL
     drafts_dir.mkdir(parents=True, exist_ok=True)
-    patch_path = drafts_dir / f"{incident.incident_id}.patch"
+    patch_path = confined(drafts_dir, f"{incident.incident_id}.patch")
     patch_path.write_text(patch_text, encoding="utf-8", newline="\n")
 
     draft_url: str | None = None
@@ -579,7 +604,11 @@ def record_reviewed_merge(
     """Record a human-reviewed regression merge and update trace_links and coverage summary."""
     if not all(val.strip() for val in (incident_id, merged_case, reviewer, merge_sha)):
         raise ValueError("merge requires incident_id, merged_case, reviewer and merge_sha")
+    from tools.orchestration.qa_incidents import IncidentStore
+
     resolved = Path(root).resolve()
+    if IncidentStore(resolved).is_quarantined_or_revoked(incident_id):
+        raise ValueError(f"Incident is quarantined or revoked: {incident_id}")
     links = _load_coverage_links(resolved)
     if incident_id not in links:
         raise KeyError(f"Unknown incident draft: {incident_id}")
@@ -609,16 +638,24 @@ def record_reviewed_merge(
         loaded = json.loads(trace_path.read_text(encoding="utf-8"))
         if isinstance(loaded, list):
             rows = [r for r in loaded if isinstance(r, dict)]
-    row = {
+    row: dict[str, str] = {
         "project": updated.project,
         "manual_case_id": incident_id,
-        "case_id": updated.merged_case,
+        "case_id": merged_case.strip(),
         "requirement_id": requirement_id or incident_id,
         "revision": merge_sha.strip(),
     }
     if row not in rows:
         rows.append(row)
     _write_json_atomic(trace_path, rows)
+    from contextlib import closing
+    from tools.orchestration import qa_history
+
+    db_path = qa_history.index_path(resolved)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(qa_history._connect(db_path)) as db, db:
+        qa_history.init_db(db, canonical_project_id(resolved))
+        qa_history.store_trace_links_db(db, [row])
     _update_coverage_summary(resolved, links)
     _append_coverage_audit(resolved, {"action": "merge", "incident_id": incident_id, "reviewer": reviewer.strip(), "merge_sha": merge_sha.strip()})
     return updated
@@ -662,11 +699,20 @@ def quarantine_regression_proposals(
         _update_coverage_summary(resolved, links)
     if revoke_derived:
         trace_path = resolved / _TRACE_LINKS_FILE
+        target_set = set(targets)
         if trace_path.is_file():
             loaded = json.loads(trace_path.read_text(encoding="utf-8"))
             if isinstance(loaded, list):
-                kept = [r for r in loaded if not (isinstance(r, dict) and r.get("manual_case_id") in set(targets))]
+                kept = [r for r in loaded if not (isinstance(r, dict) and r.get("manual_case_id") in target_set)]
                 _write_json_atomic(trace_path, kept)
+        from contextlib import closing
+        from tools.orchestration import qa_history
+
+        db_path = qa_history.index_path(resolved)
+        if db_path.is_file():
+            with closing(qa_history._connect(db_path)) as db, db:
+                for inc_id in target_set:
+                    db.execute("DELETE FROM trace_links WHERE manual_case_id=?", (inc_id,))
     _append_coverage_audit(resolved, {"action": "revoke" if revoke_derived else "quarantine", "targets": targets})
     return {"targets": targets, "quarantined": quarantined, "revoked": revoked}
 

@@ -149,12 +149,16 @@ def test_m75_tc42_ship_blocks_without_cleanup_or_publish_side_effects(
     assert "human_approval_required" in res_block["governed_ship"]["reasons"]
 
     # Blocked when policy_hash does not match eligibility
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     elig_path = tmp_path / "policy_in.json"
     elig_path.write_text(json.dumps({
         "policy": {"project": "demo", "required_environments": ["staging"], "require_review_approval": False},
         "evidence": {
             "project": "demo", "build_sha": "abc", "source_ref": "main",
             "artifact_digest": draft.candidate_digest, "target": "staging",
+            "recorded_utc": now_iso,
             "environments_passed": ["staging"], "review_approved": True,
         },
     }), encoding="utf-8")
@@ -180,6 +184,7 @@ def test_m75_tc42_ship_blocks_without_cleanup_or_publish_side_effects(
         "evidence": {
             "project": "demo", "build_sha": "abc", "source_ref": "main",
             "artifact_digest": matching_draft.candidate_digest, "target": "staging",
+            "recorded_utc": now_iso,
             "environments_passed": ["staging"], "review_approved": True,
         },
     }), encoding="utf-8")

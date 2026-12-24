@@ -1346,8 +1346,15 @@ def _evaluate_ship_release_policy(
         raise ValueError("Release policy input must be a JSON object.")
     pol = policy_from_dict(raw.get("policy") or {})
     ev_raw = dict(raw.get("evidence") or {})
+    expected_digest = str(review_gate.get("snapshot_digest") or "")
+    supplied_digest = str(ev_raw.get("artifact_digest") or "")
+    if expected_digest and supplied_digest and supplied_digest != expected_digest:
+        ev_raw["tampered"] = True
+    supplied_target = str(ev_raw.get("target") or "")
+    if release_target and supplied_target and supplied_target != release_target:
+        ev_raw["tampered"] = True
     ev_raw.setdefault("target", release_target or "staging")
-    ev_raw.setdefault("artifact_digest", str(review_gate.get("snapshot_digest") or ""))
+    ev_raw.setdefault("artifact_digest", expected_digest)
     if verify_summary.get("passed") is False:
         ev_raw["tampered"] = True
     ev = evidence_from_dict(ev_raw)

@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - "knowledge/**"
+      - ".github/workflows/**"
 
 permissions:
   contents: read
@@ -29,5 +30,35 @@ jobs:
       - name: Validate PR diff and card bytes as untrusted data
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_REVIEWERS_JSON: ${{ toJSON(github.event.pull_request.requested_reviewers) }}
+          CHANGED_FILES_JSON: ${{ env.CHANGED_FILES_JSON }}
+          CARD_BYTES_PATH: ${{ env.CARD_BYTES_PATH }}
+          FIXTURE_PASSED: ${{ env.FIXTURE_PASSED }}
+          NEGATIVE_CONTROL_FAILED: ${{ env.NEGATIVE_CONTROL_FAILED }}
         run: |
-          python -c "print('Validate PR head via tools.hub.network_moderation.validate_card_pr without executing PR code:', '$PR_HEAD_SHA')"
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+          from tools.hub.network_moderation import format_moderation_annotations, validate_card_pr
+
+          changed = [(str(item["path"]), str(item["status"])) for item in json.loads(os.environ.get("CHANGED_FILES_JSON", "[]"))]
+          card_path = Path(os.environ["CARD_BYTES_PATH"])
+          reviewers = [str(r.get("login", "")) for r in json.loads(os.environ.get("PR_REVIEWERS_JSON", "[]")) if isinstance(r, dict)]
+          record = validate_card_pr(
+              changed_files=changed,
+              card_bytes=card_path.read_bytes(),
+              head_sha=os.environ["PR_HEAD_SHA"],
+              expected_head_sha=os.environ["EXPECTED_HEAD_SHA"],
+              author=os.environ.get("PR_AUTHOR", ""),
+              reviewers=reviewers,
+              fixture_passed=os.environ.get("FIXTURE_PASSED", "false").lower() == "true",
+              negative_control_failed=os.environ.get("NEGATIVE_CONTROL_FAILED", "false").lower() == "true",
+          )
+          print(format_moderation_annotations(record))
+          if record.decision != "approved":
+              sys.exit(1)
+          PY

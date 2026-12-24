@@ -655,6 +655,60 @@ def evidence_from_dict(raw: Mapping[str, Any]) -> CandidateEvidence:
             workers=tuple(str(x) for x in raw.get("run_bundle_workers", ())),
             attempts=(),
         )
+    rep_raw = raw.get("replica_state")
+    rep = None
+    if isinstance(rep_raw, Mapping):
+        rep = ReplicaState(
+            cursor=str(rep_raw.get("cursor", "")),
+            pending=int(rep_raw.get("pending", 0)),
+            conflicts=int(rep_raw.get("conflicts", 0)),
+            lag_ms=int(rep_raw.get("lag_ms", 0)),
+            project=str(rep_raw.get("project", "")),
+            watermark=int(rep_raw.get("watermark", 0)),
+            stale=bool(rep_raw.get("stale", False)),
+            last_sync_utc=str(rep_raw.get("last_sync_utc", "")),
+        )
+    qv_raw = raw.get("quality_view")
+    qv = None
+    if isinstance(qv_raw, Mapping):
+        qv = QualityView(
+            project=str(qv_raw.get("project", "")),
+            watermark=str(qv_raw.get("watermark", "")),
+            incomplete=int(qv_raw.get("incomplete", 0)),
+            stale=bool(qv_raw.get("stale", False)),
+        )
+    rr_items = tuple(
+        RetestReceipt(
+            issue_key=str(item.get("issue_key", "")),
+            fix_sha=str(item.get("fix_sha", "")),
+            run_id=str(item.get("run_id", "")),
+            outcome=str(item.get("outcome", "")),
+            project=str(item.get("project", "")),
+            fingerprint=str(item.get("fingerprint", "")),
+            transition_applied=str(item.get("transition_applied", "")),
+            blocked_reasons=tuple(str(x) for x in item.get("blocked_reasons", ())),
+            impacted_cases=tuple(str(x) for x in item.get("impacted_cases", ())),
+            passed_cases=int(item.get("passed_cases", 0)),
+            failed_cases=int(item.get("failed_cases", 0)),
+            missing_cases=int(item.get("missing_cases", 0)),
+            recorded_utc=str(item.get("recorded_utc", "")),
+        )
+        for item in raw.get("retest_receipts", ())
+        if isinstance(item, Mapping)
+    )
+    exc_items = tuple(
+        PolicyException(
+            exception_id=str(item.get("exception_id", "")),
+            reason_code=str(item.get("reason_code", "")),
+            build_sha=str(item.get("build_sha", "")),
+            target=str(item.get("target", "")),
+            approved_by=str(item.get("approved_by", "")),
+            expires_utc=str(item.get("expires_utc", "")),
+            signature=str(item.get("signature", "")),
+        )
+        for item in raw.get("exceptions", ())
+        if isinstance(item, Mapping)
+    )
     return CandidateEvidence(
         project=str(raw.get("project", "")),
         build_sha=str(raw.get("build_sha", "")),
@@ -662,14 +716,18 @@ def evidence_from_dict(raw: Mapping[str, Any]) -> CandidateEvidence:
         artifact_digest=str(raw.get("artifact_digest", "")),
         target=str(raw.get("target", "")),
         attempt=str(raw.get("attempt", "1")),
-        recorded_utc=str(raw.get("recorded_utc", _utc_now())),
+        recorded_utc=str(raw.get("recorded_utc") or ""),
         environments_passed=tuple(str(x) for x in raw.get("environments_passed", ())),
         critical_results=tuple((str(p[0]), str(p[1])) for p in raw.get("critical_results", ()) if len(p) == 2),
         run_bundle=rb,
+        replica_state=rep,
+        quality_view=qv,
+        retest_receipts=rr_items,
         open_severe_issues=int(raw.get("open_severe_issues", 0)),
         review_approved=bool(raw.get("review_approved", False)),
         tampered=bool(raw.get("tampered", False)),
         override_requested=bool(raw.get("override_requested", False)),
+        exceptions=exc_items,
         evidence_links=tuple(str(x) for x in raw.get("evidence_links", ())),
     )
 

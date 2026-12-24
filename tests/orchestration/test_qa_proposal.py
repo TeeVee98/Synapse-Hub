@@ -355,3 +355,126 @@ def test_tc24_m23h_bind_repair_to_unchanged_source(tmp_path: Path) -> None:
     assert prop_stale.draft_url is None and prop_stale.patch_path == ""
     assert len(remote.draft_prs) == 0
     assert "// edited by teammate" in page.read_text(encoding="utf-8")
+
+
+def test_w1_04_merged_preserved_quarantine_blocks_merge_and_trace_synced(tmp_path: Path) -> None:
+    """Positive/Negative/Boundary/Resilience for W1-04 proposal & trace DB consistency."""
+    from contextlib import closing
+    import sqlite3
+    from tools.orchestration import qa_history
+    from tools.orchestration.qa_incidents import IncidentStore, SanitizerPolicy
+    from tools.orchestration.qa_proposal import (
+        propose_regression,
+        quarantine_regression_proposals,
+        record_reviewed_merge,
+    )
+    from tools.orchestration.qa_regression import OracleContract, validate_regression_candidate
+    from tools.orchestration.qa_repair import TrialExecutionResult, TrialOutcome
+
+    store = IncidentStore(tmp_path)
+    pol = SanitizerPolicy(project="demo")
+    intake = store.ingest(
+        {
+            "incident_id": "INC-W104-1",
+            "project": "demo",
+            "build": "b1",
+            "contract_id": "c1",
+            "shape": "api",
+            "operation": "checkout.submit",
+            "outcome_class": "calculation_mismatch",
+            "trace_steps": ["checkout.submit"],
+            "customer_inputs": {"a": "1"},
+            "expected_behavior": "total_equals_110",
+        },
+        pol,
+    )
+    assert intake.accepted and intake.incident is not None
+    inc = intake.incident
+    oracle = OracleContract(expected_behavior="total_equals_110", expected_status=200, expected_value="110")
+
+    def _runner(phase: str, _c: str, _id: str, _w: Path) -> TrialExecutionResult:
+        if phase in ("red", "mutation"):
+            return TrialExecutionResult(outcome=TrialOutcome.FAIL, failure_signature="AssertionError: mismatch")
+        return TrialExecutionResult(outcome=TrialOutcome.PASS)
+
+    proof = validate_regression_candidate(inc, oracle, red_sha="1" * 40, green_sha="2" * 40, runner=_runner)
+    assert proof.verified is True
+
+    draft = propose_regression(tmp_path, incident=inc, proof=proof, policy="local")
+    assert draft.state == "local_draft_only"
+    merged = record_reviewed_merge(
+        tmp_path,
+        incident_id=inc.incident_id,
+        merged_case="tests/regressions/test_w104.py::test_ok",
+        reviewer="qa-lead",
+        merge_sha="f" * 40,
+        requirement_id="REQ-104",
+    )
+    assert merged.state == "merged"
+
+    # Trace link MUST be queryable in history.sqlite3 immediately BEFORE rebuild_index
+    db_path = qa_history.index_path(tmp_path)
+    assert db_path.is_file()
+    with closing(sqlite3.connect(str(db_path))) as db:
+        rows = qa_history.query_trace_links_db(db, project="demo", manual_case_id=inc.incident_id)
+    assert len(rows) == 1 and rows[0]["case_id"] == "tests/regressions/test_w104.py::test_ok"
+
+    # Re-proposing a merged incident must NOT overwrite merged state back to local_draft_only
+    reproposed = propose_regression(tmp_path, incident=inc, proof=proof, policy="local")
+    assert reproposed.state == "merged"
+    assert reproposed.merged_case == "tests/regressions/test_w104.py::test_ok"
+    assert "already_merged" in reproposed.reasons
+
+    # Revoking derived artifacts removes only matching trace row from trace_links.json and history.sqlite3
+    trace_file = tmp_path / ".synapse/runtime/qa/trace_links.json"
+    existing_rows = json.loads(trace_file.read_text(encoding="utf-8"))
+    existing_rows.append({
+        "project": "demo",
+        "manual_case_id": "INC-KEEP",
+        "case_id": "tests/regressions/test_keep.py::test_keep",
+        "requirement_id": "REQ-KEEP",
+        "revision": "a" * 40,
+    })
+    trace_file.write_text(json.dumps(existing_rows), encoding="utf-8")
+    quarantine_regression_proposals(tmp_path, incident_id=inc.incident_id, revoke_derived=True)
+    kept_json = json.loads(trace_file.read_text(encoding="utf-8"))
+    assert [r["manual_case_id"] for r in kept_json] == ["INC-KEEP"]
+    with closing(sqlite3.connect(str(db_path))) as db:
+        rows_after = qa_history.query_trace_links_db(db, project="demo", manual_case_id=inc.incident_id)
+    assert rows_after == []
+
+    # Quarantine in IncidentStore blocks record_reviewed_merge even if draft exists
+    intake2 = store.ingest(
+        {
+            "incident_id": "INC-W104-2",
+            "project": "demo",
+            "build": "b1",
+            "contract_id": "c2",
+            "shape": "api",
+            "operation": "checkout.submit",
+            "outcome_class": "calculation_mismatch",
+            "trace_steps": ["checkout.submit"],
+            "customer_inputs": {"a": "2"},
+            "expected_behavior": "total_equals_120",
+        },
+        pol,
+    )
+    assert intake2.accepted and intake2.incident is not None
+    proof2 = validate_regression_candidate(
+        intake2.incident,
+        OracleContract(expected_behavior="total_equals_120", expected_status=200, expected_value="120"),
+        red_sha="1" * 40,
+        green_sha="2" * 40,
+        runner=_runner,
+    )
+    draft2 = propose_regression(tmp_path, incident=intake2.incident, proof=proof2, policy="local")
+    assert draft2.state == "local_draft_only"
+    store.quarantine_incident("INC-W104-2", reason="suspected_pii")
+    with pytest.raises(ValueError, match="quarantined|revoked"):
+        record_reviewed_merge(
+            tmp_path,
+            incident_id="INC-W104-2",
+            merged_case="tests/regressions/test_w104_2.py::test_no",
+            reviewer="qa-lead",
+            merge_sha="e" * 40,
+        )

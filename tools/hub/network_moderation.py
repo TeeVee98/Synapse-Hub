@@ -68,7 +68,13 @@ def validate_card_pr(
     except ValueError:
         reasons.append("invalid_card_payload")
 
-    independent = [r for r in reviewers if isinstance(r, str) and r.strip() and r.strip() != author.strip()]
+    author_clean = author.strip() if isinstance(author, str) else ""
+    if not author_clean:
+        reasons.append("missing_author")
+    independent = [
+        r for r in reviewers
+        if isinstance(r, str) and r.strip() and r.strip().casefold() != author_clean.casefold()
+    ]
     if not independent:
         reasons.append("independent_review_required")
     if fixture_passed is not True:

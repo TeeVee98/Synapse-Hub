@@ -104,3 +104,40 @@ def test_m84_tc53_rejects_bad_diff_self_approval_stale_head_and_missing_control(
         author="alice", reviewers=("bob",), fixture_passed=True, negative_control_failed=True,
     )
     assert r_dig.decision == "rejected" and "digest_path_mismatch" in r_dig.reason_codes
+
+
+def test_w1_10_knowledge_repo_workflows_use_real_validators_and_watch_workflows() -> None:
+    """Positive, negative, boundary, and resilience checks for W1-10 (RC-078 workflows)."""
+    import re
+    import yaml
+
+    val_path = Path("templates/knowledge_repo/validate.yml")
+    rel_path = Path("templates/knowledge_repo/release.yml")
+    val_text = val_path.read_text(encoding="utf-8")
+    rel_text = rel_path.read_text(encoding="utf-8")
+
+    val_doc = yaml.safe_load(val_text)
+    rel_doc = yaml.safe_load(rel_text)
+    assert isinstance(val_doc, dict) and isinstance(rel_doc, dict)
+
+    on_cfg = val_doc.get("on") if "on" in val_doc else val_doc.get(True)
+    pr_paths = on_cfg["pull_request"]["paths"]
+    assert "knowledge/**" in pr_paths
+    assert ".github/workflows/**" in pr_paths
+
+    # Neither workflow may run print-only stubs
+    assert "print('Validate" not in val_text
+    assert "print('Stage" not in rel_text
+    assert "validate_card_pr" in val_text
+    assert "format_moderation_annotations" in val_text
+    assert "build_knowledge_release" in rel_text
+    assert "verify_staged_release" in rel_text
+
+    # Embedded Python snippets must compile cleanly
+    for label_name, doc in (("validate.yml", val_doc), ("release.yml", rel_doc)):
+        for job in doc["jobs"].values():
+            for step in job["steps"]:
+                run_src = str(step.get("run") or "")
+                m = re.search(r"python\s+-\s*<<['\"]?PY['\"]?\s*\n(.*?)\nPY", run_src, re.DOTALL)
+                if m:
+                    compile(m.group(1), label_name, "exec")

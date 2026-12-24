@@ -46,6 +46,7 @@ _SENSITIVE_RE = re.compile(
 )
 _DB_FILE = "service.sqlite3"
 _TAIL_FILE = "events.jsonl"
+_REVOCATIONS_FILE = "revocations.json"
 
 
 @dataclass(frozen=True)
@@ -387,19 +388,54 @@ class SharedEvidenceService:
                     (project, principal, label(old_key_id)),
                 )
 
+    def _load_revocation_ledger(self) -> dict[str, Any]:
+        path = self.storage_dir / _REVOCATIONS_FILE
+        if not path.is_file():
+            return {"epoch": 0, "projects": {}}
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        body = doc["body"]
+        sig = str(doc["signature"])
+        if not hmac.compare_digest(sign(self.service_key, "qa-revocations-v1", body), sig):
+            raise ValueError("Invalid revocation ledger signature")
+        return dict(body)
+
+    def _save_revocation_ledger(self, body: dict[str, Any]) -> None:
+        sig = sign(self.service_key, "qa-revocations-v1", body)
+        raw = json.dumps({"body": body, "signature": sig}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        (self.storage_dir / _REVOCATIONS_FILE).write_bytes(raw)
+
+    def _record_revocation(self, project: str, *, principal: str, key_id: str | None = None) -> None:
+        ledger = self._load_revocation_ledger()
+        ledger["epoch"] = int(ledger.get("epoch", 0)) + 1
+        proj = ledger.setdefault("projects", {}).setdefault(project, {"principals": [], "keys": []})
+        if key_id is None:
+            if principal not in proj["principals"]:
+                proj["principals"].append(principal)
+                proj["principals"].sort()
+        else:
+            pair = f"{principal}:{key_id}"
+            if pair not in proj["keys"]:
+                proj["keys"].append(pair)
+                proj["keys"].sort()
+        self._save_revocation_ledger(ledger)
+
     def revoke_principal(self, project: str, principal: str) -> None:
+        p_name, u_name = label(project), label(principal)
         with self._lock, self._conn:
             self._conn.execute(
                 "UPDATE principals SET revoked=1 WHERE project=? AND principal=?",
-                (label(project), label(principal)),
+                (p_name, u_name),
             )
+            self._record_revocation(p_name, principal=u_name)
 
     def revoke_key(self, project: str, principal: str, key_id: str) -> None:
+        p_name, u_name, k_name = label(project), label(principal), label(key_id)
         with self._lock, self._conn:
             self._conn.execute(
                 "UPDATE principal_keys SET revoked=1 WHERE project=? AND principal=? AND key_id=?",
-                (label(project), label(principal), label(key_id)),
+                (p_name, u_name, k_name),
             )
+            self._record_revocation(p_name, principal=u_name, key_id=k_name)
 
     def set_quota(self, project: str, quota: ProjectQuota) -> None:
         if quota.max_events < 0 or quota.max_event_bytes < 1 or quota.retention_days < 1:
@@ -712,9 +748,25 @@ class SharedEvidenceService:
     def _restore_event(self, project: str, event: dict[str, Any]) -> None:
         seq = int(event["sequence"])
         event_id = str(event["event_id"])
+        kind = str(event["kind"])
+        schema_ver = int(event["schema_ver"])
+        producer = str(event["producer"])
+        key_id = str(event["key_id"])
         digest = str(event["payload_digest"])
         if canonical_digest(event["payload"]) != digest:
             raise ValueError(f"Snapshot or tail digest mismatch for event '{event_id}'")
+        validate_event_payload(kind, event["payload"])
+        krow = self._conn.execute(
+            "SELECT key_hex FROM principal_keys WHERE project=? AND principal=? AND key_id=?",
+            (project, producer, key_id),
+        ).fetchone()
+        if krow is None:
+            raise PermissionError(f"Unknown signing key '{key_id}' for event '{event_id}'")
+        expected_sig = sign_event(
+            bytes.fromhex(str(krow["key_hex"])), project, event_id, kind, schema_ver, producer, key_id, digest
+        )
+        if not hmac.compare_digest(expected_sig, str(event.get("signature") or "")):
+            raise PermissionError(f"Invalid event signature during restore for '{event_id}'")
         existing = self._conn.execute(
             "SELECT sequence, payload_digest FROM events WHERE project=? AND event_id=?",
             (project, event_id),
@@ -727,17 +779,9 @@ class SharedEvidenceService:
             "INSERT INTO events(project, sequence, event_id, kind, schema_ver, producer, key_id, "
             "recorded_utc, payload_json, payload_digest, signature) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                project,
-                seq,
-                event_id,
-                str(event["kind"]),
-                int(event["schema_ver"]),
-                str(event["producer"]),
-                str(event["key_id"]),
-                str(event["recorded_utc"]),
+                project, seq, event_id, kind, schema_ver, producer, key_id, str(event["recorded_utc"]),
                 json.dumps(event["payload"], sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=True),
-                digest,
-                str(event["signature"]),
+                digest, str(event["signature"]),
             ),
         )
         cur_next = self._current_watermark(project) + 1
@@ -780,25 +824,51 @@ class SharedEvidenceService:
         project = label(str(body["project"]))
         svc = cls(target_dir, service_key=key)
         with svc._lock, svc._conn:
+            ledger = svc._load_revocation_ledger()
+            proj_rev = ledger.get("projects", {}).get(project, {})
+            revoked_principals = set(proj_rev.get("principals", ()))
+            revoked_keys = set(proj_rev.get("keys", ()))
+            for r in svc._conn.execute("SELECT principal FROM principals WHERE project=? AND revoked=1", (project,)):
+                revoked_principals.add(str(r["principal"]))
+            for r in svc._conn.execute("SELECT principal, key_id FROM principal_keys WHERE project=? AND revoked=1", (project,)):
+                revoked_keys.add(f"{r['principal']}:{r['key_id']}")
             for p in body["principals"]:
+                p_name = str(p["principal"])
+                p_rev = 1 if (int(p["revoked"]) or p_name in revoked_principals) else 0
+                if p_rev:
+                    revoked_principals.add(p_name)
                 svc._conn.execute(
-                    "INSERT INTO principals(project, principal, role, revoked) VALUES(?, ?, ?, ?)",
-                    (project, str(p["principal"]), str(p["role"]), int(p["revoked"])),
+                    "INSERT INTO principals(project, principal, role, revoked) VALUES(?, ?, ?, ?) "
+                    "ON CONFLICT(project, principal) DO UPDATE SET role=excluded.role, revoked=MAX(principals.revoked, excluded.revoked)",
+                    (project, p_name, str(p["role"]), p_rev),
                 )
             for k in body["keys"]:
+                p_name, k_id = str(k["principal"]), str(k["key_id"])
+                k_rev = 1 if (int(k["revoked"]) or f"{p_name}:{k_id}" in revoked_keys) else 0
+                if k_rev:
+                    revoked_keys.add(f"{p_name}:{k_id}")
                 svc._conn.execute(
                     "INSERT INTO principal_keys(project, principal, key_id, key_hex, revoked, expires_utc) "
-                    "VALUES(?, ?, ?, ?, ?, ?)",
-                    (project, str(k["principal"]), str(k["key_id"]), str(k["key_hex"]), int(k["revoked"]), k["expires_utc"]),
+                    "VALUES(?, ?, ?, ?, ?, ?) ON CONFLICT(project, principal, key_id) DO UPDATE SET "
+                    "key_hex=excluded.key_hex, revoked=MAX(principal_keys.revoked, excluded.revoked), expires_utc=excluded.expires_utc",
+                    (project, p_name, k_id, str(k["key_hex"]), k_rev, k["expires_utc"]),
                 )
+            if revoked_principals or revoked_keys:
+                ledger.setdefault("projects", {})[project] = {
+                    "principals": sorted(revoked_principals),
+                    "keys": sorted(revoked_keys),
+                }
+                svc._save_revocation_ledger(ledger)
             q = body.get("quota")
             if q:
                 svc._conn.execute(
-                    "INSERT INTO project_quotas(project, max_events, max_event_bytes, retention_days) VALUES(?, ?, ?, ?)",
+                    "INSERT INTO project_quotas(project, max_events, max_event_bytes, retention_days) VALUES(?, ?, ?, ?) "
+                    "ON CONFLICT(project) DO UPDATE SET max_events=excluded.max_events, max_event_bytes=excluded.max_event_bytes, retention_days=excluded.retention_days",
                     (project, int(q["max_events"]), int(q["max_event_bytes"]), int(q["retention_days"])),
                 )
             svc._conn.execute(
-                "INSERT INTO sequences(project, next_seq) VALUES(?, ?)",
+                "INSERT INTO sequences(project, next_seq) VALUES(?, ?) "
+                "ON CONFLICT(project) DO UPDATE SET next_seq=MAX(sequences.next_seq, excluded.next_seq)",
                 (project, int(body["watermark"]) + 1),
             )
             for event in body["events"]:

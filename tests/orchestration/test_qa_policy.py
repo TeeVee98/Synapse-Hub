@@ -466,3 +466,125 @@ def test_resilience_unsigned_exception_and_invalid_hmac_rejected() -> None:
     )
     assert held_bad.outcome == "HOLD"
     assert "exception_invalid_signature" in held_bad.reasons
+
+
+def test_w1_05_evidence_from_dict_preserves_nested_fields_and_ship_mismatch_denies(tmp_path: Path) -> None:
+    """W1-05 (RC-047): Preserve linked evidence, reject missing recorded_utc, deny mismatched ship bindings."""
+    from tools.orchestration import qa_policy, workflow_cli
+
+    policy = _base_policy()
+    base_raw: dict[str, Any] = {
+        "project": "demo",
+        "build_sha": _SHA,
+        "source_ref": "refs/heads/main",
+        "artifact_digest": _DIGEST,
+        "target": "staging",
+        "attempt": "1",
+        "recorded_utc": _NOW,
+        "environments_passed": ["staging"],
+        "critical_results": [["case_checkout", "passed"], ["case_login", "passed"]],
+        "review_approved": True,
+    }
+
+    # 1. Missing recorded_utc must NOT fabricate _utc_now()
+    no_ts = qa_policy.evidence_from_dict({k: v for k, v in base_raw.items() if k != "recorded_utc"})
+    assert no_ts.recorded_utc == ""
+    held_no_ts = evaluate_release_policy(policy, no_ts, now_utc=_NOW)
+    assert held_no_ts.outcome == "HOLD" and "stale_evidence" in held_no_ts.reasons
+
+    # 2. Nested replica_state, quality_view, retest_receipts, and exceptions are preserved
+    ev_rep = qa_policy.evidence_from_dict({
+        **base_raw,
+        "replica_state": {"cursor": "1", "pending": 2, "conflicts": 0, "lag_ms": 100, "project": "demo", "watermark": 3, "stale": True},
+    })
+    assert ev_rep.replica_state is not None and ev_rep.replica_state.stale is True
+    assert "replica_not_synced" in evaluate_release_policy(policy, ev_rep, now_utc=_NOW).reasons
+
+    ev_qv = qa_policy.evidence_from_dict({
+        **base_raw,
+        "quality_view": {"project": "demo", "watermark": "5", "incomplete": 2, "stale": True},
+    })
+    assert ev_qv.quality_view is not None and ev_qv.quality_view.incomplete == 2
+    qv_dec = evaluate_release_policy(policy, ev_qv, now_utc=_NOW)
+    assert "quality_view_stale" in qv_dec.reasons and "quality_view_incomplete" in qv_dec.reasons
+
+    ev_rr = qa_policy.evidence_from_dict({
+        **base_raw,
+        "retest_receipts": [{"issue_key": "QA-9", "fix_sha": _SHA, "run_id": "r-9", "outcome": "reopened"}],
+    })
+    assert len(ev_rr.retest_receipts) == 1 and ev_rr.retest_receipts[0].outcome == "reopened"
+    rr_dec = evaluate_release_policy(policy, ev_rr, now_utc=_NOW)
+    assert rr_dec.outcome == "DENY" and "retest_reopened" in rr_dec.reasons
+
+    ev_exc = qa_policy.evidence_from_dict({
+        **base_raw,
+        "exceptions": [{
+            "exception_id": "EXC-W105",
+            "reason_code": "missing_environment",
+            "build_sha": _SHA,
+            "target": "staging",
+            "approved_by": "owner",
+            "expires_utc": "2026-12-24T00:00:00Z",
+            "signature": "",
+        }],
+    })
+    assert len(ev_exc.exceptions) == 1 and ev_exc.exceptions[0].exception_id == "EXC-W105"
+    assert "exception_unsigned" in evaluate_release_policy(policy, ev_exc, now_utc=_NOW, exception_key=_KEY).reasons
+
+    # 3. workflow_cli._evaluate_ship_release_policy marks tampered=True on mismatched digest or target
+    bad_digest_file = tmp_path / "ship_bad_digest.json"
+    bad_digest_file.write_text(json.dumps({
+        "policy": {"project": "demo", "required_environments": ["staging"], "allowed_targets": ["staging", "npm"]},
+        "evidence": {**base_raw, "artifact_digest": "f" * 64, "target": "staging"},
+    }), encoding="utf-8")
+    res_dig = workflow_cli._evaluate_ship_release_policy(
+        str(bad_digest_file), "staging", {"snapshot_digest": "e" * 64}, {"passed": True},
+    )
+    assert res_dig["outcome"] == "DENY" and "tampered_evidence" in res_dig["reasons"]
+
+    bad_target_file = tmp_path / "ship_bad_target.json"
+    bad_target_file.write_text(json.dumps({
+        "policy": {"project": "demo", "required_environments": ["staging"], "allowed_targets": ["staging", "npm"]},
+        "evidence": {**base_raw, "artifact_digest": "e" * 64, "target": "staging"},
+    }), encoding="utf-8")
+    res_tgt = workflow_cli._evaluate_ship_release_policy(
+        str(bad_target_file), "npm", {"snapshot_digest": "e" * 64}, {"passed": True},
+    )
+    assert res_tgt["outcome"] == "DENY" and "tampered_evidence" in res_tgt["reasons"]
+
+    # 4. Defaults on minimal nested dicts and matching/omitted ship policy fields
+    ev_defaults = qa_policy.evidence_from_dict({
+        **base_raw,
+        "replica_state": {"cursor": "1", "project": "demo"},
+        "quality_view": {"project": "demo", "watermark": "1"},
+        "retest_receipts": [{"issue_key": "QA-1", "fix_sha": _SHA, "run_id": "r1", "outcome": "verified"}],
+    })
+    assert ev_defaults.replica_state is not None
+    assert (ev_defaults.replica_state.pending, ev_defaults.replica_state.conflicts, ev_defaults.replica_state.lag_ms, ev_defaults.replica_state.watermark) == (0, 0, 0, 0)
+    assert ev_defaults.replica_state.stale is False
+    assert ev_defaults.quality_view is not None
+    assert ev_defaults.quality_view.incomplete == 0 and ev_defaults.quality_view.stale is False
+    assert (ev_defaults.retest_receipts[0].passed_cases, ev_defaults.retest_receipts[0].failed_cases, ev_defaults.retest_receipts[0].missing_cases) == (0, 0, 0)
+
+    from datetime import datetime, timezone
+
+    live_now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ok_match_file = tmp_path / "ship_ok_match.json"
+    ok_match_file.write_text(json.dumps({
+        "policy": {"project": "demo", "required_environments": ["staging"], "allowed_targets": ["staging"]},
+        "evidence": {**base_raw, "recorded_utc": live_now, "artifact_digest": "e" * 64, "target": "staging"},
+    }), encoding="utf-8")
+    res_ok = workflow_cli._evaluate_ship_release_policy(
+        str(ok_match_file), "staging", {"snapshot_digest": "e" * 64}, {"passed": True},
+    )
+    assert res_ok["outcome"] == "ALLOW"
+
+    omitted_dig_file = tmp_path / "ship_omit_dig.json"
+    omitted_dig_file.write_text(json.dumps({
+        "policy": {"project": "demo", "required_environments": ["staging"], "allowed_targets": ["staging"]},
+        "evidence": {k: v for k, v in {**base_raw, "recorded_utc": live_now}.items() if k != "artifact_digest"},
+    }), encoding="utf-8")
+    res_omit = workflow_cli._evaluate_ship_release_policy(
+        str(omitted_dig_file), "staging", {"snapshot_digest": "e" * 64}, {"passed": True},
+    )
+    assert res_omit["outcome"] == "ALLOW" and res_omit["candidate_digest"] == "e" * 64

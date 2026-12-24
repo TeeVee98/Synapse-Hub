@@ -258,5 +258,4 @@ def query_project_knowledge(
 ) -> list[dict[str, Any]]:
     """Query FederatedKnowledgeLake strictly filtered to one authorized project."""
     label(project)
-    rows = lake.query(domain=domain, limit=max(limit * 4, 200))
-    return [row for row in rows if str(row.get("project_id")) == project][:limit]
+    return lake.query(project_id=project, domain=domain, limit=limit)

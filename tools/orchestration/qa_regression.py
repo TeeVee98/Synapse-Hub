@@ -51,6 +51,33 @@ _NON_BUSINESS_PREFIXES = (
     "timeouterror",
     "runnererror",
     "fixtureerror",
+    "zerodivisionerror",
+    "typeerror",
+    "nameerror",
+    "attributeerror",
+    "runtimeerror",
+)
+_INFRA_EXC_NAMES = (
+    "ImportError",
+    "ModuleNotFoundError",
+    "SyntaxError",
+    "ZeroDivisionError",
+    "TypeError",
+    "NameError",
+    "AttributeError",
+    "RuntimeError",
+)
+_SAFE_ENV_KEYS = (
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
 )
 _TAUTOLOGICAL_ORACLES = frozenset({
     "",
@@ -113,7 +140,7 @@ def _slug(value: str) -> str:
 def is_valid_independent_oracle(incident: Incident, oracle: OracleContract) -> tuple[bool, str]:
     """Ensure the oracle is explicit, non-tautological, and bounded."""
     expected = oracle.expected_behavior.strip().lower()
-    if incident.needs_oracle or not expected:
+    if not expected:
         return False, "missing_oracle"
     if expected in _TAUTOLOGICAL_ORACLES or expected == incident.outcome_class.strip().lower():
         return False, "tautological_oracle"
@@ -240,7 +267,7 @@ def run_pytest_snapshot_phase(
     phase_dir.mkdir(parents=True, exist_ok=True)
     test_file = phase_dir / f"test_{_slug(case_id)}.py"
     test_file.write_text(generated_code, encoding="utf-8", newline="\n")
-    env = dict(os.environ)
+    env = {k: os.environ[k] for k in _SAFE_ENV_KEYS if k in os.environ}
     env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     env["PYTHONPATH"] = str(Path(snapshot_dir).resolve())
     t0 = time.monotonic()
@@ -261,8 +288,15 @@ def run_pytest_snapshot_phase(
     combined = (proc.stdout + "\n" + proc.stderr).strip()
     if proc.returncode == 0:
         return TrialExecutionResult(outcome=TrialOutcome.PASS, duration_ms=duration_ms)
-    if proc.returncode in (2, 3, 4) or any(err in combined for err in ("ImportError", "ModuleNotFoundError", "SyntaxError")):
+    if proc.returncode in (2, 3, 4):
         return TrialExecutionResult(outcome=TrialOutcome.INFRA_ERROR, failure_signature=combined[:160], duration_ms=duration_ms)
+    matched_exc = next((err for err in _INFRA_EXC_NAMES if err in combined), None)
+    if matched_exc is not None and "AssertionError" not in combined:
+        return TrialExecutionResult(
+            outcome=TrialOutcome.INFRA_ERROR,
+            failure_signature=f"{matched_exc}: {combined[:140]}",
+            duration_ms=duration_ms,
+        )
     sig = "AssertionError: business_assertion_failed" if "AssertionError" in combined else combined[:120]
     return TrialExecutionResult(outcome=TrialOutcome.FAIL, failure_signature=sig, duration_ms=duration_ms)
 

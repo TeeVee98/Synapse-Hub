@@ -9,8 +9,10 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import re
 from typing import AbstractSet
 
+from tools.core.repair_memory import _SENSITIVE as _SENSITIVE_RE
 from tools.orchestration.network_bundle import (
     LessonCard,
     canonical_card_bytes,
@@ -20,6 +22,9 @@ from tools.orchestration.network_bundle import (
 from tools.orchestration.network_policy import SharingPolicy, can_contribute
 
 DEFAULT_GRANT_TTL_SECONDS = 600
+_ATTR_MARKER_RE = re.compile(
+    r"(?i)(?:CANARY_|CUSTOMER_DEMO_|\bsk-[a-z0-9_-]{3,}|\bgh[pousr]_[a-z0-9_-]{3,}|\bbearer\s+\S+)"
+)
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,7 @@ class DisclosurePreview:
     planned_writes: tuple[str, ...]
     visibility_warning: str
     persistence_notice: str
+    commit_message: str = ""
 
 
 @dataclass(frozen=True)
@@ -100,7 +106,7 @@ def build_disclosure_preview(
             raise ValueError(f"Preview field '{label}' must be non-empty")
         if label != "attribution":
             validate_no_protected_markers(val)
-        elif "CANARY_" in val or "CUSTOMER_DEMO_" in val or "sk-" in val or "ghp_" in val or "Bearer " in val:
+        elif _SENSITIVE_RE.search(val) or _ATTR_MARKER_RE.search(val):
             raise ValueError("Content contains protected marker or secret pattern")
     raw_bytes = canonical_card_bytes(card)
     dig = card_digest(card)
@@ -127,6 +133,7 @@ def build_disclosure_preview(
         planned_writes=(rel_path,),
         visibility_warning=vis_warn,
         persistence_notice="Revocation removes future releases only; it cannot guarantee erasure of forks, clones, or prior downloads.",
+        commit_message=f"knowledge({card.domain}): add card {dig[:12]}\n\nDigest: {dig}\nAttribution: {attribution.strip()}",
     )
 
 
@@ -190,6 +197,8 @@ def authorize_card(
         if not can_contribute(policy):
             return False
         if policy.policy_epoch != grant.policy_epoch or policy.mode != grant.audience:
+            return False
+        if policy.audience_repo_id and policy.audience_repo_id != grant.endpoint_id:
             return False
     if current_account is not None and grant.account and current_account != grant.account:
         return False

@@ -450,3 +450,79 @@ def test_m46_cli_incident_routes_read_only_status_invalid_and_controls(
     assert json.loads(capsys.readouterr().out)["quarantined"] == 1
     assert qa_platform.main(["incident", "--action", "revoke", "--incident-id", "INC-CLI-1", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["revoked"] == 1
+
+
+def test_w1_03_env_isolation_crash_classification_and_needs_oracle_contract(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Covers positive, negative, boundary, and resilience guards for W1-03 (RC-043)."""
+    # Positive: an incident flagged needs_oracle=True succeeds once given an explicit valid OracleContract
+    inc_needs = _make_incident("INC-ORACLE-OK", needs_oracle=True, expected_behavior="")
+    oracle = OracleContract(
+        expected_behavior="total_equals_110",
+        expected_status=200,
+        expected_field="result",
+        expected_value="110",
+    )
+    proof_ok = validate_regression_candidate(
+        inc_needs,
+        oracle,
+        red_sha="1" * 40,
+        green_sha="2" * 40,
+        runner=_pass_fail_runner(),
+    )
+    assert proof_ok.verified is True
+    assert proof_ok.evidence_gap == ""
+
+    # Negative: secret env vars like JIRA_API_TOKEN must never leak into child pytest subprocess
+    monkeypatch.setenv("JIRA_API_TOKEN", "secret-jira-token-should-not-leak")
+    monkeypatch.setenv("SYNAPSE_CUSTOM_SECRET", "top-secret-value")
+    snap_env = tmp_path / "snap_env"
+    snap_env.mkdir()
+    (snap_env / "sut_app.py").write_text(
+        "import os\n"
+        "def execute_operation(op, inputs):\n"
+        "    leaked = [k for k in ('JIRA_API_TOKEN', 'SYNAPSE_CUSTOM_SECRET') if k in os.environ]\n"
+        "    return {'result': ','.join(leaked) or 'clean', 'status': 200}\n",
+        encoding="utf-8",
+    )
+    env_code = (
+        "from sut_app import execute_operation\n"
+        "def test_env_clean():\n"
+        "    assert execute_operation('checkout.submit', {})['result'] == 'clean'\n"
+    )
+    env_res = run_pytest_snapshot_phase("env", snap_env, env_code, "reg::demo::env", tmp_path / "work_env")
+    assert env_res.outcome == TrialOutcome.PASS
+
+    # Boundary: ZeroDivisionError / TypeError crashes in snapshot are INFRA_ERROR, not business FAIL
+    snap_crash = tmp_path / "snap_crash"
+    snap_crash.mkdir()
+    (snap_crash / "sut_app.py").write_text(
+        "def execute_operation(op, inputs):\n"
+        "    return {'result': str(1 / 0), 'status': 200}\n",
+        encoding="utf-8",
+    )
+    crash_code = (
+        "from sut_app import execute_operation\n"
+        "def test_crash():\n"
+        "    assert execute_operation('checkout.submit', {})['result'] == '110'\n"
+    )
+    crash_res = run_pytest_snapshot_phase("crash", snap_crash, crash_code, "reg::demo::crash", tmp_path / "work_crash")
+    assert crash_res.outcome == TrialOutcome.INFRA_ERROR
+    assert "ZeroDivisionError" in crash_res.failure_signature
+
+    # Resilience: fake runner returning FAIL with ZeroDivisionError/TypeError/NameError/AttributeError/RuntimeError is rejected
+    for exc_name in ("ZeroDivisionError", "TypeError", "NameError", "AttributeError", "RuntimeError"):
+        inc_res = _make_incident(f"INC-{exc_name.upper()}")
+        proof_crash = validate_regression_candidate(
+            inc_res,
+            oracle,
+            red_sha="1" * 40,
+            green_sha="2" * 40,
+            runner=_pass_fail_runner(
+                red=TrialExecutionResult(outcome=TrialOutcome.FAIL, failure_signature=f"{exc_name}: boom")
+            ),
+        )
+        assert proof_crash.verified is False
+        assert "red_did_not_fail" in proof_crash.reasons

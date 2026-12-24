@@ -116,13 +116,18 @@ class FederatedKnowledgeLake:
         domain: Optional[str] = None,
         search_text: Optional[str] = None,
         min_confidence: float = 0.0,
-        limit: int = 50
+        limit: int = 50,
+        project_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Queries federated knowledge records with optional domain and text filtering."""
+        """Queries federated knowledge records with optional project, domain and text filtering."""
         self._conn.row_factory = sqlite3.Row
         cursor = self._conn.cursor()
         sql = "SELECT * FROM federated_knowledge WHERE confidence >= ?"
         params: List[Any] = [min_confidence]
+
+        if project_id:
+            sql += " AND project_id = ?"
+            params.append(project_id)
 
         if domain:
             sql += " AND domain = ?"

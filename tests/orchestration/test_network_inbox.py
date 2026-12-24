@@ -134,3 +134,59 @@ def test_m88_tc55_tc56_pull_quarantine_revocation_before_decode_and_304_guard(tm
             now_utc="2026-12-23T04:00:00Z",
             node_bin=node_bin,
         )
+
+
+def test_w1_11_withdrawal_validation_cursor_conflict_multidomain_and_dup_json_keys(tmp_path: Path) -> None:
+    """Positive, negative, boundary, and resilience checks for W1-11 (RC-079)."""
+    pol = np_mod.SharingPolicy("community", True, True, 1, "9001", "github")
+    with pytest.raises(ValueError, match="digest|SHA-256"):
+        nc.request_withdrawal("not-a-digest", policy=pol, owner_authorized=True, sequence=1, remote_pr_state="open")
+    with pytest.raises(ValueError, match="sequence"):
+        nc.request_withdrawal("a" * 64, policy=pol, owner_authorized=True, sequence=0, remote_pr_state="open")
+    with pytest.raises(ValueError, match="sequence"):
+        nc.request_withdrawal("a" * 64, policy=pol, owner_authorized=True, sequence=True, remote_pr_state="open")  # type: ignore[arg-type]
+
+    # Conflicting manifest with same sequence and different digest must be rejected
+    rel, pinned, node_bin = _signed_release(tmp_path, seq=2)
+    assert rel.assets is not None
+    inbox = ni.QuarantineInbox(tmp_path / "inbox_w111", project_scope="proj-b")
+    conflicting_cursor = np_mod.FeedCursor("community", "9001", "web_pom", 2, "f" * 64)
+    with pytest.raises(ValueError, match="conflict|digest"):
+        nc.pull_signed_release(
+            manifest_bytes=rel.manifest_bytes,
+            signature_b64=rel.signature_b64,
+            revoked_bytes=rel.revoked_bytes,
+            domain_assets=rel.assets,
+            subscribed_domains=("web_pom", "api_contract"),
+            pinned_keys=pinned,
+            cursor=conflicting_cursor,
+            inbox=inbox,
+            now_utc="2026-12-23T04:00:00Z",
+            node_bin=node_bin,
+        )
+
+    # Multi-domain pull updates cursors for ALL subscribed domains
+    fresh_cursor = np_mod.FeedCursor("community", "9001", "web_pom", 0, "")
+    batch = nc.pull_signed_release(
+        manifest_bytes=rel.manifest_bytes,
+        signature_b64=rel.signature_b64,
+        revoked_bytes=rel.revoked_bytes,
+        domain_assets=rel.assets,
+        subscribed_domains=("web_pom", "api_contract"),
+        pinned_keys=pinned,
+        cursor=fresh_cursor,
+        inbox=inbox,
+        now_utc="2026-12-23T04:00:00Z",
+        node_bin=node_bin,
+    )
+    assert batch.accepted == 2
+    assert inbox.load_cursor("community", "9001", "web_pom").sequence == 2
+    assert inbox.load_cursor("community", "9001", "api_contract").sequence == 2
+
+    # Duplicate JSON keys in domain pack rejected before staging
+    dup_pack = b'{"schema":1,"domain":"web_pom","cards":[],"cards":[]}'
+    with pytest.raises(ValueError, match="duplicate"):
+        inbox.stage_pack(
+            "web_pom", dup_pack, expected_sha256=hashlib.sha256(dup_pack).hexdigest(),
+            sequence=3, expires_utc="2027-01-01T00:00:00Z",
+        )

@@ -442,3 +442,114 @@ def test_resilience_restart_and_tampered_backup(tmp_path: Path) -> None:
         qa_service.SharedEvidenceService.restore_from_backup(
             snap, b"{not-json}\n", tmp_path / "bad-tail-restore", service_key=SERVICE_KEY
         )
+
+
+def test_w1_01_forged_tail_signature_and_monotonic_revocation_restore(tmp_path: Path) -> None:
+    qa_service = _mod()
+    svc_dir = tmp_path / "svc_w1"
+    svc = qa_service.SharedEvidenceService(svc_dir, service_key=SERVICE_KEY)
+    svc.register_principal("alpha", "writer-a", "writer", "k1", WRITER_KEY)
+    svc.register_principal("alpha", "reader-a", "reader", "r1", READER_KEY)
+    _append_signed(svc, event_id="real-1", payload={"run_id": "r1", "status": "passed"})
+    pre_revoke_snap = svc.create_snapshot("alpha")
+
+    # 1. Forged tail event signature must be rejected during restore_from_backup
+    forged_payload = {"run_id": "forged-1", "status": "passed"}
+    forged_event = {
+        "project": "alpha",
+        "sequence": 2,
+        "event_id": "forged-1",
+        "kind": "run_summary",
+        "schema_ver": 2,
+        "producer": "writer-a",
+        "key_id": "k1",
+        "recorded_utc": "2026-12-22T10:01:00Z",
+        "payload": forged_payload,
+        "payload_digest": qa_service.canonical_digest(forged_payload),
+        "signature": "0" * 64,
+    }
+    forged_tail = (json.dumps(forged_event, sort_keys=True) + "\n").encode("utf-8")
+    with pytest.raises(PermissionError, match="signature"):
+        qa_service.SharedEvidenceService.restore_from_backup(
+            pre_revoke_snap, forged_tail, tmp_path / "forged-restore", service_key=SERVICE_KEY
+        )
+
+    # 2. Missing producer key in tail must also be rejected
+    missing_key_event = dict(forged_event, event_id="forged-missing-key", key_id="unknown-k")
+    missing_tail = (json.dumps(missing_key_event, sort_keys=True) + "\n").encode("utf-8")
+    with pytest.raises(PermissionError, match="signature|key"):
+        qa_service.SharedEvidenceService.restore_from_backup(
+            pre_revoke_snap, missing_tail, tmp_path / "missing-key-restore", service_key=SERVICE_KEY
+        )
+
+    # 3. Forbidden payload key in tail must be rejected
+    bad_payload = {"run_id": "r2", "password": "leak"}
+    bad_digest = qa_service.canonical_digest(bad_payload)
+    bad_sig = qa_service.sign_event(WRITER_KEY, "alpha", "bad-tail", "run_summary", 2, "writer-a", "k1", bad_digest)
+    bad_tail_event = dict(forged_event, event_id="bad-tail", payload=bad_payload, payload_digest=bad_digest, signature=bad_sig)
+    with pytest.raises(ValueError, match="forbidden"):
+        qa_service.SharedEvidenceService.restore_from_backup(
+            pre_revoke_snap,
+            (json.dumps(bad_tail_event, sort_keys=True) + "\n").encode("utf-8"),
+            tmp_path / "bad-payload-restore",
+            service_key=SERVICE_KEY,
+        )
+
+    # 4. Pre-revocation snapshot restored into directory with revocation ledger MUST NOT un-revoke reader-a or key k1
+    svc.register_principal("alpha", "z-reader", "reader", "zr1", READER_KEY)
+    svc.register_principal("alpha", "writer-a", "writer", "k9", WRITER_KEY)
+    assert svc._load_revocation_ledger()["epoch"] == 0
+    # Signed ledger missing epoch defaults to 0 before incrementing to 1
+    svc._save_revocation_ledger({"projects": {}})
+    svc.revoke_principal("alpha", "z-reader")
+    svc.revoke_principal("alpha", "reader-a")
+    svc.revoke_key("alpha", "writer-a", "k9")
+    svc.revoke_key("alpha", "writer-a", "k1")
+    svc.revoke_key("alpha", "writer-a", "k1")
+    rev_ledger_bytes = (svc_dir / "revocations.json").read_bytes()
+    rev_doc = json.loads(rev_ledger_bytes.decode("utf-8"))
+    assert list(rev_doc.keys()) == ["body", "signature"]
+    assert list(rev_doc["body"].keys()) == ["epoch", "projects"]
+    assert rev_doc["body"]["epoch"] == 5
+    alpha_rev = rev_doc["body"]["projects"]["alpha"]
+    assert alpha_rev["principals"] == ["reader-a", "z-reader"]
+    assert alpha_rev["keys"] == ["writer-a:k1", "writer-a:k9"]
+    svc.close()
+
+    # Restoring into same directory with revocations.json deleted still preserves DB-only revocation
+    (svc_dir / "revocations.json").unlink()
+    restored_same = qa_service.SharedEvidenceService.restore_from_backup(
+        pre_revoke_snap, b"", svc_dir, service_key=SERVICE_KEY
+    )
+    with pytest.raises(PermissionError, match="revoked"):
+        _pull_signed(restored_same, cursor=0, limit=10)
+    with pytest.raises(PermissionError, match="revoked"):
+        _append_signed(restored_same, event_id="evt-after-rollback", key_id="k1", key=WRITER_KEY)
+    rebuilt_alpha = json.loads((svc_dir / "revocations.json").read_text(encoding="utf-8"))["body"]["projects"]["alpha"]
+    assert "reader-a" in rebuilt_alpha["principals"]
+    assert "writer-a:k1" in rebuilt_alpha["keys"]
+    restored_same.close()
+
+    # Also works when restoring into a fresh target_dir given only revocations.json
+    fresh_dir = tmp_path / "fresh-with-ledger"
+    fresh_dir.mkdir()
+    (fresh_dir / "revocations.json").write_bytes(rev_ledger_bytes)
+    restored_fresh = qa_service.SharedEvidenceService.restore_from_backup(
+        pre_revoke_snap, b"", fresh_dir, service_key=SERVICE_KEY
+    )
+    with pytest.raises(PermissionError, match="revoked"):
+        _pull_signed(restored_fresh, cursor=0, limit=10)
+    with pytest.raises(PermissionError, match="revoked"):
+        _append_signed(restored_fresh, event_id="evt-fresh-revoked-key", key_id="k1", key=WRITER_KEY)
+    restored_fresh.close()
+
+    # Tampered revocation ledger signature is rejected cleanly
+    tampered_dir = tmp_path / "tampered-ledger"
+    tampered_dir.mkdir()
+    bad_rev = json.loads(rev_ledger_bytes.decode("utf-8"))
+    bad_rev["body"]["epoch"] = 0
+    (tampered_dir / "revocations.json").write_text(json.dumps(bad_rev), encoding="utf-8")
+    with pytest.raises(ValueError, match="revocation ledger signature"):
+        qa_service.SharedEvidenceService.restore_from_backup(
+            pre_revoke_snap, b"", tampered_dir, service_key=SERVICE_KEY
+        )

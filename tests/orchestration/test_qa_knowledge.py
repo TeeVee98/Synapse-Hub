@@ -221,3 +221,30 @@ def test_integration_replica_knowledge_cli(tmp_path: Path, monkeypatch: pytest.M
     payload = json.loads(capsys.readouterr().out)
     assert payload["scope"] == "alpha:reviewed"
     assert payload["published"] == 1 or payload["expired"] == 1
+
+
+def test_w1_07_query_project_knowledge_filters_in_sql_without_starvation(tmp_path: Path) -> None:
+    """W1-07 (RC-031): 205 higher-confidence entries in 'other' must never starve 'alpha'."""
+    from tools.hub.federated_knowledge_lake import FederatedKnowledgeLake
+
+    qa_knowledge = _mod()
+    lake = FederatedKnowledgeLake(tmp_path / "starve_lake.db")
+    for i in range(205):
+        lake.publish(
+            project_id="other",
+            domain="verified_repair",
+            key=f"other-key-{i}",
+            action={"note": f"other-{i}"},
+            confidence=0.99,
+        )
+    lake.publish(
+        project_id="alpha",
+        domain="verified_repair",
+        key="alpha-key-1",
+        action={"note": "alpha-only"},
+        confidence=0.70,
+    )
+    rows = qa_knowledge.query_project_knowledge(lake, "alpha", domain="verified_repair", limit=50)
+    assert len(rows) == 1
+    assert rows[0]["project_id"] == "alpha"
+    assert rows[0]["key"] == "alpha-key-1"

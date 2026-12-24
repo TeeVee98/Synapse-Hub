@@ -32,7 +32,9 @@ _CONTROL_FILE = "control.json"
 _TOKEN_PREFIX = "synapse-occ-"
 _SECRET_PATTERNS = (
     re.compile(r"(?i)bearer\s+\S+"),
+    re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/=]{6,}"),
     re.compile(r"(?i)(?:gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{12,}"),
+    re.compile(r"(?i)\b(?:password|passwd|pwd|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|secret|token)\s*[:=]\s*\S+"),
     re.compile(r"-----BEGIN[^-]*PRIVATE\s+KEY-----"),
     re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
     re.compile(r"(?i)https?://[^/\s:@]+:[^/\s@]+@"),
@@ -412,6 +414,10 @@ class DefectIssueStore:
         with self._fp_lock(fingerprint), self._guard:
             links = self._load_links()
             existing = links.get(fingerprint)
+            if existing is not None and project and existing.project and project != existing.project:
+                raise ValueError(
+                    f"Cross-project reconcile rejected: link belongs to '{existing.project}', got '{project}'"
+                )
             updated = IssueLink(
                 fingerprint=fingerprint,
                 issue_key=issue_key.strip(),
@@ -518,17 +524,21 @@ class DefectIssueStore:
         if not outbox_path.is_file():
             return {"linked": 0, "reconcile_required": 0, "auth_failed": 0, "queued": 0}
         counts = {"linked": 0, "reconcile_required": 0, "auth_failed": 0, "queued": 0}
+        attempted_fps: set[str] = set()
         for line in outbox_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
             row = json.loads(line)
             fp = str(row["fingerprint"])
-            if row.get("project") != policy.project or row.get("state") != "queued":
+            if row.get("project") != policy.project or row.get("state") != "queued" or fp in attempted_fps:
                 continue
             with self._fp_lock(fp):
                 current = self.get_link(fp)
-                if current is not None and current.issue_key is not None:
+                if current is not None and (
+                    current.issue_key is not None or current.state in ("reconcile_required", "auth_failed")
+                ):
                     continue
+                attempted_fps.add(fp)
                 issue_key, state = _deliver_create(adapter, row["fields"], policy, str(row["token"]), sleep_fn)
                 with self._guard:
                     links = self._load_links()

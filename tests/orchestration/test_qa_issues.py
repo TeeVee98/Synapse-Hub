@@ -398,3 +398,57 @@ def test_boundary_ambiguous_stop_throttle_pause_manual_reconcile_and_lf(tmp_path
         assert b"\r\n" not in outbox_bytes
     finally:
         sandbox.close()
+
+
+def test_w1_07_redact_secrets_outbox_dedup_and_project_mismatch(tmp_path: Path) -> None:
+    """W1-07 (RC-038): Redact password/api_key/Basic, prevent duplicate outbox POSTs, reject cross-project reconcile."""
+    qa_issues = _issues()
+    redacted = qa_issues.redact_text(
+        "password=SuperSecretPassword99 api_key=MY_SECRET_KEY_VALUE Basic dXNlcjpwYXNz"
+    )
+    for leak in ("SuperSecretPassword99", "MY_SECRET_KEY_VALUE", "dXNlcjpwYXNz"):
+        assert leak not in redacted
+
+    sandbox = _FakeJiraSandbox()
+    try:
+        adapter = _make_adapter(sandbox)
+        policy = qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO", max_retries=1)
+        store = qa_issues.DefectIssueStore(tmp_path)
+
+        # Two queued outbox rows sharing the same fingerprint; first hits reconcile_required -> 1 POST total
+        store.pause_outbox(True)
+        ev1 = _make_event(qa_issues, event_id="q-dup-1", component="billing", frame_hash="fh-dup")
+        ev2 = _make_event(qa_issues, event_id="q-dup-2", component="billing", frame_hash="fh-dup")
+        link1 = store.promote_occurrence(ev1, policy, adapter, sleep_fn=lambda _: None)
+        store.promote_occurrence(ev2, policy, adapter, sleep_fn=lambda _: None)
+        store.pause_outbox(False)
+
+        sandbox.drop_first_create_response = True
+        sandbox.fail_search_status = 503
+        sandbox.fail_search_after = 1
+        flushed = store.flush_outbox(policy, adapter, sleep_fn=lambda _: None)
+        assert flushed["reconcile_required"] == 1
+        assert sandbox.create_calls == 1
+
+        # Cross-project reconcile_manual must fail closed
+        with pytest.raises(ValueError, match="project"):
+            store.reconcile_manual(link1.fingerprint, "DEMO-9", project="beta")
+        assert store.get_link(link1.fingerprint).project == "alpha"
+
+        # Already-linked and foreign-project queued outbox rows must not fire extra POSTs
+        store.pause_outbox(True)
+        beta_pol = qa_issues.DefectPolicy(project="beta", jira_project_key="BETA", max_retries=1)
+        store.promote_occurrence(
+            _make_event(qa_issues, event_id="q-beta", project="beta", component="other", frame_hash="fh-beta"),
+            beta_pol, adapter, sleep_fn=lambda _: None,
+        )
+        linked_ev = _make_event(qa_issues, event_id="q-linked", component="checkout", frame_hash="fh-linked")
+        linked_fp = store.promote_occurrence(linked_ev, policy, adapter, sleep_fn=lambda _: None).fingerprint
+        store.reconcile_manual(linked_fp, "DEMO-77", state="open", project="alpha")
+        store.pause_outbox(False)
+        creates_before = sandbox.create_calls
+        flushed2 = store.flush_outbox(policy, adapter, sleep_fn=lambda _: None)
+        assert flushed2 == {"linked": 0, "reconcile_required": 0, "auth_failed": 0, "queued": 0}
+        assert sandbox.create_calls == creates_before
+    finally:
+        sandbox.close()

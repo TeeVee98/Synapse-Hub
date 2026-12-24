@@ -383,3 +383,55 @@ def test_rebuild_index_applies_triage_ledger_and_include_excluded(tmp_path: Path
     s1_id = f"1700000000000005000-{hashlib.sha256(s1_raw).hexdigest()[:20]}"
     (store / f"{s1_id}.json").write_bytes(s1_raw)
     assert qh.rebuild_index(tmp_path)["schema1_runs"] == 1
+
+
+def test_w1_06_history_sanitizes_canary_in_name_and_suite_before_db_and_on_load(tmp_path: Path) -> None:
+    """W1-06 (RC-018): Raw canaries in suite/name never leak into history.sqlite3 or load_attempts."""
+    qh = _qa_history()
+    rep, run_id, _ = _sample_schema2_report(1700000000000006000)
+    rep["results"][0]["attempts"][0]["name"] = "test_checkout_CUSTOMER_DEMO_182"
+    rep["results"][0]["attempts"][0]["suite"] = "Suite_CUSTOMER_DEMO_182"
+    rep["results"][0]["attempts"][1]["name"] = "test_checkout_CUSTOMER_DEMO_182"
+    rep["results"][0]["attempts"][1]["suite"] = "Suite_CUSTOMER_DEMO_182"
+    store = tmp_path / ".synapse/runtime/qa"
+    store.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(rep, ensure_ascii=False, indent=2).encode("utf-8")
+    run_id = f"{rep['started_ns']}-{hashlib.sha256(raw).hexdigest()[:20]}"
+    (store / f"{run_id}.json").write_bytes(raw)
+
+    # Read-only scan (before DB exists) must sanitize name and suite
+    ro_rows = qh.load_attempts(tmp_path, case_id="case_tax_001")
+    assert len(ro_rows) == 2
+    for row in ro_rows:
+        assert "CUSTOMER_DEMO_182" not in row["name"]
+        assert "CUSTOMER_DEMO_182" not in row["suite"]
+
+    # After rebuild_index, raw SQLite bytes and load_attempts must contain zero canary
+    qh.rebuild_index(tmp_path)
+    db_bytes = qh.index_path(tmp_path).read_bytes()
+    assert b"CUSTOMER_DEMO_182" not in db_bytes
+    db_rows = qh.load_attempts(tmp_path, case_id="case_tax_001")
+    assert len(db_rows) == 2
+    for row in db_rows:
+        assert "CUSTOMER_DEMO_182" not in row["name"]
+        assert "CUSTOMER_DEMO_182" not in row["suite"]
+
+    # Clean non-sensitive suite/name values are preserved verbatim in read-only scan, SQLite, and load_attempts
+    clean_dir = tmp_path / "clean_proj"
+    clean_store = clean_dir / ".synapse/runtime/qa"
+    clean_store.mkdir(parents=True, exist_ok=True)
+    clean_rep, _, _ = _sample_schema2_report(1700000000000006500)
+    clean_raw = json.dumps(clean_rep, ensure_ascii=False, indent=2).encode("utf-8")
+    clean_id = f"{clean_rep['started_ns']}-{hashlib.sha256(clean_raw).hexdigest()[:20]}"
+    (clean_store / f"{clean_id}.json").write_bytes(clean_raw)
+    clean_ro = qh.load_attempts(clean_dir, case_id="case_tax_001")
+    assert clean_ro[0]["suite"] == "TestTax"
+    assert clean_ro[0]["name"] == "test_tax"
+    qh.rebuild_index(clean_dir)
+    with closing(qh._connect(qh.index_path(clean_dir))) as db:
+        raw_att = db.execute("SELECT suite, name FROM attempts WHERE case_id='case_tax_001'").fetchone()
+    assert raw_att["suite"] == "TestTax"
+    assert raw_att["name"] == "test_tax"
+    clean_db = qh.load_attempts(clean_dir, case_id="case_tax_001")
+    assert clean_db[0]["suite"] == "TestTax"
+    assert clean_db[0]["name"] == "test_tax"

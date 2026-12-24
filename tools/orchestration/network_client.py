@@ -150,10 +150,15 @@ def request_withdrawal(
     remote_pr_state: str = "",
 ) -> WithdrawalReceipt:
     """Handle withdrawal requests separately from effective signed recall (never claims erasure)."""
+    dig = str(card_digest_hex or "").strip().lower()
+    if len(dig) != 64 or any(c not in "0123456789abcdef" for c in dig):
+        raise ValueError("Invalid SHA-256 card digest for withdrawal")
+    if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+        raise ValueError("Withdrawal sequence must be a positive integer")
     if policy.mode == "private" or policy.managed_disabled:
         return WithdrawalReceipt(
-            card_digest=card_digest_hex,
-            sequence=int(sequence),
+            card_digest=dig,
+            sequence=sequence,
             state="offline_instructions",
             pr_number=int(pr_number),
             reason="Private mode active; contact maintainer privately for manual recall instructions.",
@@ -163,23 +168,23 @@ def request_withdrawal(
     state_low = remote_pr_state.strip().lower()
     if state_low == "merged":
         return WithdrawalReceipt(
-            card_digest=card_digest_hex,
-            sequence=int(sequence),
+            card_digest=dig,
+            sequence=sequence,
             state="merged_recall_required",
             pr_number=int(pr_number),
             reason="PR already merged; maintainer must publish a higher signed revocation sequence (cannot erase prior copies).",
         )
     if state_low in ("open", "closed"):
         return WithdrawalReceipt(
-            card_digest=card_digest_hex,
-            sequence=int(sequence),
+            card_digest=dig,
+            sequence=sequence,
             state="closed",
             pr_number=int(pr_number),
             reason="Unmerged PR closed or already closed; prior public fork commits cannot be guaranteed erased.",
         )
     return WithdrawalReceipt(
-        card_digest=card_digest_hex,
-        sequence=int(sequence),
+        card_digest=dig,
+        sequence=sequence,
         state="requested",
         pr_number=int(pr_number),
         reason="Withdrawal request recorded; await maintainer review and signed recall release.",
@@ -211,6 +216,8 @@ def pull_signed_release(
         revoked_bytes=revoked_bytes,
         node_bin=node_bin,
     )
+    if verified.sequence == cursor.sequence and cursor.checkpoint_digest and verified.digest != cursor.checkpoint_digest:
+        raise ValueError("Conflicting signed manifest digest for existing cursor sequence")
     revoked_list = json.loads(revoked_bytes.decode("utf-8"))
     if not isinstance(revoked_list, list):
         raise ValueError("Invalid revoked.json payload: expected JSON array")
@@ -240,14 +247,16 @@ def pull_signed_release(
         rejected_total += rej
 
     if all_packs_ok:
-        new_cursor = FeedCursor(
-            audience=verified.audience,
-            repository_id=verified.repository_id,
-            domain=cursor.domain,
-            sequence=verified.sequence,
-            checkpoint_digest=verified.digest,
-        )
-        inbox.save_cursor(new_cursor)
+        for dom in sorted(set(subscribed_domains) | {cursor.domain}):
+            inbox.save_cursor(
+                FeedCursor(
+                    audience=verified.audience,
+                    repository_id=verified.repository_id,
+                    domain=dom,
+                    sequence=verified.sequence,
+                    checkpoint_digest=verified.digest,
+                )
+            )
         c_digest = verified.digest
     else:
         c_digest = cursor.checkpoint_digest

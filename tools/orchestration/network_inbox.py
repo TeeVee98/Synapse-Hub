@@ -54,6 +54,15 @@ def handle_not_modified(*, cached_expires_utc: str, now_utc: str) -> bool:
     return True
 
 
+def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key rejected: {key}")
+        obj[key] = val
+    return obj
+
+
 def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(data, sort_keys=True, indent=2, ensure_ascii=True).encode("utf-8")
@@ -115,7 +124,7 @@ class QuarantineInbox:
         actual_sha = hashlib.sha256(pack_bytes).hexdigest()
         if not expected_sha256 or actual_sha != expected_sha256:
             raise ValueError("Domain pack sha256 digest mismatch (possible cache substitution)")
-        parsed = json.loads(pack_bytes.decode("utf-8"))
+        parsed = json.loads(pack_bytes.decode("utf-8"), object_pairs_hook=_reject_duplicate_pairs)
         raw_cards = parsed.get("cards", []) if isinstance(parsed, Mapping) else []
         if not isinstance(raw_cards, list):
             raise ValueError("Domain pack cards must be a list")

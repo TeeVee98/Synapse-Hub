@@ -196,3 +196,154 @@ def test_negative_oversized_payload_duplicate_and_kill_switch_boundary(tmp_path:
     assert blocked.accepted is False
     assert blocked.reason == "intake_disabled"
     assert store.set_intake_enabled(True)["intake_enabled"] is True
+
+
+def test_w1_02_credentials_pii_revoked_resurrection_and_traversal_blocked(tmp_path: Path) -> None:
+    """Boundary & Resilience: Block Basic/access_token, raw PII, prod trace steps, resurrection, cross-project leak, traversal."""
+    from tools.orchestration import qa_proposal as qp
+    from tools.orchestration.qa_regression import RegressionProof
+
+    store = IncidentStore(tmp_path)
+    alpha = SanitizerPolicy(project="alpha")
+    beta = SanitizerPolicy(project="beta")
+
+    # 1. Basic auth and access_token rejected
+    for cred in ("Basic dXNlcjpwYXNz", "access_token=secret123"):
+        r_cred = store.ingest(_base_api_payload(incident_id="INC-CRED", project="alpha", customer_inputs={"h": cred}), alpha)
+        assert r_cred.accepted is False and r_cred.reason == "credential_detected"
+
+    # 2. Raw PII in expected_behavior rejected
+    r_pii = store.ingest(
+        _base_api_payload(
+            incident_id="INC-PII",
+            project="alpha",
+            expected_behavior="email alice.canary@example.org gets receipt CUST-CANARY-991",
+        ),
+        alpha,
+    )
+    assert r_pii.accepted is False and r_pii.reason == "pii_detected"
+
+    # 3. prod.replay trace step rejected
+    r_prod = store.ingest(
+        _base_api_payload(incident_id="INC-PROD", project="alpha", trace_steps=["prod.replay.checkout"]),
+        alpha,
+    )
+    assert r_prod.accepted is False and r_prod.reason == "production_replay_forbidden"
+
+    # 4. Revoked incident cannot be resurrected, and beta status does not leak alpha revoked count
+    ok = store.ingest(_base_api_payload(incident_id="INC-REV", project="alpha"), alpha)
+    assert ok.accepted is True
+    store.revoke_derived("INC-REV")
+    resurrect = store.ingest(_base_api_payload(incident_id="INC-REV", project="alpha"), alpha)
+    assert resurrect.accepted is False
+    assert resurrect.reason == "incident_revoked_or_quarantined"
+    assert store.status(project="alpha")["revoked"] == 1
+    assert store.status(project="beta")["revoked"] == 0
+
+    # Ensure beta has no leak even after ingesting a beta incident
+    ok_beta = store.ingest(_base_api_payload(incident_id="INC-BETA", project="beta"), beta)
+    assert ok_beta.accepted is True
+    assert store.status(project="beta")["revoked"] == 0
+
+    # 5. Path traversal incident_id in propose_regression must not write outside drafts dir
+    evil_inc = Incident(
+        incident_id="../escaped_patch",
+        build="b1",
+        contract_id="c1",
+        signature="sig-evil",
+        project="alpha",
+        shape="api",
+        operation="checkout.submit",
+        outcome_class="calculation_mismatch",
+        expected_behavior="total_equals_subtotal",
+        needs_oracle=False,
+    )
+    proof = RegressionProof(
+        incident_id="../escaped_patch",
+        case_id="reg::alpha::evil",
+        red_sha="1" * 40,
+        green_sha="2" * 40,
+        project="alpha",
+        target_path="tests/regressions/test_evil.py",
+        generated_code="def test_ok():\n    assert True\n",
+        code_sha256="a" * 64,
+        red_failed_expected=True,
+        green_clean_runs=2,
+        mutation_caught=True,
+        verified=True,
+    )
+    link = qp.propose_regression(tmp_path, incident=evil_inc, proof=proof)
+    assert link.state == "rejected_invalid_id"
+    assert not (tmp_path / ".synapse/runtime/qa/incidents/escaped_patch.patch").exists()
+
+
+def test_w1_04_concurrent_ingest_16_records_zero_errors(tmp_path: Path) -> None:
+    """Resilience & concurrency: 16 concurrent ingests across 8 threads persist all 16 with zero lost updates."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    store = IncidentStore(tmp_path)
+    policy = SanitizerPolicy(project="alpha")
+    barrier = threading.Barrier(8)
+
+    def _worker(idx: int) -> Any:
+        if idx < 8:
+            barrier.wait()
+        return store.ingest(_base_api_payload(incident_id=f"INC-CONC-{idx:02d}", project="alpha"), policy)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(_worker, range(16)))
+
+    assert all(r.accepted for r in results), [r.reason for r in results if not r.accepted]
+    persisted = store.list_incidents(project="alpha")
+    assert len(persisted) == 16
+    assert {i.incident_id for i in persisted} == {f"INC-CONC-{idx:02d}" for idx in range(16)}
+
+
+def test_w1_04_atomic_replace_retry_and_audit_project_isolation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kills W1-04 retry, audit log, and quarantine project-scoping mutants."""
+    import tools.orchestration.qa_incidents as qi
+
+    # Retry succeeds after 2 transient PermissionError failures with incremental backoff
+    sleeps: list[float] = []
+    calls = {"n": 0}
+    real_replace = qi.os.replace
+
+    def _flaky_replace(src: Any, dst: Any) -> None:
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise PermissionError("simulated sharing violation")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(qi.os, "replace", _flaky_replace)
+    monkeypatch.setattr(qi.time, "sleep", sleeps.append)
+    target = tmp_path / "retry_ok.json"
+    qi._atomic_write_json(target, {"ok": True})
+    assert calls["n"] == 3
+    assert sleeps == [0.01, 0.02]
+
+    # Exhausting 8 PermissionError attempts propagates PermissionError
+    calls["n"] = 0
+    monkeypatch.setattr(qi.os, "replace", lambda *_a: (_ for _ in ()).throw(PermissionError("locked")))
+    with pytest.raises(PermissionError, match="locked"):
+        qi._atomic_write_json(tmp_path / "retry_fail.json", {"ok": False})
+
+    # Restore os.replace and verify intake_toggle/quarantine audit logs and project scoping
+    monkeypatch.setattr(qi.os, "replace", real_replace)
+    store = IncidentStore(tmp_path / "iso")
+    alpha = SanitizerPolicy(project="alpha")
+    assert store.ingest(_base_api_payload(incident_id="INC-Q-1", project="alpha"), alpha).accepted is True
+    store.set_intake_enabled(False)
+    store.quarantine_incident("INC-Q-1", reason="audit_check")
+    assert store.status(project="alpha")["quarantined"] == 1
+    assert store.status(project="beta")["quarantined"] == 0
+    audit_actions = [
+        json.loads(line)["action"]
+        for line in store.audit_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert "intake_toggle" in audit_actions
+    assert "quarantine" in audit_actions

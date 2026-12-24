@@ -75,6 +75,7 @@ class QualityView:
     release_readiness: dict[str, Any] = field(default_factory=dict)
     issue_references: tuple[dict[str, Any], ...] = ()
     pagination: dict[str, int] = field(default_factory=dict)
+    incident_coverage: dict[str, Any] = field(default_factory=dict)
 
 
 def _parse_utc(value: str | None) -> float | None:
@@ -446,6 +447,7 @@ def _project_runs(
     *,
     max_staleness_s: int = 300,
     now: float | None = None,
+    incident_coverage: dict[str, Any] | None = None,
 ) -> QualityView:
     agg = _summarize_matched_runs(runs, query, _parse_utc(query.since_utc), _parse_utc(query.until_utc))
     issue_refs = agg["issue_refs"]
@@ -474,6 +476,7 @@ def _project_runs(
         flaky_denominators=agg["flaky_stats"], repair_outcomes=repair_outcomes, release_readiness=readiness,
         issue_references=tuple(issue_refs[k] for k in sorted(issue_refs)),
         pagination={"page": query.page, "page_size": query.page_size, "total_runs": total_runs},
+        incident_coverage=dict(incident_coverage or {}),
     )
 
 
@@ -572,6 +575,7 @@ def _with_freshness(view: QualityView, max_staleness_s: int, now: float | None) 
         release_readiness=readiness,
         issue_references=view.issue_references,
         pagination=dict(view.pagination),
+        incident_coverage=dict(view.incident_coverage),
     )
 
 
@@ -691,9 +695,12 @@ def build_local_quality_view(
     eff_project = project or detected_project
     eff_query = query or QualityQuery(project=eff_project)
     _validate_query(eff_query)
+    from tools.orchestration.qa_proposal import incident_coverage_status
+
+    inc_cov = incident_coverage_status(resolved, project=eff_project)
     return _project_runs(
         eff_project, watermark, runs, triage, repairs, incomplete, last_utc,
-        eff_query, max_staleness_s=max_staleness_s, now=now,
+        eff_query, max_staleness_s=max_staleness_s, now=now, incident_coverage=inc_cov,
     )
 
 
