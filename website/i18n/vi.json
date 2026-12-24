@@ -111,7 +111,7 @@
   "skill_summaries": {
     "auth-session-and-cookie-manager": "Quản lý phiên đăng nhập, storageState, JWT token và tái sử dụng cookie giữa nhiều tài khoản/vai trò",
     "clean-pom-crafter": "Viết và refactor Page Class chuẩn Clean POM, tách hoàn toàn selector khỏi file test nghiệp vụ",
-    "e2e-testing-patterns": "Thiết kế bộ test E2E chạy ổn định đa trình duyệt, chia song song (sharding) và kiểm soát retry hợp lý",
+    "e2e-testing-patterns": "Hướng dẫn thiết kế kiến trúc kiểm thử E2E đa trình duyệt, phân mảnh song song và quản trị retry cho các bộ kiểm thử ứng dụng web quy mô lớn.",
     "katalon-cli-runner": "Chạy bộ test Katalon và Gradle ở chế độ headless, tự động đóng sạch driver sau khi chạy",
     "mobile-appium-som": "Tổ chức Screen Object Model (SOM) và viết test mobile Appium cho iOS (XCUITest) và Android (UIAutomator2)",
     "mobile-maestro-detox-patterns": "Viết flow test UI mobile gọn nhẹ bằng Maestro và gray-box test tốc độ cao với Detox cho React Native",
@@ -149,7 +149,7 @@
     "lean-code-ladder": "Ưu tiên tái sử dụng theo 7 bậc từ có sẵn trong repo đến thư viện chuẩn để giữ code test gọn và ít phải bảo trì",
     "repo-quality-audit": "Rà soát toàn bộ repo để phát hiện bug tiềm ẩn, điểm nghẽn hiệu năng, code thừa và lỗi vi phạm kiến trúc",
     "senior-code-review": "Review pull request kỹ theo góc nhìn Senior: logic, bảo mật, xử lý đồng thời và độ phủ test trước khi merge",
-    "ci-cd-pipeline-templates": "Tạo file cấu hình CI/CD hoàn chỉnh cho GitHub Actions, GitLab CI, Jenkins có sharding và chốt chặn chất lượng",
+    "ci-cd-pipeline-templates": "Cung cấp mẫu cấu hình pipeline CI/CD chuẩn hóa và bảo mật cho GitHub Actions, GitLab CI và Jenkins để chạy kiểm thử tự động song song, kiểm thử tải và cổng kiểm soát chất lượng Synapse Hub.",
     "actor-qa-swarm": "Phân chia và chạy song song nhiều bộ test qua mô hình Actor message-passing giữa các agent độc lập",
     "agent-orchestration-multi-agent-optimize": "Đo hiệu năng, chia đều tải công việc và tối ưu lượng token tiêu thụ khi chạy nhiều AI agent cùng lúc",
     "event-stream-qa-orchestrator": "Ghi lại toàn bộ chuỗi thao tác test theo dòng sự kiện có mã băm SHA-256 giúp phát lại và rollback khi cần",
@@ -306,12 +306,13 @@
     "ADR-0082-command-discovery": "ADR-0082 | Tra cứu lệnh bằng tiếng Việt và tiếng Anh",
     "ADR-0083-project-qa-workflow": "ADR-0083 | Lập kế hoạch và xem bằng chứng kiểm thử trong dự án",
     "ADR-0084-case-evidence-and-release-decisions": "ADR-0084 | Định danh ca kiểm thử, lịch sử bằng chứng và quyết định phát hành",
-    "ADR-0085-recursive-harness-evolution-boundaries": "ADR-0085 | Bề mặt harness có thể chỉnh sửa, quy tắc clean-room và ranh giới bất biến",
-    "ADR-0086-harness-governance-and-federation": "ADR-0086 | Quản trị Harness, thăng cấp có người duyệt và liên thông ẩn danh",
-    "ADR-0087-guided-qa": "ADR-0087 | Guided QA chỉ đọc, ranh giới tư vấn và quyền sở hữu bằng chứng",
-    "ADR-0088-global-knowledge-network": "ADR-0088 | Mạng lưới Tri thức Toàn cầu (kiến trúc ưu tiên GitHub)",
-    "ADR-0089-hybrid-synapse-computer-use-engine": "ADR-0089 | Động cơ Computer Use lai của Synapse (Nhánh B v2.0)",
-    "ADR-0090-qa-desktop-workflows": "ADR-0090 | Bàn làm việc Desktop QA/QC của Synapse (Bộ chuyển đổi quy trình gọn nhẹ)"
+    "ADR-0085-recursive-harness-evolution-boundaries": "<ADR-0085: Bề mặt khai thác có thể chỉnh sửa, quy tắc phòng sạch và ranh giới bất biến>",
+    "ADR-0086-harness-governance-and-federation": "ADR-0086: Quản trị Harness, Thăng cấp qua Cổng Con người và Liên kết Ẩn danh",
+    "ADR-0087-guided-qa": "ADR-0087: Bề mặt tư vấn Guided QA, quyền sở hữu bằng chứng và ranh giới phân quyền",
+    "ADR-0088-global-knowledge-network": "ADR-0088: Mạng lưới Tri thức Toàn cầu (Kiến trúc GitHub-First)",
+    "ADR-0089-hybrid-synapse-computer-use-engine": "ADR-0089: Engine Computer Use lai của Synapse (Branch B v2.0)",
+    "ADR-0090-qa-desktop-workflows": "<ADR-0090: Bàn làm việc QA/QC Desktop của Synapse Hub (Nhánh B — Trình điều hợp quy trình làm việc Desktop tinh gọn)>",
+    "ADR-0091-compatibility-matrix-engine": "ADR-0091: Compatibility Matrix Engine (Lõi Pairwise Chuẩn PICT, Quy trình Feature/Sprint & Báo cáo Gọn nhẹ)"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",
