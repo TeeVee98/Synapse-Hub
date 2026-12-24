@@ -11,7 +11,7 @@ import hmac
 import json
 from typing import Mapping
 
-from tools.harness.surface import _CORE_LOCKED_FILES, _normalize_rel_path
+from tools.harness.surface import SurfaceViolationError, _CORE_LOCKED_FILES, _normalize_rel_path
 from tools.heal import heal_pr_automator
 
 MIN_HMAC_KEY_BYTES = 16
@@ -224,14 +224,19 @@ def verify_promotion_draft(
         reasons.append("policy_hash_mismatch")
     if draft.draft_only is not True:
         reasons.append("not_draft_only")
-    if draft.contains_executable_plugin_or_hook:
+    if not isinstance(draft.contains_executable_plugin_or_hook, bool) or draft.contains_executable_plugin_or_hook:
         reasons.append("executable_plugin_or_hook")
-    for path in draft.changed_files:
-        if is_plugin_or_hook_path(path):
+    for raw_path in draft.changed_files:
+        try:
+            norm = _normalize_rel_path(raw_path)
+        except SurfaceViolationError:
+            reasons.append("invalid_path_traversal")
+            continue
+        if is_plugin_or_hook_path(norm):
             reasons.append("executable_plugin_or_hook")
-        elif is_ci_workflow_path(path):
+        elif is_ci_workflow_path(norm):
             reasons.append("ci_workflow_forbidden")
-        elif path in _CORE_LOCKED_FILES or path == "AGENTS.md":
+        elif norm in _CORE_LOCKED_FILES or norm.lower() == "agents.md":
             reasons.append("immutable_core_forbidden")
     dedup = tuple(dict.fromkeys(reasons))
     return (not dedup), dedup

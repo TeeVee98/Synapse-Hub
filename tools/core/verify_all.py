@@ -339,7 +339,11 @@ def _emit_nonfast_dod_artifacts(
         )
 
         in_worktree = is_ephemeral_worktree(repo_root)
-        if in_worktree or is_scoped_tier:
+        skip_tracked_sync = (
+            os.environ.get("SYNAPSE_SKIP_PROJECT_STATE_SYNC", "").strip().lower() in ("1", "true", "yes")
+            or (bool(os.environ.get("PYTEST_CURRENT_TEST")) and os.path.abspath(repo_root) == os.path.abspath(REPO_ROOT))
+        )
+        if in_worktree or is_scoped_tier or skip_tracked_sync:
             rt_dir = os.path.join(repo_root, ".synapse", "runtime")
             os.makedirs(rt_dir, exist_ok=True)
             rt_payload = {
@@ -657,16 +661,24 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         gates = [(g.key, g.name, _make_gate_runner(g)) for g in ALL_GATES]
 
         effective_parallel = parallel or fast
-        all_passed, gate_results = _execute_gates_with_cache(
-            gates,
-            gate_toggles,
-            repo_root,
-            effective_mode,
-            output_format,
-            effective_parallel,
-            fast,
-            static_gate8=(not test_cmd and not live_sample),
-        )
+        prev_skip_state_sync = os.environ.get("SYNAPSE_SKIP_PROJECT_STATE_SYNC")
+        os.environ["SYNAPSE_SKIP_PROJECT_STATE_SYNC"] = "1"
+        try:
+            all_passed, gate_results = _execute_gates_with_cache(
+                gates,
+                gate_toggles,
+                repo_root,
+                effective_mode,
+                output_format,
+                effective_parallel,
+                fast,
+                static_gate8=(not test_cmd and not live_sample),
+            )
+        finally:
+            if prev_skip_state_sync is None:
+                os.environ.pop("SYNAPSE_SKIP_PROJECT_STATE_SYNC", None)
+            else:
+                os.environ["SYNAPSE_SKIP_PROJECT_STATE_SYNC"] = prev_skip_state_sync
 
         strict_passed_cnt = sum(1 for _, p, s in gate_results if p and s == "PASS")
         heuristic_cnt = sum(1 for _, p, s in gate_results if p and s == "HEURISTIC_PASS")

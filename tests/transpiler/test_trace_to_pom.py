@@ -689,3 +689,39 @@ def test_trace2pom_cli_contract_json_gate_and_idempotency(tmp_path: Path) -> Non
     fail_payload = json.loads(proc_fail.stdout)
     assert fail_payload["success"] is False
     assert fail_payload["error_code"] is not None
+
+
+def test_w0_07_build_project_ir_preserves_fill_and_click_steps() -> None:
+    """Regression: Extracted _build_ir_test_steps keeps FILL (with PII redaction) and CLICK steps."""
+    from tools.transpiler.universal_ir import ActionType
+
+    events = [
+        TraceActionEventDTO(action="goto", page_url="https://app.example.local/login", selector_candidates=()),
+        TraceActionEventDTO(
+            action="fill",
+            page_url="https://app.example.local/login",
+            selector_candidates=("[data-testid='email-input']",),
+            input_value="user@example.local",
+        ),
+        TraceActionEventDTO(
+            action="fill",
+            page_url="https://app.example.local/login",
+            selector_candidates=("[data-testid='password-input']",),
+            input_value="raw-secret",
+            is_sensitive=True,
+        ),
+        TraceActionEventDTO(
+            action="click",
+            page_url="https://app.example.local/login",
+            selector_candidates=("internal:role=button[name='Sign In'i]",),
+        ),
+    ]
+    ir = build_project_ir_from_trace(
+        events,
+        [],
+        Trace2PomConfigDTO(input_path="dummy.zip", sanitize_pii=True, emit_network_stubs=False),
+    )
+    actions = [step.action for step in ir.test_cases[0].steps]
+    assert actions == [ActionType.GOTO, ActionType.FILL, ActionType.FILL, ActionType.CLICK, ActionType.ASSERT]
+    assert ir.test_cases[0].steps[1].value == "user@example.local"
+    assert ir.test_cases[0].steps[2].value == "REDACTED_SECRET"

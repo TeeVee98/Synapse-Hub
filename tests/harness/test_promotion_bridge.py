@@ -191,3 +191,223 @@ def test_m74_negative_verify_detects_tampering_digest_policy_and_hook_flag() -> 
         "source_sha": "s1",
     }, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     assert d_exact.receipt_hmac == hmac.new(_KEY, exp_body, hashlib.sha256).hexdigest()
+
+
+def test_w0_04_path_normalization_traversal_and_strict_bool_fail_closed(tmp_path) -> None:
+    """Boundary & Resilience: Backslash paths, traversal, string bools, and omitted policy fail closed."""
+    import json
+    from tools.orchestration import workflow_cli
+
+    # 1. Signed draft with backslash immutable core path must be rejected
+    win_core = ("tools\\core\\verify_all.py",)
+    win_sig = pb.sign_promotion_draft(
+        draft_id="promo-win",
+        candidate_digest="c" * 64,
+        policy_hash="p1",
+        changed_files=win_core,
+        contains_executable_plugin_or_hook=False,
+        source_sha="sha1",
+        solo_receipt_digest="solo1",
+        draft_only=True,
+        hmac_key=_KEY,
+    )
+    win_draft = pb.PromotionDraft(
+        draft_id="promo-win",
+        candidate_digest="c" * 64,
+        policy_hash="p1",
+        receipt_hmac=win_sig,
+        changed_files=win_core,
+        source_sha="sha1",
+        solo_receipt_digest="solo1",
+        draft_only=True,
+    )
+    ok_win, r_win = pb.verify_promotion_draft(win_draft, hmac_key=_KEY)
+    assert ok_win is False
+    assert "immutable_core_forbidden" in r_win
+
+    # 2. Traversal / dot-prefixed paths must fail closed without raising SurfaceViolationError
+    for bad_path in ("./AGENTS.md", "../evil.py"):
+        bad_sig = pb.sign_promotion_draft(
+            draft_id="promo-trav",
+            candidate_digest="c" * 64,
+            policy_hash="p1",
+            changed_files=(bad_path,),
+            contains_executable_plugin_or_hook=False,
+            source_sha="sha1",
+            solo_receipt_digest="solo1",
+            draft_only=True,
+            hmac_key=_KEY,
+        )
+        bad_draft = pb.PromotionDraft(
+            draft_id="promo-trav",
+            candidate_digest="c" * 64,
+            policy_hash="p1",
+            receipt_hmac=bad_sig,
+            changed_files=(bad_path,),
+            source_sha="sha1",
+            solo_receipt_digest="solo1",
+            draft_only=True,
+        )
+        ok_bad, r_bad = pb.verify_promotion_draft(bad_draft, hmac_key=_KEY)
+        assert ok_bad is False
+        assert "invalid_path_traversal" in r_bad
+
+    # 3. JSON string "false" for draft_only must not coerce to True in workflow_cli
+    valid_d = pb.create_promotion_draft(
+        _diff(),
+        policy_hash="pol-1",
+        source_sha="sha-1",
+        current_source_sha="sha-1",
+        solo_receipt_digest="rcpt-1",
+        hmac_key=_KEY,
+    )
+    bad_json_path = tmp_path / "bad_bool_draft.json"
+    bad_json_path.write_text(json.dumps({
+        "draft_id": valid_d.draft_id,
+        "candidate_digest": valid_d.candidate_digest,
+        "policy_hash": valid_d.policy_hash,
+        "receipt_hmac": valid_d.receipt_hmac,
+        "changed_files": list(valid_d.changed_files),
+        "contains_executable_plugin_or_hook": False,
+        "source_sha": valid_d.source_sha,
+        "solo_receipt_digest": valid_d.solo_receipt_digest,
+        "draft_only": "false",
+    }), encoding="utf-8")
+    import os
+    old_key = os.environ.get("SYNAPSE_PROMOTION_HMAC_KEY")
+    os.environ["SYNAPSE_PROMOTION_HMAC_KEY"] = _KEY.decode("ascii")
+    try:
+        gov_bool = workflow_cli._evaluate_ship_promotion_draft(
+            str(bad_json_path),
+            {
+                "decision_id": "dec-1",
+                "candidate_digest": valid_d.candidate_digest,
+                "outcome": "ALLOW",
+                "reasons": ["policy_satisfied"],
+                "policy_hash": valid_d.policy_hash,
+            },
+            {"snapshot_digest": valid_d.candidate_digest},
+            approver="owner",
+            hmac_key_env="SYNAPSE_PROMOTION_HMAC_KEY",
+        )
+        assert gov_bool["allowed"] is False
+        assert "not_draft_only" in gov_bool["reasons"]
+        assert "invalid_boolean_field" in gov_bool["reasons"]
+
+        # 3b. JSON string "false" for contains_executable_plugin_or_hook must fail closed
+        bad_hook_path = tmp_path / "bad_hook_bool_draft.json"
+        bad_hook_path.write_text(json.dumps({
+            "draft_id": valid_d.draft_id,
+            "candidate_digest": valid_d.candidate_digest,
+            "policy_hash": valid_d.policy_hash,
+            "receipt_hmac": valid_d.receipt_hmac,
+            "changed_files": list(valid_d.changed_files),
+            "contains_executable_plugin_or_hook": "false",
+            "source_sha": valid_d.source_sha,
+            "solo_receipt_digest": valid_d.solo_receipt_digest,
+        }), encoding="utf-8")
+        gov_hook_bool = workflow_cli._evaluate_ship_promotion_draft(
+            str(bad_hook_path),
+            {
+                "decision_id": "dec-1",
+                "candidate_digest": valid_d.candidate_digest,
+                "outcome": "ALLOW",
+                "reasons": ["policy_satisfied"],
+                "policy_hash": valid_d.policy_hash,
+            },
+            {"snapshot_digest": valid_d.candidate_digest},
+            approver="owner",
+            hmac_key_env="SYNAPSE_PROMOTION_HMAC_KEY",
+        )
+        assert gov_hook_bool["allowed"] is False
+        assert "executable_plugin_or_hook" in gov_hook_bool["reasons"]
+        assert "invalid_boolean_field" in gov_hook_bool["reasons"]
+
+        # 3c. Omitted boolean keys default safely (contains_exec=False, draft_only=True) and fallback digest works
+        minimal_ok_path = tmp_path / "minimal_ok_draft.json"
+        minimal_ok_path.write_text(json.dumps({
+            "draft_id": valid_d.draft_id,
+            "candidate_digest": valid_d.candidate_digest,
+            "policy_hash": valid_d.policy_hash,
+            "receipt_hmac": valid_d.receipt_hmac,
+            "changed_files": list(valid_d.changed_files),
+            "source_sha": valid_d.source_sha,
+            "solo_receipt_digest": valid_d.solo_receipt_digest,
+        }), encoding="utf-8")
+        gov_fallback_dig = workflow_cli._evaluate_ship_promotion_draft(
+            str(minimal_ok_path),
+            {
+                "decision_id": "dec-1",
+                "candidate_digest": valid_d.candidate_digest,
+                "outcome": "ALLOW",
+                "reasons": ["policy_satisfied"],
+                "policy_hash": valid_d.policy_hash,
+            },
+            {"snapshot_digest": ""},
+            approver="owner",
+            hmac_key_env="SYNAPSE_PROMOTION_HMAC_KEY",
+        )
+        assert gov_fallback_dig["allowed"] is True
+        assert "missing_candidate_digest" not in gov_fallback_dig["reasons"]
+
+        gov_review_dig = workflow_cli._evaluate_ship_promotion_draft(
+            str(minimal_ok_path),
+            {
+                "decision_id": "dec-1",
+                "candidate_digest": "",
+                "outcome": "ALLOW",
+                "reasons": ["policy_satisfied"],
+                "policy_hash": valid_d.policy_hash,
+            },
+            {"snapshot_digest": valid_d.candidate_digest},
+            approver="owner",
+            hmac_key_env="SYNAPSE_PROMOTION_HMAC_KEY",
+        )
+        assert gov_review_dig["allowed"] is True
+        assert "missing_candidate_digest" not in gov_review_dig["reasons"]
+
+        # 3d. Mismatched review snapshot_digest overrides empty ship_elig candidate_digest
+        gov_mismatch_dig = workflow_cli._evaluate_ship_promotion_draft(
+            str(minimal_ok_path),
+            {
+                "decision_id": "dec-1",
+                "candidate_digest": valid_d.candidate_digest,
+                "outcome": "ALLOW",
+                "reasons": ["policy_satisfied"],
+                "policy_hash": valid_d.policy_hash,
+            },
+            {"snapshot_digest": "0" * 64},
+            approver="owner",
+            hmac_key_env="SYNAPSE_PROMOTION_HMAC_KEY",
+        )
+        assert gov_mismatch_dig["allowed"] is False
+        assert "candidate_digest_mismatch" in gov_mismatch_dig["reasons"]
+
+        # 4. Omitted ship_elig and empty snapshot_digest must fail closed
+        ok_json_path = tmp_path / "ok_draft.json"
+        ok_json_path.write_text(json.dumps({
+            "draft_id": valid_d.draft_id,
+            "candidate_digest": valid_d.candidate_digest,
+            "policy_hash": valid_d.policy_hash,
+            "receipt_hmac": valid_d.receipt_hmac,
+            "changed_files": list(valid_d.changed_files),
+            "contains_executable_plugin_or_hook": False,
+            "source_sha": valid_d.source_sha,
+            "solo_receipt_digest": valid_d.solo_receipt_digest,
+            "draft_only": True,
+        }), encoding="utf-8")
+        gov_no_pol = workflow_cli._evaluate_ship_promotion_draft(
+            str(ok_json_path),
+            None,
+            {"snapshot_digest": ""},
+            approver="owner",
+            hmac_key_env="SYNAPSE_PROMOTION_HMAC_KEY",
+        )
+        assert gov_no_pol["allowed"] is False
+        assert "missing_candidate_digest" in gov_no_pol["reasons"]
+        assert "ship_eligibility_not_allow" in gov_no_pol["reasons"]
+    finally:
+        if old_key is None:
+            os.environ.pop("SYNAPSE_PROMOTION_HMAC_KEY", None)
+        else:
+            os.environ["SYNAPSE_PROMOTION_HMAC_KEY"] = old_key

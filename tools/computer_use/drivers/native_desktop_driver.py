@@ -25,7 +25,7 @@ from tools.computer_use.contracts import (
     SidecarOsName,
 )
 from tools.computer_use.grounding.ax_matcher import fold_diacritics
-from tools.computer_use import instant_launcher
+import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.policy_guard import evaluate_cu_policy, redact_sensitive_summary
 
 DesktopRunner = Callable[[List[str]], Tuple[int, str, str]]

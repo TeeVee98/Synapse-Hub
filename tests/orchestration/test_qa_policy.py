@@ -20,6 +20,7 @@ from tools.orchestration.qa_policy import (
     ReleasePolicy,
     ReleaseReceipt,
     evaluate_release_policy,
+    evaluate_ship_eligibility,
     gate_status,
     load_decision,
     load_policy_with_pack,
@@ -342,3 +343,126 @@ def test_replay_30_adjudicated_builds_with_zero_false_allows() -> None:
     assert summary["false_allows"] == 0
     assert summary["matched"] == 30
     assert summary["shadow_consecutive_clean"] >= 10
+
+
+def test_w0_01_empty_exception_key_and_shadow_allow_fail_closed() -> None:
+    policy = _base_policy()
+    forged_exc = PolicyException(
+        exception_id="EXC-FORGE",
+        reason_code="critical_case_failed",
+        build_sha=_SHA,
+        target="staging",
+        approved_by="attacker",
+        expires_utc="2026-12-24T00:00:00Z",
+        signature="forged-sig",
+    )
+    failing_evidence = _base_evidence(
+        critical_results=(("case_checkout", "failed"), ("case_login", "passed")),
+        exceptions=(forged_exc,),
+    )
+
+    denied = evaluate_release_policy(policy, failing_evidence, now_utc=_NOW, exception_key=b"")
+    assert denied.outcome == "DENY"
+    assert "EXC-FORGE" not in denied.exceptions_applied
+    assert "exception_key_missing" in denied.reasons
+    assert "critical_case_failed" in denied.reasons
+
+    ship = evaluate_ship_eligibility(policy, failing_evidence, now_utc=_NOW, exception_key=b"")
+    assert ship.outcome == "DENY"
+    assert "exception_key_missing" in ship.reasons
+
+    # Shadow ALLOW decisions must never authorize a destination
+    shadow_allow = evaluate_release_policy(policy, _base_evidence(), now_utc=_NOW, shadow=True)
+    assert shadow_allow.outcome == "ALLOW"
+    shadow_receipt = verify_decision_for_destination(
+        shadow_allow,
+        expected_build_sha=_SHA,
+        expected_artifact_digest=_DIGEST,
+        expected_target="staging",
+        expected_policy_hash=policy.policy_hash(),
+        destination="staging",
+    )
+    assert shadow_receipt.allowed is False
+    assert shadow_receipt.reason == "shadow_decision_not_authorizable"
+
+    # Non-shadow ALLOW decision verifies optional attempt/source_ref and rejects empty bindings
+    real_allow = evaluate_release_policy(policy, _base_evidence(), now_utc=_NOW, shadow=False)
+    ok_receipt = verify_decision_for_destination(
+        real_allow,
+        expected_build_sha=_SHA,
+        expected_artifact_digest=_DIGEST,
+        expected_target="staging",
+        expected_policy_hash=policy.policy_hash(),
+        destination="staging",
+        expected_attempt="1",
+        expected_source_ref="refs/heads/main",
+    )
+    assert ok_receipt.allowed is True
+
+    bad_attempt = verify_decision_for_destination(
+        real_allow,
+        expected_build_sha=_SHA,
+        expected_artifact_digest=_DIGEST,
+        expected_target="staging",
+        expected_policy_hash=policy.policy_hash(),
+        destination="staging",
+        expected_attempt="2",
+        expected_source_ref="refs/heads/main",
+    )
+    assert bad_attempt.allowed is False
+    assert bad_attempt.reason == "decision_binding_mismatch"
+
+    bad_ref = verify_decision_for_destination(
+        real_allow,
+        expected_build_sha=_SHA,
+        expected_artifact_digest=_DIGEST,
+        expected_target="staging",
+        expected_policy_hash=policy.policy_hash(),
+        destination="staging",
+        expected_attempt="1",
+        expected_source_ref="refs/heads/other",
+    )
+    assert bad_ref.allowed is False
+    assert bad_ref.reason == "decision_binding_mismatch"
+
+    empty_binding = verify_decision_for_destination(
+        real_allow,
+        expected_build_sha="",
+        expected_artifact_digest=_DIGEST,
+        expected_target="staging",
+        expected_policy_hash=policy.policy_hash(),
+        destination="staging",
+    )
+    assert empty_binding.allowed is False
+    assert empty_binding.reason == "decision_binding_mismatch"
+
+
+def test_resilience_unsigned_exception_and_invalid_hmac_rejected() -> None:
+    policy = _base_policy()
+    unsigned = PolicyException(
+        exception_id="EXC-UNSIGNED",
+        reason_code="missing_environment",
+        build_sha=_SHA,
+        target="staging",
+        approved_by="release-owner",
+        expires_utc="2026-12-24T00:00:00Z",
+        signature="",
+    )
+    held_unsigned = evaluate_release_policy(
+        policy,
+        _base_evidence(environments_passed=(), exceptions=(unsigned,)),
+        now_utc=_NOW,
+        exception_key=_KEY,
+    )
+    assert held_unsigned.outcome == "HOLD"
+    assert "exception_unsigned" in held_unsigned.reasons
+
+    bad_sig = PolicyException(**{**unsigned.__dict__, "signature": "0" * 64})
+    held_bad = evaluate_release_policy(
+        policy,
+        _base_evidence(environments_passed=(), exceptions=(bad_sig,)),
+        now_utc=_NOW,
+        exception_key=_KEY,
+    )
+    assert held_bad.outcome == "HOLD"
+    assert "exception_invalid_signature" in held_bad.reasons

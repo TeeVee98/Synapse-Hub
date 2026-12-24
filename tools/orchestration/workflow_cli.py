@@ -1372,18 +1372,31 @@ def _evaluate_ship_promotion_draft(
         raw = json.load(fh)
     if not isinstance(raw, dict):
         raise ValueError("Promotion draft file must contain a JSON object.")
+    raw_contains_exec = raw.get("contains_executable_plugin_or_hook", False)
+    raw_draft_only = raw.get("draft_only", True)
+    extra_reasons: list[str] = []
+    if not isinstance(raw_contains_exec, bool):
+        contains_exec = True
+        extra_reasons.append("invalid_boolean_field")
+    else:
+        contains_exec = raw_contains_exec
+    if not isinstance(raw_draft_only, bool):
+        draft_only = False
+        extra_reasons.append("invalid_boolean_field")
+    else:
+        draft_only = raw_draft_only
     draft = PromotionDraft(
         draft_id=str(raw.get("draft_id", "")),
         candidate_digest=str(raw.get("candidate_digest", "")),
         policy_hash=str(raw.get("policy_hash", "")),
         receipt_hmac=str(raw.get("receipt_hmac", "")),
         changed_files=tuple(str(p) for p in raw.get("changed_files", ())),
-        contains_executable_plugin_or_hook=bool(raw.get("contains_executable_plugin_or_hook", False)),
+        contains_executable_plugin_or_hook=contains_exec,
         source_sha=str(raw.get("source_sha", "")),
         solo_receipt_digest=str(raw.get("solo_receipt_digest", "")),
         pr_title=str(raw.get("pr_title", "")),
         pr_body=str(raw.get("pr_body", "")),
-        draft_only=bool(raw.get("draft_only", True)),
+        draft_only=draft_only,
     )
     if ship_elig is not None:
         elig = ShipEligibility(
@@ -1400,21 +1413,31 @@ def _evaluate_ship_promotion_draft(
         elig = ShipEligibility(
             decision_id="ship-local",
             candidate_digest=str(review_gate.get("snapshot_digest") or ""),
-            outcome="ALLOW",
-            reasons=("local_review_verified",),
-            policy_hash=draft.policy_hash,
+            outcome="HOLD",
+            reasons=("release_policy_input_required",),
+            policy_hash="",
             published=False,
         )
+    expected_digest = str(review_gate.get("snapshot_digest") or "").strip() or (
+        str(ship_elig.get("candidate_digest") or "").strip() if ship_elig is not None else ""
+    )
+    if not expected_digest:
+        extra_reasons.append("missing_candidate_digest")
     hmac_key = os.environ.get(hmac_key_env, "").encode("utf-8")
     governed = evaluate_promotion(
         draft,
         elig,
         hmac_key=hmac_key,
-        expected_candidate_digest=str(review_gate.get("snapshot_digest") or ""),
+        expected_candidate_digest=expected_digest,
         human_approved=bool(approver and approver.strip()),
         approver=approver,
     )
-    return asdict(governed)
+    result = asdict(governed)
+    if extra_reasons:
+        merged_reasons = tuple(dict.fromkeys((*result["reasons"], *extra_reasons)))
+        result["allowed"] = False
+        result["reasons"] = merged_reasons
+    return result
 
 
 def _check_ship_promotion_gates(

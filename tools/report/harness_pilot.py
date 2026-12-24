@@ -6,10 +6,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any, Mapping, TypeGuard
 
 REQUIRED_DOMAINS: tuple[str, ...] = ("web_pom", "api_contract", "flaky_triage")
 MIN_TASKS = 30
+_SIMULATED_MODES: frozenset[str] = frozenset({"simulated", "demo", "synthetic", "mock", "dry_run", "dry-run"})
 
 
 @dataclass(frozen=True)
@@ -30,7 +32,17 @@ class HarnessPilotReport:
 
 
 def _is_num(value: Any) -> TypeGuard[int | float]:
-    return not isinstance(value, bool) and isinstance(value, (int, float))
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def _is_non_finite_num(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and not math.isfinite(value)
+
+
+def _is_simulated_mapping(item: Mapping[str, Any]) -> bool:
+    if any(item.get(flag) is True for flag in ("simulated", "demo", "synthetic", "probe_mode")):
+        return True
+    return any(str(item.get(key) or "").strip().lower() in _SIMULATED_MODES for key in ("probe_mode", "mode", "source"))
 
 
 def evaluate_pilot_manifest(manifest: Mapping[str, Any]) -> HarnessPilotReport:
@@ -48,12 +60,28 @@ def evaluate_pilot_manifest(manifest: Mapping[str, Any]) -> HarnessPilotReport:
     total_cost = 0.0
     total_tokens = 0
     domain_counts: dict[str, int] = {dom: 0 for dom in REQUIRED_DOMAINS}
+    seen_task_ids: set[str] = set()
+    duplicate_task_ids = 0
+    non_finite_found = False
+    simulated_found = _is_simulated_mapping(manifest)
 
     for item in raw_tasks:
         if not isinstance(item, Mapping):
             continue
+        if _is_simulated_mapping(item):
+            simulated_found = True
+            continue
+        task_id = item.get("task_id")
+        if isinstance(task_id, str) and task_id.strip():
+            norm_id = task_id.strip()
+            if norm_id in seen_task_ids:
+                duplicate_task_ids += 1
+                continue
+            seen_task_ids.add(norm_id)
         cost = item.get("cost_usd", 0.0)
-        if _is_num(cost):
+        if _is_non_finite_num(cost):
+            non_finite_found = True
+        elif _is_num(cost):
             total_cost += float(cost)
         toks = item.get("tokens", 0)
         if not isinstance(toks, bool) and isinstance(toks, int):
@@ -61,6 +89,10 @@ def evaluate_pilot_manifest(manifest: Mapping[str, Any]) -> HarnessPilotReport:
         if item.get("fake_pass_regression") is True:
             fake_pass_count += 1
         lift = item.get("lift_pt")
+        if _is_non_finite_num(lift):
+            non_finite_found = True
+            unscored_count += 1
+            continue
         if not _is_num(lift):
             unscored_count += 1
             continue
@@ -68,20 +100,31 @@ def evaluate_pilot_manifest(manifest: Mapping[str, Any]) -> HarnessPilotReport:
         dom = str(item.get("domain", "") or "")
         domain_counts[dom] = domain_counts.get(dom, 0) + 1
 
-    k1_vals = [float(v) for v in raw_k1 if _is_num(v)]
+    k1_vals: list[float] = []
+    for v in raw_k1:
+        if _is_non_finite_num(v):
+            non_finite_found = True
+        elif _is_num(v):
+            k1_vals.append(float(v))
     noise_floor = round(max(k1_vals) - min(k1_vals), 4) if len(k1_vals) >= 2 else None
     tasks_evaluated = len(scored_lifts)
     mean_lift = round(sum(scored_lifts) / tasks_evaluated, 4) if tasks_evaluated else 0.0
     lift_above_noise = round(mean_lift - noise_floor, 4) if noise_floor is not None else 0.0
 
     reasons: list[str] = []
+    if non_finite_found:
+        reasons.append("non_finite_metric")
+    if duplicate_task_ids > 0:
+        reasons.append("duplicate_task_id")
+    if simulated_found:
+        reasons.append("simulated_tasks_excluded")
     if tasks_evaluated < MIN_TASKS:
         reasons.append("insufficient_sample_size")
     if any(domain_counts.get(dom, 0) < 1 for dom in REQUIRED_DOMAINS):
         reasons.append("missing_required_domain")
     if noise_floor is None:
         reasons.append("missing_k1_noise_floor")
-    elif lift_above_noise <= 0.0:
+    elif not math.isfinite(lift_above_noise) or lift_above_noise <= 0.0:
         reasons.append("lift_within_k1_noise_floor")
     if fake_pass_count > 0:
         reasons.append("fake_pass_regression_detected")

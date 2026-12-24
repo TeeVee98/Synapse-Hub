@@ -229,7 +229,7 @@ def test_workflow_cli_negative_fail_closed(tmp_path: Path) -> None:
     assert tw_missing["passed"] is False
 
 
-def test_workflow_cli_boundary_and_dry_run(tmp_path: Path) -> None:
+def test_workflow_cli_boundary_and_dry_run(tmp_path: Path, monkeypatch) -> None:
     """Boundary: Empty debug error, /ship dry-run preservation, and root-cleanup protection."""
     from tools.orchestration.workflow_cli import run_debug_workflow, run_ship_workflow
 
@@ -243,8 +243,9 @@ def test_workflow_cli_boundary_and_dry_run(tmp_path: Path) -> None:
     assert empty_dbg["cache_lookup"]["solution"] is None
     assert empty_dbg["cache_lookup"]["known_failed_fixes"] == []
 
+    monkeypatch.chdir(clean_dir)
     cwd_dbg = run_debug_workflow(target_dir="", error_signature="")
-    assert cwd_dbg["target_dir"] == str(Path(".").resolve())
+    assert cwd_dbg["target_dir"] == str(clean_dir.resolve())
 
     dry_repo = tmp_path / "dry_ship"
     (dry_repo / "reports").mkdir(parents=True)
@@ -280,6 +281,131 @@ def test_workflow_cli_boundary_and_dry_run(tmp_path: Path) -> None:
     assert dry_res["passed"] is True
     assert dry_plan.exists()
     assert dry_repo.exists()
+
+
+def test_w0_06_project_state_not_dirtied_by_auto_heal_or_verify_all(tmp_path: Path, monkeypatch) -> None:
+    """Resilience: auto_heal dry-run/skip guard and verify_all keep project_state.json untouched."""
+    from tools.core import verify_all
+    from tools.heal import auto_heal
+
+    state_file = REPO_ROOT / "project_state.json"
+    before_bytes = state_file.read_bytes()
+
+    target = tmp_path / "proj"
+    target.mkdir()
+    target_state = target / "project_state.json"
+    sentinel = '{"project":"sentinel","overall_status":"READY"}\n'
+    target_state.write_text(sentinel, encoding="utf-8")
+
+    # 1. dry_run=True prevents auto_heal from modifying project_state.json
+    auto_heal.diagnose_and_plan_heal(
+        target_dir=str(target),
+        failure_info={"error_signature": "AssertionError: boom", "test_name": "t_demo"},
+        dry_run=True,
+    )
+    assert target_state.read_text(encoding="utf-8") == sentinel
+
+    # 2. SYNAPSE_SKIP_PROJECT_STATE_SYNC=1 protects both auto_heal and verify_all
+    monkeypatch.setenv("SYNAPSE_SKIP_PROJECT_STATE_SYNC", "1")
+    auto_heal.diagnose_and_plan_heal(
+        target_dir=str(target),
+        failure_info={"error_signature": "AssertionError: boom2", "test_name": "t_demo2"},
+        dry_run=False,
+    )
+    assert target_state.read_text(encoding="utf-8") == sentinel
+
+    verify_all._emit_nonfast_dod_artifacts(
+        repo_root=str(target),
+        effective_mode="HUB",
+        strict_passed_cnt=11,
+        heuristic_cnt=0,
+        skipped_cnt=0,
+        summary_dict={"passed": 11},
+        tier="full",
+    )
+    assert target_state.read_text(encoding="utf-8") == sentinel
+    assert (target / ".synapse" / "runtime" / "verify_state.json").is_file()
+
+    # 3. Calling auto_heal on HUB_ROOT under pytest must not dirty tracked project_state.json
+    monkeypatch.delenv("SYNAPSE_SKIP_PROJECT_STATE_SYNC", raising=False)
+    assert auto_heal._should_skip_project_state_update(str(target), False) is False
+    assert auto_heal._should_skip_project_state_update(str(REPO_ROOT), False) is True
+    auto_heal.diagnose_and_plan_heal(
+        target_dir=str(REPO_ROOT),
+        failure_info={"error_signature": "AssertionError: pytest-guard", "test_name": "t_guard"},
+        dry_run=False,
+    )
+    assert state_file.read_bytes() == before_bytes
+
+    # 4. Non-hub target without dry_run or skip env still invokes update_state and sync_project_state_dod
+    update_calls: list[str] = []
+    monkeypatch.setattr(auto_heal.project_state, "update_state", lambda **kw: update_calls.append(str(kw.get("target_dir"))))
+    auto_heal.diagnose_and_plan_heal(
+        target_dir=str(target),
+        failure_info={"error_signature": "AssertionError: normal-call", "test_name": "t_norm"},
+        dry_run=False,
+    )
+    assert update_calls == [str(target)]
+
+    sync_calls: list[str] = []
+    import tools.core.project_state as ps_mod
+    monkeypatch.setattr(ps_mod, "sync_project_state_dod", lambda root, **kw: sync_calls.append(str(root)))
+    verify_all._emit_nonfast_dod_artifacts(
+        repo_root=str(target),
+        effective_mode="HUB",
+        strict_passed_cnt=11,
+        heuristic_cnt=0,
+        skipped_cnt=0,
+        summary_dict={"passed": 11},
+        tier="full",
+    )
+    assert sync_calls == [str(target)]
+
+    sync_calls.clear()
+    verify_all._emit_nonfast_dod_artifacts(
+        repo_root=str(REPO_ROOT),
+        effective_mode="HUB",
+        strict_passed_cnt=11,
+        heuristic_cnt=0,
+        skipped_cnt=0,
+        summary_dict={"passed": 11},
+        tier="full",
+    )
+    assert sync_calls == []
+    assert state_file.read_bytes() == before_bytes
+
+    # 5. run_all_gates_detailed sets SYNAPSE_SKIP_PROJECT_STATE_SYNC=1 during gate execution and restores env
+    import os
+    seen_env: list[tuple[str | None, bool]] = []
+
+    def _fake_exec(*args, **kwargs):
+        seen_env.append((os.environ.get("SYNAPSE_SKIP_PROJECT_STATE_SYNC"), bool(kwargs.get("static_gate8"))))
+        return True, []
+
+    monkeypatch.setattr(verify_all, "_execute_gates_with_cache", _fake_exec)
+    monkeypatch.setattr(verify_all, "verify_engine_preflight", lambda *a, **kw: True)
+    verify_all.run_all_gates_detailed(
+        repo_root=str(target),
+        mode="TARGET",
+        test_cmd="pytest -q",
+        fast=True,
+        output_format="json",
+        report_path=str(target / "rep.json"),
+    )
+    assert seen_env == [("1", False)]
+    assert "SYNAPSE_SKIP_PROJECT_STATE_SYNC" not in os.environ
+
+    monkeypatch.setenv("SYNAPSE_SKIP_PROJECT_STATE_SYNC", "yes")
+    seen_env.clear()
+    verify_all.run_all_gates_detailed(
+        repo_root=str(target),
+        mode="TARGET",
+        fast=True,
+        output_format="json",
+        report_path=str(target / "rep2.json"),
+    )
+    assert seen_env == [("1", True)]
+    assert os.environ.get("SYNAPSE_SKIP_PROJECT_STATE_SYNC") == "yes"
 
 
 def test_workflow_cli_json_entrypoints(tmp_path: Path) -> None:

@@ -299,6 +299,133 @@ def test_cli_exit_codes_for_ready_hold_deny_and_invalid(tmp_path: Path, capsys: 
     assert any(r.startswith("invalid_manifest:") for r in json.loads(capsys.readouterr().out)["reasons"])
 
 
+def test_w0_05_blocks_false_ready_on_failures_and_fake_git_ancestor(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Negative & Boundary: qa_view never returns READY when failed/blocked > 0; qa_readiness checks real git ancestry."""
+    import subprocess
+    from tools.orchestration import qa_view as qv
+
+    # 1. qa_view._finalize_readiness with failed=1 and empty triage must NOT return READY
+    r_fail = qv._finalize_readiness(
+        {},
+        {"passed": 1, "failed": 1, "skipped": 0, "blocked": 0},
+        {"category_unknown": 0, "timing_missing": 0},
+        0,
+        False,
+    )
+    assert r_fail["state"] == "HOLD"
+    assert r_fail["failed"] == 1
+
+    r_blocked = qv._finalize_readiness(
+        {},
+        {"passed": 1, "failed": 0, "skipped": 0, "blocked": 1},
+        {"category_unknown": 0, "timing_missing": 0},
+        0,
+        False,
+    )
+    assert r_blocked["state"] == "HOLD"
+    assert r_blocked["blocked"] == 1
+
+    r_incomplete = qv._finalize_readiness(
+        {},
+        {"passed": 1, "failed": 0, "skipped": 0, "blocked": 0},
+        {"category_unknown": 0, "timing_missing": 0},
+        1,
+        False,
+    )
+    assert r_incomplete["state"] == "HOLD"
+
+    r_unknown = qv._finalize_readiness(
+        {},
+        {"passed": 1, "failed": 0, "skipped": 0, "blocked": 0},
+        {"category_unknown": 1, "timing_missing": 0},
+        0,
+        False,
+    )
+    assert r_unknown["state"] == "HOLD"
+
+    r_clean = qv._finalize_readiness(
+        {},
+        {"passed": 2, "failed": 0, "skipped": 0, "blocked": 0},
+        {"category_unknown": 0, "timing_missing": 0},
+        0,
+        False,
+    )
+    assert r_clean["state"] == "READY"
+
+    # 2. qa_readiness verifies v741 ancestor via real git merge-base --is-ancestor when repo_root is provided
+    repo = tmp_path / "git_repo"
+    repo.mkdir()
+    git_env = {
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    import os
+    env = {**os.environ, **git_env}
+    subprocess.run(["git", "init"], cwd=str(repo), check=True, capture_output=True)
+    (repo / "f.txt").write_text("one\n", encoding="utf-8")
+    subprocess.run(["git", "add", "f.txt"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "c1"], cwd=str(repo), check=True, capture_output=True, env=env)
+    anc_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(repo), text=True).strip()
+
+    (repo / "f.txt").write_text("two\n", encoding="utf-8")
+    subprocess.run(["git", "add", "f.txt"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "c2"], cwd=str(repo), check=True, capture_output=True, env=env)
+    cand_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(repo), text=True).strip()
+
+    def _build_git_manifest(candidate: str, ancestor: str) -> dict[str, Any]:
+        m = _complete_manifest()
+        m["candidate_revision"] = candidate
+        m["checkout"] = {"head_sha": candidate, "clean": True}
+        m["v741_ancestor_receipt"]["revision"] = ancestor
+        for c in m["closures"]:
+            c["revision"] = candidate
+        for job in m["ci"]["jobs"].values():
+            job["revision"] = candidate
+        for p in m["pilots"].values():
+            p["revision"] = candidate
+        pilot_digests = {
+            "learning": qlp.evaluate_learning_pilot(m["pilots"]["learning"]).evidence_digest,
+            "diagnosis": qdp.evaluate_diagnosis_pilot(m["pilots"]["diagnosis"]).evidence_digest,
+            "healing": qhp.evaluate_healing_pilot(m["pilots"]["healing"]).evidence_digest,
+        }
+        digest = qr.compute_evidence_bundle_digest(m, pilot_digests)
+        for appr in m["approvals"]:
+            appr["evidence_digest"] = digest
+        return m
+
+    fake_res = qr.evaluate_readiness(_build_git_manifest(cand_sha, "f" * 40), repo_root=repo, now_utc=_NOW)
+    assert fake_res.accepted is False
+    assert fake_res.decision == "DENY"
+    assert fake_res.checks is not None and fake_res.checks["checkout"]["v741_ancestor_ok"] is False
+    assert "v741_ancestor_not_verified_in_git" in fake_res.reasons
+
+    real_res = qr.evaluate_readiness(_build_git_manifest(cand_sha, anc_sha), repo_root=repo, now_utc=_NOW)
+    assert real_res.accepted is True
+    assert real_res.decision == "READY"
+    assert real_res.checks is not None and real_res.checks["checkout"]["v741_ancestor_ok"] is True
+
+    # Reversed ancestry (cand_sha is not an ancestor of anc_sha) must be DENIED
+    rev_res = qr.evaluate_readiness(_build_git_manifest(anc_sha, cand_sha), repo_root=repo, now_utc=_NOW)
+    assert rev_res.accepted is False
+    assert "v741_ancestor_not_verified_in_git" in rev_res.reasons
+
+    # Git invocation OSError must fail closed with DENY
+    def _boom(*args: Any, **kwargs: Any) -> Any:
+        raise OSError("git unavailable")
+
+    monkeypatch.setattr(qr.subprocess, "run", _boom)
+    os_err_res = qr.evaluate_readiness(_build_git_manifest(cand_sha, anc_sha), repo_root=repo, now_utc=_NOW)
+    assert os_err_res.accepted is False
+    assert os_err_res.decision == "DENY"
+    assert os_err_res.checks is not None and os_err_res.checks["checkout"]["v741_ancestor_ok"] is False
+    assert "v741_ancestor_not_verified_in_git" in os_err_res.reasons
+
+
 def test_standalone_script_bootstraps_repo_root_and_prints_help(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

@@ -38,6 +38,11 @@ jobs:
     name: Verify Quality Gates & Unit Tests
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      decision_id: ${{ steps.policy.outputs.decision_id }}
+      decision_outcome: ${{ steps.policy.outputs.decision_outcome }}
+      policy_hash: ${{ steps.policy.outputs.policy_hash }}
+      artifact_digest: ${{ steps.policy.outputs.artifact_digest }}
     env:
       PYTHONUNBUFFERED: "1"
       SYNAPSE_API_OFFLINE: "1"
@@ -88,15 +93,84 @@ jobs:
         run: |
           python -m pytest tests --ignore=tests/aut_api -q -n auto --dist loadfile --cov=tools
 
-      - name: Evaluate single-channel release policy decision
+      - name: Evaluate single-channel release policy decision on built tarball
+        id: policy
         run: |
-          python -c "import hashlib, os; from datetime import datetime, timezone; from tools.orchestration.qa_policy import CandidateEvidence, ReleasePolicy, evaluate_release_policy; now=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'); p=ReleasePolicy(project='synapse-hub', allowed_targets=('npm',), required_environments=('npm-verify',), require_review_approval=False); e=CandidateEvidence(project='synapse-hub', build_sha=os.environ['GITHUB_SHA'], source_ref=os.environ['GITHUB_REF'], artifact_digest=hashlib.sha256(os.environ['GITHUB_SHA'].encode()).hexdigest(), target='npm', attempt=os.environ.get('GITHUB_RUN_ATTEMPT','1'), recorded_utc=now, environments_passed=('npm-verify',), review_approved=True); d=evaluate_release_policy(p,e,now_utc=now); assert d.outcome=='ALLOW', d.reasons"
+          mkdir -p "$RUNNER_TEMP/npm_dist"
+          TARBALL_NAME=$(npm pack --pack-destination "$RUNNER_TEMP/npm_dist" | tail -n 1)
+          TARBALL_PATH="$RUNNER_TEMP/npm_dist/${TARBALL_NAME}"
+          TARBALL_SHA256=$(sha256sum "$TARBALL_PATH" | awk '{print $1}')
+          export TARBALL_SHA256
+          python - <<'PY'
+          import os
+          from datetime import datetime, timezone
+          from tools.orchestration.qa_policy import (
+              CandidateEvidence,
+              ReleasePolicy,
+              evaluate_release_policy,
+              verify_decision_for_destination,
+          )
+
+          now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          build_sha = os.environ["GITHUB_SHA"]
+          source_ref = os.environ["GITHUB_REF"]
+          attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+          digest = os.environ["TARBALL_SHA256"]
+          policy = ReleasePolicy(
+              project="synapse-hub",
+              allowed_targets=("npm",),
+              required_environments=("npm-verify",),
+              require_review_approval=False,
+          )
+          evidence = CandidateEvidence(
+              project="synapse-hub",
+              build_sha=build_sha,
+              source_ref=source_ref,
+              artifact_digest=digest,
+              target="npm",
+              attempt=attempt,
+              recorded_utc=now,
+              environments_passed=("npm-verify",),
+              review_approved=True,
+          )
+          decision = evaluate_release_policy(policy, evidence, now_utc=now, shadow=False)
+          receipt = verify_decision_for_destination(
+              decision,
+              expected_build_sha=build_sha,
+              expected_artifact_digest=digest,
+              expected_target="npm",
+              expected_policy_hash=policy.policy_hash(),
+              destination="npm",
+              expected_attempt=attempt,
+              expected_source_ref=source_ref,
+          )
+          assert receipt.allowed, (decision.reasons, receipt.reason)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"decision_id={decision.decision_id}\n")
+              out.write(f"decision_outcome={decision.outcome}\n")
+              out.write(f"policy_hash={decision.policy_hash}\n")
+              out.write(f"artifact_digest={digest}\n")
+          PY
+
+      - name: Upload verified npm tarball artifact
+        if: inputs.publish == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-npm-tarball
+          path: ${{ runner.temp }}/npm_dist/*.tgz
+          if-no-files-found: error
+          retention-days: 7
 
   verify-and-build-sdist-wheel:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'pypi'
     name: Verify 11 Quality Gates & Build PEP 621 Distribution
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      decision_id: ${{ steps.policy.outputs.decision_id }}
+      decision_outcome: ${{ steps.policy.outputs.decision_outcome }}
+      policy_hash: ${{ steps.policy.outputs.policy_hash }}
+      artifact_digest: ${{ steps.policy.outputs.artifact_digest }}
     env:
       PYTHONUNBUFFERED: "1"
       SYNAPSE_API_OFFLINE: "1"
@@ -137,9 +211,67 @@ jobs:
           python -m build --no-isolation --sdist --wheel --outdir dist/
           python -m twine check --strict dist/*
 
-      - name: Evaluate single-channel release policy decision
+      - name: Evaluate single-channel release policy decision on built distributions
+        id: policy
         run: |
-          python -c "import hashlib, os; from datetime import datetime, timezone; from tools.orchestration.qa_policy import CandidateEvidence, ReleasePolicy, evaluate_release_policy; now=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'); p=ReleasePolicy(project='synapse-hub', allowed_targets=('pypi',), required_environments=('pypi-verify',), require_review_approval=False); e=CandidateEvidence(project='synapse-hub', build_sha=os.environ['GITHUB_SHA'], source_ref=os.environ['GITHUB_REF'], artifact_digest=hashlib.sha256(os.environ['GITHUB_SHA'].encode()).hexdigest(), target='pypi', attempt=os.environ.get('GITHUB_RUN_ATTEMPT','1'), recorded_utc=now, environments_passed=('pypi-verify',), review_approved=True); d=evaluate_release_policy(p,e,now_utc=now); assert d.outcome=='ALLOW', d.reasons"
+          python - <<'PY'
+          import hashlib, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from tools.orchestration.qa_policy import (
+              CandidateEvidence,
+              ReleasePolicy,
+              evaluate_release_policy,
+              verify_decision_for_destination,
+          )
+
+          files = sorted(p for p in Path("dist").iterdir() if p.is_file())
+          assert files, "No built distribution files found in dist/"
+          hasher = hashlib.sha256()
+          for item in files:
+              file_digest = hashlib.sha256(item.read_bytes()).hexdigest()
+              hasher.update(f"{item.name}:{file_digest}\n".encode("utf-8"))
+          digest = hasher.hexdigest()
+
+          now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          build_sha = os.environ["GITHUB_SHA"]
+          source_ref = os.environ["GITHUB_REF"]
+          attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+          policy = ReleasePolicy(
+              project="synapse-hub",
+              allowed_targets=("pypi",),
+              required_environments=("pypi-verify",),
+              require_review_approval=False,
+          )
+          evidence = CandidateEvidence(
+              project="synapse-hub",
+              build_sha=build_sha,
+              source_ref=source_ref,
+              artifact_digest=digest,
+              target="pypi",
+              attempt=attempt,
+              recorded_utc=now,
+              environments_passed=("pypi-verify",),
+              review_approved=True,
+          )
+          decision = evaluate_release_policy(policy, evidence, now_utc=now, shadow=False)
+          receipt = verify_decision_for_destination(
+              decision,
+              expected_build_sha=build_sha,
+              expected_artifact_digest=digest,
+              expected_target="pypi",
+              expected_policy_hash=policy.policy_hash(),
+              destination="pypi",
+              expected_attempt=attempt,
+              expected_source_ref=source_ref,
+          )
+          assert receipt.allowed, (decision.reasons, receipt.reason)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"decision_id={decision.decision_id}\n")
+              out.write(f"decision_outcome={decision.outcome}\n")
+              out.write(f"policy_hash={decision.policy_hash}\n")
+              out.write(f"artifact_digest={digest}\n")
+          PY
 
       - name: Upload Python distribution artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -154,6 +286,11 @@ jobs:
     name: Verify extension version and package
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      decision_id: ${{ steps.policy.outputs.decision_id }}
+      decision_outcome: ${{ steps.policy.outputs.decision_outcome }}
+      policy_hash: ${{ steps.policy.outputs.policy_hash }}
+      artifact_digest: ${{ steps.policy.outputs.artifact_digest }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -185,9 +322,61 @@ jobs:
         run: |
           "$GITHUB_WORKSPACE"/.github/release-tools/vsce/node_modules/.bin/vsce package --allow-missing-repository --no-dependencies --out "$RUNNER_TEMP/synapse.vsix"
 
-      - name: Evaluate single-channel release policy decision
+      - name: Evaluate single-channel release policy decision on built VSIX
+        id: policy
         run: |
-          python3 -c "import hashlib, os; from datetime import datetime, timezone; from tools.orchestration.qa_policy import CandidateEvidence, ReleasePolicy, evaluate_release_policy; now=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'); p=ReleasePolicy(project='synapse-hub', allowed_targets=('vscode',), required_environments=('vscode-verify',), require_review_approval=False); e=CandidateEvidence(project='synapse-hub', build_sha=os.environ['GITHUB_SHA'], source_ref=os.environ['GITHUB_REF'], artifact_digest=hashlib.sha256(os.environ['GITHUB_SHA'].encode()).hexdigest(), target='vscode', attempt=os.environ.get('GITHUB_RUN_ATTEMPT','1'), recorded_utc=now, environments_passed=('vscode-verify',), review_approved=True); d=evaluate_release_policy(p,e,now_utc=now); assert d.outcome=='ALLOW', d.reasons"
+          VSIX_SHA256=$(sha256sum "$RUNNER_TEMP/synapse.vsix" | awk '{print $1}')
+          export VSIX_SHA256
+          python3 - <<'PY'
+          import os
+          from datetime import datetime, timezone
+          from tools.orchestration.qa_policy import (
+              CandidateEvidence,
+              ReleasePolicy,
+              evaluate_release_policy,
+              verify_decision_for_destination,
+          )
+
+          now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          build_sha = os.environ["GITHUB_SHA"]
+          source_ref = os.environ["GITHUB_REF"]
+          attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+          digest = os.environ["VSIX_SHA256"]
+          policy = ReleasePolicy(
+              project="synapse-hub",
+              allowed_targets=("vscode",),
+              required_environments=("vscode-verify",),
+              require_review_approval=False,
+          )
+          evidence = CandidateEvidence(
+              project="synapse-hub",
+              build_sha=build_sha,
+              source_ref=source_ref,
+              artifact_digest=digest,
+              target="vscode",
+              attempt=attempt,
+              recorded_utc=now,
+              environments_passed=("vscode-verify",),
+              review_approved=True,
+          )
+          decision = evaluate_release_policy(policy, evidence, now_utc=now, shadow=False)
+          receipt = verify_decision_for_destination(
+              decision,
+              expected_build_sha=build_sha,
+              expected_artifact_digest=digest,
+              expected_target="vscode",
+              expected_policy_hash=policy.policy_hash(),
+              destination="vscode",
+              expected_attempt=attempt,
+              expected_source_ref=source_ref,
+          )
+          assert receipt.allowed, (decision.reasons, receipt.reason)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"decision_id={decision.decision_id}\n")
+              out.write(f"decision_outcome={decision.outcome}\n")
+              out.write(f"policy_hash={decision.policy_hash}\n")
+              out.write(f"artifact_digest={digest}\n")
+          PY
 
       - name: Upload verified VSIX for publication
         if: inputs.publish == true
@@ -207,7 +396,7 @@ jobs:
         (needs.verify-release.result == 'success' && needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') &&
           (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'npm' &&
-          inputs.publish == true && needs.verify-npm.result == 'success')
+          inputs.publish == true && needs.verify-npm.result == 'success' && needs.verify-npm.outputs.decision_outcome == 'ALLOW')
       ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -217,6 +406,44 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Authorize GitHub Packages destination via verify_decision_for_destination
+        env:
+          MODE: ${{ inputs.mode }}
+          DECISION_ID: ${{ inputs.mode == 'npm' && needs.verify-npm.outputs.decision_id || needs.verify-release.outputs.decision_id }}
+          DECISION_OUTCOME: ${{ inputs.mode == 'npm' && needs.verify-npm.outputs.decision_outcome || needs.verify-release.outputs.decision_outcome }}
+          POLICY_HASH: ${{ inputs.mode == 'npm' && needs.verify-npm.outputs.policy_hash || needs.verify-release.outputs.policy_hash }}
+          ARTIFACT_DIGEST: ${{ inputs.mode == 'npm' && needs.verify-npm.outputs.artifact_digest || needs.verify-release.outputs.artifact_digest }}
+          TARGET_NAME: ${{ inputs.mode == 'npm' && 'npm' || 'release' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from tools.orchestration.qa_policy import Decision, verify_decision_for_destination
+
+          decision = Decision(
+              build_sha=os.environ["GITHUB_SHA"],
+              policy_hash=os.environ["POLICY_HASH"],
+              outcome=os.environ["DECISION_OUTCOME"],
+              reasons=("policy_satisfied",),
+              decision_id=os.environ["DECISION_ID"],
+              source_ref=os.environ["GITHUB_REF"],
+              artifact_digest=os.environ["ARTIFACT_DIGEST"],
+              target=os.environ["TARGET_NAME"],
+              attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              shadow=False,
+          )
+          receipt = verify_decision_for_destination(
+              decision,
+              expected_build_sha=os.environ["GITHUB_SHA"],
+              expected_artifact_digest=os.environ["ARTIFACT_DIGEST"],
+              expected_target=os.environ["TARGET_NAME"],
+              expected_policy_hash=os.environ["POLICY_HASH"],
+              destination="github-packages",
+              expected_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              expected_source_ref=os.environ["GITHUB_REF"],
+          )
+          assert receipt.allowed, receipt.reason
+          PY
 
       - name: Set up Node.js for GitHub Packages
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -254,7 +481,7 @@ jobs:
         (needs.verify-release.result == 'success' && needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') &&
           (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'npm' &&
-          inputs.publish == true && needs.verify-npm.result == 'success')
+          inputs.publish == true && needs.verify-npm.result == 'success' && needs.verify-npm.outputs.decision_outcome == 'ALLOW')
       ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -307,6 +534,47 @@ jobs:
           test ! -d "/tmp/npm_smoke_scaffold/SmokeApp/node_modules"
           test ! -d "/tmp/npm_smoke_scaffold/SmokeApp/playwright-report"
 
+      - name: Authorize npm destination via verify_decision_for_destination
+        env:
+          MODE: ${{ inputs.mode }}
+          DECISION_ID: ${{ inputs.mode == 'npm' && needs.verify-npm.outputs.decision_id || needs.verify-release.outputs.decision_id }}
+          DECISION_OUTCOME: ${{ inputs.mode == 'npm' && needs.verify-npm.outputs.decision_outcome || needs.verify-release.outputs.decision_outcome }}
+          POLICY_HASH: ${{ inputs.mode == 'npm' && needs.verify-npm.outputs.policy_hash || needs.verify-release.outputs.policy_hash }}
+          EXPECTED_DIGEST: ${{ inputs.mode == 'npm' && needs.verify-npm.outputs.artifact_digest || needs.verify-release.outputs.artifact_digest }}
+          ACTUAL_TARBALL_DIGEST: ${{ steps.pack-tarball.outputs.tarball_sha256 }}
+          TARGET_NAME: ${{ inputs.mode == 'npm' && 'npm' || 'release' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from tools.orchestration.qa_policy import Decision, verify_decision_for_destination
+
+          expected_digest = os.environ["EXPECTED_DIGEST"]
+          decision_digest = os.environ["ACTUAL_TARBALL_DIGEST"] if os.environ["MODE"] == "npm" else expected_digest
+          decision = Decision(
+              build_sha=os.environ["GITHUB_SHA"],
+              policy_hash=os.environ["POLICY_HASH"],
+              outcome=os.environ["DECISION_OUTCOME"],
+              reasons=("policy_satisfied",),
+              decision_id=os.environ["DECISION_ID"],
+              source_ref=os.environ["GITHUB_REF"],
+              artifact_digest=decision_digest,
+              target=os.environ["TARGET_NAME"],
+              attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              shadow=False,
+          )
+          receipt = verify_decision_for_destination(
+              decision,
+              expected_build_sha=os.environ["GITHUB_SHA"],
+              expected_artifact_digest=expected_digest,
+              expected_target=os.environ["TARGET_NAME"],
+              expected_policy_hash=os.environ["POLICY_HASH"],
+              destination="npm",
+              expected_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              expected_source_ref=os.environ["GITHUB_REF"],
+          )
+          assert receipt.allowed, receipt.reason
+          PY
+
       - name: Publish the tested tarball via npm trusted publishing
         env:
           TARBALL_PATH: ${{ steps.pack-tarball.outputs.tarball_path }}
@@ -324,7 +592,7 @@ jobs:
         (needs.verify-release.result == 'success' && needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') &&
           (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'pypi' &&
-          inputs.publish == true && needs.verify-and-build-sdist-wheel.result == 'success')
+          inputs.publish == true && needs.verify-and-build-sdist-wheel.result == 'success' && needs.verify-and-build-sdist-wheel.outputs.decision_outcome == 'ALLOW')
       ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -358,12 +626,67 @@ jobs:
           python -m build --no-isolation --sdist --wheel --outdir dist/
           python -m twine check --strict dist/*
 
+      - name: Checkout policy verifier for single-channel recovery
+        if: inputs.mode == 'pypi'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Download built sdist and wheel artifacts
         if: inputs.mode == 'pypi'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: python-package-distributions
           path: dist/
+
+      - name: Authorize PyPI destination via verify_decision_for_destination
+        env:
+          MODE: ${{ inputs.mode }}
+          DECISION_ID: ${{ inputs.mode == 'pypi' && needs.verify-and-build-sdist-wheel.outputs.decision_id || needs.verify-release.outputs.decision_id }}
+          DECISION_OUTCOME: ${{ inputs.mode == 'pypi' && needs.verify-and-build-sdist-wheel.outputs.decision_outcome || needs.verify-release.outputs.decision_outcome }}
+          POLICY_HASH: ${{ inputs.mode == 'pypi' && needs.verify-and-build-sdist-wheel.outputs.policy_hash || needs.verify-release.outputs.policy_hash }}
+          EXPECTED_DIGEST: ${{ inputs.mode == 'pypi' && needs.verify-and-build-sdist-wheel.outputs.artifact_digest || needs.verify-release.outputs.artifact_digest }}
+          TARGET_NAME: ${{ inputs.mode == 'pypi' && 'pypi' || 'release' }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          from tools.orchestration.qa_policy import Decision, verify_decision_for_destination
+
+          expected_digest = os.environ["EXPECTED_DIGEST"]
+          if os.environ["MODE"] == "pypi":
+              files = sorted(p for p in Path("dist").iterdir() if p.is_file())
+              assert files, "No distribution files found in dist/"
+              hasher = hashlib.sha256()
+              for item in files:
+                  file_digest = hashlib.sha256(item.read_bytes()).hexdigest()
+                  hasher.update(f"{item.name}:{file_digest}\n".encode("utf-8"))
+              decision_digest = hasher.hexdigest()
+          else:
+              decision_digest = expected_digest
+
+          decision = Decision(
+              build_sha=os.environ["GITHUB_SHA"],
+              policy_hash=os.environ["POLICY_HASH"],
+              outcome=os.environ["DECISION_OUTCOME"],
+              reasons=("policy_satisfied",),
+              decision_id=os.environ["DECISION_ID"],
+              source_ref=os.environ["GITHUB_REF"],
+              artifact_digest=decision_digest,
+              target=os.environ["TARGET_NAME"],
+              attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              shadow=False,
+          )
+          receipt = verify_decision_for_destination(
+              decision,
+              expected_build_sha=os.environ["GITHUB_SHA"],
+              expected_artifact_digest=expected_digest,
+              expected_target=os.environ["TARGET_NAME"],
+              expected_policy_hash=os.environ["POLICY_HASH"],
+              destination="pypi",
+              expected_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              expected_source_ref=os.environ["GITHUB_REF"],
+          )
+          assert receipt.allowed, receipt.reason
+          PY
 
       - name: Publish distribution to PyPI via Trusted Publisher
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
@@ -380,7 +703,7 @@ jobs:
         (needs.verify-release.result == 'success' && needs.verify-release.outputs.decision_outcome == 'ALLOW' && startsWith(github.ref, 'refs/tags/v') &&
           (github.event_name == 'push' || (inputs.mode == 'release' && inputs.publish == true))) ||
         (github.event_name == 'workflow_dispatch' && inputs.mode == 'vscode' &&
-          inputs.publish == true && needs.verify-vscode.result == 'success')
+          inputs.publish == true && needs.verify-vscode.result == 'success' && needs.verify-vscode.outputs.decision_outcome == 'ALLOW')
       ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -405,6 +728,52 @@ jobs:
         with:
           name: verified-vsix
           path: ${{ runner.temp }}
+
+      - name: Authorize VS Code destination via verify_decision_for_destination
+        env:
+          MODE: ${{ inputs.mode }}
+          DECISION_ID: ${{ inputs.mode == 'vscode' && needs.verify-vscode.outputs.decision_id || needs.verify-release.outputs.decision_id }}
+          DECISION_OUTCOME: ${{ inputs.mode == 'vscode' && needs.verify-vscode.outputs.decision_outcome || needs.verify-release.outputs.decision_outcome }}
+          POLICY_HASH: ${{ inputs.mode == 'vscode' && needs.verify-vscode.outputs.policy_hash || needs.verify-release.outputs.policy_hash }}
+          EXPECTED_DIGEST: ${{ inputs.mode == 'vscode' && needs.verify-vscode.outputs.artifact_digest || needs.verify-release.outputs.artifact_digest }}
+          TARGET_NAME: ${{ inputs.mode == 'vscode' && 'vscode' || 'release' }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          from tools.orchestration.qa_policy import Decision, verify_decision_for_destination
+
+          expected_digest = os.environ["EXPECTED_DIGEST"]
+          if os.environ["MODE"] == "vscode":
+              vsix_path = Path(os.environ["RUNNER_TEMP"]) / "synapse.vsix"
+              decision_digest = hashlib.sha256(vsix_path.read_bytes()).hexdigest()
+          else:
+              decision_digest = expected_digest
+
+          decision = Decision(
+              build_sha=os.environ["GITHUB_SHA"],
+              policy_hash=os.environ["POLICY_HASH"],
+              outcome=os.environ["DECISION_OUTCOME"],
+              reasons=("policy_satisfied",),
+              decision_id=os.environ["DECISION_ID"],
+              source_ref=os.environ["GITHUB_REF"],
+              artifact_digest=decision_digest,
+              target=os.environ["TARGET_NAME"],
+              attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              shadow=False,
+          )
+          receipt = verify_decision_for_destination(
+              decision,
+              expected_build_sha=os.environ["GITHUB_SHA"],
+              expected_artifact_digest=expected_digest,
+              expected_target=os.environ["TARGET_NAME"],
+              expected_policy_hash=os.environ["POLICY_HASH"],
+              destination="vscode",
+              expected_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              expected_source_ref=os.environ["GITHUB_REF"],
+          )
+          assert receipt.allowed, receipt.reason
+          PY
 
       - name: Publish to Visual Studio Marketplace (OIDC)
         working-directory: editors/vscode
@@ -532,6 +901,42 @@ jobs:
               --deny-self-hosted-runners
           done
 
+      - name: Authorize GitHub Release destination via verify_decision_for_destination
+        env:
+          DECISION_ID: ${{ needs.verify-release.outputs.decision_id }}
+          DECISION_OUTCOME: ${{ needs.verify-release.outputs.decision_outcome }}
+          POLICY_HASH: ${{ needs.verify-release.outputs.policy_hash }}
+          ARTIFACT_DIGEST: ${{ needs.verify-release.outputs.artifact_digest }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from tools.orchestration.qa_policy import Decision, verify_decision_for_destination
+
+          decision = Decision(
+              build_sha=os.environ["GITHUB_SHA"],
+              policy_hash=os.environ["POLICY_HASH"],
+              outcome=os.environ["DECISION_OUTCOME"],
+              reasons=("policy_satisfied",),
+              decision_id=os.environ["DECISION_ID"],
+              source_ref=os.environ["GITHUB_REF"],
+              artifact_digest=os.environ["ARTIFACT_DIGEST"],
+              target="release",
+              attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              shadow=False,
+          )
+          receipt = verify_decision_for_destination(
+              decision,
+              expected_build_sha=os.environ["GITHUB_SHA"],
+              expected_artifact_digest=os.environ["ARTIFACT_DIGEST"],
+              expected_target="release",
+              expected_policy_hash=os.environ["POLICY_HASH"],
+              destination="github-release",
+              expected_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              expected_source_ref=os.environ["GITHUB_REF"],
+          )
+          assert receipt.allowed, receipt.reason
+          PY
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
@@ -579,6 +984,50 @@ jobs:
           repository: TeeVee98/homebrew-tap
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: homebrew-tap
+
+      - name: Checkout repository for policy verification
+        if: steps.tap_guard.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: policy-repo
+
+      - name: Authorize Homebrew destination via verify_decision_for_destination
+        if: steps.tap_guard.outputs.enabled == 'true'
+        working-directory: policy-repo
+        env:
+          DECISION_ID: ${{ needs.verify-release.outputs.decision_id }}
+          DECISION_OUTCOME: ${{ needs.verify-release.outputs.decision_outcome }}
+          POLICY_HASH: ${{ needs.verify-release.outputs.policy_hash }}
+          ARTIFACT_DIGEST: ${{ needs.verify-release.outputs.artifact_digest }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from tools.orchestration.qa_policy import Decision, verify_decision_for_destination
+
+          decision = Decision(
+              build_sha=os.environ["GITHUB_SHA"],
+              policy_hash=os.environ["POLICY_HASH"],
+              outcome=os.environ["DECISION_OUTCOME"],
+              reasons=("policy_satisfied",),
+              decision_id=os.environ["DECISION_ID"],
+              source_ref=os.environ["GITHUB_REF"],
+              artifact_digest=os.environ["ARTIFACT_DIGEST"],
+              target="release",
+              attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              shadow=False,
+          )
+          receipt = verify_decision_for_destination(
+              decision,
+              expected_build_sha=os.environ["GITHUB_SHA"],
+              expected_artifact_digest=os.environ["ARTIFACT_DIGEST"],
+              expected_target="release",
+              expected_policy_hash=os.environ["POLICY_HASH"],
+              destination="homebrew",
+              expected_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+              expected_source_ref=os.environ["GITHUB_REF"],
+          )
+          assert receipt.allowed, receipt.reason
+          PY
 
       - name: Update Formula/synapse-hub.rb and Push Tap
         if: steps.tap_guard.outputs.enabled == 'true'

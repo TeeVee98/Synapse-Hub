@@ -46,6 +46,7 @@ def _make_manifest(
 
 
 def test_m77_tc43_allow_when_30_tasks_3_domains_above_noise_and_zero_fake_pass() -> None:
+    """Positive: Valid 30-task pilot manifest across 3 domains returns ALLOW."""
     report = hp.evaluate_pilot_manifest(_make_manifest(30, lift=4.0, k1_deltas=[1.0, 2.5]))
     assert isinstance(report, hp.HarnessPilotReport)
     assert report.verdict == "ALLOW"
@@ -113,3 +114,92 @@ def test_m77_tc43_unscored_none_excluded_and_invalid_inputs_rejected() -> None:
     assert empty.tasks_evaluated == 0
     assert empty.mean_lift_pt == 0.0
     assert empty.k1_noise_floor_pt is None
+
+
+def test_w0_03_rejects_nan_inf_duplicate_task_id_and_simulated_tasks() -> None:
+    # 1. NaN or Inf in lift_pt or k1_baseline_deltas must HOLD, never ALLOW
+    nan_manifest = _make_manifest(30, lift=4.0, k1_deltas=[1.0, 2.5])
+    nan_manifest["tasks"][0]["lift_pt"] = float("nan")  # type: ignore[index]
+    r_nan = hp.evaluate_pilot_manifest(nan_manifest)
+    assert r_nan.verdict == "HOLD"
+    assert "non_finite_metric" in r_nan.hold_reasons
+
+    inf_manifest = _make_manifest(30, lift=4.0, k1_deltas=[1.0, float("inf")])
+    r_inf = hp.evaluate_pilot_manifest(inf_manifest)
+    assert r_inf.verdict == "HOLD"
+    assert "non_finite_metric" in r_inf.hold_reasons
+
+    neg_inf_cost = _make_manifest(30, lift=4.0, k1_deltas=[1.0, 2.5])
+    neg_inf_cost["tasks"][0]["cost_usd"] = float("-inf")  # type: ignore[index]
+    r_cost_inf = hp.evaluate_pilot_manifest(neg_inf_cost)
+    assert r_cost_inf.verdict == "HOLD"
+    assert "non_finite_metric" in r_cost_inf.hold_reasons
+
+    # 2. 30 duplicate task_ids must HOLD with tasks_evaluated == 1
+    dup_tasks = [
+        {
+            "task_id": "dup-0",
+            "domain": ("web_pom", "api_contract", "flaky_triage")[i % 3],
+            "lift_pt": 5.0,
+            "fake_pass_regression": False,
+            "cost_usd": 0.01,
+            "tokens": 10,
+        }
+        for i in range(30)
+    ]
+    r_dup = hp.evaluate_pilot_manifest({"tasks": dup_tasks, "k1_baseline_deltas": [1.0, 2.0]})
+    assert r_dup.verdict == "HOLD"
+    assert r_dup.tasks_evaluated == 1
+    assert "duplicate_task_id" in r_dup.hold_reasons
+    assert "insufficient_sample_size" in r_dup.hold_reasons
+
+    # 3. Simulated/demo/probe_mode tasks cannot inflate lift or sample count
+    mixed_tasks: list[dict[str, object]] = []
+    for i in range(15):
+        mixed_tasks.append({
+            "task_id": f"sim-{i}",
+            "domain": ("web_pom", "api_contract", "flaky_triage")[i % 3],
+            "lift_pt": 5.0,
+            "simulated": True if i < 5 else False,
+            "demo": True if 5 <= i < 10 else False,
+            "probe_mode": "synthetic" if i >= 10 else "",
+        })
+    for i in range(15):
+        mixed_tasks.append({
+            "task_id": f"real-{i}",
+            "domain": ("web_pom", "api_contract", "flaky_triage")[i % 3],
+            "lift_pt": 0.2,
+        })
+    r_mixed = hp.evaluate_pilot_manifest({"tasks": mixed_tasks, "k1_baseline_deltas": [0.0, 1.0]})
+    assert r_mixed.verdict == "HOLD"
+    assert r_mixed.tasks_evaluated == 15
+    assert "simulated_tasks_excluded" in r_mixed.hold_reasons
+    assert "insufficient_sample_size" in r_mixed.hold_reasons
+
+    # Even with 30 unique real tasks, mixing in 1 simulated task forces HOLD
+    plus_sim = _make_manifest(30, lift=4.0, k1_deltas=[1.0, 2.5])
+    plus_sim["tasks"].append({"task_id": "extra-sim", "domain": "web_pom", "lift_pt": 9.0, "mode": "demo"})  # type: ignore[attr-defined]
+    r_plus_sim = hp.evaluate_pilot_manifest(plus_sim)
+    assert r_plus_sim.verdict == "HOLD"
+    assert r_plus_sim.tasks_evaluated == 30
+    assert "simulated_tasks_excluded" in r_plus_sim.hold_reasons
+
+
+def test_resilience_top_level_simulated_and_non_mapping_entries() -> None:
+    """Resilience: Top-level simulated manifest flag and malformed entries fail closed deterministically."""
+    manifest = _make_manifest(30, lift=4.0, k1_deltas=[1.0, 2.5])
+    manifest["simulated"] = True
+    manifest["tasks"].append("bad-entry")  # type: ignore[attr-defined]
+    r1 = hp.evaluate_pilot_manifest(manifest)
+    r2 = hp.evaluate_pilot_manifest(manifest)
+    assert r1 == r2
+    assert r1.verdict == "HOLD"
+    assert "simulated_tasks_excluded" in r1.hold_reasons
+
+    # Whitespace/empty task_id or non-str task_id handled safely without crashing
+    m_blank = _make_manifest(30, lift=4.0, k1_deltas=[1.0, 2.5])
+    m_blank["tasks"][0]["task_id"] = "   "  # type: ignore[index]
+    m_blank["tasks"][1]["task_id"] = "   "  # type: ignore[index]
+    r_blank = hp.evaluate_pilot_manifest(m_blank)
+    assert r_blank.verdict == "ALLOW"
+    assert r_blank.tasks_evaluated == 30

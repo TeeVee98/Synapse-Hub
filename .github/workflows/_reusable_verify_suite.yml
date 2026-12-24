@@ -32,6 +32,9 @@ on:
       decision_outcome:
         description: "Evaluated release policy outcome (ALLOW, HOLD, or DENY)"
         value: ${{ jobs.coverage-and-receipt.outputs.decision_outcome }}
+      artifact_digest:
+        description: "SHA-256 digest of the verified release artifact bundle"
+        value: ${{ jobs.coverage-and-receipt.outputs.artifact_digest }}
 
 permissions:
   contents: read
@@ -197,6 +200,7 @@ jobs:
       decision_id: ${{ steps.emit-receipt.outputs.decision_id }}
       policy_hash: ${{ steps.emit-receipt.outputs.policy_hash }}
       decision_outcome: ${{ steps.emit-receipt.outputs.decision_outcome }}
+      artifact_digest: ${{ steps.emit-receipt.outputs.artifact_digest }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,6 +234,7 @@ jobs:
           mkdir -p reports
           python - <<'PY'
           import hashlib, json, os
+          from dataclasses import asdict
           from datetime import datetime, timezone
           from tools.orchestration.qa_policy import CandidateEvidence, ReleasePolicy, evaluate_release_policy
 
@@ -271,6 +276,8 @@ jobs:
               "decision_id": decision.decision_id,
               "policy_hash": decision.policy_hash,
               "decision_outcome": decision.outcome,
+              "artifact_digest": digest,
+              "decision": asdict(decision),
           }
           with open("reports/dod_verification_receipt.json", "w", encoding="utf-8") as fh:
               json.dump(receipt, fh, indent=2)
@@ -278,6 +285,7 @@ jobs:
               out.write(f"decision_id={decision.decision_id}\n")
               out.write(f"policy_hash={decision.policy_hash}\n")
               out.write(f"decision_outcome={decision.outcome}\n")
+              out.write(f"artifact_digest={digest}\n")
           PY
           echo "verified_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 

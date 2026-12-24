@@ -39,6 +39,7 @@ _DENY_PREFIXES = (
     "bandit_not_clean",
     "maintainability_not_clean",
     "ci_job_skipped:",
+    "v741_ancestor_not_verified_in_git",
 )
 
 
@@ -155,6 +156,21 @@ def _check_checkout_and_ancestor(
             reasons.append("invalid_v741_ancestor")
         elif _is_expired(anc.get("expires_at"), now):
             reasons.append("expired_v741_ancestor")
+        elif repo_root is not None:
+            try:
+                proc = subprocess.run(
+                    ["git", "merge-base", "--is-ancestor", anc_rev, candidate],
+                    cwd=str(repo_root),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                if proc.returncode == 0:
+                    anc_ok = True
+                else:
+                    reasons.append("v741_ancestor_not_verified_in_git")
+            except OSError:
+                reasons.append("v741_ancestor_not_verified_in_git")
         else:
             anc_ok = True
     return {"head_sha": head_sha, "clean": is_clean, "v741_ancestor_ok": anc_ok}

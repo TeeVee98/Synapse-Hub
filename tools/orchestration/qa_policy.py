@@ -224,12 +224,13 @@ def _verify_exception(
     exp_ts = _parse_utc(exc.expires_utc)
     if exp_ts is None or exp_ts <= now_ts:
         return "exception_expired"
-    if key:
-        expected = sign_policy_exception(exc, key)
-        if not exc.signature or not hmac.compare_digest(exc.signature, expected):
-            return "exception_invalid_signature"
-    elif not exc.signature:
+    if not key:
+        return "exception_key_missing"
+    if not exc.signature:
         return "exception_unsigned"
+    expected = sign_policy_exception(exc, key)
+    if not hmac.compare_digest(exc.signature, expected):
+        return "exception_invalid_signature"
     return ""
 
 
@@ -478,16 +479,34 @@ def verify_decision_for_destination(
     expected_target: str,
     expected_policy_hash: str,
     destination: str,
+    expected_attempt: str | None = None,
+    expected_source_ref: str | None = None,
 ) -> ReleaseReceipt:
-    """Authorize one destination strictly when an ALLOW decision matches every binding."""
+    """Authorize one destination strictly when a non-shadow ALLOW decision matches every binding."""
     if decision.outcome != "ALLOW":
         return ReleaseReceipt(
             decision_id=decision.decision_id, destination=destination, allowed=False,
             build_sha=decision.build_sha, artifact_digest=decision.artifact_digest,
             target=decision.target, policy_hash=decision.policy_hash, reason=f"outcome_{decision.outcome.lower()}",
         )
-    if (decision.build_sha != expected_build_sha or decision.artifact_digest != expected_artifact_digest
-            or decision.target != expected_target or decision.policy_hash != expected_policy_hash):
+    if decision.shadow:
+        return ReleaseReceipt(
+            decision_id=decision.decision_id, destination=destination, allowed=False,
+            build_sha=decision.build_sha, artifact_digest=decision.artifact_digest,
+            target=decision.target, policy_hash=decision.policy_hash, reason="shadow_decision_not_authorizable",
+        )
+    required_ok = all((
+        expected_build_sha, expected_artifact_digest, expected_target, expected_policy_hash,
+    ))
+    attempt_mismatch = expected_attempt is not None and decision.attempt != expected_attempt
+    ref_mismatch = expected_source_ref is not None and decision.source_ref != expected_source_ref
+    if (not required_ok
+            or decision.build_sha != expected_build_sha
+            or decision.artifact_digest != expected_artifact_digest
+            or decision.target != expected_target
+            or decision.policy_hash != expected_policy_hash
+            or attempt_mismatch
+            or ref_mismatch):
         return ReleaseReceipt(
             decision_id=decision.decision_id, destination=destination, allowed=False,
             build_sha=decision.build_sha, artifact_digest=decision.artifact_digest,

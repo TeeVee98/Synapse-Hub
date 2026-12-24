@@ -175,3 +175,44 @@ def test_only_eligible_failures_dispatch_once_after_all_jobs(name):
     assert "--ref main" in step["run"]
     assert 'run_id="$GITHUB_RUN_ID"' in step["run"]
     assert 'source_attempt="$GITHUB_RUN_ATTEMPT"' in step["run"]
+
+
+def test_w0_02_release_policy_verifies_destination_on_built_artifact_digests():
+    reusable = workflow("_reusable_verify_suite")
+    reusable_outputs = reusable["on"]["workflow_call"]["outputs"]
+    assert "artifact_digest" in reusable_outputs
+    receipt_job_outputs = reusable["jobs"]["coverage-and-receipt"]["outputs"]
+    assert "artifact_digest" in receipt_job_outputs
+    emit_step = [s for s in reusable["jobs"]["coverage-and-receipt"]["steps"] if s.get("id") == "emit-receipt"][0]
+    assert "artifact_digest=" in emit_step["run"]
+    assert "asdict(decision)" in emit_step["run"]
+
+    release = workflow("release")
+    jobs = release["jobs"]
+    for job_name in ("verify-npm", "verify-and-build-sdist-wheel", "verify-vscode"):
+        outputs = jobs[job_name].get("outputs", {})
+        for key in ("decision_id", "decision_outcome", "policy_hash", "artifact_digest"):
+            assert key in outputs, f"{job_name} missing output {key}"
+        job_text = json.dumps(jobs[job_name])
+        assert "artifact_digest=hashlib.sha256(os.environ['GITHUB_SHA']" not in job_text
+        assert "verify_decision_for_destination" in job_text
+
+    # Single-channel publish guards must require decision_outcome == 'ALLOW' in addition to result == 'success'
+    assert "needs.verify-npm.outputs.decision_outcome == 'ALLOW'" in jobs["publish-github-packages"]["if"]
+    assert "needs.verify-npm.outputs.decision_outcome == 'ALLOW'" in jobs["publish-npm"]["if"]
+    assert "needs.verify-and-build-sdist-wheel.outputs.decision_outcome == 'ALLOW'" in jobs["publish-pypi"]["if"]
+    assert "needs.verify-vscode.outputs.decision_outcome == 'ALLOW'" in jobs["publish-vscode"]["if"]
+
+    # Every publish job must invoke verify_decision_for_destination before publishing
+    for pub_job in (
+        "publish-github-packages",
+        "publish-npm",
+        "publish-pypi",
+        "publish-vscode",
+        "create-release",
+        "publish-homebrew",
+    ):
+        assert "verify_decision_for_destination" in json.dumps(jobs[pub_job]), (
+            f"{pub_job} must invoke verify_decision_for_destination before publishing"
+        )
+        assert "shadow=False" in json.dumps(jobs[pub_job]) or "shadow\": False" in json.dumps(jobs[pub_job])

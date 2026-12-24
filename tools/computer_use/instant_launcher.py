@@ -648,6 +648,14 @@ def _default_runner(argv: list[str]) -> tuple[int, str]:
     return proc.returncode, (proc.stderr or proc.stdout or "").strip()
 
 
+def _win_startfile(target: str) -> None:
+    """Invoke os.startfile on Windows without platform-specific type-ignore waivers."""
+    opener = getattr(os, "startfile", None)
+    if opener is None:
+        raise OSError("os.startfile is unavailable on this platform")
+    opener(target)
+
+
 def _dispatch_url_opener(valid_url: str, plat: str, runner: Optional[CommandRunner]) -> tuple[int, str]:
     exec_fn = runner or _default_runner
     if plat == "darwin":
@@ -655,7 +663,7 @@ def _dispatch_url_opener(valid_url: str, plat: str, runner: Optional[CommandRunn
     if plat == "win32":
         if runner is not None:
             return exec_fn(["cmd", "/c", "start", "", valid_url])
-        os.startfile(valid_url)  # type: ignore[attr-defined]
+        _win_startfile(valid_url)
         return 0, ""
     opener = shutil.which("xdg-open")
     if opener:
@@ -720,7 +728,7 @@ def _exec_open_app(cmd: InstantCommand, plat: str, runner: Optional[CommandRunne
             if runner is not None:
                 rc, err = exec_fn([cmd.target])
             else:
-                os.startfile(cmd.target)  # type: ignore[attr-defined]
+                _win_startfile(cmd.target)
                 rc, err = 0, ""
         else:
             exe = cmd.target if runner is not None else shutil.which(cmd.target)

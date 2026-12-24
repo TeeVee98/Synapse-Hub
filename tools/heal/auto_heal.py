@@ -424,12 +424,24 @@ def _project_repair_history(
     return cached, lessons
 
 
+def _should_skip_project_state_update(target_dir: str, dry_run: bool) -> bool:
+    """Returns True when updating tracked project_state.json must be suppressed."""
+    if dry_run:
+        return True
+    if os.environ.get("SYNAPSE_SKIP_PROJECT_STATE_SYNC", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if project_state.is_ephemeral_worktree(target_dir):
+        return True
+    return bool(os.environ.get("PYTEST_CURRENT_TEST")) and os.path.abspath(target_dir) == os.path.abspath(HUB_ROOT)
+
+
 def diagnose_and_plan_heal(
     target_dir: str = HUB_ROOT,
     junit_xml_path: Optional[str] = None,
     failure_info: Optional[Dict[str, Any]] = None,
     live_url: Optional[str] = None,
     aom_snapshot: Optional[Dict[str, Any]] = None,
+    dry_run: bool = False,
 ) -> Dict[str, Any]:
     """
     Parses test failure, checks memory cache, updates project state watchpoints,
@@ -509,15 +521,18 @@ def diagnose_and_plan_heal(
     )
 
     print(f"\n{BOLD}[2/2] Anchoring Watchpoint in PROJECT_STATE.md...{RESET}")
-    try:
-        project_state.update_state(
-            target_dir=target_dir,
-            watchpoint=f"{test_name} -> {failing_file}:{line_num}",
-            gate_status="HEALING_IN_PROGRESS"
-        )
-        print("  [OK] Project state watchpoint updated.")
-    except Exception as e:
-        print(f"  ⚠️ Could not update PROJECT_STATE.md: {e}")
+    if _should_skip_project_state_update(target_dir, dry_run):
+        print("  [SKIP] Project state watchpoint update suppressed (dry-run/test/worktree guard).")
+    else:
+        try:
+            project_state.update_state(
+                target_dir=target_dir,
+                watchpoint=f"{test_name} -> {failing_file}:{line_num}",
+                gate_status="HEALING_IN_PROGRESS"
+            )
+            print("  [OK] Project state watchpoint updated.")
+        except Exception as e:
+            print(f"  ⚠️ Could not update PROJECT_STATE.md: {e}")
 
     print(f"{BOLD}{CYAN}======================================================================{RESET}\n")
     return plan

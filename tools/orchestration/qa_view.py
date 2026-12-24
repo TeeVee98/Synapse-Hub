@@ -367,7 +367,13 @@ def _finalize_readiness(
     ) and status_counts["failed"] > 0
     if has_product_failure:
         state = "DENY"
-    elif incomplete > 0 or stale or unknown_counts["category_unknown"] > 0:
+    elif (
+        status_counts["failed"] > 0
+        or status_counts["blocked"] > 0
+        or incomplete > 0
+        or stale
+        or unknown_counts["category_unknown"] > 0
+    ):
         state = "HOLD"
     else:
         state = "READY"

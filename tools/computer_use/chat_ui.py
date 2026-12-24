@@ -28,7 +28,7 @@ import tools.computer_use.chat_workspace as workspace
 from tools.computer_use.contracts import CuMode, PlannerBackend
 from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
 from tools.computer_use.drivers import native_desktop_driver
-from tools.computer_use import instant_launcher
+import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.killswitch import CuKillSwitch
 from tools.computer_use.live_operator import run_autonomous_qa_session
 from tools.computer_use.planner_cli import (
