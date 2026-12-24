@@ -53,10 +53,15 @@ import project_state
 import heuristic_locator_matcher
 import auto_heal_reflexion
 from tools.context.counterfactual_distiller import CounterfactualDistiller
-from tools.hub.macro_cache import MacroCacheEngine
+try:
+    from tools.hub.macro_cache import MacroCacheEngine as _MacroCacheEngine
+except ModuleNotFoundError:
+    _MacroCacheEngine = None  # type: ignore[assignment,misc]
 from tools.reasoning.entropy_pruning import EntropyPruner
 from tools.reasoning.associative_memory import AssociativeMemory
 from typing import Optional, Dict, Any, List, Tuple
+
+MacroCacheEngine: Any = _MacroCacheEngine
 
 _MAX_ERROR_SIGNATURE_CHARS = 400
 
@@ -176,6 +181,8 @@ def _attempt_zero_token_macro_repair(
     db_path = failure_info.get("macro_db_path")
     if not db_path:
         db_path = os.path.join(target_dir, ".synapse", "macro_cache.db")
+    if MacroCacheEngine is None:
+        return None
     try:
         macro_engine = MacroCacheEngine(db_path=db_path)
         if kind == "syntax":

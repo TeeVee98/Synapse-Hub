@@ -100,7 +100,7 @@ def _windows_pid_alive(pid: int, kernel: Any, *, last_error: Callable[[], int]) 
 def _pid_alive(pid: int) -> bool:
     if type(pid) is not int or not 0 < pid <= 0x7FFFFFFF:
         return False
-    if os.name == "nt":
+    if sys.platform == "win32":
         import ctypes
         return _windows_pid_alive(pid, ctypes.WinDLL("kernel32", use_last_error=True),
                                   last_error=ctypes.get_last_error)

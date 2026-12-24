@@ -600,8 +600,9 @@ def test_resolve_target_repo_stops_before_user_home_markers(tmp_path, monkeypatc
     assert verify_all.resolve_target_repo() == str(scratch)
 
 
-def test_emit_nonfast_dod_artifacts_skips_project_state_for_impact_and_worktree(tmp_path):
+def test_emit_nonfast_dod_artifacts_skips_project_state_for_impact_and_worktree(tmp_path, monkeypatch):
     """Impact runs and ephemeral worktrees must write runtime verify_state.json instead of mutating project_state.json."""
+    monkeypatch.delenv("SYNAPSE_SKIP_PROJECT_STATE_SYNC", raising=False)
     primary = tmp_path / "PrimaryHub"
     primary.mkdir()
     ps_path = primary / "project_state.json"
