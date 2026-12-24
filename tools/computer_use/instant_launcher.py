@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import Callable, Dict, Literal, Optional, Tuple
+from typing import Callable, Dict, Literal, Optional, Sequence, Tuple, Union
 from urllib.parse import quote_plus, urlsplit
 import webbrowser
 
@@ -281,15 +281,15 @@ def _register_bundle_aliases(out: Dict[str, Tuple[str, str]], stem: str, bundle_
             out.setdefault(short, entry)
 
 
-_GUI_CACHE = {}
+_GUI_CACHE: Dict[Union[str, Tuple[str, object, Optional[str]]], Tuple[float, Dict[str, Tuple[str, str]]]] = {}
 
 
-def _registered(plat, roots=None, force=False):
+def _registered(plat: str, roots: Optional[Sequence[Path]] = None, force: bool = False) -> Dict[str, Tuple[str, str]]:
     from tools.computer_use.desktop_catalog import LINUX_ROOTS, linux_entry, windows_registrations
     now = time.monotonic()
     if roots is None and not force and plat in _GUI_CACHE and now - _GUI_CACHE[plat][0] < 60:
         return _GUI_CACHE[plat][1]
-    found = {}
+    found: Dict[str, Tuple[str, str]] = {}
     if plat == "win32":
         for name, exe in windows_registrations():
             found[fold_diacritics(name)] = (name, exe)

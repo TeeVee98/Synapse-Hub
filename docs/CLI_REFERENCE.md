@@ -12,7 +12,7 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 ### Danh Mục Lệnh (178 Lệnh Chuẩn, 255 Tên Khả Dụng (Gồm Bí Danh) xem qua `synapse-hub --help --all`)
 
 - **Core CLI**: `15` lệnh (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
-- **Nhóm lệnh**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`95`)
+- **Nhóm lệnh**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`97`)
 
 ---
 
@@ -160,6 +160,8 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `payment-sim` | `api` | `python` | Giả lập cổng thanh toán Stripe/PayPal/VNPay với thử thách xác thực 3DS | `synapse-hub lab payment-sim --sample` |
 | `traffic-convert` | `api` | `python` | Chuyển đổi bản ghi mạng HAR thành kịch bản tải k6 tái lập được | `synapse-hub lab traffic-convert list` |
 | `vcr` | `api` | `python` | Ghi và phát lại lưu lượng HTTP cho kiểm thử không cần mạng | `synapse-hub lab vcr list` |
+| `cu` | `contrib` | `python` | Kiểm tra, định tuyến hoặc chạy các lệnh Computer Use tùy chọn (doctor, observe, run) | `agent-qa cu doctor --json` |
+| `voice` | `contrib` | `python` | Kiểm tra các thư viện phụ thuộc giọng nói tiếng Việt STT/VAD tùy chọn | `agent-qa voice listen --language vi --json` |
 | `ci-hook` | `integrations` | `python` | Hook tự động phục hồi trong CI/CD & tự động tạo PR sửa lỗi | `synapse-hub lab ci-hook --file tests/login.spec.ts --confidence 0.92` |
 | `cldr` | `integrations` | `python` | Xác thực định dạng Unicode CLDR và tạo chuỗi giả lập ngôn ngữ pseudo-localization | `synapse-hub lab cldr --pseudo "Save changes" --json` |
 | `etl` | `integrations` | `python` | Kiểm toán chất lượng dữ liệu ISO 25012 và đối soát di chuyển dữ liệu ETL theo DAMA-DMBOK | `synapse-hub lab etl --quality-audit --source data.csv --json` |

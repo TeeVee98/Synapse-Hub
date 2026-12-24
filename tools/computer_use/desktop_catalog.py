@@ -7,13 +7,14 @@ from pathlib import Path
 import re
 import shlex
 import sys
+from typing import Iterator, Optional, Sequence, Tuple
 
 
 LINUX_ROOTS = (Path("/usr/share/applications"), Path("/usr/local/share/applications"),
                Path("/var/lib/snapd/desktop/applications"), Path("/var/lib/flatpak/exports/share/applications"))
 
 
-def linux_entry(path, roots=None):
+def linux_entry(path: Path, roots: Optional[Sequence[Path]] = None) -> Optional[Tuple[str, str]]:
     if path.suffix != ".desktop" or path.is_symlink() or not path.is_absolute():
         return None
     if path.parent not in (roots if roots is not None else LINUX_ROOTS) or path.parent.is_symlink():
@@ -22,7 +23,7 @@ def linux_entry(path, roots=None):
         if not path.is_file() or path.stat().st_size > 262144:
             return None
         parser = configparser.ConfigParser(interpolation=None, strict=True)
-        parser.optionxform = str
+        setattr(parser, "optionxform", str)
         parser.read(path, encoding="utf-8")
         entry = parser["Desktop Entry"]
         if entry["Type"] != "Application" or any(entry.getboolean(k) for k in ("Hidden", "Terminal", "NoDisplay")):
@@ -38,7 +39,7 @@ def linux_entry(path, roots=None):
         return None
 
 
-def windows_registrations():
+def windows_registrations() -> Iterator[Tuple[str, str]]:
     if sys.platform != "win32":
         return
     import winreg

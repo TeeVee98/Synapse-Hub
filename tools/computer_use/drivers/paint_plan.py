@@ -10,7 +10,7 @@ _PREFIX = re.compile(
     r"(?:ve|draw|paint) (?:cho (?:toi|minh|t) )?(?:(?:mot|1|a|the) )?(.+)$")
 
 
-def subject(goal):
+def subject(goal: str) -> str:
     text = fold_diacritics(goal)
     if re.search(r"https?://|[;&|`<>]|\b(?:email|upload|gui|luu|save|xoa|delete|then open)\b", text):
         return ""
@@ -33,7 +33,7 @@ Prefer 10-24 commands for simple scenes. Use compact rows and grids instead of m
 """
 
 
-def validate(value):
+def validate(value: object) -> str:
     """Bound the visual vocabulary and coordinates before passing data to the native renderer."""
     if not isinstance(value, str) or not value or len(value) > 12000:
         raise ValueError("Invalid scene size")

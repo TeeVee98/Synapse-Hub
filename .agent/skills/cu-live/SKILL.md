@@ -1,10 +1,10 @@
 ---
 name: cu-live
 version: 1.0.0
-category: web_and_desktop_automation
+category: test_automation_and_execution
 description: "Autonomous in-chat Computer Use QA workflow using the host agent's own quota (zero API keys): drive a warm visible Chrome window via synapse_cu_browser_* MCP tools or `cu session` CLI until every goal and test assertion passes."
 policies:
-  network: local-loopback
+  network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
 ---

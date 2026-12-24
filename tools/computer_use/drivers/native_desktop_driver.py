@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 import time
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from tools.computer_use.contracts import (
     CuActionReceiptDTO,
@@ -370,13 +370,13 @@ class NativeDesktopDriver:
         self._shot_counter = 0
         self._binding: Dict[str, int] = {}
         self.last_detail = ""
-        self.approve_control = None
-        self.requested_target = None
-        self.allow_drawing = False
-        self._linux_pid = None
-        self._linux_names = []
+        self.approve_control: Optional[Callable[[str], bool]] = None
+        self.requested_target: Optional[str] = None
+        self.allow_drawing: bool = False
+        self._linux_pid: Optional[int] = None
+        self._linux_names: List[str] = []
         self._native_runner = runner is None
-        self.channel = None
+        self.channel: Optional[Any] = None
         self._use_windows = self.platform == "win32" and runner is None
 
     def capabilities(self) -> CuSidecarCapabilitiesDTO:
@@ -400,7 +400,7 @@ class NativeDesktopDriver:
         if self.channel:
             self.channel.close()
 
-    def _linux_call(self, action, target="", value=""):
+    def _linux_call(self, action: str, target: str = "", value: str = "") -> Dict[str, Any]:
         path = Path(__file__).with_name("linux_access.py")
         request = dict(action=action, target=target, value=value, names=self._linux_names or [self.active_app],
                        pid=self._linux_pid)
@@ -416,7 +416,7 @@ class NativeDesktopDriver:
             return {"error": "AT-SPI failed (" + type(exc).__name__ + ")."}
         return {"error": "Unexpected Linux application identity."}
 
-    def _windows_call(self, payload: dict) -> dict:
+    def _windows_call(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         helper = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "studio-uia.exe"
         if self.stopped or sys.platform != "win32" or not helper.is_file():
             return {"error": "Windows UI Automation bridge is unavailable."}
@@ -425,14 +425,17 @@ class NativeDesktopDriver:
             if not path:
                 return {"error": "Application was not found in a trusted installation folder."}
             payload["path"] = str(path)
-        if self.channel is None:
+        channel = self.channel
+        if channel is None:
             from tools.computer_use.drivers.windows_channel import WindowsChannel
-            self.channel = WindowsChannel(lambda: subprocess.Popen(
+            channel = WindowsChannel(lambda: subprocess.Popen(
                 [str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NO_WINDOW))
-        return self.channel.request(payload)
+            self.channel = channel
+        reply: Dict[str, Any] = channel.request(payload)
+        return reply
 
-    def _windows_action(self, verb: str, target: str, value: str) -> dict:
+    def _windows_action(self, verb: str, target: str, value: str) -> Dict[str, Any]:
         opening = verb in ("open_app", "focus_app")
         self.last_detail = ""
         if opening:
@@ -471,10 +474,20 @@ class NativeDesktopDriver:
         if label:
             payload["label"] = label
         reply = self._windows_call(payload)
-        binding = {k: reply.get(k) for k in ("hwnd", "pid")}
-        if (self.stopped or reply.get("ok") is not True or reply.get("verified") is not True
-                or any(type(n) is not int or n <= 0 for n in binding.values())
-                or (not opening and self._binding != binding)):
+        raw_hwnd, raw_pid = reply.get("hwnd"), reply.get("pid")
+        if (
+            self.stopped
+            or reply.get("ok") is not True
+            or reply.get("verified") is not True
+            or type(raw_hwnd) is not int
+            or raw_hwnd <= 0
+            or type(raw_pid) is not int
+            or raw_pid <= 0
+        ):
+            self.last_detail = str(reply.get("error") or "Windows could not verify the target window.")
+            return {}
+        binding: Dict[str, int] = {"hwnd": raw_hwnd, "pid": raw_pid}
+        if not opening and self._binding != binding:
             self.last_detail = str(reply.get("error") or "Windows could not verify the target window.")
             return {}
         self._binding = binding
@@ -595,7 +608,7 @@ class NativeDesktopDriver:
             }
         return self._format_observation(parsed, requested, installed_names)
 
-    def _format_observation(self, parsed: dict, requested: str, installed_names: list[str]) -> Dict[str, object]:
+    def _format_observation(self, parsed: Mapping[str, Any], requested: str, installed_names: list[str]) -> Dict[str, object]:
         elements: List[Dict[str, object]] = []
         self._last_elements.clear()
         for item in parsed.get("elements") or []:
@@ -749,18 +762,22 @@ class NativeDesktopDriver:
                         self.last_detail = reply.get("error", "")
         elif verb == "observe":
             observed = await self.observe_masked("DesktopApp", max_nodes=180)
-            ok = bool(observed.get("ok") and observed.get("elements"))
-            self.last_detail = ", ".join(str(e["label"]) for e in observed.get("elements", []) if e.get("label"))[:640]
+            raw_obs_els = observed.get("elements")
+            obs_els = raw_obs_els if isinstance(raw_obs_els, list) else []
+            ok = bool(observed.get("ok") and obs_els)
+            self.last_detail = ", ".join(str(e["label"]) for e in obs_els if isinstance(e, dict) and e.get("label"))[:640]
             if not ok:
-                self.last_detail = observed.get("error") or "No accessible controls found."
+                self.last_detail = str(observed.get("error") or "No accessible controls found.")
         elif verb == "screenshot":
             ok = self._capture_shot() is not None
         elif self.platform == "linux" and self._linux_pid and verb in ("click", "type", "fill"):
             from tools.computer_use.drivers.windows_plan import match_control
             observed = await self.observe_masked("DesktopApp")
-            ref = "focused" if verb != "click" and target == "focused" else match_control(observed.get("elements", []), target)
+            raw_obs_els = observed.get("elements")
+            obs_els = raw_obs_els if isinstance(raw_obs_els, list) else []
+            ref = "focused" if verb != "click" and target == "focused" else match_control(obs_els, target)
             if ref == "focused":
-                editors = [e["ref"] for e in observed.get("elements", []) if e.get("editable") and not e["sensitive"]]
+                editors = [str(e["ref"]) for e in obs_els if isinstance(e, dict) and e.get("editable") and not e.get("sensitive")]
                 if len(editors) == 1:
                     ref = editors[0]
             if ref and not self._is_sensitive_target(ref):

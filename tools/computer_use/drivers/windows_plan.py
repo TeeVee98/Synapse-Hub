@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Small offline Windows tasks. Parse whole requests, never execute a partial match."""
 import re
+from typing import Any, Mapping, Optional, Sequence
 
 from tools.computer_use.grounding.ax_matcher import fold_diacritics
 
@@ -49,7 +50,7 @@ def drawing(raw: str) -> str:
     return _SHAPES.get(match[1], "") if match else ""
 
 
-def match_control(elements, target):
+def match_control(elements: Sequence[Any], target: Any) -> Optional[str]:
     """Select an exact, unique, enabled control. Never use fuzzy text to commit input."""
     if not isinstance(target, str) or not target.strip():
         return None
@@ -57,10 +58,10 @@ def match_control(elements, target):
     matches = [item.get("ref") for item in elements if isinstance(item, dict) and not item.get("sensitive")
                and item.get("enabled", True) is True and item.get("ref")
                and (item["ref"] == target or fold_diacritics(item.get("label") or "") == label)]
-    return matches[0] if len(matches) == 1 else None
+    return str(matches[0]) if len(matches) == 1 else None
 
 
-def ui_request(raw: str, catalog: dict) -> list[tuple[str, str, str]]:
+def ui_request(raw: str, catalog: Mapping[str, tuple[str, str]]) -> list[tuple[str, str, str]]:
     """Resolve explicit Windows commands. Labels are matched against fresh UIA observations at runtime."""
     raw = " ".join(raw.split())
     head = re.match(r"^(?:mo|open|launch|start|trong|in) (.+?)(?:,? (?:roi |va |and |then )?)"

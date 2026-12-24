@@ -6,16 +6,17 @@ import hashlib
 import json
 import sys
 import time
+from typing import Any, Dict, Iterator, Mapping
 
 
-def children(node):
+def children(node: Any) -> Iterator[Any]:
     for index in range(min(node.get_child_count(), 256)):
         item = node.get_child_at_index(index)
         if item is not None:
             yield item
 
 
-def execute(data):
+def execute(data: Mapping[str, Any]) -> Dict[str, Any]:
     import gi
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi as ax, GLib
@@ -50,7 +51,7 @@ def execute(data):
     if len(windows) != 1 or pid <= 0:
         return {"error": "No unique accessible window."}
     window = windows[0]
-    reply = dict(ok=True, pid=pid, app=app.get_name(), elements=[])
+    reply: Dict[str, Any] = dict(ok=True, pid=pid, app=app.get_name(), elements=[])
     if data["action"] == "bind":
         return reply
     queue = deque([window])

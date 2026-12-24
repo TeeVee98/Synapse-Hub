@@ -8001,17 +8001,18 @@
       "name": "cu",
       "group": "core_and_setup",
       "handler": "cmd_cu",
-      "namespace": "contrib",
+      "namespace": "lab",
       "domain_group": "contrib",
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "canonical",
+      "engine": "python",
       "description": {
         "$en": "Optional Hybrid Synapse Computer Use Engine",
-        "$vi": "Optional Hybrid Synapse Computer Use Engine"
+        "$vi": "Công cụ Computer Use lai tùy chọn của Synapse"
       },
       "summary_en": "Inspect, route, or run optional Computer Use commands (doctor, observe, run)",
-      "summary_vi": "Inspect, route, or run optional Computer Use commands (doctor, observe, run)",
+      "summary_vi": "Kiểm tra, định tuyến hoặc chạy các lệnh Computer Use tùy chọn (doctor, observe, run)",
       "examples": [
         "agent-qa cu doctor --json"
       ]
@@ -8020,17 +8021,18 @@
       "name": "voice",
       "group": "core_and_setup",
       "handler": "cmd_voice",
-      "namespace": "contrib",
+      "namespace": "lab",
       "domain_group": "contrib",
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "canonical",
+      "engine": "python",
       "description": {
         "$en": "Optional Vietnamese Voice QA Pipeline",
-        "$vi": "Optional Vietnamese Voice QA Pipeline"
+        "$vi": "Đường ống kiểm thử giọng nói tiếng Việt tùy chọn"
       },
       "summary_en": "Check optional Vietnamese voice STT/VAD dependencies",
-      "summary_vi": "Check optional Vietnamese voice STT/VAD dependencies",
+      "summary_vi": "Kiểm tra các thư viện phụ thuộc giọng nói tiếng Việt STT/VAD tùy chọn",
       "examples": [
         "agent-qa voice listen --language vi --json"
       ]

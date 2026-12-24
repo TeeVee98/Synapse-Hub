@@ -26,7 +26,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from tools.computer_use.contracts import CuMode
 from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
@@ -78,7 +78,7 @@ def _default_driver_factory(
     )
 
 
-def _windows_pid_alive(pid: int, kernel, *, last_error) -> bool:
+def _windows_pid_alive(pid: int, kernel: Any, *, last_error: Callable[[], int]) -> bool:
     """Check a process handle without signaling it. Access denied is inconclusive."""
     from ctypes import wintypes
 
@@ -133,7 +133,9 @@ def _write_state_file(state_file: Path, payload: Dict[str, object]) -> None:
                 subprocess.run([str(acl), str(tmp), "/inheritance:r", "/grant:r", "*S-1-3-4:F"],
                                check=True, capture_output=True, timeout=10)
             else:
-                os.fchmod(stream.fileno(), 0o600)
+                fchmod = getattr(os, "fchmod", None)
+                if callable(fchmod):
+                    fchmod(stream.fileno(), 0o600)
             json.dump(payload, stream, indent=2)
         tmp.replace(state_file)
     finally:

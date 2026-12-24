@@ -12,7 +12,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 ### Command Inventory (178 Canonical Commands, 255 Names Including Aliases via `synapse-hub --help --all`)
 
 - **Core CLI**: `15` commands (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
-- **Namespaces**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`95`)
+- **Namespaces**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`97`)
 
 ---
 
@@ -160,6 +160,8 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `payment-sim` | `api` | `python` | Simulate payment gateways (Stripe, PayPal, VNPay) with 3DS challenges | `synapse-hub lab payment-sim --sample` |
 | `traffic-convert` | `api` | `python` | Convert HAR network recordings into reproducible k6 load scenarios | `synapse-hub lab traffic-convert list` |
 | `vcr` | `api` | `python` | Record and replay HTTP traffic cassettes for deterministic offline tests | `synapse-hub lab vcr list` |
+| `cu` | `contrib` | `python` | Inspect, route, or run optional Computer Use commands (doctor, observe, run) | `agent-qa cu doctor --json` |
+| `voice` | `contrib` | `python` | Check optional Vietnamese voice STT/VAD dependencies | `agent-qa voice listen --language vi --json` |
 | `ci-hook` | `integrations` | `python` | CI/CD Silent Self-Healing Pipeline Hook & Automated PR Generator | `synapse-hub lab ci-hook --file tests/login.spec.ts --confidence 0.92` |
 | `cldr` | `integrations` | `python` | Verify Unicode CLDR formatting and generate pseudo-localization strings | `synapse-hub lab cldr --pseudo "Save changes" --json` |
 | `etl` | `integrations` | `python` | Audit data quality (ISO 25012) and reconcile ETL migrations (DAMA-DMBOK) | `synapse-hub lab etl --quality-audit --source data.csv --json` |

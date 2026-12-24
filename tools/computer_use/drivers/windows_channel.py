@@ -3,15 +3,16 @@
 """One serialized JSON-lines UIA bridge per workspace. Never replay failed input."""
 import json
 import threading
+from typing import Any, Callable, Dict, Optional
 
 
 class WindowsChannel:
-    def __init__(self, launch):
+    def __init__(self, launch: Callable[[], Any]) -> None:
         self.launch = launch
-        self.child = None
+        self.child: Optional[Any] = None
         self.lock = threading.Lock()
 
-    def close(self):
+    def close(self) -> None:
         child, self.child = self.child, None
         if child is not None:
             if child.poll() is None:
@@ -20,7 +21,7 @@ class WindowsChannel:
             child.stdin.close()
             child.stdout.close()
 
-    def request(self, payload):
+    def request(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         with self.lock:
             timer = None
             try:
@@ -45,6 +46,6 @@ class WindowsChannel:
                     timer.cancel()
             return self._failed("Incomplete reply")
 
-    def _failed(self, reason):
+    def _failed(self, reason: str) -> Dict[str, Any]:
         self.close()
         return {"error": "Windows did not confirm the action. " + reason}
