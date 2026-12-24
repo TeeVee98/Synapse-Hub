@@ -358,9 +358,16 @@ def test_synthesizer_cli_dry_run_json(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    proc = subprocess.run(
+    from contextlib import redirect_stdout
+    import io
+    from unittest.mock import patch
+    from tools.hub import knowledge_synthesizer as ks
+
+    buf = io.StringIO()
+    with patch.object(
+        sys,
+        "argv",
         [
-            sys.executable,
             str(SYNTH_SCRIPT),
             "--radar-report",
             str(radar_json),
@@ -371,12 +378,10 @@ def test_synthesizer_cli_dry_run_json(tmp_path: Path) -> None:
             "--dry-run",
             "--json",
         ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
-    data = json.loads(proc.stdout)
+    ), redirect_stdout(buf):
+        rc = ks.main()
+    assert rc == 0, buf.getvalue()
+    data = json.loads(buf.getvalue())
     assert data["proposals_total"] == 1
     assert data["accepted_count"] == 1
     assert data["rejected_count"] == 0

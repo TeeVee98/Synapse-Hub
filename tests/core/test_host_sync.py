@@ -690,11 +690,18 @@ def test_codex_removal_requires_clean_preflight_and_complete_report(tmp_path):
 
 
 def test_codex_removal_linked_host_rejected(tmp_path):
+    import pytest
+
     hs = _load_host_sync()
     outside = tmp_path / "external"
     outside.mkdir()
     codex = tmp_path / ".codex"
-    codex.symlink_to(outside, target_is_directory=True)
+    try:
+        codex.symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows unprivileged symlink creation requires Developer Mode or SeCreateSymbolicLinkPrivilege")
+        raise
     assert hs.uninstall_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].status == "error"
     codex.unlink()
     codex.mkdir()

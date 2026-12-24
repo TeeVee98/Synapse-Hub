@@ -268,7 +268,7 @@ test('native parity: pytest.raises, optional import guards, and symlink-safe dis
   assert.ok(outRootRes.file.endsWith('target/test_sample.py'));
 
   const linkDir = path.join(tmpDir, 'link_target');
-  fs.symlinkSync(targetDir, linkDir);
+  fs.symlinkSync(targetDir, linkDir, process.platform === 'win32' ? 'junction' : 'dir');
   const symRes = scannerFixer.analyzeScript(realFile, { baseRoot: linkDir });
   assert.equal(symRes.file, 'test_sample.py');
 });

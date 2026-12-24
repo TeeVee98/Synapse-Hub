@@ -237,6 +237,12 @@
         "title": "Explain Finding",
         "category": "Synapse Hub",
         "icon": "$(lightbulb)"
+      },
+      {
+        "command": "synapse.runQa",
+        "title": "Run QA Platform Command",
+        "category": "Synapse Hub",
+        "icon": "$(beaker)"
       }
     ],
     "keybindings": [

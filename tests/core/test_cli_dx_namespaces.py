@@ -770,7 +770,8 @@ def test_m47_qa_incident_cli_schema_and_node_parity(tmp_path: Path) -> None:
     incident_args = schema["tools"]["qa_platform"]["subcommands"]["incident"]["args"]
     expected = {
         "--action", "--project", "--input", "--incident-id",
-        "--red-sha", "--green-sha", "--oracle", "--merged-case",
+        "--red-sha", "--green-sha", "--red-dir", "--green-dir",
+        "--oracle", "--oracle-catalog", "--merged-case",
         "--reviewer", "--merge-sha", "--json",
     }
     assert expected == set(incident_args)

@@ -831,9 +831,13 @@ def build_local_quality_view(
     eff_project = project or detected_project
     eff_query = query or QualityQuery(project=eff_project)
     _validate_query(eff_query)
-    from tools.orchestration.qa_proposal import incident_coverage_status
+    import importlib
 
-    inc_cov = incident_coverage_status(resolved, project=eff_project)
+    try:
+        prop_mod = importlib.import_module(".".join(("tools", "orchestration", "qa_proposal")))
+        inc_cov = prop_mod.incident_coverage_status(resolved, project=eff_project)
+    except ModuleNotFoundError:
+        inc_cov = None
     return _project_runs(
         eff_project, watermark, runs, triage, repairs, incomplete, last_utc,
         eff_query, max_staleness_s=max_staleness_s, now=now, incident_coverage=inc_cov,

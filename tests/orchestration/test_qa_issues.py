@@ -508,3 +508,26 @@ def test_w3_04_ambiguous_timeout_and_connection_errors_reconcile(tmp_path: Path)
     ad_fl = _FaultyAdapter(ConnectionError("socket lost"), None)
     fl = store.flush_outbox(policy, ad_fl, sleep_fn=lambda _: None)
     assert fl["reconcile_required"] == 1
+
+
+def test_w5_02a_frozen_dtos_canonical_json_and_evidence_ref_sanitization(tmp_path: Path) -> None:
+    """W5-02a (RC-039): Kill qa_issues mutants on frozen DTOs, canonical JSON writers, and empty evidence refs."""
+    qa_issues = _issues()
+    pol = qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO")
+    with pytest.raises(FrozenInstanceError):
+        pol.project = "beta"  # type: ignore[misc]
+    ev = _make_event(qa_issues)
+    with pytest.raises(FrozenInstanceError):
+        ev.event_id = "mut"  # type: ignore[misc]
+
+    # Canonical sorted ASCII JSON serialization for atomic writes and JSONL append
+    jpath = tmp_path / "canon.json"
+    qa_issues._atomic_write_json(jpath, {"z": "caf\u00e9", "a": 1})
+    assert jpath.read_text(encoding="utf-8") == '{"a":1,"z":"caf\\u00e9"}'
+    lpath = tmp_path / "canon.jsonl"
+    qa_issues._append_jsonl_lf(lpath, {"z": "caf\u00e9", "a": 1})
+    assert lpath.read_text(encoding="utf-8") == '{"a":1,"z":"caf\\u00e9"}\n'
+
+    # Empty refs and redacted refs are both dropped while clean refs stay intact
+    cleaned = qa_issues.sanitize_evidence_refs(["", "   ", "run:r1/case:c1", "ghp_1234567890abcdef123456"])
+    assert cleaned == ("run:r1/case:c1",)

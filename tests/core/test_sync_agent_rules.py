@@ -612,5 +612,61 @@ class TestSyncAgentRules(unittest.TestCase):
                 resolve_playbook_path("   ", "standards")
 
 
+class TestSyncAgentRulesHubOnlyFailClosed(unittest.TestCase):
+    """W5-05 (RC-086): CLI fails closed with exit 2 as Hub-only when tools/hub or protected rules are absent."""
+
+    def test_positive_cli_check_in_hub_checkout_succeeds(self):
+        with patch.object(sys, "argv", ["sync_agent_rules.py", "--check"]):
+            self.assertEqual(sar.main(), 0)
+
+    def test_negative_cli_without_tools_hub_fails_closed_exit_2(self):
+        import io
+        from contextlib import redirect_stderr
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for rel_prot in sar.PROTECTED_STACK_RULES:
+                prot_path = os.path.join(tmp_dir, rel_prot)
+                os.makedirs(os.path.dirname(prot_path), exist_ok=True)
+                with open(prot_path, "w", encoding="utf-8") as fh:
+                    fh.write("# protected\n")
+            stderr = io.StringIO()
+            with patch.object(sar, "REPO_ROOT", tmp_dir), \
+                 patch.object(sys, "argv", ["sync_agent_rules.py", "--check"]), \
+                 redirect_stderr(stderr):
+                rc = sar.main()
+            self.assertEqual(rc, 2)
+            self.assertIn("Hub-only", stderr.getvalue())
+            self.assertNotIn("FileNotFoundError", stderr.getvalue())
+
+    def test_boundary_profile_starter_runs_without_tools_hub(self):
+        import io
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            stdout = io.StringIO()
+            with patch.object(sar, "REPO_ROOT", tmp_dir), \
+                 patch.object(sys, "argv", ["sync_agent_rules.py", "--profile", "starter", "--json"]), \
+                 redirect_stdout(stdout):
+                rc = sar.main()
+            self.assertEqual(rc, 0)
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(payload["profile"], "starter")
+
+    def test_resilience_missing_protected_rule_exits_2_without_traceback(self):
+        import io
+        from contextlib import redirect_stderr
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            os.makedirs(os.path.join(tmp_dir, "tools", "hub"), exist_ok=True)
+            stderr = io.StringIO()
+            with patch.object(sar, "REPO_ROOT", tmp_dir), \
+                 patch.object(sys, "argv", ["sync_agent_rules.py", "--check"]), \
+                 redirect_stderr(stderr):
+                rc = sar.main()
+            self.assertEqual(rc, 2)
+            self.assertIn("Hub-only", stderr.getvalue())
+            self.assertNotIn("FileNotFoundError", stderr.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

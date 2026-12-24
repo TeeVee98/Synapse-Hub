@@ -7,7 +7,8 @@ const groups=[
     ['verify','Run 11 Quality Gates','shield'],['lint','Linter · Scan tests','search'],
     ['fix','Preview Auto-Fix','wand'],['mutate','Mutation testing','beaker'],
     ['synapse.fixCurrentFile','Fix safe issues in this file','lightbulb'],
-    ['synapse.runHeal','Repair locators','tools'],['synapse.runKatalonLint','Katalon linter','coffee']]],
+    ['synapse.runHeal','Repair locators','tools'],['synapse.runKatalonLint','Katalon linter','coffee'],
+    ['qa','QA Platform','beaker']]],
   ['Health & Diagnostics',[
     ['roi','Executive ROI','dashboard'],['doctor','Check environment','heart'],
     ['analyze','Analyze project','pulse'],['distill','Summarize a log','output'],

@@ -69,6 +69,8 @@ CURATED_DOCS: Tuple[Tuple[str, str, str, str], ...] = (
     ("ci-cd-integration", "CI/CD & SARIF", "docs/guides/CI_CD_INTEGRATION.en.md", "docs/guides/CI_CD_INTEGRATION.md"),
     ("cli-reference", "CLI Reference", "docs/CLI_REFERENCE.en.md", "docs/CLI_REFERENCE.md"),
     ("qa-workflow", "QA Workflow", "docs/guides/QA_WORKFLOW.en.md", "docs/guides/QA_WORKFLOW.vi.md"),
+    ("harness-evolution", "Harness Evolution", "docs/guides/HARNESS_EVOLUTION.en.md", "docs/guides/HARNESS_EVOLUTION.vi.md"),
+    ("knowledge-network", "Global Knowledge Network", "docs/guides/GLOBAL_KNOWLEDGE_NETWORK.en.md", "docs/guides/GLOBAL_KNOWLEDGE_NETWORK.vi.md"),
     ("mcp-setup", "MCP Server Setup", "docs/guides/MCP_SETUP.en.md", "docs/guides/MCP_SETUP.md"),
     ("contributing", "Contributing", "docs/CONTRIBUTING.en.md", "docs/CONTRIBUTING.md"),
     ("invariants", "Universal Invariants", "docs/INVARIANTS.md", "website/i18n/guides-vi/invariants.md"),

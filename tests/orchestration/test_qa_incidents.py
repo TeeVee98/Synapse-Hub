@@ -439,3 +439,36 @@ def test_w3_05_cli_incident_ingest_propose_merge_and_revoke_guard(
     rev_out = json.loads(capsys.readouterr().out)
     assert rev_out["revoked"] == 1
     assert IncidentStore(tmp_path).status(project="alpha")["total"] == 0
+
+
+def test_w5_02a_frozen_dtos_canonical_json_nul_and_empty_key_sanitization(tmp_path: Path) -> None:
+    """W5-02a (RC-039): Kill qa_incidents mutants on frozen DTOs, canonical JSON, NUL rejection, and field fallback."""
+    from dataclasses import FrozenInstanceError
+    import tools.orchestration.qa_incidents as qi
+
+    inc = Incident(incident_id="i1", build="b1", contract_id="c1", signature="s1")
+    assert inc.needs_oracle is False
+    with pytest.raises(FrozenInstanceError):
+        inc.build = "b2"  # type: ignore[misc]
+
+    pol = SanitizerPolicy(project="demo")
+    with pytest.raises(FrozenInstanceError):
+        pol.project = "other"  # type: ignore[misc]
+
+    res = qi.IncidentIntakeResult(accepted=True, incident=None)
+    assert res.needs_oracle is False
+    with pytest.raises(FrozenInstanceError):
+        res.accepted = False  # type: ignore[misc]
+
+    jpath = tmp_path / "inc.json"
+    qi._atomic_write_json(jpath, {"z": "caf\u00e9", "a": 1})
+    assert jpath.read_text(encoding="utf-8") == '{"a":1,"z":"caf\\u00e9"}'
+    lpath = tmp_path / "inc.jsonl"
+    qi._append_jsonl_lf(lpath, {"z": "caf\u00e9", "a": 1})
+    assert lpath.read_text(encoding="utf-8") == '{"a":1,"z":"caf\\u00e9"}\n'
+
+    assert qi.contains_executable_text("safe\x00nul") is True
+    assert qi.contains_executable_text("plain expected text") is False
+
+    san = qi.sanitize_customer_inputs({"   ": "raw-val"}, "seed-1")
+    assert len(san) == 1 and san[0][0] == "field" and san[0][1].startswith("synth_field_")

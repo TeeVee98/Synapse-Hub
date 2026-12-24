@@ -1287,6 +1287,16 @@ def main() -> Any:
             print(dto.content, end="")
         return 0 if dto.passed else 1
 
+    if not os.path.isdir(os.path.join(REPO_ROOT, "tools", "hub")) or any(
+        not os.path.isfile(os.path.join(REPO_ROOT, prot)) for prot in PROTECTED_STACK_RULES
+    ):
+        print(
+            "Error: sync-rules is a Hub-only command and is unavailable in client/npm installations "
+            "(missing tools/hub or .cursor/rules).",
+            file=sys.stderr,
+        )
+        return 2
+
     hosts = [h.strip() for h in str(args.hook_hosts).split(",") if h.strip()] or ["claude"]
     return sync_all(check_only=args.check, hook_hosts=hosts)
 

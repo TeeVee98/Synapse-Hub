@@ -56,7 +56,7 @@ def assert_private_windows_acl(path):
     try:
         owner, acl = text.value.removeprefix("O:").split("D:", 1)
         grants = re.findall(r"[(]A;[^()]*;([^;()]+)[)]", acl)
-        assert grants and set(grants) <= {owner, "SY", "BA"}
+        assert grants and set(grants) <= {owner, "OW", "SY", "BA"}
     finally:
         ctypes.windll.kernel32.LocalFree(text)
 
@@ -140,7 +140,12 @@ def test_resilience_local_scan_excludes_links_replays_and_other_paths(tmp_path):
     outside = tmp_path / "other.json"
     outside.write_text(json.dumps(dict(body, uuid="external")))
     link = samples / "link-result.json"
-    link.symlink_to(outside)
+    try:
+        link.symlink_to(outside)
+    except OSError as exc:
+        if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows unprivileged file symlink creation requires Developer Mode or SeCreateSymbolicLinkPrivilege")
+        raise
     with m.Store(tmp_path / "db") as store:
         for _ in range(2):
             counts = store.scan({3: root})

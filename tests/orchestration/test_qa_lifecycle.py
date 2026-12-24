@@ -523,3 +523,47 @@ def test_w3_03_poll_jira_lifecycle_event_fields_and_overrides(tmp_path: Path) ->
         assert by_key["DEMO-2"].manual_override is True
     finally:
         sandbox.close()
+
+
+def test_w5_02a_frozen_dtos_canonical_json_and_signing_guards(tmp_path: Path) -> None:
+    """W5-02a (RC-039): Kill qa_lifecycle mutants on frozen DTOs, canonical JSON writers, and sign_lifecycle_event."""
+    import hashlib
+    import hmac
+
+    lc = _lifecycle()
+    pol = lc.LifecyclePolicy(project="alpha", jira_project_key="DEMO")
+    with pytest.raises(FrozenInstanceError):
+        pol.project = "beta"  # type: ignore[misc]
+    ev = lc.LifecycleEvent(event_id="e1", project="alpha", issue_key="DEMO-1", to_state="Open")
+    with pytest.raises(FrozenInstanceError):
+        ev.to_state = "Closed"  # type: ignore[misc]
+
+    jpath = tmp_path / "lc.json"
+    lc._atomic_write_json(jpath, {"z": "caf\u00e9", "a": 1})
+    assert jpath.read_text(encoding="utf-8") == '{"a":1,"z":"caf\\u00e9"}'
+    lpath = tmp_path / "lc.jsonl"
+    lc._append_jsonl_lf(lpath, {"z": "caf\u00e9", "a": 1})
+    assert lpath.read_text(encoding="utf-8") == '{"a":1,"z":"caf\\u00e9"}\n'
+
+    # Non-bytes secret (even if >= 16 chars) and short bytes secret are rejected
+    with pytest.raises(ValueError, match="16 bytes"):
+        lc.sign_lifecycle_event("a" * 32, {"event_id": "e1"})  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="16 bytes"):
+        lc.sign_lifecycle_event(b"short", {"event_id": "e1"})
+
+    # Canonical HMAC matches sorted ASCII JSON with manual_override defaulting to False
+    payload = {
+        "event_id": "e-1",
+        "project": "alpha",
+        "issue_key": "DEMO-1",
+        "to_state": "caf\u00e9",
+        "fix_sha": "",
+        "event_seq": 3,
+        "echo_token": "",
+    }
+    expected_canonical = (
+        b'{"echo_token":"","event_id":"e-1","event_seq":3,"fix_sha":"",'
+        b'"issue_key":"DEMO-1","manual_override":false,"project":"alpha","to_state":"caf\\u00e9"}'
+    )
+    expected_sig = hmac.new(WEBHOOK_SECRET, expected_canonical, hashlib.sha256).hexdigest()
+    assert lc.sign_lifecycle_event(WEBHOOK_SECRET, payload) == expected_sig

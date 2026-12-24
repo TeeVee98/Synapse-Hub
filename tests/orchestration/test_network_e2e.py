@@ -157,8 +157,77 @@ def _run_rehearsal_order(tmp_path: Path, tag: str, reverse: bool) -> dict[str, i
         now_utc="2026-12-23T04:00:00Z",
         node_bin=node_bin,
     )
-    # Cross-repo isolation: org-private stays empty
-    cross_reads = len(org_inbox.list_quarantined())
+    # Cross-repo isolation: drive a second private organization provider & verify non-empty org_inbox isolation
+    org_cards_dir = tmp_path / tag / "org_cards"
+    org_card = nb.LessonCard(1, "api_contract", "after_list_refresh", "repeat_permission_check", "forbidden_action_stays_denied", "multiple")
+    org_dig = nb.card_digest(org_card)
+    org_pol = np_mod.SharingPolicy("organization", True, True, 1, "9002", "github")
+    org_prev = ncons.build_disclosure_preview(
+        org_card, org_pol, repository_full_name="acme/qa-knowledge",
+        visibility="private", account="bob", attribution="bob", branch="contrib/org-1",
+    )
+    org_grant = ncons.issue_contribution_grant(
+        org_prev, org_pol, project_ref="org-p", subject_ref="bob",
+        now_utc="2026-12-23T04:00:00Z", interactive_confirmed=True,
+    )
+    org_prs: list[dict[str, object]] = []
+
+    def org_transport(url: str, method: str, headers: dict[str, str], body: bytes | None, timeout: float) -> ng.HttpResponse:
+        if method == "GET" and url.endswith("/repos/acme/qa-knowledge"):
+            return ng.HttpResponse(200, json.dumps({"id": 9002, "owner": {"login": "acme"}, "name": "qa-knowledge", "private": True}).encode(), {})
+        if method == "GET" and "/pulls" in url:
+            return ng.HttpResponse(200, json.dumps(org_prs).encode(), {})
+        if method == "POST" and url.endswith("/pulls"):
+            data = json.loads((body or b"{}").decode("utf-8"))
+            pr = {"number": 1, "state": "open", "head": {"sha": "org-h1", "ref": str(data["head"])}}
+            org_prs.append(pr)
+            return ng.HttpResponse(201, json.dumps(pr).encode(), {})
+        return ng.HttpResponse(200, b"{}", {})
+
+    org_prov = ng.GitHubProvider(
+        approved_repo_id="9002", expected_owner="acme", expected_repo="qa-knowledge",
+        expected_visibility="private", account="bob", token="org-tok", transport=org_transport,
+    )
+    nc.submit_approved_contribution(
+        org_card, org_grant, policy=org_pol, provider=org_prov, receipt_dir=tmp_path / tag / "org_receipts",
+        now_utc="2026-12-23T04:01:00Z", branch="contrib/org-1",
+    )
+    org_target = org_cards_dir / org_card.domain / f"{org_dig}.json"
+    org_target.parent.mkdir(parents=True, exist_ok=True)
+    org_target.write_bytes(nb.canonical_card_bytes(org_card))
+    org_rel = nr.build_knowledge_release(
+        org_cards_dir, revoked_digests=(), repository_id="9002", audience="organization",
+        tag="knowledge-20261223.2", sequence=1, source_commit="cafebabe", key_id="k1",
+        expires_utc="2027-01-01T00:00:00Z", now_utc="2026-12-23T04:00:00Z",
+        private_key_pem=kp["private_key_pem"], node_bin=node_bin,
+    )
+    assert org_rel.assets is not None
+    nc.pull_signed_release(
+        manifest_bytes=org_rel.manifest_bytes,
+        signature_b64=org_rel.signature_b64,
+        revoked_bytes=org_rel.revoked_bytes,
+        domain_assets=org_rel.assets,
+        subscribed_domains=("api_contract",),
+        pinned_keys=pinned,
+        cursor=np_mod.FeedCursor("organization", "9002", "api_contract", 0, ""),
+        inbox=org_inbox,
+        now_utc="2026-12-23T04:00:00Z",
+        node_bin=node_bin,
+    )
+    org_digests = {item["digest"] for item in org_inbox.list_quarantined()}
+    comm_digests = {item["digest"] for item in inbox.list_quarantined()}
+    assert org_dig in org_digests and len(org_digests) == 1
+    cross_reads = len(org_digests & comm_digests)
+
+    def _structured_recipe_runner(card: nb.LessonCard, *, should_pass: bool) -> bool:
+        valid_tuple = (
+            card.schema == 1
+            and card.domain in ("web_pom", "api_contract", "flaky_triage")
+            and card.trigger in nb.ALLOWED_TRIGGERS
+            and card.check in nb.ALLOWED_CHECKS
+            and card.expected in nb.ALLOWED_EXPECTEDS
+        )
+        return valid_tuple and should_pass
 
     # Local reproduction + refusal per domain (web_pom, api_contract, flaky_triage)
     manifest_sha = hashlib.sha256(rel.manifest_bytes).hexdigest()
@@ -167,11 +236,19 @@ def _run_rehearsal_order(tmp_path: Path, tag: str, reverse: bool) -> dict[str, i
     for card in accepted_cards.values():
         cursor = np_mod.FeedCursor("community", "9001", card.domain, 1, manifest_sha)
         if card.domain not in verified_domains:
-            st = na.admit_locally(card, "proof-ok", cursor, policy=pol_comm, inbox=inbox, recipe_runner=lambda c: True, now_utc="2026-12-23T04:05:00Z")
+            st = na.admit_locally(
+                card, "proof-ok", cursor, policy=pol_comm, inbox=inbox,
+                recipe_runner=lambda c: _structured_recipe_runner(c, should_pass=True),
+                now_utc="2026-12-23T04:05:00Z",
+            )
             if st.usable:
                 verified_domains.add(card.domain)
         else:
-            st_no = na.admit_locally(card, "proof-no", cursor, policy=pol_comm, inbox=inbox, recipe_runner=lambda c: False, now_utc="2026-12-23T04:05:00Z")
+            st_no = na.admit_locally(
+                card, "proof-no", cursor, policy=pol_comm, inbox=inbox,
+                recipe_runner=lambda c: _structured_recipe_runner(c, should_pass=False),
+                now_utc="2026-12-23T04:05:00Z",
+            )
             if not st_no.usable:
                 refused_domains.add(card.domain)
 

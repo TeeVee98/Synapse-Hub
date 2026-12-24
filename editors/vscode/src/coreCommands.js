@@ -10,7 +10,8 @@ const core={
   lint:'synapse.runLint',fix:'synapse.runFix',verify:'synapse.runVerify',mutate:'synapse.runMutate',
   distill:'synapse.distill',analyze:'synapse.runAnalyze','export-excel':'synapse.exportExcel',
   'scaffold-tc':'synapse.scaffoldCases','mcp-serve':'synapse.mcpSetup',lsp:'synapse.lspHealth',
-  doctor:'synapse.runDoctor',new:'synapse.newProject',init:'synapse.initConfig',roi:'synapse.roi'
+  doctor:'synapse.runDoctor',new:'synapse.newProject',init:'synapse.initConfig',roi:'synapse.roi',
+  qa:'synapse.runQa'
 };
 
 function handlers(api,runner,panel,retry) {

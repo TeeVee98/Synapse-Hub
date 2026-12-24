@@ -127,18 +127,17 @@ def test_cli_hub_publisher_preflight_timeout_and_dry_run() -> None:
     pub_source = (REPO_ROOT / "tools" / "hub" / "hub_publisher.py").read_text(encoding="utf-8")
     assert "timeout=960.0" in pub_source
 
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GITHUB_TOKEN": "dry-run-token"}
-    proc = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "tools" / "hub" / "hub_publisher.py"), "--dry-run", "--skip-verify"],
-        cwd=str(REPO_ROOT),
-        env=env,
-        capture_output=True,
-        encoding="utf-8", text=True,
-        timeout=30,
-        check=False,
-    )
-    assert proc.returncode == 0, f"hub_publisher --dry-run failed:\n{proc.stdout}\n{proc.stderr}"
-    assert "DRY-RUN" in proc.stdout
+    from contextlib import redirect_stdout
+    import io
+    from tools.hub import hub_publisher as hp
+
+    buf = io.StringIO()
+    with patch.dict(os.environ, {"GIT_TERMINAL_PROMPT": "0", "GITHUB_TOKEN": "dry-run-token"}), \
+         patch.object(sys, "argv", ["hub_publisher.py", "--dry-run", "--skip-verify"]), \
+         redirect_stdout(buf):
+        rc = hp.main()
+    assert rc == 0, buf.getvalue()
+    assert "DRY-RUN" in buf.getvalue()
 
 
 def test_positive_gate7_marker_and_shard_env_propagation(tmp_path: Path, monkeypatch) -> None:

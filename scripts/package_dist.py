@@ -393,7 +393,9 @@ def _tool_bundles() -> dict[str, set[str]]:
     untracked_assets = npm.difference(tracked)
     if untracked_assets:
         raise ValueError(f"Review untracked npm files before packaging: {sorted(untracked_assets)}")
-    seeds = _runtime_entries() | set(CORE_ENTRYPOINT_FILES) | {p for p in modules if p.endswith("/__init__.py")}
+    seeds = _runtime_entries() | set(CORE_ENTRYPOINT_FILES) | {
+        p for p in modules if p.endswith("/__init__.py") and not p.startswith("tools/computer_use/")
+    }
     # Dynamic SDK aliases and legacy module commands have no ordinary import edge.
     seeds.update(name.replace(".", "/") + ".py" for name in _MERGED_IMPORTS.values())
     seeds &= modules

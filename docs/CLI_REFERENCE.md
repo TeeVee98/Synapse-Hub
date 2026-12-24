@@ -23,7 +23,7 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `lint` | `native-js` | Quét AST phát hiện test pass ảo (0 assert, try-catch rỗng, sleep cứng) | `synapse-hub lint ./tests` |
 | `fix` | `native-js` | Tự động sửa lỗi kiểm thử phổ biến (sleep cứng, thiếu await, try-catch rỗng) | `synapse-hub fix ./tests --dry-run` |
 | `verify` | `python` | Kiểm tra toàn diện 11 Cổng Chất Lượng DoD (Definition of Done) | `synapse-hub verify` |
-| `qa` | `python` | Lập kế hoạch kiểm thử, chạy pytest hoặc Playwright, xem bằng chứng và ghi nhận phản hồi | `synapse-hub qa plan tests --changed src/cart.py` |
+| `qa` | `python` | Lập kế hoạch kiểm thử, chạy pytest hoặc Playwright, xem bằng chứng, ghi nhận phản hồi và quản lý mạng lưới tri thức (mặc định Private) | `synapse-hub qa plan tests --changed src/cart.py` |
 | `mutate` | `python` | Kiểm thử đột biến (AST Mutation) — đo độ nhạy câu lệnh assert (Min Score >= 80%) | `synapse-hub mutate ./tests --min-score 80` |
 | `distill` | `python` | Cô đọng và tinh lọc log dài dòng giảm nhiễu | `synapse-hub distill --file build.log` |
 | `analyze` | `python` | Phân tích tổng thể sức khỏe dự án và xây dựng bản đồ tri thức AST | `synapse-hub analyze .` |

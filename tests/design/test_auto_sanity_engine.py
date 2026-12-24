@@ -196,19 +196,25 @@ def test_auto_sanity_cli_execution(tmp_path):
     out_rep = tmp_path / "out_sanity_report.md"
     out_spec = tmp_path / "out_spec.spec.ts"
 
-    cmd = [
-        sys.executable,
-        "-m", "tools.design.auto_sanity_engine",
-        str(tc_path),
-        "-o", str(out_rep),
-        "--export-spec", str(out_spec)
-    ]
+    from contextlib import redirect_stdout
+    import io
+    from unittest.mock import patch
+    from tools.design import auto_sanity_engine as ase
 
-    res = subprocess.run(cmd, capture_output=True, encoding="utf-8", text=True)
-    assert res.returncode == 0
+    buf = io.StringIO()
+    with patch.object(
+        sys,
+        "argv",
+        ["auto_sanity_engine", str(tc_path), "-o", str(out_rep), "--export-spec", str(out_spec)],
+    ), redirect_stdout(buf):
+        try:
+            rc = ase.main()
+        except SystemExit as exc:
+            rc = int(exc.code or 0)
+    assert rc == 0 or rc is None
     assert out_rep.exists()
     assert out_spec.exists()
-    assert "AUTO-SANITY HEADLESS PLAYWRIGHT" in res.stdout
+    assert "AUTO-SANITY HEADLESS PLAYWRIGHT" in buf.getvalue()
 
 
 def test_live_playwright_execution_against_crm_app():

@@ -739,3 +739,37 @@ def test_w2_06_ledger_chronology_and_anti_lookahead_dataset_splits(tmp_path: Pat
     fw_u = ds.build_forward_windows(ds.build_chronological_dataset(unk_root, cutoff_utc="2026-02-01T00:00:00Z"), num_windows=1)
     assert fw_u.accepted is False and fw_u.reason == "missing_revision_provenance"
 
+
+def test_w5_01_frozen_dtos_timestamp_type_and_missing_sidecar_label(tmp_path: Path) -> None:
+    """W5-01 (RC-010, RC-023): Kill qa_dataset surviving mutants on frozen DTOs, parse_utc_ns type, and absent sidecar files."""
+    ds = _require_m9()
+    rec = ds.ReconciledLabels(
+        revision="r1", snapshot_id="s1", accepted=True,
+        case_labels={}, file_labels={}, suppressed_cases=frozenset(), suppressed_files=frozenset(),
+        source_digest="0" * 64,
+    )
+    with pytest.raises(FrozenInstanceError):
+        rec.accepted = False  # type: ignore[misc]
+
+    fw = ds.ForwardWindows(revision="r1", split_digest="0" * 24, accepted=True, splits=())
+    with pytest.raises(FrozenInstanceError):
+        fw.accepted = False  # type: ignore[misc]
+
+    split = ds.ForwardWindowSplit(window_index=0, train=(), val=(), train_builds=(), val_builds=(), val_positives=0)
+    assert split.verifiable is True
+
+    with pytest.raises(ValueError, match="ISO-8601"):
+        ds.parse_utc_ns(12345)  # type: ignore[arg-type]
+
+    # Run with NO .label sidecar files and removed SQLite index must scan cleanly without stat() crash
+    proj = canonical_project_id(tmp_path)
+    _write_report(
+        tmp_path, project=proj, started_ns=1767225600_000_000_000, started_utc="2026-01-01T00:00:00Z",
+        revision="rev-nosidecar", env="linux", trust="local",
+        attempts=[_attempt("case_no_label", "failed", 25, ordinal=1)],
+    )
+    db_file = qa_history.index_path(tmp_path)
+    if db_file.exists():
+        db_file.unlink()
+    assert ds.load_feedback_records(tmp_path) == []
+

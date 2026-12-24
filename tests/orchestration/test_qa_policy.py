@@ -588,3 +588,64 @@ def test_w1_05_evidence_from_dict_preserves_nested_fields_and_ship_mismatch_deni
         str(omitted_dig_file), "staging", {"snapshot_digest": "e" * 64}, {"passed": True},
     )
     assert res_omit["outcome"] == "ALLOW" and res_omit["candidate_digest"] == "e" * 64
+
+
+def test_w5_02b_frozen_dtos_canonical_digests_and_utc_parsing() -> None:
+    """W5-02b (RC-050): Kill all 20 surviving qa_policy mutants on frozen DTOs, defaults, canonical JSON, and timezone parsing."""
+    from dataclasses import FrozenInstanceError, asdict
+    import hashlib
+    import tools.orchestration.qa_policy as qp
+
+    exc = PolicyException(
+        exception_id="EXC-1", reason_code="missing_environment",
+        build_sha=_SHA, target="staging", approved_by="caf\u00e9", expires_utc=_NOW,
+    )
+    with pytest.raises(FrozenInstanceError):
+        exc.target = "prod"  # type: ignore[misc]
+
+    pol = ReleasePolicy(project="caf\u00e9")
+    assert pol.require_review_approval is True
+    with pytest.raises(FrozenInstanceError):
+        pol.project = "other"  # type: ignore[misc]
+    expected_pol_json = json.dumps(asdict(pol), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    assert pol.policy_hash() == hashlib.sha256(expected_pol_json.encode("utf-8")).hexdigest()
+
+    ev = CandidateEvidence(
+        project="demo", build_sha=_SHA, source_ref="main",
+        artifact_digest=_DIGEST, target="staging", attempt="1", recorded_utc=_FRESH,
+    )
+    assert (ev.review_approved, ev.tampered, ev.override_requested) == (False, False, False)
+    with pytest.raises(FrozenInstanceError):
+        ev.tampered = True  # type: ignore[misc]
+
+    dec = Decision(build_sha=_SHA, policy_hash="p", outcome="ALLOW", reasons=())
+    assert dec.shadow is False
+    with pytest.raises(FrozenInstanceError):
+        dec.outcome = "DENY"  # type: ignore[misc]
+
+    elig = qp.ShipEligibility(decision_id="d1", candidate_digest="c", outcome="ALLOW", reasons=())
+    assert elig.published is False
+    with pytest.raises(FrozenInstanceError):
+        elig.published = True  # type: ignore[misc]
+
+    gov = qp.GovernedShip(decision_id="d1", allowed=True, human_approved=True, reasons=())
+    with pytest.raises(FrozenInstanceError):
+        gov.allowed = False  # type: ignore[misc]
+
+    gate_r = qp.GateReceipt(attempt="1", expected="ALLOW", observed="ALLOW", matched=True)
+    assert gate_r.shadow is True
+    with pytest.raises(FrozenInstanceError):
+        gate_r.matched = False  # type: ignore[misc]
+
+    rel_r = qp.ReleaseReceipt(decision_id="d1", destination="staging", allowed=True)
+    with pytest.raises(FrozenInstanceError):
+        rel_r.allowed = False  # type: ignore[misc]
+
+    # Naive UTC timestamp parses identically to explicit Z suffix
+    assert qp._parse_utc("2026-12-23T02:00:00") == qp._parse_utc("2026-12-23T02:00:00Z")
+    # _exception_payload uses sorted ASCII canonical JSON
+    assert qp._exception_payload(exc) == (
+        b'{"approved_by":"caf\\u00e9","build_sha":"' + _SHA.encode("ascii")
+        + b'","exception_id":"EXC-1","expires_utc":"' + _NOW.encode("ascii")
+        + b'","reason_code":"missing_environment","target":"staging"}'
+    )

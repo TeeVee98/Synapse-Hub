@@ -628,7 +628,7 @@
     "cmd_sync_rules": [
       "tools.core.sync_agent_rules",
       "main",
-      "core"
+      "hub"
     ],
     "cmd_sync_schemas": [
       "tools.hub.sync_schemas",
@@ -1965,8 +1965,8 @@
       "tier": "core",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Plan tests, run pytest or Playwright, review evidence and record feedback",
-      "summary_vi": "Lập kế hoạch kiểm thử, chạy pytest hoặc Playwright, xem bằng chứng và ghi nhận phản hồi",
+      "summary_en": "Plan tests, run pytest or Playwright, review evidence, record feedback and manage network sharing (Private default)",
+      "summary_vi": "Lập kế hoạch kiểm thử, chạy pytest hoặc Playwright, xem bằng chứng, ghi nhận phản hồi và quản lý mạng lưới tri thức (mặc định Private)",
       "examples": [
         "synapse-hub qa plan tests --changed src/cart.py",
         "synapse-hub qa run tests --json",

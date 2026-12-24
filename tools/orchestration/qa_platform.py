@@ -890,7 +890,11 @@ def _add_v91_parsers(commands: Any) -> None:
     )
     net.add_argument("--lesson", default=None, help="Local lesson identifier for preview")
     net.add_argument("--audience", choices=("private", "organization", "community"), default="community", help="Target sharing audience")
-    net.add_argument("--domain", default="web_pom", help="QA domain filter or preview domain")
+    net.add_argument(
+        "--domain",
+        default="web_pom",
+        help="QA domain filter or preview domain (web_pom, api_contract, flaky_triage, manual_rbt, security_dast)",
+    )
     net.add_argument("--trigger", default="after_list_refresh", help="Catalog trigger enum for preview")
     net.add_argument("--check", default="repeat_permission_check", help="Catalog check enum for preview")
     net.add_argument("--expected", default="forbidden_action_stays_denied", help="Catalog expected enum for preview")

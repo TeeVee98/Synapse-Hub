@@ -73,6 +73,8 @@
     "quality-gates": "{gates_count} cổng kiểm định DoD",
     "ci-cd-integration": "Tích hợp CI/CD & SARIF",
     "qa-workflow": "Quy trình kiểm thử tự động",
+    "harness-evolution": "Tiến hóa Harness & Thư viện bài học",
+    "knowledge-network": "Mạng lưới Tri thức Toàn cầu",
     "cli-reference": "Cẩm nang lệnh CLI",
     "mcp-setup": "Kết nối MCP Server",
     "contributing": "Hướng dẫn đóng góp",

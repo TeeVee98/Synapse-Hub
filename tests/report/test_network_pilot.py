@@ -91,3 +91,116 @@ def test_m95_tc60_holds_on_synthetic_missing_signoffs_safety_failure_or_noise_fl
     m_nosig = _passing_manifest()
     m_nosig.pop("signoffs")
     assert "missing_independent_signoffs" in npilot.evaluate_network_pilot(m_nosig).hold_reasons
+
+
+def test_w5_03b_positive_negative_boundary_and_resilience_domain_metrics() -> None:
+    """W5-03b (RC-082): NetworkPilotReport exposes per-domain findings, misses, false positives, duration, and rejections."""
+    # Positive: aggregate optional per-task domain counters accurately
+    manifest = _passing_manifest()
+    tasks = list(manifest["tasks"])  # type: ignore[arg-type]
+    tasks[0] = {
+        **tasks[0],
+        "confirmed_findings": 3,
+        "missed_defects": 1,
+        "false_positives": 2,
+        "duration_ms": 150,
+        "rejected_lessons": 4,
+    }
+    tasks[1] = {
+        **tasks[1],
+        "confirmed_findings": 2,
+        "duration_ms": 50,
+    }
+    manifest["tasks"] = tasks
+    rep = npilot.evaluate_network_pilot(manifest)
+    assert rep.domain_metrics["web_pom"] == {
+        "confirmed_findings": 5,
+        "missed_defects": 1,
+        "false_positives": 2,
+        "duration_ms": 200,
+        "rejected_lessons": 4,
+    }
+    assert rep.domain_metrics["api_contract"] == {
+        "confirmed_findings": 0,
+        "missed_defects": 0,
+        "false_positives": 0,
+        "duration_ms": 0,
+        "rejected_lessons": 0,
+    }
+
+    # Negative: explicit invalid domain_metrics entry (bool or negative) fails closed with invalid_domain_metrics
+    m_bad = _passing_manifest()
+    m_bad["domain_metrics"] = {
+        "web_pom": {"confirmed_findings": True, "missed_defects": -1},
+    }
+    r_bad = npilot.evaluate_network_pilot(m_bad)
+    assert r_bad.eligible is False and r_bad.verdict == "HOLD"
+    assert "invalid_domain_metrics" in r_bad.hold_reasons
+
+    # Boundary: explicit domain_metrics dict overrides zero-default task counters cleanly
+    m_override = _passing_manifest()
+    m_override["domain_metrics"] = {
+        "flaky_triage": {
+            "confirmed_findings": 7,
+            "missed_defects": 0,
+            "false_positives": 0,
+            "duration_ms": 420,
+            "rejected_lessons": 1,
+        }
+    }
+    r_ovr = npilot.evaluate_network_pilot(m_override)
+    assert r_ovr.eligible is True
+    assert r_ovr.domain_metrics["flaky_triage"]["confirmed_findings"] == 7
+    assert r_ovr.domain_metrics["flaky_triage"]["duration_ms"] == 420
+    assert r_ovr.domain_metrics["flaky_triage"]["rejected_lessons"] == 1
+
+    # Resilience: empty / malformed task rows do not crash and yield empty domain_metrics
+    r_empty = npilot.evaluate_network_pilot({"evidence_kind": "synthetic", "tasks": []})
+    assert r_empty.domain_metrics == {}
+    assert r_empty.eligible is False
+
+
+def test_w5_03b_network_pilot_validation_boundaries() -> None:
+    """W5-03b (RC-082): Kill surviving validation mutants on non-negative counters and domain_metrics parsing."""
+    # Valid 0 counter in task row stays valid and eligible
+    m_zero = _passing_manifest()
+    t0 = list(m_zero["tasks"])  # type: ignore[arg-type]
+    t0[0] = {**t0[0], "confirmed_findings": 0, "missed_defects": 0, "false_positives": 0, "duration_ms": 0, "rejected_lessons": 0}
+    m_zero["tasks"] = t0
+    r_zero = npilot.evaluate_network_pilot(m_zero)
+    assert r_zero.eligible is True and r_zero.domain_metrics["web_pom"]["confirmed_findings"] == 0
+
+    # Invalid task counters: bool, negative, non-int string
+    for bad_val in (True, -1, "bad"):
+        m_t = _passing_manifest()
+        tt = list(m_t["tasks"])  # type: ignore[arg-type]
+        tt[0] = {**tt[0], "confirmed_findings": bad_val}
+        m_t["tasks"] = tt
+        r_t = npilot.evaluate_network_pilot(m_t)
+        assert r_t.eligible is False and "invalid_domain_metrics" in r_t.hold_reasons
+
+    # Invalid explicit domain_metrics container, entry, key, and entry values
+    for bad_dm in (
+        "not-a-mapping",
+        {"web_pom": "not-a-mapping"},
+        {"   ": {"confirmed_findings": 1}},
+        {"web_pom": {"duration_ms": -1}},
+        {"web_pom": {"duration_ms": True}},
+        {"web_pom": {"duration_ms": "slow"}},
+    ):
+        m_dm = _passing_manifest()
+        m_dm["domain_metrics"] = bad_dm
+        r_dm = npilot.evaluate_network_pilot(m_dm)
+        assert r_dm.eligible is False and "invalid_domain_metrics" in r_dm.hold_reasons
+
+    # Explicit domain_metrics with 0 stays valid
+    m_dm_ok = _passing_manifest()
+    m_dm_ok["domain_metrics"] = {"web_pom": {"confirmed_findings": 0}}
+    assert npilot.evaluate_network_pilot(m_dm_ok).eligible is True
+
+    # Top-level _nonneg_int rejects negative and non-int string
+    for bad_top in (-1, "oops", True):
+        m_top = _passing_manifest()
+        m_top["leaks"] = bad_top
+        r_top = npilot.evaluate_network_pilot(m_top)
+        assert r_top.leaks == 1 and r_top.eligible is False and "leaks_nonzero" in r_top.hold_reasons

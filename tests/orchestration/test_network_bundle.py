@@ -167,3 +167,20 @@ def test_w4_09_positive_negative_boundary_cli_and_resilience_schema_and_project_
     assert nb.project_lesson("local-ok-1", pol_ok, local_lesson={**valid_local, "verifier_backed": False})[1] == "not_verifier_backed"
     assert nb.project_lesson("local-ok-1", pol_ok, local_lesson={**valid_local, "quarantined": True})[1] == "quarantined_or_unverified"
     assert nb.project_lesson("local-ok-1", pol_ok, local_lesson={**valid_local, "verification_status": "unverified"})[1] == "quarantined_or_unverified"
+
+
+def test_w5_03b_path_guards_kill_network_bundle_survivors() -> None:
+    """W5-03b (RC-076): Kill surviving mutants on _normalize_rel, hook checks, and non-string executable paths."""
+    assert nb.is_executable_or_hook_path(123) is False  # type: ignore[arg-type]
+    assert nb.is_executable_or_hook_path("   ") is False
+    assert nb.is_executable_or_hook_path("a/../b.md") is True
+    assert nb.is_executable_or_hook_path("a/./b.md") is True
+    assert nb.is_executable_or_hook_path("sub/hooks.json") is True
+    assert nb.is_plugin_or_hook_path("sub/hooks.json") is True
+    assert nb.is_plugin_or_hook_path(".codex/hooks.json") is True
+    with pytest.raises(ValueError, match="empty"):
+        nb._normalize_rel(123)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="empty"):
+        nb._normalize_rel("   ")
+    with pytest.raises(ValueError, match="traversal"):
+        nb._normalize_rel("a/../b.md")

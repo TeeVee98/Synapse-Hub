@@ -21,6 +21,7 @@ recursive-include ai-agents *
 recursive-include .agents *
 recursive-include tools *
 prune .agents/teamwork
+prune tools/hub
 prune examples/playwright-crm-suite/node_modules
 prune examples/playwright-crm-suite/playwright-report
 global-exclude __pycache__ */__pycache__/* *.py[cod] *.py[cod].*

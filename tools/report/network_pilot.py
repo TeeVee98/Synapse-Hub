@@ -5,13 +5,20 @@
 """Global Knowledge Network readiness evaluator separating synthetic vs live GitHub pilot proof."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from tools.report.harness_pilot import REQUIRED_DOMAINS, evaluate_pilot_manifest
 
 MIN_PER_DOMAIN = 10
 REQUIRED_SIGNOFFS: tuple[str, ...] = ("qa", "privacy", "maintainer")
+DOMAIN_METRIC_KEYS: tuple[str, ...] = (
+    "confirmed_findings",
+    "missed_defects",
+    "false_positives",
+    "duration_ms",
+    "rejected_lessons",
+)
 
 
 @dataclass(frozen=True)
@@ -28,6 +35,7 @@ class NetworkPilotReport:
     revoked_used: int = 0
     unverified_admitted: int = 0
     hold_reasons: tuple[str, ...] = ()
+    domain_metrics: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 def _nonneg_int(data: Mapping[str, Any], key: str) -> int:
@@ -37,10 +45,62 @@ def _nonneg_int(data: Mapping[str, Any], key: str) -> int:
     return raw
 
 
+def _parse_metric_fields(
+    source: Mapping[str, Any],
+    target: dict[str, int],
+    *,
+    accumulate: bool,
+) -> bool:
+    invalid = False
+    for key in DOMAIN_METRIC_KEYS:
+        if key not in source:
+            continue
+        val = source.get(key)
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            invalid = True
+        elif accumulate:
+            target[key] += val
+        else:
+            target[key] = val
+    return invalid
+
+
+def _collect_domain_metrics(manifest: Mapping[str, Any]) -> tuple[dict[str, dict[str, int]], bool]:
+    metrics: dict[str, dict[str, int]] = {}
+    invalid = False
+    raw_tasks = manifest.get("tasks")
+    if isinstance(raw_tasks, list):
+        for task in raw_tasks:
+            if not isinstance(task, Mapping):
+                continue
+            dom = str(task.get("domain") or "").strip()
+            if not dom:
+                continue
+            bucket = metrics.setdefault(dom, {k: 0 for k in DOMAIN_METRIC_KEYS})
+            if _parse_metric_fields(task, bucket, accumulate=True):
+                invalid = True
+    raw_override = manifest.get("domain_metrics")
+    if raw_override is None:
+        return metrics, invalid
+    if not isinstance(raw_override, Mapping):
+        return metrics, True
+    for dom_key, entry in raw_override.items():
+        dom = str(dom_key).strip()
+        if not isinstance(entry, Mapping) or not dom:
+            invalid = True
+            continue
+        parsed = {k: 0 for k in DOMAIN_METRIC_KEYS}
+        if _parse_metric_fields(entry, parsed, accumulate=False):
+            invalid = True
+        metrics[dom] = parsed
+    return metrics, invalid
+
+
 def evaluate_network_pilot(manifest: Mapping[str, Any]) -> NetworkPilotReport:
     """Hold activation unless real GitHub pilot proof, zero safety defects, lift, and 3 sign-offs pass."""
     evidence_kind = str(manifest.get("evidence_kind", "synthetic") or "synthetic").strip().lower()
     base = evaluate_pilot_manifest(manifest)
+    domain_metrics, invalid_metrics = _collect_domain_metrics(manifest)
 
     leaks = _nonneg_int(manifest, "leaks")
     unauthorized = _nonneg_int(manifest, "unauthorized")
@@ -51,6 +111,8 @@ def evaluate_network_pilot(manifest: Mapping[str, Any]) -> NetworkPilotReport:
     accepted = accepted_raw if (not isinstance(accepted_raw, bool) and isinstance(accepted_raw, int) and accepted_raw >= 0) else 0
 
     reasons: list[str] = list(base.hold_reasons)
+    if invalid_metrics:
+        reasons.append("invalid_domain_metrics")
     if evidence_kind not in ("github_staging", "github_pilot"):
         reasons.append("synthetic_evidence_only")
     counts = base.domain_counts or {}
@@ -82,4 +144,5 @@ def evaluate_network_pilot(manifest: Mapping[str, Any]) -> NetworkPilotReport:
         revoked_used=revoked_used,
         unverified_admitted=unverified_adm,
         hold_reasons=dedup,
+        domain_metrics=domain_metrics,
     )

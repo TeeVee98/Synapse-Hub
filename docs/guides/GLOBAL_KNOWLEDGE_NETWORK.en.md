@@ -42,3 +42,9 @@ Do **not** create or configure a live repository during installation. Maintainer
 2. Add `CODEOWNERS` protecting `templates/`, `registry/revoked.json`, and `.github/workflows/`, and require independent maintainer review plus the trusted default-branch validation check on every PR.
 3. Configure a protected release environment (`knowledge-release-approval`) holding the Ed25519 signing key out of band; rotate pinned `key_id` public keys via `tools/network_signature.js` and respect GitHub API rate limits and Actions quotas.
 4. Keep `tools/hub/` excluded from client npm installs; clients depend only on `tools/network_signature.js` and verify signed manifests offline before placing cards into quarantine (`unverified`) pending local 24-hour-leased Tier-1 verification.
+
+## 5. Private-plan constraints and interrupted-draft / compromise recovery
+
+- **Private-plan defaults and constraints:** In `Private` mode no network requests are issued, no GitHub repository is auto-created or published to, and all consent receipts and quarantine files stay isolated outside the active repository root. In `Organization` mode, private repositories remain subject to GitHub plan/Actions quotas and must never fall back to a public fork.
+- **Interrupted-draft recovery:** If a contribution `submit` times out after creating a branch or PR, the durable pending receipt (`submit-*.json`) is preserved; delete any abandoned temporary branch if no PR was opened, or re-run the same command to reconcile the existing PR instead of creating duplicates, then run a fresh `preview` and obtain a new 10-minute `ContributionGrant` when re-submitting.
+- **Suspected key or data compromise:** Run `synapse-hub qa network disable --json` immediately, revoke the affected public key in the pinned `key_id` list, bump the signed revocation sequence with an out-of-band rotated Ed25519 key, clear or quarantine local inbox state, and audit prior PRs or releases before re-enabling.

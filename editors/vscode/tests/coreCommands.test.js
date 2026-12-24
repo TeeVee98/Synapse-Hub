@@ -10,7 +10,7 @@ test('positive CLI parity preserves all routes',()=>{
   assert.ok(ids.includes('synapse.roi'),'Expected Executive ROI action');
   const {core,handlers}=require('../src/coreCommands');
   assert.deepEqual(Object.keys(core).sort(),spec.core_commands.map(e=>e[0]).sort());
-  assert.equal(new Set(Object.values(core)).size,14);
+  assert.equal(new Set(Object.values(core)).size,15);
   const actions=handlers({workspace:{}},{},{});
   for (const id of Object.values(core)) {
     assert.equal(typeof actions[id],'function');
@@ -56,13 +56,13 @@ test('dispatch core adapters in the selected folder with explicit confirmation',
   const actions=handlers(api,runner,{root,refresh:()=>signals.push('roi')});
   for (const id of Object.values(core)) await actions[id]();
   assert.deepEqual(calls.map(a=>a[0]),['lint','fix','fix','verify','mutate','distill','analyze','export-excel',
-    'scaffold-tc','scaffold-tc','doctor','new']);
+    'scaffold-tc','scaffold-tc','doctor','new','qa']);
   assert.deepEqual(calls[1],['fix',file,'--dry-run']);
   assert.equal(calls[8].at(-1),'--print');
   for (const s of ['mcp-serve','lsp','init','roi','synapse-qa-overview.focus']) assert.ok(signals.includes(s));
   api.window.showWarningMessage=async()=>undefined;
   for (const id of ['synapse.syncRules','synapse.runAnalyze','synapse.runHeal']) await actions[id]();
-  assert.equal(calls.length,12);
+  assert.equal(calls.length,13);
   api.window.showOpenDialog=async()=>[uri(__filename)];
   await assert.rejects(actions[core.distill](),/inside/);
   api.window.showOpenDialog=async()=>[uri(root)];
@@ -70,7 +70,7 @@ test('dispatch core adapters in the selected folder with explicit confirmation',
   api.window.showInputBox=async()=>'../escape';
   await assert.rejects(actions[core.new](),/folder/);
   await actions['synapse.runFileImpact']();
-  assert.equal(calls.length,12);
+  assert.equal(calls.length,13);
 });
 
 test('symbol commands use the file owner and keep confirmation for mutations',async()=>{

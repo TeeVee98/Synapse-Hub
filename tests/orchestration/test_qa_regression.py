@@ -526,3 +526,31 @@ def test_w1_03_env_isolation_crash_classification_and_needs_oracle_contract(
         )
         assert proof_crash.verified is False
         assert "red_did_not_fail" in proof_crash.reasons
+
+
+def test_w5_02b_frozen_dtos_defaults_slug_and_oracle_safety_bounds() -> None:
+    """W5-02b (RC-045): Kill surviving qa_regression mutants on frozen DTOs, defaults, slug fallback, and oracle bounds."""
+    from dataclasses import FrozenInstanceError
+    import tools.orchestration.qa_regression as qr
+
+    oracle = OracleContract(expected_behavior="total_equals_110")
+    with pytest.raises(FrozenInstanceError):
+        oracle.expected_behavior = "mut"  # type: ignore[misc]
+
+    proof = RegressionProof(incident_id="i1", case_id="c1", red_sha="1" * 40, green_sha="2" * 40)
+    assert proof.red_failed_expected is False
+    assert proof.mutation_caught is False
+    assert proof.cleaned_up is True
+    assert proof.verified is False
+    with pytest.raises(FrozenInstanceError):
+        proof.verified = True  # type: ignore[misc]
+
+    assert qr._slug("!!!") == "incident"
+    assert qr._slug("INC-42") == "inc_42"
+
+    inc = _make_incident("INC-ORACLE-CHK")
+    assert qr.is_valid_independent_oracle(inc, OracleContract(expected_behavior="total_equals_110", fixture_budget_rows=0)) == (False, "unbounded_fixture")
+    assert qr.is_valid_independent_oracle(inc, OracleContract(expected_behavior="total_equals_110", fixture_budget_rows=11)) == (False, "unbounded_fixture")
+    assert qr.is_valid_independent_oracle(inc, OracleContract(expected_behavior="total_equals_110", fixture_budget_rows=1)) == (True, "")
+    assert qr.is_valid_independent_oracle(inc, OracleContract(expected_behavior="ghp_1234567890abcdef123456")) == (False, "unsafe_oracle")
+    assert qr.is_valid_independent_oracle(inc, OracleContract(expected_behavior="<script>alert(1)</script>")) == (False, "unsafe_oracle")

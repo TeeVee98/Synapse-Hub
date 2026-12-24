@@ -268,3 +268,46 @@ def test_w2_05_untracked_revision_and_mixed_cohort_parity(tmp_path: Path) -> Non
     single_hist = qs.summarize_platform_history(single_obs, project=proj, env=None)
     assert len(single_hist) == 1 and next(iter(single_hist.values())).state == "suspected_flaky"
 
+
+def test_w5_01_comparable_cohort_filters_dirty_revisions_and_frozen_trials() -> None:
+    """W5-01 (RC-023): Kill qa_stability surviving mutants on frozen ComparableTrials, dirty suffixes, and cohort filters."""
+    qs = _qa_stability()
+    obs = _obs("c_f", ["passed", "passed"], env="ci", revision="revA", trust="trusted_ci")
+    for row in obs:
+        row["project"] = "proj-alpha"
+    other = _obs("c_f", ["failed"], env="dev", revision="revB", trust="local")
+    for row in other:
+        row["project"] = "proj-beta"
+
+    coh = qs.select_comparable_cohort(
+        obs + other,
+        case_id="c_f",
+        project="proj-alpha",
+        env="ci",
+        revision="revA",
+        trust="trusted_ci",
+    )
+    assert coh.accepted is True
+    assert coh.cohort_id == "proj-alpha|c_f|ci|revA|trusted_ci"
+    assert len(coh.observations) == 2
+    with pytest.raises(FrozenInstanceError):
+        coh.accepted = False  # type: ignore[misc]
+
+    # Wrong project/env/revision returns no_comparable_observations
+    assert qs.select_comparable_cohort(obs, case_id="c_f", project="proj-beta").accepted is False
+    assert qs.select_comparable_cohort(obs, case_id="c_f", env="dev").accepted is False
+    assert qs.select_comparable_cohort(obs, case_id="c_f", revision="revB").accepted is False
+    # Missing trust defaults to 'local'
+    no_trust_obs = _obs("c_nt", ["passed"], env="ci", revision="rev1")
+    del no_trust_obs[0]["trust"]
+    no_trust_obs[0]["project"] = "proj-alpha"
+    coh_nt = qs.select_comparable_cohort(no_trust_obs, case_id="c_nt", trust="local")
+    assert coh_nt.accepted is True and coh_nt.cohort_id.endswith("|local")
+
+    # Dirty suffixes rejected individually
+    for dirty_rev in ("abc123-dirty", "abc123+dirty"):
+        assert qs._is_comparable_revision(dirty_rev) is False
+        d_coh = qs.select_comparable_cohort(_obs("c_d", ["passed"], env="ci", revision=dirty_rev), case_id="c_d", env="ci")
+        assert d_coh.accepted is False and d_coh.reason == "unbound_or_dirty_revision"
+    assert qs._is_comparable_revision("abc123") is True
+

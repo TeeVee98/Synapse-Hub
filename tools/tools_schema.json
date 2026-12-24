@@ -6573,7 +6573,10 @@
         "defects",
         "incident",
         "cycle",
-        "gate"
+        "gate",
+        "harness",
+        "guide",
+        "network"
       ],
       "outputs": [
         "QA plan, normalized report or classification",
@@ -7224,7 +7227,7 @@
               "type": "string",
               "default": "web_pom",
               "required": false,
-              "help": "QA domain filter or preview domain"
+              "help": "QA domain filter or preview domain (web_pom, api_contract, flaky_triage, manual_rbt, security_dast)"
             },
             "--trigger": {
               "type": "string",

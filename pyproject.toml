@@ -71,6 +71,7 @@ agent-skills = "tools.core.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["tools*", "templates*", "synapse*"]
+exclude = ["tools.hub", "tools.hub.*"]
 
 [tool.setuptools.package-data]
 synapse = ["media/*.webp"]

@@ -266,3 +266,64 @@ def test_w4_10_positive_negative_boundary_cli_and_resilience_github_transport_an
     )
     pulled = prov_rel.pull(np_mod.FeedCursor("community", "9001", "web_pom", 1, "chk"))
     assert pulled["tag_name"] == "knowledge-20261224.1" and len(pulled["assets"]) == 1
+
+
+def test_w5_03b_rate_limit_429_stale_fork_blocked_workflow_and_step_timeouts(tmp_path: Path) -> None:
+    """W5-03b (RC-076): 429 throttle, fork/branch/blob timeouts, and stale fork / blocked workflow fail closed."""
+    card, pol, grant = _fixture()
+
+    def _base_transport(fail_step: str, fail_exc: Exception | None = None, status_code: int = 200):
+        def _tr(url: str, method: str, headers: dict[str, str], body: bytes | None, timeout: float) -> ng.HttpResponse:
+            if method == "GET" and url.endswith("/user"):
+                return ng.HttpResponse(200, json.dumps({"login": "alice"}).encode(), {})
+            if method == "GET" and url.endswith("/repos/TeeVee98/Synapse-Knowledge"):
+                return ng.HttpResponse(200, json.dumps({"id": 9001, "owner": {"login": "TeeVee98"}, "name": "Synapse-Knowledge", "private": False}).encode(), {})
+            if method == "GET" and "/pulls" in url:
+                return ng.HttpResponse(200, b"[]", {})
+            if fail_step == "fork" and method == "POST" and url.endswith("/forks"):
+                if fail_exc:
+                    raise fail_exc
+                return ng.HttpResponse(status_code, b'{"message":"rate limited"}', {})
+            if method == "POST" and url.endswith("/forks"):
+                return ng.HttpResponse(202, json.dumps({"owner": {"login": "alice"}, "name": "Synapse-Knowledge"}).encode(), {})
+            if method == "GET" and url.endswith("/git/ref/heads/main"):
+                return ng.HttpResponse(200, json.dumps({"object": {"sha": "stale-base-sha"}}).encode(), {})
+            if fail_step == "branch" and method == "POST" and url.endswith("/git/refs"):
+                if fail_exc:
+                    raise fail_exc
+                return ng.HttpResponse(status_code, b'{"message":"branch conflict"}', {})
+            if method == "POST" and url.endswith("/git/refs"):
+                return ng.HttpResponse(201, json.dumps({"ref": "refs/heads/contrib/c1"}).encode(), {})
+            if fail_step == "blob" and method == "PUT" and "/contents/knowledge/web_pom/" in url:
+                if fail_exc:
+                    raise fail_exc
+                return ng.HttpResponse(status_code, b'{"message":"blocked workflow"}', {})
+            if method == "PUT" and "/contents/knowledge/web_pom/" in url:
+                return ng.HttpResponse(201, json.dumps({"commit": {"sha": "blob-sha"}}).encode(), {})
+            if fail_step == "pr_429" and method == "POST" and url.endswith("/pulls"):
+                return ng.HttpResponse(429, b'{"message":"API rate limit exceeded"}', {"Retry-After": "60"})
+            return ng.HttpResponse(201, json.dumps({"number": 9, "state": "open", "head": {"sha": "h9"}}).encode(), {})
+        return _tr
+
+    for step, exc, code, label in (
+        ("fork", TimeoutError("fork timeout"), 200, "fork_to"),
+        ("branch", TimeoutError("branch timeout"), 200, "branch_to"),
+        ("blob", TimeoutError("blob timeout"), 200, "blob_to"),
+        ("pr_429", None, 429, "pr_429"),
+        ("fork", None, 429, "fork_429"),
+        ("branch", None, 422, "stale_fork"),
+        ("blob", None, 403, "blocked_workflow"),
+    ):
+        prov = ng.GitHubProvider(
+            approved_repo_id="9001", expected_owner="TeeVee98", expected_repo="Synapse-Knowledge",
+            expected_visibility="public", account="alice", token="tok",
+            transport=_base_transport(step, exc, code),
+        )
+        ledger = tmp_path / label
+        with pytest.raises((TimeoutError, RuntimeError, PermissionError)):
+            nc.submit_approved_contribution(
+                card, grant, policy=pol, provider=prov, receipt_dir=ledger,
+                now_utc="2026-12-23T04:01:00Z", branch="contrib/c1",
+            )
+        # Durable pending receipt is retained for safe timeout reconciliation
+        assert any(ledger.glob("submit-*.json"))

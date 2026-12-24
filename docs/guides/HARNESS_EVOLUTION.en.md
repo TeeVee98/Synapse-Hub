@@ -59,9 +59,15 @@ Run deterministic, zero-token dry-run evolution across orthogonal `INV` and `DOM
 synapse-hub qa harness evolve --dry-run --k 1 --json
 ```
 
-- **Budget ledger (`R=4k`, `P=3k`):** Every replica runs 4 probe rollouts (`base`, `inv`, `dom`, `compose`) and 3 proposer sessions (`inv`, `dom`, `compose`) with duplicate-label refusal, order-independent records, hard USD/token ceilings, and early stop on repeated `KEEP_BASE` outcomes.
+- **Budget ledger (`R=4k`, `P=3k`):** Every replica runs 4 probe rollouts (`base`, `inv`, `dom`, `compose`) and 3 proposer sessions (`inv`, `dom`, `compose`) with duplicate-label refusal, order-independent records, token ceilings (with `--max-cost-usd` acting as an advisory spend cap alongside the deterministic token budget), and early stop on repeated `KEEP_BASE` outcomes.
 - **Retry preservation:** When a proposal mixes valid on-surface edits with an immutable or off-surface violation, the invalid edit is rejected and valid on-surface edits are preserved into the single retry rather than reset to `base`.
-- **Opt-in live gate:** Live model-backed evolution is disabled by default and fails closed unless BOTH `--live` and `SYNAPSE_HARNESS_EVOLVE=1` are explicitly supplied (together with a configured provider adapter).
+- **Opt-in live gate:** Live model-backed evolution is disabled by default and fails closed unless BOTH `--live` and `SYNAPSE_HARNESS_EVOLVE=1` are explicitly supplied (together with a configured provider adapter). Example:
+
+```sh
+SYNAPSE_HARNESS_EVOLVE=1 synapse-hub qa harness evolve --live --k 1 --max-cost-usd 0.50 --json
+```
+
+- **Packaging scope:** `tools/harness/` ships inside full Hub checkouts and Python wheel source trees; standalone lightweight npm client packages omit Hub-only harness evolution runners unless explicitly bundled.
 - **Two-Tier deterministic-first selection:** Tier 1 rejects any candidate failing `verify_all`, `pytest`, or `micro_mutator >= 80%`. Timeouts and judge errors stay `None` (unscored) and are never coerced to pass or `0.0`. `base` remains in the pool and wins whenever a candidate drops mutation sensitivity below `80%` (mutation-vetoed case). Tier 2 performs seeded blind anonymized tie-breaking (`A..Z`).
 - **Rollback:** Set `SYNAPSE_HARNESS_EVOLVE=0`, avoid `--live`, discard draft worktrees, and remain on the static v8.0.0 harness.
 
@@ -81,3 +87,16 @@ synapse-hub qa harness report --json
 - **Prefix-safe replay (`tools/harness/loop.py`):** `replay_library_stream` reads strictly earlier entries (`task_seq < current`) per domain and keeps `agg` and `seq` stores isolated, guaranteeing `leaked_future == 0` and deterministic `INDEX.md` digests across repeated runs.
 - **Diagnostics, pruning, and quarantine recovery:** Run `synapse-hub qa harness library --library-action prune --json` to enforce the `90`-day TTL and `2048`-entry cap and remove stale component files. If poisoned or sensitive entries are suspected, quarantine or delete `.synapse/runtime/harness_library/` and re-run `qa harness validate --json`.
 - **Report interpretation (`qa harness report`):** Reports `k1_noise_floor_pt` (requires `>= 2` scored `k=1` deltas; otherwise `None`), `fell_back`, `KEEP_BASE`, `unscored_none_count` (never coercing `None` to `0.0`), and `mixed_unit_warnings` when proportion (`0..1`) and percentage-point (`> 1`) deltas are mixed. MCP tools remain strictly read-only.
+
+## 8. Governed Promotion, Federation, Pilot Gate, and Step 7 Sentinel (v9.0.0)
+
+```sh
+synapse-hub qa harness promote --input candidate.json --json
+synapse-hub qa harness federate --input bundle.json --json
+synapse-hub qa harness pilot --input pilot_manifest.json --json
+```
+
+- **Promotion (`qa harness promote`):** Validates a signed `PromotionDraft` (`draft_only=true` by default). Passing `--promotion-draft` to `/ship` (`workflow_cli.py`) verifies the HMAC signature read-only and never auto-merges.
+- **Federation (`qa harness federate`):** Sanitizes shared lesson bundles, quarantines inbound entries, rejects executable or hook paths and immutable core edits, and persists quarantine records locally without injecting untrusted text into proposer prompts.
+- **Pilot gate (`qa harness pilot`):** Evaluates held-out evidence across `web_pom`, `api_contract`, and `flaky_triage`. Returns `HOLD` on synthetic evidence, missing domains, fake-pass regressions, or noise-floor lift; returns `ALLOW` (exit `0`) only when all criteria pass.
+- **Step 7 Harness Sentinel (`tools/hub/harness_sentinel.py`):** Enforces finite numeric bounds and verifies the 7-Step harness contract before promotion.

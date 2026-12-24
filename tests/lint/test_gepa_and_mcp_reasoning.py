@@ -185,15 +185,23 @@ def test_gepa_boundary_empty_and_single_candidate() -> None:
 
 def test_gepa_cli_json_flags() -> None:
     """CLI Contract: mipro_assertion_tuner.py gepa-evolve --json returns Pareto result with exit 0."""
-    script = Path(__file__).resolve().parents[2] / "tools" / "lint" / "mipro_assertion_tuner.py"
-    res = subprocess.run(
-        [sys.executable, str(script), "gepa-evolve", "--instruction", "Check modal visible", "--feedback", "Add exact status text check", "--json"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, res.stderr
-    data = json.loads(res.stdout)
+    from contextlib import redirect_stdout
+    import io
+    from unittest.mock import patch
+    from tools.lint import mipro_assertion_tuner as mat
+
+    buf = io.StringIO()
+    with patch.object(
+        sys,
+        "argv",
+        ["mipro_assertion_tuner.py", "gepa-evolve", "--instruction", "Check modal visible", "--feedback", "Add exact status text check", "--json"],
+    ), redirect_stdout(buf):
+        try:
+            rc = mat.main()
+        except SystemExit as exc:
+            rc = int(exc.code or 0)
+    assert rc == 0, buf.getvalue()
+    data = json.loads(buf.getvalue())
     assert data["status"] == "PASS"
     assert "mutated_instruction" in data
 

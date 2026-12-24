@@ -318,15 +318,14 @@ def test_cli_check_health_json_and_stdio_serve(tmp_path: Path) -> None:
     """Verifies `--check-health --json` CLI contract and real stdio framing loop."""
     from tools.mcp.qa_lsp_server import QALanguageServer, encode_lsp_frame, read_lsp_frame
 
-    script = REPO_ROOT / "tools" / "mcp" / "qa_lsp_server.py"
-    proc = subprocess.run(
-        [sys.executable, str(script), "--check-health", "--root", str(tmp_path), "--json"],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    assert proc.returncode == 0, f"stderr: {proc.stderr}"
-    health = json.loads(proc.stdout)
+    from contextlib import redirect_stdout
+    from tools.mcp import qa_lsp_server as lsp_mod
+
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        rc = lsp_mod.main(["--check-health", "--root", str(tmp_path), "--json"])
+    assert rc == 0, buf.getvalue()
+    health = json.loads(buf.getvalue())
     assert health["status"] == "HEALTHY"
     assert health["protocol_version"] == "3.17"
     assert health["latency_ms"] >= 0.0

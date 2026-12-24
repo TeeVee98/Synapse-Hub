@@ -805,23 +805,25 @@ def test_vi_eval_boundary_empty_whitespace_unaccented_and_unknown_slash():
 
 def test_vi_eval_cli_resilience_json_contract():
     """CLI (M5): skill_router.py --json satisfies positive, inquiry-negative, and unknown-slash contracts."""
-    script = os.path.join(REPO_ROOT, "tools", "core", "skill_router.py")
+    from contextlib import redirect_stdout
+    import io
+    from unittest.mock import patch
+    from tools.core import skill_router as sr
+
     checks = (
         ("/ship", True, "ship"),
         ("What is a test?", False, None),
         ("/nonexistent-skill-xyz", False, None),
     )
     for prompt_text, expected_triggered, expected_skill in checks:
-        proc = subprocess.run(
-            [sys.executable, script, "--prompt", prompt_text, "--json"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            timeout=15,
-            encoding="utf-8",
-        )
-        assert proc.returncode == 0, proc.stderr
-        data = json.loads(proc.stdout)
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["skill_router.py", "--prompt", prompt_text, "--json"]), redirect_stdout(buf):
+            try:
+                rc = sr.main()
+            except SystemExit as exc:
+                rc = int(exc.code or 0)
+        assert rc == 0, buf.getvalue()
+        data = json.loads(buf.getvalue())
         assert data["is_triggered"] is expected_triggered, (prompt_text, data)
         assert data["recommended_skill"] == expected_skill, (prompt_text, data)
 

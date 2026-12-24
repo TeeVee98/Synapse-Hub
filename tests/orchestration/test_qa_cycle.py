@@ -438,3 +438,36 @@ def test_w3_06_cli_cycle_start_resume_and_gate_flag_binding(
             "--json",
         ]) == 2
         assert "error" in json.loads(capsys.readouterr().out)
+
+
+def test_w5_02b_frozen_dtos_defaults_and_canonical_cycle_json(tmp_path: Path) -> None:
+    """W5-02b (RC-050): Kill surviving qa_cycle mutants on frozen DTOs, defaults, and canonical JSON writers."""
+    from dataclasses import FrozenInstanceError
+    import tools.orchestration.qa_cycle as qc
+
+    budget = CycleBudget()
+    assert (budget.allow_remediation, budget.allow_defect_writes, budget.allow_draft_promotion) == (False, False, False)
+    with pytest.raises(FrozenInstanceError):
+        budget.max_attempts = 9  # type: ignore[misc]
+
+    cyc = Cycle(cycle_id="c1", state="paused", cursor="plan", decision="HOLD", project="caf\u00e9")
+    assert cyc.draft_promoted is False
+    with pytest.raises(FrozenInstanceError):
+        cyc.state = "completed"  # type: ignore[misc]
+
+    jpath = tmp_path / "cyc.json"
+    qc._atomic_write_json(jpath, {"z": "caf\u00e9", "a": 1})
+    assert jpath.read_text(encoding="utf-8") == '{"a":1,"z":"caf\\u00e9"}'
+
+    qc._persist_cycle(tmp_path, cyc)
+    ledger = (tmp_path / ".synapse/runtime/qa/cycles/cycles.jsonl").read_text(encoding="utf-8")
+    assert ledger.endswith("\n") and '"caf\\u00e9"' in ledger
+    assert ledger.index('"attempt"') < ledger.index('"cycle_id"')
+    loaded = qc._load_cycle(tmp_path, "c1")
+    assert loaded.draft_promoted is False and loaded.project == "caf\u00e9"
+    # Malformed stage_receipts entry of length 2 string or wrong length list is skipped
+    cyc_file = tmp_path / ".synapse/runtime/qa/cycles/c1.json"
+    raw_c = json.loads(cyc_file.read_text(encoding="utf-8"))
+    raw_c["stage_receipts"] = [["only-one"], "ab", ["plan", "ok"]]
+    cyc_file.write_text(json.dumps(raw_c), encoding="utf-8")
+    assert qc._load_cycle(tmp_path, "c1").stage_receipts == (("plan", "ok"),)

@@ -115,15 +115,18 @@ def test_cli_exact_collection(tmp_path):
     testfile.write_text(
         "def test_keep(): assert __name__.endswith('cases')\ndef test_other(): raise RuntimeError('wrong lane')\n"
     )
-    command = "import pytest,sys; from tools.lint.quarantine_manifest import PytestSelection; sys.exit(pytest.main(['-q'],plugins=[PytestSelection({'id':'test_cases.py::test_keep'})]))"
-    import os
+    from contextlib import redirect_stdout
+    import io
+    import pytest
+    from tools.lint.quarantine_manifest import PytestSelection
 
-    proc = subprocess.run(
-        [sys.executable, "-c", command],
-        cwd=tmp_path,
-        env={**os.environ, "PYTHONPATH": os.pathsep.join([str(Path.cwd()), *filter(None, sys.path)])},
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    assert proc.returncode == 0 and "1 passed" in proc.stdout and "1 deselected" in proc.stdout
+    prev_cwd = Path.cwd()
+    buf = io.StringIO()
+    try:
+        import os
+        os.chdir(tmp_path)
+        with redirect_stdout(buf):
+            rc = pytest.main(["-q"], plugins=[PytestSelection({"id": "test_cases.py::test_keep"})])
+    finally:
+        os.chdir(prev_cwd)
+    assert rc == 0 and "1 passed" in buf.getvalue() and "1 deselected" in buf.getvalue()

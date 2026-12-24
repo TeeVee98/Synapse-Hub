@@ -42,3 +42,9 @@ Chỉ dùng `gh auth login` (hoặc trình quản lý thông tin xác thực c�
 2. Thêm `CODEOWNERS` bảo vệ `templates/`, `registry/revoked.json` và `.github/workflows/`, bắt buộc duyệt độc lập và qua kiểm tra nhánh mặc định đáng tin cậy cho mọi PR.
 3. Cấu hình môi trường phát hành bảo vệ (`knowledge-release-approval`) chứa khóa ký Ed25519 ngoài băng; xoay khóa công khai ghim theo `key_id` qua `tools/network_signature.js` và tuân thủ giới hạn tốc độ API / hạn mức Actions của GitHub.
 4. Giữ `tools/hub/` tách khỏi gói npm phía máy khách; máy khách chỉ cần `tools/network_signature.js`, xác minh manifest ngoại tuyến trước khi cách ly card (`unverified`) và chỉ dùng sau khi kiểm chứng cục bộ với lease 24 giờ.
+
+## 5. Ràng buộc gói Private và khôi phục sự cố
+
+- **Ràng buộc mặc định `Private`:** Trong chế độ `Private`, không có lưu lượng mạng nào được phát sinh, không chấp nhận tự tạo kho GitHub hoặc tự phát hành bài học, và mọi tệp biên nhận hoặc cách ly đều nằm tách biệt khỏi dữ liệu nguồn của dự án.
+- **Khôi phục bản nháp bị ngắt quãng:** Nếu quá trình gửi PR (`submit`) gặp timeout sau khi tạo nhánh hoặc PR, biên nhận chờ bền vững (`submit-*.json`) vẫn được giữ lại; hãy chạy lại cùng lệnh để đối soát PR đã mở thay vì tạo bản trùng.
+- **Khôi phục khi nghi ngờ lộ khóa hoặc dữ liệu:** Chạy `synapse-hub qa network disable --json` ngay lập tức, thu hồi khóa công khai bị ảnh hưởng trong danh sách ghim theo `key_id`, xoay khóa Ed25519 ngoài băng, cách ly/xóa vùng nhớ cách ly cục bộ và đối chiếu các PR hoặc bản phát hành trước đó trước khi bật lại.

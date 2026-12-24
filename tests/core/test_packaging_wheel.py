@@ -285,6 +285,7 @@ def test_m92_wheel_ships_network_signature_and_runs_qa_network_status_offline(bu
     with zipfile.ZipFile(wheel_path, "r") as zf:
         names = set(zf.namelist())
         assert "tools/network_signature.js" in names
+        assert not any(n.startswith("tools/hub/") for n in names)
     with tempfile.TemporaryDirectory() as isolated_env:
         with zipfile.ZipFile(wheel_path, "r") as zf:
             zf.extractall(isolated_env)
@@ -295,12 +296,45 @@ def test_m92_wheel_ships_network_signature_and_runs_qa_network_status_offline(bu
             "sys.argv = ['agent-qa', 'qa', 'network', 'status', '--json']; "
             "raise SystemExit(main())"
         )
+        iso_env = {**os.environ, "PYTHONIOENCODING": "utf-8", "SYNAPSE_OFFLINE": "1", "PYTHONPATH": ""}
         proc = subprocess.run(
             [sys.executable, "-S", "-c", runner],
             cwd=isolated_env,
-            env={**os.environ, "PYTHONIOENCODING": "utf-8", "SYNAPSE_OFFLINE": "1", "PYTHONPATH": ""},
+            env=iso_env,
             capture_output=True, text=True, encoding="utf-8", timeout=30,
         )
         assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
         assert json.loads(proc.stdout)["network_v1"]["mode"] == "private"
         assert not (Path(isolated_env) / ".synapse").exists()
+
+        smoke_script = "\n".join([
+            "import hashlib, json, sys, tempfile",
+            "from pathlib import Path",
+            f"sys.path.insert(0, {str(isolated_env)!r})",
+            "from tools.orchestration import network_trust as nt, network_bundle as nb, network_inbox as ni, network_policy as np_mod, network_admission as na",
+            "kp = nt.generate_ed25519_keypair()",
+            "payload = nt.canonical_manifest_bytes({'audience': 'community', 'sequence': 1, 'domain': 'web_pom'})",
+            "sig = nt.sign_bytes_with_node(payload, kp['private_key_pem'])",
+            "assert nt.verify_signature_with_node(payload, sig, kp['public_key_pem']) is True",
+            "tampered = nt.canonical_manifest_bytes({'audience': 'community', 'sequence': 2, 'domain': 'web_pom'})",
+            "assert nt.verify_signature_with_node(tampered, sig, kp['public_key_pem']) is False",
+            "with tempfile.TemporaryDirectory() as td:",
+            "    inbox = ni.QuarantineInbox(Path(td), project_scope='wheel-smoke')",
+            "    card = nb.LessonCard(1, 'web_pom', 'after_list_refresh', 'repeat_permission_check', 'forbidden_action_stays_denied', 'single')",
+            "    pack = json.dumps({'cards': [json.loads(nb.canonical_card_bytes(card).decode('utf-8'))]}, sort_keys=True).encode('utf-8')",
+            "    acc, rej = inbox.stage_pack('web_pom', pack, expected_sha256=hashlib.sha256(pack).hexdigest(), sequence=1, expires_utc='2099-01-01T00:00:00Z')",
+            "    assert (acc, rej) == (1, 0)",
+            "    pol = np_mod.SharingPolicy(mode='community', receive=True, contribute=False, policy_epoch=1, audience_repo_id='repo-1', provider='github')",
+            "    cur = np_mod.FeedCursor(audience='community', repository_id='repo-1', domain='web_pom', sequence=1, checkpoint_digest='chk-1')",
+            "    st = na.admit_locally(card, 'proof-1', cur, policy=pol, inbox=inbox, recipe_runner=None, now_utc='2026-12-24T00:00:00Z', library=None)",
+            "    assert (st.local_verdict, st.usable, st.reason) == ('unverified', False, 'no_compatible_fixture')",
+            "print('OK')",
+        ])
+        smoke = subprocess.run(
+            [sys.executable, "-S", "-c", smoke_script],
+            cwd=isolated_env,
+            env=iso_env,
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        assert smoke.returncode == 0, f"{smoke.stdout}\n{smoke.stderr}"
+        assert smoke.stdout.strip() == "OK"

@@ -59,9 +59,15 @@ Chạy tiến hóa khô tất định với 0 LLM token qua hai proposer trực 
 synapse-hub qa harness evolve --dry-run --k 1 --json
 ```
 
-- **Sổ cái ngân sách (`R=4k`, `P=3k`):** Mỗi bản sao chạy 4 lượt probe (`base`, `inv`, `dom`, `compose`) và 3 phiên đề xuất (`inv`, `dom`, `compose`), từ chối nhãn trùng lặp, ghi nhận không phụ thuộc thứ tự hoàn thành, áp trần USD/token cứng và dừng sớm khi lặp lại `KEEP_BASE`.
+- **Sổ cái ngân sách (`R=4k`, `P=3k`):** Mỗi bản sao chạy 4 lượt probe (`base`, `inv`, `dom`, `compose`) và 3 phiên đề xuất (`inv`, `dom`, `compose`), từ chối nhãn trùng lặp, ghi nhận không phụ thuộc thứ tự hoàn thành, áp trần token tất định (cùng `--max-cost-usd` đóng vai trò ngưỡng cảnh báo chi phí USD đi kèm), và dừng sớm khi lặp lại `KEEP_BASE`.
 - **Giữ lại chỉnh sửa hợp lệ khi thử lại:** Nếu đề xuất trộn tệp hợp lệ trên bề mặt với tệp bất biến hoặc ngoài bề mặt, chỉ tệp vi phạm bị loại bỏ và chỉnh sửa hợp lệ được giữ sang lượt thử lại thay vì quay về `base`.
-- **Cổng opt-in chạy live:** Chế độ gọi mô hình thực mặc định tắt và thất bại đóng trừ khi có ĐỒNG THỜI cờ `--live` và `SYNAPSE_HARNESS_EVOLVE=1` (cùng adapter nhà cung cấp được cấu hình).
+- **Cổng opt-in chạy live:** Chế độ gọi mô hình thực mặc định tắt và thất bại đóng trừ khi có ĐỒNG THỜI cờ `--live` và `SYNAPSE_HARNESS_EVOLVE=1` (cùng adapter nhà cung cấp được cấu hình). Ví dụ:
+
+```sh
+SYNAPSE_HARNESS_EVOLVE=1 synapse-hub qa harness evolve --live --k 1 --max-cost-usd 0.50 --json
+```
+
+- **Phạm vi đóng gói:** `tools/harness/` có mặt đầy đủ trong bản Hub mã nguồn; gói npm client gọn nhẹ không kèm bộ tiến hóa harness dành riêng cho Hub trừ khi được đóng gói tường minh.
 - **Lựa chọn Hai Tầng tất định ưu tiên:** Tầng 1 loại mọi ứng viên trượt `verify_all`, `pytest` hoặc `micro_mutator >= 80%`. Quá giờ hoặc lỗi giám khảo giữ nguyên `None` (chưa chấm điểm), không bao giờ ép thành đạt hoặc `0.0`. `base` luôn nằm trong nhóm ứng viên và thắng khi ứng viên mới tụt độ nhạy mutation dưới `80%` (trường hợp bị phủ quyết). Tầng 2 phá hòa ẩn danh theo seed (`A..Z`).
 - **Hoàn tác:** Đặt `SYNAPSE_HARNESS_EVOLVE=0`, không dùng `--live`, hủy worktree nháp và tiếp tục dùng harness tĩnh v8.0.0.
 
@@ -81,3 +87,16 @@ synapse-hub qa harness report --json
 - **Phát lại an toàn theo tiền tố (`tools/harness/loop.py`):** `replay_library_stream` chỉ đọc các mục có `task_seq` nhỏ hơn tác vụ hiện tại trong cùng miền và cô lập hoàn toàn `agg`/`seq`, đảm bảo `leaked_future == 0` và mã băm `INDEX.md` tất định qua nhiều lần chạy.
 - **Chẩn đoán, cắt tỉa và cách ly khôi phục:** Chạy `synapse-hub qa harness library --library-action prune --json` để áp dụng TTL `90` ngày, trần `2048` mục và dọn tệp thành phần mồ côi. Khi nghi ngờ dữ liệu bất thường, hãy cách ly hoặc xóa `.synapse/runtime/harness_library/` và chạy lại `qa harness validate --json`.
 - **Diễn giải báo cáo (`qa harness report`):** Báo cáo `k1_noise_floor_pt` (chỉ tính khi có `>= 2` độ lệch `k=1` đã chấm; nếu không trả `None`), `fell_back`, `KEEP_BASE`, `unscored_none_count` (không bao giờ ép `None` thành `0.0`) và `mixed_unit_warnings` khi trộn đơn vị tỷ lệ (`0..1`) với điểm phần trăm (`> 1`). Các công cụ MCP tiếp tục giữ chế độ chỉ đọc.
+
+## 8. Thăng cấp có kiểm soát, Liên kết tri thức, Cổng Pilot và Sentinel Bước 7 (v9.0.0)
+
+```sh
+synapse-hub qa harness promote --input candidate.json --json
+synapse-hub qa harness federate --input bundle.json --json
+synapse-hub qa harness pilot --input pilot_manifest.json --json
+```
+
+- **Thăng cấp (`qa harness promote`):** Kiểm định `PromotionDraft` có chữ ký (mặc định `draft_only=true`). Cờ `--promotion-draft` trên `/ship` (`workflow_cli.py`) chỉ kiểm tra chữ ký HMAC ở chế độ chỉ đọc và không bao giờ tự merge.
+- **Liên kết (`qa harness federate`):** Làm sạch gói bài học chia sẻ, cách ly mục mới vào vùng quarantine, từ chối tệp thực thi/hook hoặc chỉnh sửa tệp bất biến và lưu bền vững biên nhận cách ly mà không chèn văn bản chưa xác minh vào prompt đề xuất.
+- **Cổng Pilot (`qa harness pilot`):** Đánh giá bằng chứng held-out trên ba miền `web_pom`, `api_contract` và `flaky_triage`. Trả `HOLD` với dữ liệu tổng hợp, thiếu miền, thoái lui fake-pass hoặc độ tăng nằm trong nhiễu `k=1`; chỉ trả `ALLOW` (mã thoát `0`) khi đạt mọi tiêu chí.
+- **Sentinel Bước 7 (`tools/hub/harness_sentinel.py`):** Kiểm soát giới hạn số hữu hạn và xác nhận hợp đồng 7 Bước trước khi thăng cấp.

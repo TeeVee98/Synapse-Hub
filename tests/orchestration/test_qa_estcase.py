@@ -235,3 +235,57 @@ def test_resilience_deterministic_replay_and_read_only_secret(tmp_path: Path) ->
     key_file.mkdir()
     with pytest.raises(ValueError, match="identity key"):
         qc.project_secret(tmp_path, create=False)
+
+
+def test_w5_01_private_view_projection_and_non_string_path_guards() -> None:
+    """W5-01 (RC-007, RC-023): Kill qa_case surviving mutants on frozen DTOs, suite dot splitting, projection, and path type."""
+    qc = _qa_case()
+    secret = b"w5-01-display-secret-key"
+
+    # PrivateCaseView is frozen and defaults sanitized=False
+    view = qc.PrivateCaseView(revision="rev1", schema_id="v1", accepted=True)
+    assert view.sanitized is False
+    with pytest.raises(FrozenInstanceError):
+        view.accepted = False  # type: ignore[misc]
+
+    # CaseIdentity defaults incomplete=False
+    ident = qc.build_case_identity(
+        project="proj", engine="pytest", path="tests/test_a.py", suite="Suite", title="test_ok", secret=secret,
+    )
+    assert ident.incomplete is False
+
+    # sanitize_display_name splits dots only for kind='suite' without spaces
+    suite_redacted = qc.sanitize_display_name("pkg.CUST_ALPHA.Suite", secret=secret, kind="suite")
+    assert suite_redacted.startswith("pkg.suite_") and suite_redacted.endswith(".Suite")
+    assert "CUST_ALPHA" not in suite_redacted
+    case_dotted = qc.sanitize_display_name("pkg.CUST_ALPHA.test_fn", secret=secret, kind="case")
+    assert case_dotted.startswith("case_") and "." not in case_dotted
+    suite_spaced = qc.sanitize_display_name("pkg.CUST_ALPHA suite", secret=secret, kind="suite")
+    assert suite_spaced.startswith("suite_") and "." not in suite_spaced
+    assert qc.sanitize_display_name("plain.title", secret=secret, kind="case") == "plain.title"
+
+    # sanitize_report_projection retains non-empty case/attempt names and suites while redacting private tokens
+    raw_report = {
+        "results": [
+            {
+                "cases": [{"name": "test_public_case"}, {"name": "test_CUST_SECRET"}],
+                "attempts": [
+                    {"name": "test_public_attempt", "suite": "tests.public_suite"},
+                    {"name": "test_CUST_SECRET", "suite": "tests.CUST_SECRET.Suite"},
+                ],
+            }
+        ]
+    }
+    proj = qc.sanitize_report_projection(raw_report, secret=secret)
+    row = proj["results"][0]
+    assert row["cases"][0]["name"] == "test_public_case"
+    assert row["cases"][1]["name"].startswith("case_")
+    assert row["attempts"][0]["name"] == "test_public_attempt"
+    assert row["attempts"][0]["suite"] == "tests.public_suite"
+    assert row["attempts"][1]["name"].startswith("case_")
+    assert row["attempts"][1]["suite"].startswith("tests.suite_")
+    assert "CUST_SECRET" not in json.dumps(proj)
+
+    # Non-string path rejected cleanly
+    with pytest.raises(ValueError, match="relative"):
+        qc.canonical_rel_path(12345)  # type: ignore[arg-type]

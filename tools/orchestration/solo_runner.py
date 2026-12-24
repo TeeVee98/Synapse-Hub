@@ -290,7 +290,14 @@ def resolve_solo_execution_surface(
             enabled = False
     if not enabled:
         return None
-    from tools.computer_use.surface_router import select_execution_surface
+    import importlib
+
+    optional_cu_router = ("tools", "computer_use", "surface_router")
+    try:
+        mod = importlib.import_module(".".join(optional_cu_router))
+    except ModuleNotFoundError:
+        return None
+    select_execution_surface = mod.select_execution_surface
 
     return select_execution_surface(
         task_summary,
