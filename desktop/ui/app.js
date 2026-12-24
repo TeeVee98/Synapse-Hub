@@ -81,7 +81,7 @@ const assistantSkillsByTab={
 };
 let railCollapsed=localStorage.getItem("railCollapsed")==="1";
 let lastAssistantTrigger=null;
-let data, page, active, selected, draft, busy=false, toastTimer, resultScope=0, scope=0, activeBuild="", filter="pending";
+let data, page, active, selected, draft, busy=false, toastTimer, resultScope=0, scope=0, filter="pending";
 function projectIds(){
   if(!data)return [];
   const fromEntries=(data.entries||[]).map(e=>e.scope);
@@ -103,6 +103,20 @@ function toast(text,problem=false){
   note.onclick=()=>{note.hidden=true};
   toastTimer=setTimeout(()=>note.hidden=true,problem?7500:1900);
 }
+// Collector scope IDs are numeric. They never identify a local QC project.
+const qcScope = {projectId:"",build:undefined,epoch:0};
+function selectQCProject(projectId){
+  if(projectId===qcScope.projectId)return true;
+  if((window.qcCasesState?.dirty || window.qcRunDirty?.()) && !confirm(t("discardEdits")))return false;
+  Object.assign(qcScope,{projectId,build:undefined,epoch:qcScope.epoch+1});
+  if(window.qcCasesState)window.qcCasesState.dirty=false;
+  if(window.qcRunsUI)window.qcRunsUI.dirty=false;
+  return true;
+}
+function selectQCBuild(build){
+  if(build!==qcScope.build){qcScope.build=build;qcScope.epoch++}
+}
+let reportSequence=0;
 async function renderReportsEvidencePanel(){
   const host=$("reports");
   if(!host||!window.qcReportSummaryEnabled)return;
@@ -112,42 +126,95 @@ async function renderReportsEvidencePanel(){
     bar.id="qcReportsBar";
     host.prepend(bar);
   }
-  const pid=window.qcRunsUI?.projectId||window.qcCasesState?.projectId||"";
-  if(!pid){
-    bar.replaceChildren(el("div","scopeNote",chip(t("zeroDenominator"),"badgeMuted")));
-    return;
-  }
+  const sequence=++reportSequence;
+  const epoch=qcScope.epoch;
+  const current=()=>sequence===reportSequence && epoch===qcScope.epoch && active==="reports";
+  bar.replaceChildren(hint(t("chooseReportScope")));
   try{
-    const sum=await invoke({op:"qc_report_summary",project_id:pid,build_id:activeBuild||"B1"});
+    const {projects}=await invoke({op:"qc_project_list"});
+    if(!current())return;
+    const pid=qcScope.projectId;
+    const projectSelect=el("select");
+    projectSelect.id="qcReportProject";
+    options(projectSelect,[["",t("activeProject")],...projects.map(p=>[p.project_id,p.name+" · "+p.project_id.slice(-5)])],pid);
+    projectSelect.onchange=()=>{
+      if(selectQCProject(projectSelect.value))renderReportsEvidencePanel();
+      else projectSelect.value=pid;
+    };
+    const controls=el("div","line",label("activeProject",projectSelect));
+    bar.replaceChildren(controls,hint(t("chooseReportScope")));
+    if(!pid||!projects.some(p=>p.project_id===pid))return;
+    const {runs}=await invoke({op:"qc_run_list",project_id:pid});
+    if(!current())return;
+    const builds=[...new Set(runs.flatMap(r=>[r.build_id,...r.attempts.map(a=>a.build_id)]).filter(Boolean))];
+    const build=qcScope.build;
+    const select=el("select");
+    select.id="qcReportBuild";
+    let all="__all__";
+    while(builds.includes(all))all+="_";
+    options(select,[["",t("activeBuild")],[all,t("allBuilds")],...builds.map(b=>[b,b])],build===null?all:build||"");
+    select.onchange=()=>{
+      selectQCBuild(select.value===all?null:select.value||undefined);
+      renderReportsEvidencePanel();
+    };
+    controls.append(label("activeBuild",select));
+    if(build===undefined || (build!==null&&!builds.includes(build)))return;
+    const scopeInput={project_id:pid,build_id:build};
+    const sum=await invoke({op:"qc_report_summary",...scopeInput});
+    if(!current())return;
+    if(sum.project_id!==pid||sum.build_id!==build||!sum.snapshot_id)throw Error("scope");
+    async function exportSnapshot(format){
+      if(!current())throw Error("stale");
+      const result=await invoke({op:"qc_report_export",...scopeInput,format,snapshot_id:sum.snapshot_id});
+      if(!current()||result.snapshot_id!==sum.snapshot_id)throw Error("stale");
+      return result;
+    }
     const exportBtn=button("exportSummary",async()=>{
       try{
-        const exp=await invoke({op:"qc_report_export",project_id:pid,build_id:activeBuild||"B1"});
+        const exp=await exportSnapshot("markdown");
         const copyBtn=button("copy",async()=>{
-          try{await navigator.clipboard.writeText(exp.markdown);copyBtn.textContent=t("copied")}
+          try{
+            const latest=await exportSnapshot("markdown");
+            await navigator.clipboard.writeText(latest.markdown);
+            copyBtn.textContent=t("copied");
+          }
           catch(_){toast(t("unavailable"),true)}
         },"quiet");
-        const xlsxBtn=button("actionExport",async()=>{
-          try{
-            const xl=await invoke({op:"qc_report_export",project_id:pid,build_id:activeBuild||"B1",format:"xlsx"});
-            if(!xl.xlsx_base64)return toast(t("unavailable"),true);
-            const raw=atob(xl.xlsx_base64);
-            const bytes=new Uint8Array(raw.length);
-            for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-            const blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
-            const url=URL.createObjectURL(blob);
-            const a=document.createElement("a");
-            a.href=url;a.download=xl.filename||"synapse-qa-report.xlsx";
-            document.body.appendChild(a);a.click();a.remove();
-            setTimeout(()=>URL.revokeObjectURL(url),1500);
-            toast(t("stateSuccess"));
-          }catch(_){toast(t("unavailable"),true)}
-        },"primary","save");
-        xlsxBtn.id="qcExportXlsxBtn";
-        xlsxBtn.append(document.createTextNode(" .xlsx"));
+        async function saveReport(ext){
+          if(!current())return toast(t("staleReport"),true);
+          const result=await exportSnapshot(ext==="xlsx"?"xlsx":"markdown");
+          const bytes=ext==="xlsx"
+            ? Uint8Array.from(atob(result.xlsx_base64),c=>c.charCodeAt(0))
+            : new TextEncoder().encode(result.markdown);
+          const hash=await crypto.subtle.digest("SHA-256",bytes);
+          const digest=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,"0")).join("");
+          const prepared=result.receipt;
+          if(prepared?.saved!==false||prepared.size!==bytes.length||prepared.digest!==digest)throw Error("incomplete");
+          const safe=value=>String(value).replace(/[^A-Za-z0-9_-]/g,"_").slice(0,40);
+          const name="synapse-qa-"+safe(pid)+"-"+safe(build??"all")+"."+ext;
+          if(!current())throw Error("stale");
+          const receipt=await window.__TAURI__.core.invoke("save_qc_report",{input:{name,digest,bytes:Array.from(bytes)}});
+          if(receipt===null)return;
+          if(!receipt?.saved||receipt.size!==bytes.length||receipt.digest!==digest)throw Error("incomplete");
+          toast(t("stateSuccess"));
+        }
+        function saveButton(ext,id){
+          const control=button("actionExport",async()=>{
+            control.disabled=true;
+            try{await saveReport(ext)}
+            catch(error){toast(t(String(error).includes("stale")?"staleReport":"unavailable"),true)}
+            finally{control.disabled=false}
+          },"primary","save");
+          control.id=id;
+          control.append(document.createTextNode(" ."+ext));
+          return control;
+        }
+        const xlsxBtn=saveButton("xlsx","qcExportXlsxBtn");
+        const mdBtn=saveButton("md","qcSaveMarkdownBtn");
         dialog(t("reportsAnalytics"),[
           chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||"openpyxl unavailable"),"badgeMuted"),
           el("pre","",exp.markdown),
-          el("div","line",copyBtn,exp.excel_capability?.supported?xlsxBtn:null)
+          el("div","line",copyBtn,mdBtn,exp.excel_capability?.supported?xlsxBtn:null)
         ],null,null,true);
       }catch(_){toast(t("unavailable"),true)}
     },"primary","save");
@@ -165,15 +232,22 @@ async function renderReportsEvidencePanel(){
         el("strong","",sum.manual.pass_ratio==="unknown"?t("zeroDenominator"):sum.manual.pass_ratio),
         el("p","",`n=${sum.manual.denominator} · ${t("markBlocked")}=${sum.manual.blocked} · ${t("markSkipped")}=${sum.manual.skipped}`)),
       el("div","queueCard",el("div","queueHead",el("span","",t("localQA")),chip("source=vault","badgeMuted")),
-        el("strong","",format(sum.vault.observations)),
-        el("p","",`${t("timeWindow")}: latest ${sum.vault.sample_limit}`)),
+        el("strong","",sum.vault.attached?format(sum.vault.observations):"—"),
+        el("p","",`${t("recentLimit")}: ${sum.vault.sample_limit}`)),
       el("div","queueCard",el("div","queueHead",el("span","",t("performance")),chip("source=performance","badgeMuted")),
-        el("strong","",format(sum.performance.samples)),
+        el("strong","",sum.performance.attached?format(sum.performance.samples):"—"),
         el("p","",t("reportHint"))));
-    const gaps=(sum.stale_gaps||[]).length?el("div","scopeNote",...sum.stale_gaps.map(g=>chip(g,"badgeMuted"))):null;
-    bar.replaceChildren(sub,kpis,gaps);
+    const gapLabels=new Map([
+      ["No M23S vault snapshot attached","vaultGap"],
+      ["No trusted Hub project projection attached","projectGap"],
+      ["No finalized manual pass/fail outcomes in scope","outcomeGap"],
+    ]);
+    const gapText=g=>gapLabels.has(g)?t(gapLabels.get(g)):
+      String(g).replace(/^Legacy attempts without verified builds:/,t("legacyGap")+":");
+    const gaps=(sum.stale_gaps||[]).length?el("div","scopeNote",...sum.stale_gaps.map(g=>chip(gapText(g),"badgeMuted"))):null;
+    bar.replaceChildren(controls,sub,kpis,gaps);
   }catch(_){
-    bar.replaceChildren(el("div","scopeNote",chip(t("unavailable"),"badgeMuted")));
+    if(current())bar.replaceChildren(el("div","scopeNote",chip(t("unavailable"),"badgeMuted")));
   }
 }
 function switchTab(tab){
@@ -482,8 +556,18 @@ function edit(cmd){
 }
 function settings(){
   const field=input("number",{min:64,max:4096,value:data.limit/1048576});
-  dialog(t("configure"),[hint(t("schedule")),label(t("limit")+" (MiB)",field),hint(t("retention")),
-    button(data.enabled?"pause":"resume",()=>edit({op:data.enabled?"pause":"resume"}))],
+  const fields=[hint(t("schedule")),label(t("limit")+" (MiB)",field),hint(t("retention")),
+    button(data.enabled?"pause":"resume",()=>edit({op:data.enabled?"pause":"resume"}))];
+  if(computerUseAllowed()){
+    const forget=button("forgetComputerUse",()=>{
+      forgetComputerUse();
+      forget.disabled=true;
+      forget.textContent=t("permissionRemoved");
+    },"quiet");
+    forget.id="forgetComputerUse";
+    fields.push(el("h3","",t("settingsPermissions")),forget);
+  }
+  dialog(t("settings"),fields,
     "apply",()=>edit({op:"limit",mib:field.valueAsNumber}));
 }
 function addDialog(){

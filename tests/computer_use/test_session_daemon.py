@@ -58,8 +58,21 @@ def test_session_daemon_positive_full_lifecycle_and_0600_state(tmp_path: Path) -
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        mode = stat.S_IMODE(os.stat(state_file).st_mode)
-        assert mode == 0o600
+        if os.name == "nt":
+            import subprocess
+            powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+            acl = subprocess.check_output(
+                [str(powershell), "-NoProfile", "-NonInteractive", "-Command",
+                 "$a=[System.IO.File]::GetAccessControl($env:PROBE_FILE); "
+                 "$rules=$a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]); "
+                 "$a.AreAccessRulesProtected; $rules.Count; $rules[0].IdentityReference.Value; "
+                 "$rules[0].FileSystemRights; $rules[0].AccessControlType"],
+                env={**os.environ, "PROBE_FILE": str(state_file)}, text=True, timeout=15,
+            )
+            assert acl.splitlines() == ["True", "1", "S-1-3-4", "FullControl", "Allow"]
+        else:
+            mode = stat.S_IMODE(os.stat(state_file).st_mode)
+            assert mode == 0o600
         assert info["host"] == "127.0.0.1"
 
         opened = session_request(
@@ -331,3 +344,21 @@ def test_trace_start_requires_a_fresh_session_and_launch_failure_releases_driver
     assert not state.open_browser({"url": "https://example.com", "evidence_dir": str(tmp_path)})["ok"]
     assert closed == [True]
     assert state.driver is None
+
+
+def test_process_health_probe_uses_handle_without_signaling(monkeypatch):
+    from tools.computer_use import session_daemon
+    from unittest.mock import Mock
+    if os.name == "nt":
+        def forbidden(*args):
+            raise AssertionError("Windows must not send a signal to test process state")
+        monkeypatch.setattr(os, "kill", forbidden)
+    assert session_daemon._pid_alive(os.getpid()) is True
+    assert session_daemon._pid_alive(-1) is False
+    assert session_daemon._pid_alive(2 ** 63) is False
+    if os.name == "nt":
+        inaccessible = Mock()
+        inaccessible.OpenProcess.return_value = 0
+        assert session_daemon._windows_pid_alive(42, inaccessible, last_error=lambda: 5) is True
+        assert session_daemon._windows_pid_alive(42, inaccessible, last_error=lambda: 87) is False
+        inaccessible.CloseHandle.assert_not_called()

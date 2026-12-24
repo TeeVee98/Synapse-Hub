@@ -36,6 +36,15 @@ fn authorize(input: &Value, selected: Option<&std::path::Path>) -> bool {
     }
 }
 
+// The Python vault uses a non-blocking interprocess writer lock, including
+// for snapshots. Queue requests from this window before opening that vault.
+static VAULT_SLOT: Mutex<()> = Mutex::new(());
+
+fn with_vault_slot<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let _guard = VAULT_SLOT.lock().map_err(|_| "busy")?;
+    run()
+}
+
 fn invoke_worker(root: PathBuf, input: Value) -> Result<Value, String> {
     let payload = serde_json::to_vec(&input).map_err(|_| "invalid")?;
     if payload.len() > 65536 {
@@ -95,9 +104,19 @@ async fn request(app: tauri::AppHandle, input: Value) -> Result<Value, String> {
         qc::check_grant(&app.state::<qc::QcGrants>(), &input)?;
     }
     let root = app.path().resource_dir().map_err(|_| "unavailable")?;
-    tauri::async_runtime::spawn_blocking(move || invoke_worker(root, input))
-        .await
-        .map_err(|_| "unavailable")?
+    // Only consume the private temporary copy already bound by check_grant.
+    let staged = if input["op"] == "qc_run_attach" {
+        Some(qc::qc_staging_dir()?.join(input["source_handle"].as_str().ok_or("denied")?))
+    } else {
+        None
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = with_vault_slot(|| invoke_worker(root, input));
+        if let Some(path) = staged {
+            std::fs::remove_file(path).map_err(|_| "staging cleanup failed")?;
+        }
+        result
+    }).await.map_err(|_| "unavailable")?
 }
 
 fn main() {
@@ -126,6 +145,7 @@ fn main() {
             request,
             qc::pick_qc_file,
             qc::pick_qc_export,
+            qc::save_qc_report,
             project::pick_project_root,
             project::project_run,
             workspace::studio
@@ -138,6 +158,16 @@ fn main() {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn worker_slot_covers_the_call_and_releases_after_failure() {
+        let result: Result<(), String> = with_vault_slot(|| {
+            assert!(matches!(VAULT_SLOT.try_lock(), Err(std::sync::TryLockError::WouldBlock)));
+            Err("stale".into())
+        });
+        assert_eq!(result.unwrap_err(), "stale");
+        assert_eq!(with_vault_slot(|| Ok(42)), Ok(42));
+    }
+
     #[test]
     fn deny_unselected_paths_and_commands() {
         let grant = std::path::Path::new("approved");

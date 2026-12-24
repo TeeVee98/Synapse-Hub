@@ -77,7 +77,7 @@ def write_vi_js(dest_path, strings_path, en_js_path=None):
         validate_locale_parity(en_js_path, strings_path)
     out = Path(dest_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("const VI = " + json.dumps(labels, ensure_ascii=False) + ";\n", encoding="utf-8")
+    out.write_text("const VI = " + json.dumps(labels, ensure_ascii=False) + ";\n", encoding="utf-8", newline="\n")
     return labels
 
 
@@ -95,6 +95,17 @@ def stage_ui_fixture(dest_dir):
     return len(en_keys)
 
 
+def build_windows_bridge(work):
+    """Compile the UI Automation client with the Windows inbox .NET Framework."""
+    framework = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319"
+    bridge = work / "studio-uia.exe"
+    run(framework / "csc.exe", "/nologo", "/platform:x64", "/optimize+", "/codepage:65001",
+        "/r:System.Web.Extensions.dll", "/r:Microsoft.CSharp.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
+        *(f"/r:{framework / 'WPF' / name}.dll" for name in ("WindowsBase", "UIAutomationClient", "UIAutomationTypes")),
+        f"/out:{bridge}", HERE / "WindowsAutomation.cs", HERE / "WindowsDrawing.cs", HERE / "WindowsControls.cs", HERE / "WindowsScene.cs")
+    return bridge
+
+
 def package(cli, work):
     assets = [
         ROOT / "skills_index.json",
@@ -104,7 +115,11 @@ def package(cli, work):
     ]
     for folder in ("skills", ".agent/skills"):
         assets.extend(sorted((ROOT / folder).rglob("SKILL.md")))
+    if sys.platform.startswith("linux"):
+        assets = [*assets, ROOT / "tools/computer_use/drivers/linux_access.py"]
     data = [arg for path in assets for arg in ("--add-data", f"{path}:{path.parent.relative_to(ROOT)}")]
+    if sys.platform == "win32":
+        data.extend(["--add-binary", f"{build_windows_bridge(work)}:."])
     hidden = [
         "desktop.jobs", "desktop.watch", "scripts.m23s_intake",
         "desktop.qc_store", "desktop.qc_intake", "desktop.qc_design", "desktop.qc_api",
@@ -130,6 +145,49 @@ def package(cli, work):
     shutil.copyfile(ROOT / "LICENSE", destination / "LICENSE")
     run(cli, "icon", HOST / "app.svg", "--output", HOST / "icons")
     run("cargo", "test", "--release", "--locked", cwd=HOST)
+
+
+def check_retest_export(call, pid):
+    """Compare both build ledgers to the generated worksheet across worker restarts."""
+    import base64
+    import io
+    import zipfile
+    from xml.etree import ElementTree
+
+    case = call({"op": "qc_case_save", "project_id": pid, "case_id": "TC-RT", "title": "Verify tax",
+                 "steps": [{"ordinal": 1, "action": "Checkout", "expected": "Tax shown"}]})
+    call({"op": "qc_case_approve", "project_id": pid, "case_id": "TC-RT", "revision": case["revision"],
+          "expected_revision": case["row_version"], "request_id": "approve-rt"})
+    run = call({"op": "qc_run_start", "project_id": pid, "cases": [["TC-RT", case["revision"]]],
+                "environment": "qa", "build_id": "B1", "request_id": "start-rt"})
+    rid = run["run_id"]
+    aid = run["attempts"][0]["attempt_id"]
+    call({"op": "qc_run_pause", "run_id": rid})
+    if call({"op": "qc_run_get", "run_id": rid})["status"] != "paused":
+        raise RuntimeError("Pause did not persist")
+    call({"op": "qc_run_resume", "run_id": rid})
+    for build, verdict, actual in [("B1", "failed", "Missing tax"), ("B2", "passed", "Tax shown")]:
+        if build == "B2":
+            aid = call({"op": "qc_run_retest", "run_id": rid, "failed_attempt_id": aid,
+                        "build_id": build, "request_id": "new-child"})["attempt_id"]
+        call({"op": "qc_run_step", "run_id": rid, "attempt_id": aid, "ordinal": 1, "actual": actual,
+              "verdict": verdict, "expected_revision": 1, "request_id": "step-" + build})
+        call({"op": "qc_run_finish", "run_id": rid, "attempt_id": aid, "expected_revision": 2,
+              "request_id": "finish-" + build, "reason": "Checked on " + build})
+    ratios = {}
+    for build, expected in [("B1", "0/1"), ("B2", "1/1")]:
+        scope = {"project_id": pid, "build_id": build}
+        summary = call({"op": "qc_report_summary", **scope})
+        report = call({"op": "qc_report_export", **scope, "snapshot_id": summary["snapshot_id"], "format": "xlsx"})
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(report["xlsx_base64"]))) as book:
+            sheet = ElementTree.fromstring(book.read("xl/worksheets/sheet1.xml"))
+        cells = [["".join(c.itertext()) for c in row] for row in sheet.findall(".//{*}row")]
+        values = {row[1]: row[2] for row in cells}
+        if (values["Project"] != pid or values["Build"] != build or values["Pass Ratio"] != expected
+                or summary["manual"]["pass_ratio"] != expected or expected not in report["markdown"]):
+            raise RuntimeError("Retest export scope mismatch")
+        ratios[build] = expected
+    return ratios
 
 
 def smoke_test_frozen_worker(engine_bin):
@@ -193,7 +251,7 @@ def smoke_test_frozen_worker(engine_bin):
         })
         if prev.get("errors") or len(prev.get("cases", [])) != 1:
             raise RuntimeError(f"Frozen worker xlsx preview failed: {prev}")
-        return {"checklist_ok": True, "xlsx_cases": len(prev["cases"])}
+        return {"checklist_ok": True, "xlsx_cases": len(prev["cases"]), "retest": check_retest_export(call, pid)}
 
 
 def seal_local_mac():

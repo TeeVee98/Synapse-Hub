@@ -136,7 +136,7 @@ def test_negative_http_boundaries(monkeypatch):
     assert calls[1::2] == ["closed"] * 6
 
 
-def test_mac_schedule_creates_private_user_launch_directory(tmp_path, monkeypatch):
+def test_mac_schedule_creates_private_user_launch_directory(tmp_path, monkeypatch, filesystem_alias):
     j = engine()
     folder = tmp_path / "Library/LaunchAgents"
     monkeypatch.setattr(j.sys, "platform", "darwin")
@@ -148,7 +148,7 @@ def test_mac_schedule_creates_private_user_launch_directory(tmp_path, monkeypatc
     j.update({}, {"enabled": True, "sources": {"1": {"repo": 42}}})
     assert calls == [j.mac_plan, j.mac_plan]
     alias = tmp_path / "alias"
-    alias.symlink_to(folder, target_is_directory=True)
+    filesystem_alias(alias, folder)
     monkeypatch.setattr(j.ctl, "AGENTS", alias)
     with pytest.raises(ValueError):
         j.update({}, {"enabled": True, "sources": {"1": {"repo": 42}}})

@@ -4,6 +4,8 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 """Local Computer Use chat, with an isolated warm browser and authenticated event stream."""
 from __future__ import annotations
+import asyncio
+import sys
 
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -27,7 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 import tools.computer_use.chat_workspace as workspace
 from tools.computer_use.contracts import CuMode, PlannerBackend
 from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
-from tools.computer_use.drivers import native_desktop_driver
+from tools.computer_use.drivers import native_desktop_driver, paint_plan
 import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.killswitch import CuKillSwitch
 from tools.computer_use.live_operator import run_autonomous_qa_session
@@ -160,6 +162,7 @@ class ChatState:
         self.exportable = False
         self.browser: Optional[WarmBrowserSessionState] = None
         self.desktop_evidence_dir: Optional[Path] = None
+        self._windows_channel = None
         self.desktop_driver: Optional[native_desktop_driver.NativeDesktopDriver] = None
         self.mode: Optional[CuMode] = None
         self.uploads: dict[str, Path] = {}
@@ -219,6 +222,8 @@ class ChatState:
             raise Rejected(403, "Unsafe screenshot path")
         if not path.is_file():
             raise Rejected(404, "Screenshot unavailable")
+        if path.stat().st_nlink != 1:
+            raise Rejected(403, "Shared screenshot path")
         data = path.read_bytes()
         if not data.startswith(b"\x89PNG\r\n\x1a\n"):
             raise Rejected(403, "Invalid screenshot")
@@ -437,6 +442,7 @@ class ChatState:
 
     def _execute(self, run: Run, turn: workspace.Turn) -> None:
         final: Payload = {"event": "error", "reason": "Run failed. Check Chrome and the selected source."}
+
         def stream(data: Payload) -> None:
             nonlocal final
             event = str(data["event"])
@@ -445,7 +451,7 @@ class ChatState:
                 return
             fields: Payload = {k: data[k] for k in ("turn", "step", "action", "target", "ok", "latency_ms",
                       "screenshot", "evidence_chain_valid", "network_errors", "console_errors",
-                      "elements", "steps", "compiler", "mode") if k in data}
+                      "elements", "steps", "compiler", "mode", "stage") if k in data}
             if event == "session_start":
                 fields["backend"] = run.source
                 resolved = data["backend"]
@@ -474,7 +480,20 @@ class ChatState:
                         resolved="deterministic_only",
                         mode=run.mode,
                     )
-                res = instant_launcher.execute_instant_command(instant, mode=run.mode)
+                if (sys.platform == "win32" and run.mode == "drive" and instant.kind == "open_app"
+                        and instant.target in {"notepad.exe", "calc.exe", "scalc.exe", "soffice.exe", "swriter.exe",
+                                               "simpress.exe", "mspaint.exe"}):
+                    native = native_desktop_driver.NativeDesktopDriver()
+                    with self.condition:
+                        self.desktop_driver = native
+                    if self.switch.check_state():
+                        return
+                    native.channel = self._windows_channel
+                    receipt = asyncio.run(native.dispatch("open_app", instant.target))
+                    self._windows_channel = native.channel
+                    res = {"ok": receipt.ok, "latency_ms": receipt.latency_ms, "error": native.last_detail}
+                else:
+                    res = instant_launcher.execute_instant_command(instant, mode=run.mode)
                 ok = bool(res.get("ok"))
                 if not self.switch.check_state():
                     self.publish(
@@ -507,23 +526,29 @@ class ChatState:
             if batch and not _safe_input(json.dumps(batch)):
                 raise Rejected(400, "Sensitive test case input blocked")
 
-            # Reject unresolved single-step open requests honestly instead of touching Chrome.
-            if not run.url and not run.testcase and batch is None:
-                missing_app = instant_launcher.is_unresolved_open_request(run.goal)
-                if missing_app is not None:
-                    final = {"event": "error", "reason": f"Application '{missing_app}' was not found on this machine."}
-                    return
-
             # Route multi-step desktop-app tasks directly to NativeDesktopDriver (never spawns Chrome).
             desktop_intent = (
                 instant_launcher.detect_desktop_app_intent(run.goal)
                 if (not run.url and not run.testcase and batch is None)
                 else None
             )
+            # Reject unresolved single-step open requests honestly instead of touching Chrome.
+            if (deterministic or not desktop_intent) and not run.url and not run.testcase and batch is None:
+                missing_app = instant_launcher.is_unresolved_open_request(run.goal)
+                if missing_app is not None:
+                    final = {"event": "error", "reason": f"Application '{missing_app}' was not found on this machine."}
+                    return
+
             if desktop_intent is not None:
                 ev_dir = self.root / ("desktop-" + secrets.token_hex(8))
                 ev_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-                desk_plan = native_desktop_driver.try_compile_desktop_command(run.goal) if deterministic else None
+                desk_plan = native_desktop_driver.try_compile_desktop_command(run.goal)
+                if not deterministic:
+                    # Keep exact verified local macros. Free-form tasks use the selected provider.
+                    macro = desk_plan and len(desk_plan.steps) == 1 and desk_plan.steps[0].value.startswith(
+                        ("sample:", "sample-file:", "calculate:", "draw:"))
+                    if not macro or turn.options.guides:
+                        desk_plan = None
                 if deterministic and desk_plan is None:
                     final = {
                         "event": "error",
@@ -547,11 +572,18 @@ class ChatState:
                     active_app=desktop_intent[0] if desktop_intent[0] != "Desktop" else "",
                 )
                 with self.condition:
+                    desktop_drv.channel = self._windows_channel
+                    if desk_plan is None and desktop_intent[1]:
+                        desktop_drv.requested_target = desktop_intent[1]
+                        desktop_drv.allow_drawing = bool(sys.platform == "win32" and desktop_intent[1] == "mspaint.exe"
+                                                         and paint_plan.subject(run.goal))
+                    desktop_drv.approve_control = lambda label: self._pause(label)
                     self.desktop_driver = desktop_drv
                     self.desktop_evidence_dir = ev_dir
                 result = run_autonomous_qa_session(
-                    run.goal, mode=run.mode, backend=backend, max_turns=1 if deterministic else run.turns,
-                    prefer_planner=bool(turn.options.guides),
+                    run.goal, mode=run.mode, backend="host_mcp" if desk_plan else backend,
+                    max_turns=1 if desk_plan else run.turns,
+                    prefer_planner=desk_plan is None,
                     host_response=desk_host, browser_driver=None, desktop_driver=desktop_drv,
                     evidence_dir=ev_dir, killswitch=self.switch, on_event=stream,
                     screenshot_every_step=False, planner_runner=turn.planner, resume_fn=self._pause,
@@ -559,13 +591,14 @@ class ChatState:
                 )
                 if result.status == "done" and result.passed_steps > 0 and not result.failed_steps:
                     final = {"event": "done", "turns": result.turns, "passed_steps": result.passed_steps,
-                             "failed_steps": 0, "exportable": False, "evidence_chain_valid": True}
+                             "failed_steps": 0, "exportable": False, "evidence_chain_valid": True,
+                             "reason": desktop_drv.last_detail}
                 elif result.status == "stopped" or self.switch.check_state():
                     final = {"event": "stopped", "reason": final.get("reason", "Canceled")}
                 elif result.status == "needs_human":
                     final = {"event": "needs_human", "reason": str(final.get("reason") or "accessibility_permission_required")}
                 else:
-                    final = {"event": "error", "reason": "Desktop action did not complete. Check Accessibility permission and app state.",
+                    final = {"event": "error", "reason": desktop_drv.last_detail or "Desktop action did not complete. Check Accessibility permission and app state.",
                              "failed_steps": result.failed_steps}
                 return
 
@@ -604,6 +637,10 @@ class ChatState:
                          "failed_steps": result.failed_steps}
         except Rejected as exc:
             final = {"event": "error", "reason": str(exc)}
+        except PermissionError:
+            final = {"event": "error", "stage": "providerSignIn"}
+        except subprocess.TimeoutExpired:
+            final = {"event": "error", "stage": "providerUnavailable"}
         except Exception as exc:
             # Planner and browser exceptions may contain page data or command arguments.
             final = {"event": "error", "reason": f"Run failed ({type(exc).__name__}). Check the source and inputs."}
@@ -611,6 +648,8 @@ class ChatState:
             with self.condition:
                 self.turn = None
                 self.launching = None
+                if self.desktop_driver:
+                    self._windows_channel = getattr(self.desktop_driver, "channel", None)
                 self.desktop_driver = None
                 self.worker = None
                 self.pending = None
@@ -661,6 +700,8 @@ class ChatState:
             worker = self.worker
         if worker:
             worker.join(timeout=3)
+        if self._windows_channel:
+            self._windows_channel.close()
         if self.browser and not self.worker:
             self.browser.close_browser()
 
@@ -725,6 +766,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Rejected(400, "Expected a content length")
         if len(length) > 10 or int(length) > limit:
             raise Rejected(413, "Request too large")
+        self._body_started = True
         data = self.rfile.read(int(length))
         if len(data) != int(length):
             raise Rejected(400, "Incomplete body")
@@ -797,11 +839,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self.connection.settimeout(15)
+        self._body_started = False
         try:
             self._route()
         except Rejected as exc:
             self._json(exc.status, {"ok": False, "error": str(exc)})
-            if exc.status == 413:
+            # Closing over unread POST bytes can reset the socket on Windows.
+            if exc.status == 413 or (self.command == "POST" and not self._body_started):
                 self._discard_oversize()
         except (ValueError, RecursionError):
             self._json(400, {"ok": False, "error": "Invalid request"})

@@ -312,7 +312,7 @@ def test_boundary_urls_batches_and_auto_without_a_subscription(app, monkeypatch)
         ui._source("auto")
 
 
-def test_negative_screenshot_symlink_escape_and_unknown_route(app, tmp_path):
+def test_negative_screenshot_symlink_escape_and_unknown_route(app, tmp_path, filesystem_alias):
     c, _ = app
     assert c.request("/api/unknown")[0] == 404
     assert c.request("/api/upload-testcase?filename=bad.xlsx", b"invalid")[0] == 400
@@ -321,7 +321,7 @@ def test_negative_screenshot_symlink_escape_and_unknown_route(app, tmp_path):
     path = c.server.browser.evidence_dir / "shots" / "other.png"
     outside = tmp_path / "outside.png"
     outside.write_bytes(b"\x89PNG\r\n\x1a\nprivate")
-    path.symlink_to(outside)
+    filesystem_alias(path, outside)
     assert c.request("/api/screenshot?file=other.png")[0] == 403
     assert c.request("/api/screenshot?file=missing.png")[0] == 404
 

@@ -358,6 +358,17 @@ class QCStore:
             for stmt in _SCHEMA_SQL.split(";"):
                 if stmt.strip():
                     conn.execute(stmt)
+            # Additive upgrade under the store lock. Older writers omit both fields.
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(attempts)")}
+            if "build_id" not in columns:
+                conn.execute("ALTER TABLE attempts ADD COLUMN build_id TEXT")
+            if "build_origin" not in columns:
+                conn.execute("ALTER TABLE attempts ADD COLUMN build_origin TEXT NOT NULL DEFAULT 'unresolved'")
+            # Free-form notes are never authoritative for legacy retests.
+            conn.execute(
+                "UPDATE attempts SET build_id=(SELECT build_id FROM runs WHERE runs.run_id=attempts.run_id), "
+                "build_origin='run' WHERE parent_id IS NULL AND build_id IS NULL"
+            )
             conn.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),

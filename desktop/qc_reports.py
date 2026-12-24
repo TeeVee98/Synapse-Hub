@@ -9,6 +9,8 @@ invokes a test runner, and never implies release authorization.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import io
 import re
 from typing import Any, Mapping, Sequence
@@ -16,7 +18,7 @@ from xml.sax.saxutils import escape as xml_escape
 import zipfile
 
 from desktop import qc_findings, qc_runs
-from desktop.qc_store import QCStore, WorkScope
+from desktop.qc_store import QCStore, ValidationError, WorkScope
 
 MAX_EXPORT_BYTES = 524_288
 _FORMULA_PREFIXES = ("=", "+", "-", "@")
@@ -65,6 +67,50 @@ def excel_export_capability() -> dict[str, Any]:
     }
 
 
+@dataclass(frozen=True)
+class StudioScope:
+    project_id: str
+    build_id: str | None
+
+    def __post_init__(self):
+        for key in ("project_id", "build_id"):
+            value = getattr(self, key)
+            if key == "build_id" and value is None:
+                continue
+            if not isinstance(value, str) or not value.strip():
+                raise ValidationError(f"Invalid {key}")
+
+
+@dataclass(frozen=True)
+class ReportSnapshot:
+    scope: StudioScope
+    snapshot_id: str
+    summary: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class SaveReceipt:
+    saved: bool
+    size: int
+    digest: str
+
+
+def report_snapshot(store: QCStore, scope: StudioScope) -> ReportSnapshot:
+    data = compose_report_summary(store, scope.project_id, build_id=scope.build_id)
+    return ReportSnapshot(scope, data["snapshot_id"], data)
+
+
+def save_selected_report(snapshot: ReportSnapshot, format_name: str) -> tuple[bytes, SaveReceipt]:
+    """Prepare exact output bytes. Only the native writer may acknowledge persistence."""
+    if format_name == "xlsx":
+        data = export_report_xlsx(snapshot.summary)
+    elif format_name == "markdown":
+        data = export_report_markdown(snapshot.summary).encode("utf-8")
+    else:
+        raise ValidationError("Invalid report format")
+    return data, SaveReceipt(False, len(data), hashlib.sha256(data).hexdigest())
+
+
 def compose_report_summary(
     store: QCStore,
     project_id: str,
@@ -77,6 +123,8 @@ def compose_report_summary(
     """Compose distinct source-labelled summary buckets without merging verdicts."""
     manual = qc_runs.manual_progress_summary(store, project_id, build_id=build_id)
     stale_gaps: list[str] = []
+    if manual["unresolved"]:
+        stale_gaps.append("Legacy attempts without verified builds: " + str(manual["unresolved"]))
     if manual["denominator"] == 0:
         stale_gaps.append("No finalized manual pass/fail outcomes in scope")
     if m23s_counts is None:
@@ -85,7 +133,7 @@ def compose_report_summary(
         stale_gaps.append("No trusted Hub project projection attached")
 
     perf_rows = list(load_metrics or ())
-    return {
+    summary = {
         "project_id": project_id,
         "build_id": build_id,
         "time_window": "selected_build" if build_id else "all_local_history",
@@ -110,6 +158,7 @@ def compose_report_summary(
         },
         "performance": {
             "source": "performance",
+            "attached": load_metrics is not None,
             "samples": len(perf_rows),
             "rows": [
                 {
@@ -123,6 +172,11 @@ def compose_report_summary(
             "note": "Individual load sample P95 values are preserved; P95 values are never averaged across runs.",
         },
     }
+
+
+    canonical = json.dumps(summary, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    summary["snapshot_id"] = hashlib.sha256(canonical.encode()).hexdigest()
+    return summary
 
 
 def export_report_markdown(summary: Mapping[str, Any], *, max_bytes: int = MAX_EXPORT_BYTES) -> str:
@@ -145,6 +199,8 @@ def export_report_markdown(summary: Mapping[str, Any], *, max_bytes: int = MAX_E
         f"| Failed | {manual.get('failed', 0)} |",
         f"| Blocked | {manual.get('blocked', 0)} |",
         f"| Skipped | {manual.get('skipped', 0)} |",
+        f"| Unresolved builds | {manual.get('unresolved', 0)} |",
+        f"| Running | {manual.get('running', 0)} |",
         f"| Pending | {manual.get('pending', 0)} |",
         "",
         "## Vault Observations (source: vault)",
@@ -215,6 +271,8 @@ def export_report_xlsx(summary: Mapping[str, Any], *, max_bytes: int = MAX_EXPOR
         ["Manual", "Failed", int(manual.get("failed", 0)), "manual"],
         ["Manual", "Blocked", int(manual.get("blocked", 0)), "manual"],
         ["Manual", "Skipped", int(manual.get("skipped", 0)), "manual"],
+        ["Manual", "Unresolved builds", int(manual.get("unresolved", 0)), "manual"],
+        ["Manual", "Running", int(manual.get("running", 0)), "manual"],
         ["Manual", "Pending", int(manual.get("pending", 0)), "manual"],
         ["Vault", "Attached", str(bool(vault.get("attached"))), "vault"],
         ["Vault", "Observations", int(vault.get("observations", 0)), f"latest {vault.get('sample_limit', 100)} window"],

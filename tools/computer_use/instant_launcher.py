@@ -63,7 +63,7 @@ _MULTI_STEP_MARKERS: Tuple[str, ...] = (
     " kiem tra ", " assert ", " verify ", " test ", " click ", " bam ", " nhan ",
     " dien ", " nhap ", " fill ", " type ", " login ", " dang nhap ", " comment ",
     " bug ", " report ", " bao cao ", " export ", " xuat ", " xoa ", " delete ",
-    " submit ", " gui ",
+    " submit ", " gui ", " ve ", " draw ", " inspect ", " quan sat ", " liet ke ", " cuon ", " scroll ",
 )
 _SHELL_META_RE = re.compile(r"[;&|`$<>\\]")
 
@@ -105,6 +105,11 @@ _APPS: Dict[str, _AppSpec] = {
     "edge": _AppSpec("Microsoft Edge", ("Microsoft Edge",), ("msedge.exe",), ("microsoft-edge",)),
     "arc": _AppSpec("Arc", ("Arc",), (), ()),
     "brave": _AppSpec("Brave Browser", ("Brave Browser",), ("brave.exe",), ("brave-browser",)),
+    "libreoffice": _AppSpec("LibreOffice", ("LibreOffice",), ("soffice.exe",), ("libreoffice",)),
+    "libreoffice_calc": _AppSpec("LibreOffice Calc", (), ("scalc.exe",), ("localc",)),
+    "libreoffice_writer": _AppSpec("LibreOffice Writer", (), ("swriter.exe",), ("lowriter",)),
+    "libreoffice_impress": _AppSpec("LibreOffice Impress", (), ("simpress.exe",), ("loimpress",)),
+    "paint": _AppSpec("Paint", (), ("mspaint.exe",), ()),
     "calculator": _AppSpec("Calculator", ("Calculator",), ("calc.exe",), ("gnome-calculator", "kcalc")),
     "notes": _AppSpec("Notes", ("Notes",), ("notepad.exe",), ("gedit",)),
     "finder": _AppSpec("Finder", ("Finder",), ("explorer.exe",), ("nautilus", "xdg-open")),
@@ -147,6 +152,14 @@ APP_ALIASES: Dict[str, _AppSpec] = {
     "microsoft edge": _APPS["edge"],
     "arc": _APPS["arc"],
     "brave": _APPS["brave"],
+    "libreoffice": _APPS["libreoffice"],
+    "libre office": _APPS["libreoffice"],
+    **{prefix + " " + app: _APPS["libreoffice_" + app]
+       for prefix in ("libreoffice", "libre office") for app in ("calc", "writer", "impress")},
+    "paint": _APPS["paint"],
+    "microsoft paint": _APPS["paint"],
+    "ms paint": _APPS["paint"],
+    "mspaint": _APPS["paint"],
     "calculator": _APPS["calculator"],
     "calc": _APPS["calculator"],
     "may tinh": _APPS["calculator"],
@@ -239,6 +252,11 @@ _APP_CACHE_TTL_S = 60.0
 _APP_CACHE: Optional[Tuple[float, str, Tuple[Path, ...], Dict[str, Tuple[str, str]]]] = None
 
 
+def _linked_directory(path: Path) -> bool:
+    """Reject junctions as well as symlinks in trusted bundle trees."""
+    return path.is_symlink() or (os.name == "nt" and path.resolve() != path.absolute())
+
+
 def _macos_app_roots() -> Tuple[Path, ...]:
     return (
         Path("/Applications"),
@@ -263,6 +281,65 @@ def _register_bundle_aliases(out: Dict[str, Tuple[str, str]], stem: str, bundle_
             out.setdefault(short, entry)
 
 
+_GUI_CACHE = {}
+
+
+def _registered(plat, roots=None, force=False):
+    from tools.computer_use.desktop_catalog import LINUX_ROOTS, linux_entry, windows_registrations
+    now = time.monotonic()
+    if roots is None and not force and plat in _GUI_CACHE and now - _GUI_CACHE[plat][0] < 60:
+        return _GUI_CACHE[plat][1]
+    found = {}
+    if plat == "win32":
+        for name, exe in windows_registrations():
+            found[fold_diacritics(name)] = (name, exe)
+    elif plat == "linux":
+        for root in (LINUX_ROOTS if roots is None else roots):
+            for path in sorted(root.glob("*.desktop")):
+                entry = linux_entry(path, roots)
+                if entry:
+                    for alias in (entry[0], entry[1], path.stem):
+                        found.setdefault(fold_diacritics(alias), (entry[0], str(path)))
+    if roots is None:
+        _GUI_CACHE[plat] = (now, found)
+    return found
+
+
+def windows_executable(exe: str) -> Optional[Path]:
+    """Resolve only known executable names under protected Windows installation roots."""
+    if sys.platform != "win32" or not exe.endswith(".exe") or not is_allowed_app_target(exe, platform="win32"):
+        return None
+    if exe not in {n for spec in _APPS.values() for n in spec.win32} and exe not in {v[1] for v in _registered("win32").values()}:
+        return None
+    import winreg
+    roots = [Path(os.environ[key]).resolve() for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)")
+             if os.environ.get(key)]
+    system = Path(os.environ["SystemRoot"]).resolve() / "System32"
+    paths = [system / exe]
+    if exe in {"scalc.exe", "soffice.exe", "swriter.exe", "simpress.exe"}:
+        paths.extend(root / "LibreOffice" / "program" / exe for root in roots)
+    key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths" + "\\" + exe
+    for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | view) as handle:
+                raw, _kind = winreg.QueryValueEx(handle, "")
+                paths.append(Path(os.path.expandvars(str(raw).strip('"'))))
+        except OSError:
+            continue
+    for path in paths:
+        if path.is_absolute() and path.is_file():
+            resolved = path.resolve()
+            if resolved.name.lower() == exe.lower() and any(resolved.is_relative_to(r) for r in [system, *roots]):
+                return resolved
+    return None
+
+
+def windows_inventory() -> list[str]:
+    """Filter the resolver's cross-platform alias catalog against this installation."""
+    return sorted({v[0] for v in _registered("win32").values()} | {("Notepad" if spec.win32[0] == "notepad.exe" else spec.display_name)
+                   for spec in _APPS.values() if spec.win32 and windows_executable(spec.win32[0])})
+
+
 def discover_installed_apps(
     platform: Optional[str] = None,
     *,
@@ -273,13 +350,23 @@ def discover_installed_apps(
     global _APP_CACHE
     plat = platform or sys.platform
     if plat != "darwin":
+        key = (plat, shutil.which, os.getenv("PATH"))
+        if roots is None and not force and key in _GUI_CACHE and time.monotonic() - _GUI_CACHE[key][0] < 60:
+            return _GUI_CACHE[key][1].copy()
+        executables = {}
         out: Dict[str, Tuple[str, str]] = {}
         for alias, spec in APP_ALIASES.items():
             candidates = spec.win32 if plat == "win32" else spec.linux
             for exe in candidates:
-                if plat == "win32" or shutil.which(exe):
+                if plat != "win32" and exe not in executables:
+                    executables[exe] = shutil.which(exe)
+                if plat == "win32" or executables[exe]:
                     out.setdefault(alias, (spec.display_name, exe))
                     break
+        for alias, app in _registered(plat, roots, force).items():
+            out.setdefault(alias, app)
+        if roots is None:
+            _GUI_CACHE[key] = (time.monotonic(), out.copy())
         return out
 
     scan_roots = roots if roots is not None else _macos_app_roots()
@@ -296,14 +383,14 @@ def discover_installed_apps(
 
     discovered: Dict[str, Tuple[str, str]] = {}
     for root in scan_roots:
-        if root.is_symlink() or not root.is_dir():
+        if _linked_directory(root) or not root.is_dir():
             continue
         try:
             items = sorted(root.iterdir(), key=lambda p: p.name.lower())
         except OSError:
             continue
         for item in items:
-            if item.is_symlink() or not item.is_dir():
+            if _linked_directory(item) or not item.is_dir():
                 continue
             if item.suffix == ".app":
                 _register_bundle_aliases(discovered, item.stem, str(item.resolve()))
@@ -313,7 +400,7 @@ def discover_installed_apps(
             except OSError:
                 continue
             for sub in sub_items:
-                if sub.is_symlink() or not sub.is_dir() or sub.suffix != ".app":
+                if _linked_directory(sub) or not sub.is_dir() or sub.suffix != ".app":
                     continue
                 _register_bundle_aliases(discovered, sub.stem, str(sub.resolve()))
     if roots is None:
@@ -328,20 +415,26 @@ def is_allowed_app_target(
     roots: Optional[Tuple[Path, ...]] = None,
 ) -> bool:
     """Allow curated app targets or verified non-symlink .app bundles in trusted roots."""
+    plat = platform or sys.platform
+    if plat == "linux" and target and target.endswith(".desktop"):
+        from tools.computer_use.desktop_catalog import linux_entry
+        return linux_entry(Path(target), roots) is not None
     if not target or _SHELL_META_RE.search(target):
         return False
+    if plat == "win32" and target in {app[1] for app in _registered(plat).values()}:
+        return True
     if target in _ALLOWED_APP_TARGETS:
         return True
     plat = platform or sys.platform
     if plat != "darwin" or not target.endswith(".app"):
         return False
     cand = Path(target)
-    if cand.is_symlink() or not cand.is_dir():
+    if _linked_directory(cand) or not cand.is_dir():
         return False
     resolved = cand.resolve()
     allowed_roots = roots if roots is not None else _macos_app_roots()
     for root in allowed_roots:
-        if root.is_symlink() or not root.is_dir():
+        if _linked_directory(root) or not root.is_dir():
             continue
         try:
             resolved.relative_to(root.resolve())
@@ -589,6 +682,10 @@ def detect_desktop_app_intent(
         return None
     plat = platform or sys.platform
     folded = _clean_text(raw)
+    if plat == "win32":
+        from tools.computer_use.drivers.paint_plan import subject
+        if subject(raw):
+            return ("Paint", "mspaint.exe")
     if _DESKTOP_ONLY_RE.search(folded):
         return ("Desktop", "")
     discovered = installed_apps if installed_apps is not None else discover_installed_apps(plat)
@@ -728,10 +825,13 @@ def _exec_open_app(cmd: InstantCommand, plat: str, runner: Optional[CommandRunne
             if runner is not None:
                 rc, err = exec_fn([cmd.target])
             else:
-                _win_startfile(cmd.target)
+                executable = windows_executable(cmd.target)
+                if not executable:
+                    raise FileNotFoundError(cmd.target)
+                _win_startfile(str(executable))
                 rc, err = 0, ""
         else:
-            exe = cmd.target if runner is not None else shutil.which(cmd.target)
+            exe = cmd.target if runner is not None or cmd.target.endswith(".desktop") else shutil.which(cmd.target)
             if not exe:
                 return {
                     "ok": False,
@@ -740,7 +840,20 @@ def _exec_open_app(cmd: InstantCommand, plat: str, runner: Optional[CommandRunne
                     "error": f"Application '{cmd.display_name}' is not installed.",
                     "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                 }
-            rc, err = exec_fn([exe])
+            if cmd.target.endswith(".desktop"):
+                argv = ["/usr/bin/gio", "launch", cmd.target]
+                if runner is None:
+                    result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL, timeout=5, check=False)
+                    rc, err = result.returncode, "Desktop launcher failed."
+                else:
+                    rc, err = exec_fn(argv)
+            elif runner is None:
+                subprocess.Popen([exe], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                rc, err = 0, ""
+            else:
+                rc, err = exec_fn([exe])
     except (OSError, subprocess.SubprocessError) as exc:
         return {
             "ok": False,

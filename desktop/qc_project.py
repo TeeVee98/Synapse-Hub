@@ -17,6 +17,7 @@ import logging
 from pathlib import Path
 import subprocess
 import sys
+import time
 from typing import Any, Callable, Sequence
 
 from tools.orchestration import qa_brief, qa_platform, qa_view
@@ -103,14 +104,14 @@ def plan_project_regression(
 ) -> ProjectPlan:
     """Create a read-only regression plan bound to exact file hashes."""
     root = Path(project_root).resolve()
-    if not root.is_dir() or root.is_symlink():
+    if not root.is_dir() or Path(project_root).is_symlink():
         raise ValueError("Invalid project root")
     ordered = tuple(str(p).strip() for p in paths if str(p).strip())
     if not ordered:
         raise ValueError("At least one test path is required")
     for rel in ordered:
         p = Path(rel)
-        if p.is_absolute() or ".." in p.parts:
+        if rel.startswith("-") or p.is_absolute() or p.drive or ".." in p.parts or p.suffix != ".py":
             raise ValueError(f"Invalid relative test path: {rel}")
     probe = probe_trusted_runtime(hub_python, project_root=root)
     digest = _compute_selection_digest(root, ordered)
@@ -167,7 +168,7 @@ def execute_project_regression(
         raise ValueError("Selection digest drift detected; re-plan before execution")
     if timeout < 1 or timeout > 600:
         raise ValueError("Timeout must be between 1 and 600 seconds")
-    cmd = [plan.interpreter, "-m", "pytest", "-q", *plan.paths]
+    cmd = [plan.interpreter, "-m", "pytest", "-q", "--", *plan.paths]
     runner = runner_fn or _default_runner
     rc, out, err = runner(cmd, Path(plan.project_root), timeout)
     return {
@@ -204,3 +205,43 @@ def project_quality_projection(project_root: Path, *, run_id: str | None = None)
         "quality_view": view_summary,
         "brief": brief_summary,
     }
+
+def project_worker(payload: dict[str, Any]) -> dict[str, Any]:
+    """Only the host selects the interpreter. The native layer owns single-use consent."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("project_root"), str):
+        raise ValueError("Missing project")
+    root = Path(payload["project_root"])
+    if not root.is_absolute() or not root.is_dir() or root.is_symlink():
+        raise ValueError("Invalid project")
+    op = payload.get("op")
+    if op == "project-read":
+        return project_quality_projection(root, run_id=payload.get("run_id"))
+    if op not in ("project-plan", "project-execute") or "hub_python" in payload:
+        raise ValueError("Unsupported operation")
+    paths = payload.get("paths")
+    if not isinstance(paths, list) or not paths or len(paths) > 256 or not all(isinstance(p, str) and p.strip() for p in paths):
+        raise ValueError("Invalid selection")
+    now = int(time.time())
+    if op == "project-execute":
+        if payload.get("confirmed") is not True:
+            return {"ok": False, "error": "consent_required"}
+        expiry = payload.get("expires_at")
+        if type(expiry) is not int or not now < expiry <= now + 300:
+            return {"ok": False, "error": "expired"}
+    interpreter = "" if getattr(sys, "frozen", False) else sys.executable
+    plan = plan_project_regression(root, paths, [], hub_python=interpreter)
+    runtime_id = ""
+    if plan.runtime_ready:
+        runtime_id = hashlib.sha256((plan.interpreter + _file_digest(Path(plan.interpreter))).encode()).hexdigest()
+    if op == "project-plan":
+        return {"project_root": plan.project_root, "paths": list(plan.paths), "selection_digest": plan.selection_digest,
+                "runtime_ready": plan.runtime_ready, "reason": plan.reason, "expires_at": now + 300, "runtime_id": runtime_id}
+    if not plan.runtime_ready:
+        return {"ok": False, "error": "runtime_unavailable"}
+    if runtime_id != payload.get("runtime_id") or plan.selection_digest != payload.get("selection_digest"):
+        return {"ok": False, "error": "stale"}
+    try:
+        result = execute_project_regression(plan, confirmed=True)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "timeout", "timed_out": True}
+    return {key: result[key] for key in ("ok", "exit_code", "selection_digest", "paths", "source")}

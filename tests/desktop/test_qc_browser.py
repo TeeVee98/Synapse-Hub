@@ -165,13 +165,32 @@ def test_workspace_record_start_stop_discard_never_emits_pass(tmp_path):
         with pytest.raises(ValueError, match="opt_in"):
             workspace.dispatch(state, {"op": "record-start", "allow_browser": True, "body": {"opt_in": False}})
 
-        started = workspace.dispatch(state, {"op": "record-start", "allow_browser": True, "body": {"opt_in": True}})
+        from types import SimpleNamespace
+        from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
+        from unittest.mock import Mock
+        start = {"op": "record-start", "allow_browser": True, "body": {"opt_in": True}}
+        with pytest.raises(ValueError, match="browser"):
+            workspace.dispatch(state, start)
+        driver = VisiblePlaywrightDriver()
+        driver._call_rpc = Mock(side_effect=[
+            {"ok": True, "recording": True},
+            {"ok": True, "steps": [
+                {"action": "click", "target": "#ok", "is_trusted": True},
+                {"action": "fill", "target": "#user", "value": "secret-val", "is_trusted": True},
+                {"action": "fill", "target": "#password", "sensitive": True, "is_trusted": True},
+            ]},
+            {"ok": True, "discarded": True},
+        ])
+        state.browser = SimpleNamespace(driver=driver, close_browser=lambda: {"ok": True})
+        started = workspace.dispatch(state, start)
         assert started["recording"] is True and started["verified"] is False and started["exportable"] is False
-
+        with pytest.raises(ValueError, match="active"):
+            workspace.dispatch(state, start)
         stopped = workspace.dispatch(state, {"op": "record-stop", "body": {"steps": [
-            {"action": "click", "target": "#ok", "is_trusted": True},
-            {"action": "fill", "target": "#user", "value": "secret-val", "is_trusted": True},
+            {"action": "click", "target": "#forged", "is_trusted": True},
         ]}})
+        assert stopped["steps"][0]["target"] == "#ok"
+        assert "#forged" not in str(stopped)
         assert stopped["verified"] is False and stopped["exportable"] is False
         assert len(stopped["steps"]) == 2
         assert stopped["steps"][1]["value"] == "{{INPUT_1}}"
@@ -183,5 +202,55 @@ def test_workspace_record_start_stop_discard_never_emits_pass(tmp_path):
         # Unknown record op rejected
         with pytest.raises(ValueError):
             workspace.dispatch(state, {"op": "record-eval"})
+    finally:
+        state.close_workspace()
+
+
+def test_recording_replay_requires_original_session_review_and_explicit_assertion(tmp_path):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from desktop import workspace
+
+    state = workspace.ChatState(tmp_path, None, None)
+    driver = Mock(stopped=False)
+    driver.start_recording.return_value = {"recording": True}
+    driver.stop_recording.return_value = SimpleNamespace(
+        steps=({"action": "click", "target": "#apply", "verified": False},), paused_reason="")
+    state.browser = SimpleNamespace(driver=driver, current_url="https://sample.test/cart",
+                                    close_browser=Mock(return_value={"ok": True}))
+    state.start_run = Mock(return_value={"ok": True})
+    state.mode = "drive"
+    try:
+        workspace.dispatch(state, {"op": "record-start", "allow_browser": True, "body": {"opt_in": True}})
+        draft = workspace.dispatch(state, {"op": "record-stop"})
+        assert draft["replay_url"] == "https://sample.test/cart"
+        body = dict(backend="deterministic_only", mode="drive", reviewed=True,
+                    replay_id=draft["replay_id"], assertion="Discount applied")
+        def replay(**changes):
+            return workspace.dispatch(state, {"op": "run", "allow_browser": True,
+                                               "body": {**body, **changes}})
+        for invalid in ({"assertion": ""}, {"reviewed": False}, {"replay_id": "old"},
+                        {"goal": "forged"}, {"mode": "dry-run"}):
+            with pytest.raises(ValueError):
+                replay(**invalid)
+        state.mode = "dry-run"
+        with pytest.raises(ValueError):
+            replay()
+        state.mode = "drive"
+        state.browser.driver = Mock()
+        with pytest.raises(ValueError):
+            replay()
+        state.browser.driver = driver
+        state.start_run.assert_not_called()
+        assert replay()["ok"]
+        submitted = state.start_run.call_args.args[0]
+        assert submitted["backend"] == "deterministic_only" and submitted["url"] == draft["replay_url"]
+        assert json.loads(submitted["goal"]) == [{"action": "click", "target": "#apply"},
+                                                 {"action": "assert_text", "target": "body", "value": "Discount applied"}]
+        assert not state.exportable
+        with pytest.raises(ValueError):
+            replay()
+        state.start_run.assert_called_once()
     finally:
         state.close_workspace()

@@ -129,6 +129,9 @@ def codex_models() -> list[Model]:
 
 def _environment(source: str) -> dict[str, str]:
     env = build_stripped_child_env()
+    if source == "codex_cli":
+        # A standalone invocation must not attach to the parent desktop thread or tool pipe.
+        env = {k: v for k, v in env.items() if not k.upper().startswith("CODEX_") or k.upper() == "CODEX_HOME"}
     if source == "ollama_local":
         env["OLLAMA_HOST"] = "127.0.0.1:11434"
     return env
@@ -263,6 +266,8 @@ class Turn:
                 schema = Path(folder) / "plan.json"
                 schema.write_text(json.dumps(LIVE_TURN_OUTPUT_SCHEMA), encoding="utf-8")
                 args.extend(["--output-schema" if self.source == "codex_cli" else "--json-schema", str(schema)])
+            if self.source == "codex_cli":
+                args.append("-")
             output = self._invoke(args, prompt, folder, env, timeout)
         return reply_text(self.source, output)
 

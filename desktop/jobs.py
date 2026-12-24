@@ -88,7 +88,7 @@ def update(old, new):
     if sys.platform == "darwin":
         if should_start(new):
             ctl.AGENTS.mkdir(mode=0o700, parents=True, exist_ok=True)
-            ctl.check(not ctl.AGENTS.is_symlink())
+            ctl.check(not ctl.AGENTS.is_symlink() and ctl.AGENTS.resolve() == ctl.AGENTS.absolute())
         ctl.apply(old, new, planner=mac_plan)
         return
     enabled = should_start(new)

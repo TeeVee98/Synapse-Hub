@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
+import sys
 import time
 
 import pytest
@@ -158,7 +159,9 @@ def test_boundary_dry_run_multi_step_and_implied_url():
     assert il.resolve_instant_command("github.com") is not None
     assert il.resolve_instant_command("mở https://example.com:0") is None
     assert il.resolve_instant_command("mở https://bad host") is None
-    chrome = il.resolve_instant_command("mở google chrome")
+    chrome = il.resolve_instant_command("mở google chrome", platform="darwin")
+    chrome_win = il.resolve_instant_command("open chrome", platform="win32")
+    assert chrome_win is not None and chrome_win.target == "chrome.exe"
     assert chrome is not None and chrome.kind == "open_app"
     assert chrome.display_name == "Google Chrome"
     assert chrome.target == "Google Chrome" or chrome.target.endswith("/Google Chrome.app")
@@ -200,7 +203,7 @@ def test_boundary_dry_run_multi_step_and_implied_url():
         il.SITE_ALIASES["youtube"].url = "https://other.test"  # type: ignore[misc]
 
 
-def test_dynamic_app_discovery_priority_and_unresolved_open(tmp_path):
+def test_dynamic_app_discovery_priority_and_unresolved_open(tmp_path, filesystem_alias):
     apps_root = tmp_path / "Applications"
     apps_root.mkdir()
     (apps_root / "Discord.app").mkdir()
@@ -210,7 +213,7 @@ def test_dynamic_app_discovery_priority_and_unresolved_open(tmp_path):
     (utils / "CustomTool.app").mkdir()
     outside = tmp_path / "outside.app"
     outside.mkdir()
-    (apps_root / "Escape.app").symlink_to(outside)
+    filesystem_alias(apps_root / "Escape.app", outside)
 
     found = il.discover_installed_apps(platform="darwin", roots=(apps_root,), force=True)
     assert found["discord"] == ("Discord", str((apps_root / "Discord.app").resolve()))
@@ -223,9 +226,9 @@ def test_dynamic_app_discovery_priority_and_unresolved_open(tmp_path):
     assert cmd is not None and cmd.kind == "open_app" and cmd.display_name == "Notion"
 
     # Trusted root allowlist accepts real bundle, blocks symlink escape and outside bundle
-    assert il.is_allowed_app_target(str((apps_root / "Discord.app").resolve()), platform="darwin", roots=(apps_root,)) is True
-    assert il.is_allowed_app_target(str(apps_root / "Escape.app"), platform="darwin", roots=(apps_root,)) is False
-    assert il.is_allowed_app_target(str(outside), platform="darwin", roots=(apps_root,)) is False
+    assert il.is_allowed_app_target(((apps_root / "Discord.app").resolve()).as_posix(), platform="darwin", roots=(apps_root,)) is True
+    assert il.is_allowed_app_target((apps_root / "Escape.app").as_posix(), platform="darwin", roots=(apps_root,)) is False
+    assert il.is_allowed_app_target((outside).as_posix(), platform="darwin", roots=(apps_root,)) is False
 
     # Unresolved explicit open request reports target name instead of falling through
     assert il.is_unresolved_open_request("mở app_chua_cai_99", platform="darwin", installed_apps=found) == "app_chua_cai_99"
@@ -273,7 +276,7 @@ def test_dynamic_app_discovery_priority_and_unresolved_open(tmp_path):
     empty_file = tmp_path / "not_a_dir.app"
     empty_file.write_text("x", encoding="utf-8")
     (apps_root / "Sub").mkdir()
-    (apps_root / "Sub" / "SubLink.app").symlink_to(outside)
+    filesystem_alias((apps_root / "Sub" / "SubLink.app"), outside)
     (apps_root / "Sub" / "Plain.txt").write_text("hi", encoding="utf-8")
     found2 = il.discover_installed_apps(platform="darwin", roots=(apps_root, tmp_path / "missing_root"), force=True)
     assert "discord" in found2 and "sublink" not in found2 and "plain" not in found2
@@ -314,5 +317,6 @@ def test_resilience_chat_state_instant_bypasses_playwright_and_infers_url(tmp_pa
     assert state.worker is not None
     state.worker.join(timeout=5)
     assert spawned == []
-    assert launched == [("open_app", "Microsoft Excel", "drive")]
+    target = {"win32": "excel.exe", "darwin": "Microsoft Excel"}.get(sys.platform, "libreoffice")
+    assert launched == [("open_app", target, "drive")]
     state.close_workspace()

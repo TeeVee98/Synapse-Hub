@@ -184,3 +184,190 @@ def test_runs_verdict_dominance_conflicts_attachments_and_api(tmp_path):
     assert len(runs_res["runs"]) == 2
     sum_res = service.request(vault, {"op": "qc_run_summary", "project_id": pid, "build_id": "B1"})
     assert "pass_ratio" in sum_res
+
+
+@pytest.fixture
+def single_run(tmp_path):
+    from desktop import qc_runs, qc_store
+    with qc_store.QCStore(tmp_path / "vault") as store:
+        pid, _draft = _seed_approved_cases(store)
+        run = qc_runs.start_manual(store, pid, [("TC-02", 1)], "B1", "qa", request_id="new")
+        yield store, run["run_id"], run["attempts"][0]["attempt_id"]
+
+
+def test_negative_paused_attempt_is_read_only(single_run):
+    from desktop import qc_runs as runs, qc_store
+    store, rid, aid = single_run
+    paused = runs.pause_run(store, rid)
+    with pytest.raises(qc_store.ConflictError, match="active"):
+        runs.append_step(store, rid, aid, 1, "accepted", "passed", expected_revision=1, request_id="s")
+    assert runs.get_run(store, rid) == paused
+    runs.resume_run(store, rid)
+    runs.append_step(store, rid, aid, 1, "accepted", "passed", expected_revision=1, request_id="s")
+    paused = runs.pause_run(store, rid)
+    with pytest.raises(qc_store.ConflictError, match="active"):
+        runs.finish_attempt(store, rid, aid, expected_revision=2, request_id="f")
+    assert runs.get_run(store, rid) == paused
+
+
+def test_positive_replay_and_terminal_immutability(single_run):
+    from desktop import qc_runs as runs, qc_store
+    store, rid, aid = single_run
+    runs.append_step(store, rid, aid, 1, "accepted", "passed", expected_revision=1, request_id="s")
+    result = runs.finish_attempt(store, rid, aid, expected_revision=2, request_id="f")
+    assert runs.finish_attempt(store, rid, aid, expected_revision=2, request_id="f") == result
+    with pytest.raises(qc_store.ConflictError):
+        runs.finish_attempt(store, rid, aid, expected_revision=3, request_id="f2", reason="overwrite")
+    assert runs.get_run(store, rid)["attempts"][0]["reason"] == ""
+
+
+def test_resilience_reject_changed_request(single_run):
+    from desktop import qc_runs as runs, qc_store
+    store, rid, aid = single_run
+    runs.append_step(store, rid, aid, 1, "accepted", "passed", expected_revision=1, request_id="s")
+    with pytest.raises(qc_store.ConflictError):
+        runs.append_step(store, rid, aid, 1, "changed", "failed", expected_revision=1, request_id="s")
+    assert runs.get_run(store, rid)["attempts"][0]["steps"][0]["actual"] == "accepted"
+
+
+def test_boundary_paused_retest(single_run):
+    from desktop import qc_runs as runs, qc_store
+    store, rid, aid = single_run
+    runs.append_step(store, rid, aid, 1, "500", "failed", expected_revision=1, request_id="s")
+    runs.finish_attempt(store, rid, aid, expected_revision=2, request_id="f")
+    runs.retest_attempt(store, rid, aid, "B2", request_id="retry")
+    paused = runs.pause_run(store, rid)
+    with pytest.raises(qc_store.ConflictError):
+        runs.retest_attempt(store, rid, aid, "B3", request_id="second")
+    assert runs.get_run(store, rid) == paused
+
+
+@pytest.mark.parametrize("verdict", ["passed", "failed", "blocked", "skipped"])
+@pytest.mark.parametrize("actual", ["", "   ", None])
+def test_boundary_missing_observation(single_run, verdict, actual):
+    from desktop import qc_runs as runs, qc_store
+    store, rid, aid = single_run
+    with pytest.raises(qc_store.ValidationError):
+        runs.append_step(store, rid, aid, 1, actual, verdict, expected_revision=1, request_id="s")
+    assert runs.get_run(store, rid)["attempts"][0]["result"] == "pending"
+    if verdict == "passed":
+        with pytest.raises(qc_store.ValidationError):
+            runs.append_step(store, rid, aid, 1, actual, verdict, reason="not evidence",
+                             expected_revision=1, request_id="s")
+    else:
+        assert runs.append_step(store, rid, aid, 1, "", verdict, reason="Environment down",
+                                expected_revision=1, request_id="s").result == "running"
+
+
+@pytest.mark.parametrize("note", ["", "Fixed in B2", "retest:B3"])
+def test_positive_build_is_independent_of_reason(single_run, note):
+    from desktop import qc_runs as runs, qc_store
+    store, rid, aid = single_run
+    pid = runs.get_run(store, rid)["project_id"]
+    runs.append_step(store, rid, aid, 1, "500", "failed", expected_revision=1, request_id="s")
+    runs.finish_attempt(store, rid, aid, expected_revision=2, request_id="f", reason="retest:B3")
+    with pytest.raises(qc_store.ValidationError):
+        runs.retest_attempt(store, rid, aid, "  ", request_id="blank")
+    child = runs.retest_attempt(store, rid, aid, " B2 ", request_id="rt")
+    runs.append_step(store, rid, child.attempt_id, 1, "200", "passed", expected_revision=1, request_id="s2")
+    runs.finish_attempt(store, rid, child.attempt_id, expected_revision=2, request_id="f2", reason=note)
+    assert [runs.manual_progress_summary(store, pid, build_id=b)["pass_ratio"]
+            for b in ("B1", "B2", "B3", None)] == ["0/1", "1/1", "unknown", "1/2"]
+    record = runs.get_run(store, rid)["attempts"][1]
+    assert record["reason"] == note and record["build_id"] == "B2"
+    assert "| B2 |" in runs.render_manual_markdown(store, rid)
+    store._require_conn().execute("UPDATE attempts SET build_id=NULL,build_origin='unresolved' WHERE parent_id IS NOT NULL")
+    unresolved = runs.manual_progress_summary(store, pid, build_id="B1")
+    assert unresolved["unresolved"] == 1 and unresolved["pass_ratio"] == "0/1"
+
+
+def test_positive_evidence_recovery_and_tamper_detection(tmp_path):
+    import hashlib
+    from desktop import qc_runs as runs, qc_store
+    vault = tmp_path / "data"
+    marker = b"PRIVATE-SYNTHETIC-ATTACHMENT"
+    digest = hashlib.sha256(marker).hexdigest()
+    with qc_store.QCStore(vault) as store:
+        pid, _draft = _seed_approved_cases(store)
+        run = runs.start_manual(store, pid, "smoke", "B1", "qa", request_id="new")
+        aid = run["attempts"][0]["attempt_id"]
+        path = store.staging_dir / "sample.png"
+        path.write_bytes(marker)
+        with pytest.raises(qc_store.ValidationError):
+            runs.attach_evidence(store, pid, aid, path.name, "wrong")
+        shared = store.staging_dir / "shared.png"
+        shared.hardlink_to(path)
+        with pytest.raises(qc_store.ValidationError, match="shared"):
+            runs.attach_evidence(store, pid, aid, shared.name, digest)
+        private = store.staging_dir / "private.png"
+        private.write_bytes(marker)
+        ref = runs.attach_evidence(store, pid, aid, private.name, digest)
+        assert marker not in (store.attachments_dir / ref.access_ref).read_bytes()
+        assert runs.read_evidence(store, pid, aid, ref.access_ref) == marker
+        with pytest.raises(qc_store.ValidationError):
+            runs.read_evidence(store, pid, run["attempts"][1]["attempt_id"], ref.access_ref)
+    qc_store.backup_store(vault, tmp_path / "backup")
+    qc_store.restore_store(tmp_path / "backup", tmp_path / "restored")
+    with qc_store.QCStore(tmp_path / "restored") as store:
+        assert runs.read_evidence(store, pid, aid, ref.access_ref) == marker
+        dest = store.attachments_dir / ref.access_ref
+        dest.write_bytes(dest.read_bytes()[:-8])
+        with pytest.raises(qc_store.ValidationError):
+            runs.read_evidence(store, pid, aid, ref.access_ref)
+
+
+def test_negative_start_request_bound_to_build_and_case(single_run):
+    from desktop import qc_runs, qc_store
+    store, rid, _aid = single_run
+    pid = qc_runs.get_run(store, rid)["project_id"]
+    with pytest.raises(qc_store.ConflictError):
+        qc_runs.start_manual(store, pid, [("TC-02", 1)], "B9", "qa", request_id="new")
+    with pytest.raises(qc_store.ValidationError):
+        qc_runs.start_manual(store, pid, [("TC-02", 1), ("TC-02", 1)], "B9", "qa", request_id="dupe")
+    assert len(qc_runs.list_runs(store, pid)) == 1
+
+
+@pytest.mark.parametrize("value", [None, False, True, ["fake"], {"x": "passed"}])
+def test_negative_reject_non_text_step_at_service(tmp_path, value):
+    from desktop import qc_api, qc_store, qc_runs
+    root = tmp_path / "vault"
+    with qc_store.QCStore(root) as store:
+        pid, _draft = _seed_approved_cases(store)
+        run = qc_runs.start_manual(store, pid, "smoke", "B1", "qa", request_id="api-run")
+        rid, aid = run["run_id"], run["attempts"][0]["attempt_id"]
+    with pytest.raises(qc_store.ValidationError):
+        qc_api.handle(root, {"op": "qc_run_step", "actual": value, "ordinal": 1,
+                      "expected_revision": 1, "run_id": rid, "attempt_id": aid,
+                      "verdict": "passed", "request_id": "invalid-text"})
+    assert qc_api.handle(root, {"op":"qc_run_get", "run_id":rid})["attempts"][0]["result"] == "pending"
+
+
+def test_step_decision_strict_identity_and_sqlite_integer_bounds():
+    from dataclasses import FrozenInstanceError, replace
+    from desktop import qc_runs, qc_store
+
+    decision = qc_runs.StepDecision("attempt", 1, "passed", "visible", "", 1, "write")
+    with pytest.raises(FrozenInstanceError):
+        decision.ordinal = 2
+    qc_runs.validate_step(decision)
+    for key in ("ordinal", "expected_revision"):
+        qc_runs.validate_step(replace(decision, **{key: (1 << 63) - 1}))
+        for value in (0, -1, True, 1.5, None, 1 << 63):
+            with pytest.raises(qc_store.ValidationError, match=key):
+                qc_runs.validate_step(replace(decision, **{key: value}))
+    for key in ("attempt_id", "request_id"):
+        for value in ("", "  ", None, 1):
+            with pytest.raises(qc_store.ValidationError, match=key):
+                qc_runs.validate_step(replace(decision, **{key: value}))
+
+
+def test_finished_run_does_not_admit_an_ordinary_step(single_run):
+    from desktop import qc_runs, qc_store
+
+    store, rid, aid = single_run
+    db = store._require_conn()
+    db.execute("UPDATE runs SET status='finished' WHERE run_id=?", (rid,))
+    db.commit()
+    with pytest.raises(qc_store.ConflictError, match="active"):
+        qc_runs.append_step(store, rid, aid, 1, "visible", "passed", 1, "late-step")
+    assert qc_runs.get_run(store, rid)["attempts"][0]["result"] == "pending"

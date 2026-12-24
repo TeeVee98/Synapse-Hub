@@ -213,3 +213,25 @@ def isolated_update_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: 
     monkeypatch.setattr(update_sentinel, "CACHE_FILE", str(memory / "update_cache.json"))
     return home
 
+
+
+@pytest.fixture
+def filesystem_alias():
+    """Prefer real symlinks. Exercise actual NTFS aliases on restricted Windows."""
+    def create(link: Path, target: Path):
+        directory = target.is_dir()
+        try:
+            link.symlink_to(target, target_is_directory=directory)
+        except OSError as exc:
+            if os.name != "nt" or getattr(exc, "winerror", None) != 1314:
+                raise
+            if directory:
+                import _winapi
+
+                _winapi.CreateJunction(str(target.resolve()), str(link.absolute()))
+            else:
+                link.hardlink_to(target)
+        assert link.samefile(target)
+        return link
+
+    return create

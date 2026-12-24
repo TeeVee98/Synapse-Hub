@@ -65,15 +65,33 @@ Bản **Synapse Studio** mở rộng ứng dụng Tauri hiện có thành bàn l
 - Bản dựng macOS mới nằm riêng tại `~/Applications/Synapse Studio/Synapse Studio.app`, không ghi đè các bản cài cũ.
 - Xuất báo cáo hỗ trợ cả **Markdown** lẫn **Excel (`.xlsx`) ngoại tuyến bằng thư viện chuẩn Python** (`stdlib_openxml`, không cần cài `openpyxl`), tự động khử công thức độc hại (`=`, `+`, `-`, `@`) và che bí mật.
 
+### Kiểm thử thủ công và kiểm tra báo cáo
+
+1. Ở Tổng quan, chọn **Tạo dự án cục bộ** hoặc **Nhập ca kiểm thử**. Khi nhập bảng tính, sửa tên trang và ánh xạ cột nếu cần. Sau mỗi thay đổi, xem trước lại rồi mới xác nhận.
+2. Duyệt ca cần dùng. Khi bắt đầu lượt chạy, chọn bộ ca, một ca cụ thể hoặc toàn bộ ca đã duyệt. Kiểm tra tên bản dựng và môi trường trước khi bắt đầu.
+3. Chọn kết quả cho từng bước. Muốn đánh dấu Đạt phải nhập kết quả quan sát được. Các kết quả khác cần có nhận xét hoặc lý do. Khi tạm dừng, hãy tiếp tục lượt chạy trước khi lưu bước hay kết thúc.
+4. Sau khi ghi lỗi, tạo bản nháp và chọn kiểm thử lại trên bản dựng mới. Ghi chú không làm thay đổi mã bản dựng. Các lượt kiểm thử lại đời cũ thiếu thông tin được liệt kê riêng trong phần cảnh báo. Tổng lịch sử vẫn bao gồm các lượt này. Báo cáo theo bản dựng loại các lượt chưa xác định khỏi mẫu số.
+5. Mở Báo cáo, chọn dự án và bản dựng hoặc chọn toàn bộ lịch sử. Khi số liệu thay đổi sau lúc xem trước, tải lại trước khi lưu. Chọn tên tệp mới cho từng lần xuất Markdown hoặc Excel. Kiểm tra số lượt, tỷ lệ và các nguồn còn thiếu trước khi bàn giao.
+
+### Điều kiện dùng tính năng tùy chọn
+
+- **Minh chứng** được lưu mã hóa với khóa của kho QA cho các tệp đính kèm mới. Hãy giữ bản sao lưu riêng tư của cả thư mục và khóa trước khi nâng cấp. Bản sao lưu cũ và tệp đính kèm cũ có thể còn ở dạng đọc được. Phiên bản này không tự ghi đè các tệp đó. Thử khôi phục vào thư mục trống riêng trước khi chuyển dữ liệu thật.
+- **Hồi quy** cần môi trường Python của Hub do quản trị viên tin cậy. Trước khi mở Studio, cấu hình `SYNAPSE_HUB_PYTHON` trỏ đến tệp thực thi Python và `SYNAPSE_HUB_ROOT` trỏ đến thư mục mã nguồn Hub đã kiểm tra. Cả hai phải là đường dẫn tuyệt đối nằm ngoài dự án được chọn. Môi trường cần pytest và các thư viện của Hub. Chỉ chạy mã từ dự án tin cậy. Chọn thư mục, nhập từng đường dẫn tệp kiểm thử trên một dòng, xem trước và xác nhận trong 5 phút. Thay đổi tệp cần xem trước lại. Khi chưa cấu hình, chức năng thực thi bị khóa.
+- **Ghi thao tác** cần một phiên trình duyệt đang mở. Với 1–7 lần nhấp trong phiên độc lập, hãy nhập nội dung cần kiểm tra rồi duyệt địa chỉ và các thao tác trước khi phát lại trong phiên sạch. Phiên có dữ liệu nhập, bước chưa ánh xạ hoặc liên kết với ca kiểm thử phải được đối chiếu thủ công. Studio chỉ cho xuất sau khi điều kiện kiểm tra và chuỗi minh chứng đều hợp lệ.
+- **Lưu báo cáo** yêu cầu tên tệp mới. Nếu hủy hộp thoại, Studio giữ nguyên báo cáo để bạn chọn lại. Đổi dự án hoặc build sẽ làm bản xem trước cũ hết hiệu lực.
+
 ### Trạng thái đa nền tảng
+
+Bản thử Windows dùng hồ sơ và dữ liệu tổng hợp riêng. Chưa có số liệu về thời gian tiết kiệm khi làm việc hằng ngày.
 
 | Hệ điều hành | Trạng thái | Ghi chú |
 | --- | --- | --- |
 | macOS (arm64) | Đã dựng & kiểm chứng smoke cục bộ | Ký ad-hoc cục bộ; chưa công chứng Apple |
-| Windows (x64) | Đang chờ máy chủ Windows xác minh | Đã cấu hình trong `.github/workflows/build_desktop.yml` |
+| Windows (x64) | Đã dựng và cài thử bằng Cargo, Tauri và NSIS | Đã thử WebView2, mở lại kết quả và xem trước tệp Excel trên một máy. Chưa ký phát hành. |
 | Linux (x64) | Đang chờ máy chủ Linux xác minh | Đã cấu hình trong `.github/workflows/build_desktop.yml` |
 
-### Quy trình Pilot & Rollback
+### Thử nghiệm và khôi phục
 
 - Chạy kiểm tra nội bộ với dữ liệu tổng hợp theo bài thi P0 (`AC-01/02/03`, build `B1` -> fail `TC-02` -> bản nháp lỗi đã che bí mật -> mở lại -> retest `B2`). Phản hồi từ người dùng thử nghiệm thực tế vẫn cần thu thập thêm trước khi phát hành chính thức.
-- Bản vá rollback từng mốc `M1.patch`..`M28.patch` được lưu tại `.synapse/runtime/qc-rollback/` để hoàn tác chính xác từng phần bằng `git apply --reverse`.
+- Mời 4 kiểm thử viên thủ công, 1 trưởng nhóm và 1 kỹ sư tự động hóa. Đảo thứ tự dùng Excel và Studio với hai bộ 20 ca tương đương. Ghi thời gian đến lúc tự mở lại báo cáo, cả thời gian sửa sai. Chỉ đề xuất áp dụng khi không mất dữ liệu, không nhầm phạm vi, không báo đạt sai, truy được mọi lỗi, ít nhất 5/6 người tự hoàn tất và trung vị tiết kiệm từ 20%.
+- Trước khi nâng cấp, đóng Studio và sao lưu kho QA cùng khóa. Khi cần quay lại, dùng thư mục riêng và bản sao tương ứng với phiên bản cũ. Không ghi đè kho đang dùng hoặc dùng bản cũ để mở dữ liệu đã chuyển đổi.

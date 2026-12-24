@@ -20,6 +20,7 @@ import secrets
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -77,9 +78,32 @@ def _default_driver_factory(
     )
 
 
+def _windows_pid_alive(pid: int, kernel, *, last_error) -> bool:
+    """Check a process handle without signaling it. Access denied is inconclusive."""
+    from ctypes import wintypes
+
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+    if not handle:
+        return last_error() == 5
+    try:
+        return kernel.WaitForSingleObject(handle, 0) == 258  # WAIT_TIMEOUT
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
+    if type(pid) is not int or not 0 < pid <= 0x7FFFFFFF:
         return False
+    if os.name == "nt":
+        import ctypes
+        return _windows_pid_alive(pid, ctypes.WinDLL("kernel32", use_last_error=True),
+                                  last_error=ctypes.get_last_error)
     try:
         os.kill(pid, 0)
         return True
@@ -99,11 +123,21 @@ def _read_state_file(state_file: Path) -> Optional[Dict[str, object]]:
 
 def _write_state_file(state_file: Path, payload: Dict[str, object]) -> None:
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = state_file.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    tmp.replace(state_file)
-    os.chmod(state_file, 0o600)
+    fd, name = tempfile.mkstemp(dir=state_file.parent, prefix=".session-")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            if os.name == "nt":
+                # Apply an owner-only DACL before writing the session credential.
+                acl = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+                subprocess.run([str(acl), str(tmp), "/inheritance:r", "/grant:r", "*S-1-3-4:F"],
+                               check=True, capture_output=True, timeout=10)
+            else:
+                os.fchmod(stream.fileno(), 0o600)
+            json.dump(payload, stream, indent=2)
+        tmp.replace(state_file)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _remove_state_file(state_file: Path) -> None:
