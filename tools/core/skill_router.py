@@ -849,6 +849,13 @@ META_WORKFLOW_SKILLS: List[Dict[str, Any]] = [
         "stack_triggers": ["review", "code-review", "diff", "pr", "simplify", "provenance"],
         "summary": "Closed-Loop Post-Code Adversarial Reviewer reconciling /solo diffs and HMAC receipts against /super-plan contracts",
     },
+    {
+        "id": "cu-live",
+        "domain": "10-agent-orchestration",
+        "path": ".agent/skills/cu-live/SKILL.md",
+        "stack_triggers": ["cu-live", "computer-use", "cu-session", "synapse_cu_browser"],
+        "summary": "Autonomous in-chat Computer Use QA workflow driving a warm visible Chrome session via MCP tools or cu session CLI",
+    },
 ]
 
 _SUPER_PLAN_INTENT_RE = re.compile(

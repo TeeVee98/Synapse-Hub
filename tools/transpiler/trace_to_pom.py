@@ -22,7 +22,7 @@ import io
 import sys
 import zipfile
 from dataclasses import dataclass
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
+from typing import Dict, List, Literal, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,15 +44,11 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 
 from tools.lint import infer_linter
 from tools.transpiler.omni_emitter import OmniEmitter, _to_pascal_ident, _to_prop_ident, escape_js
-from tools.transpiler.traffic_session_converter import AUTH_HEADER_REGEX, TrafficConverter
+from tools.transpiler.traffic_session_converter import TrafficConverter
 from tools.transpiler.trace_to_pom_parsers import (
     TraceActionEventDTO,
     TraceNetworkStubDTO,
-    _SENSITIVE_FIELD_RE,
-    _count_redacted_headers,
-    _extract_url_glob,
-    _flatten_devtools_selectors,
-    _is_sensitive_selector,
+    _extract_url_glob as _extract_url_glob,
     _parse_devtools_step,
     _parse_ndjson_dicts,
     _parse_playwright_network_entry,

@@ -149,6 +149,78 @@ def redact_sensitive_summary(action: str, value: str, selector: str = "") -> str
     return f"{action} on {selector or '<target>'}: {clipped}" if clipped else f"{action} on {selector or '<target>'}"
 
 
+def _check_sidecar_capabilities(
+    mode: CuMode,
+    capabilities: Optional[CuSidecarCapabilitiesDTO],
+) -> Tuple[CuMode, Optional[CuPolicyDecisionDTO]]:
+    """Fail closed when sidecar capabilities violate safety invariants."""
+    if capabilities is None:
+        return mode, None
+    effective_mode: CuMode = "read-only" if capabilities.display_server == "wayland" else mode
+    if not capabilities.supports_killswitch:
+        return effective_mode, CuPolicyDecisionDTO(
+            allowed=False,
+            requires_confirmation=False,
+            effective_mode="read-only",
+            reason="Sidecar lacks kill-switch capability (fail-closed)",
+            error_code="CU_E007_KILLSWITCH_TRIPPED",
+        )
+    if not capabilities.supports_password_mask and effective_mode != "read-only":
+        return effective_mode, CuPolicyDecisionDTO(
+            allowed=False,
+            requires_confirmation=False,
+            effective_mode="read-only",
+            reason="Sidecar lacks password masking capability (fail-closed)",
+            error_code="CU_E004_PASSWORD_MASK_HOLD",
+        )
+    if capabilities.display_server == "wayland" and mode in ("background", "drive"):
+        return effective_mode, CuPolicyDecisionDTO(
+            allowed=False,
+            requires_confirmation=False,
+            effective_mode="read-only",
+            reason="Wayland session downgraded to read-only pending P3 hardening",
+            error_code="CU_E004_PASSWORD_MASK_HOLD",
+        )
+    return effective_mode, None
+
+
+def _check_app_permissions(
+    clean_app: str,
+    allowed_apps: Tuple[str, ...],
+    deny_apps: Tuple[str, ...],
+    effective_mode: CuMode,
+) -> Optional[CuPolicyDecisionDTO]:
+    """Enforce default-deny app identity, denylist, and optional allowlist."""
+    if not clean_app:
+        return CuPolicyDecisionDTO(
+            allowed=False,
+            requires_confirmation=False,
+            effective_mode=effective_mode,
+            reason="Target application identity is missing (default-deny)",
+            error_code="CU_E003_PERMISSION_DENIED",
+        )
+    deny_lower = {item.strip().lower() for item in deny_apps if item.strip()}
+    if clean_app.lower() in deny_lower:
+        return CuPolicyDecisionDTO(
+            allowed=False,
+            requires_confirmation=False,
+            effective_mode=effective_mode,
+            reason=f"Application '{clean_app}' is explicitly denied",
+            error_code="CU_E003_PERMISSION_DENIED",
+        )
+    if allowed_apps:
+        allow_lower = {item.strip().lower() for item in allowed_apps if item.strip()}
+        if clean_app.lower() not in allow_lower:
+            return CuPolicyDecisionDTO(
+                allowed=False,
+                requires_confirmation=False,
+                effective_mode=effective_mode,
+                reason=f"Application '{clean_app}' is not in allowed_apps",
+                error_code="CU_E003_PERMISSION_DENIED",
+            )
+    return None
+
+
 def evaluate_cu_policy(
     action: str,
     target_text: str,
@@ -171,33 +243,9 @@ def evaluate_cu_policy(
     clean_action = _strip_invisible_and_nfc(action or "").strip()
 
     # 1. Fail-closed display server & capability guards
-    if capabilities is not None:
-        if capabilities.display_server == "wayland":
-            effective_mode = "read-only"
-        if not capabilities.supports_killswitch:
-            return CuPolicyDecisionDTO(
-                allowed=False,
-                requires_confirmation=False,
-                effective_mode="read-only",
-                reason="Sidecar lacks kill-switch capability (fail-closed)",
-                error_code="CU_E007_KILLSWITCH_TRIPPED",
-            )
-        if not capabilities.supports_password_mask and effective_mode != "read-only":
-            return CuPolicyDecisionDTO(
-                allowed=False,
-                requires_confirmation=False,
-                effective_mode="read-only",
-                reason="Sidecar lacks password masking capability (fail-closed)",
-                error_code="CU_E004_PASSWORD_MASK_HOLD",
-            )
-        if capabilities.display_server == "wayland" and mode in ("background", "drive"):
-            return CuPolicyDecisionDTO(
-                allowed=False,
-                requires_confirmation=False,
-                effective_mode="read-only",
-                reason="Wayland session downgraded to read-only pending P3 hardening",
-                error_code="CU_E004_PASSWORD_MASK_HOLD",
-            )
+    effective_mode, cap_block = _check_sidecar_capabilities(mode, capabilities)
+    if cap_block is not None:
+        return cap_block
 
     # 2. Invisible Unicode / obfuscation block on shell-like commands
     combined = f"{clean_action} {clean_text} {clean_selector}"
@@ -247,33 +295,9 @@ def evaluate_cu_policy(
         )
 
     # 5. Per-application allowlist/denylist check
-    if not clean_app:
-        return CuPolicyDecisionDTO(
-            allowed=False,
-            requires_confirmation=False,
-            effective_mode=effective_mode,
-            reason="Target application identity is missing (default-deny)",
-            error_code="CU_E003_PERMISSION_DENIED",
-        )
-    deny_lower = {item.strip().lower() for item in deny_apps if item.strip()}
-    if clean_app.lower() in deny_lower:
-        return CuPolicyDecisionDTO(
-            allowed=False,
-            requires_confirmation=False,
-            effective_mode=effective_mode,
-            reason=f"Application '{clean_app}' is explicitly denied",
-            error_code="CU_E003_PERMISSION_DENIED",
-        )
-    if allowed_apps:
-        allow_lower = {item.strip().lower() for item in allowed_apps if item.strip()}
-        if clean_app.lower() not in allow_lower:
-            return CuPolicyDecisionDTO(
-                allowed=False,
-                requires_confirmation=False,
-                effective_mode=effective_mode,
-                reason=f"Application '{clean_app}' is not in allowed_apps",
-                error_code="CU_E003_PERMISSION_DENIED",
-            )
+    app_block = _check_app_permissions(clean_app, allowed_apps, deny_apps, effective_mode)
+    if app_block is not None:
+        return app_block
 
     # 6. External comment / post / publish actions always require preview confirmation
     action_lower = clean_action.lower()

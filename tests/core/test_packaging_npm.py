@@ -32,7 +32,7 @@ def test_npm_tarball_installs_catalog_default_empty_client():
         manifest = json.loads((Path(REPO_ROOT) / "skills_manifest.json").read_text(encoding="utf-8"))
         core = set(manifest["profiles"]["core"]["skills"])
         assert len(core) == 12
-        workflows = {"solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"}
+        workflows = {"solo", "review", "super-plan", "debug", "manual", "ship", "teamwork", "cu-live"}
         installed = Path(client_dir) / ".agents" / "skills"
         assert {f.parent.name for f in installed.glob("*/SKILL.md")} == core | workflows
 

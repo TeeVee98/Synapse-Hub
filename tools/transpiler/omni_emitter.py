@@ -80,122 +80,133 @@ def _verified_locator(loc: LocatorIR, ts: bool) -> str:
     return f"{base}.{strategy[0 if ts else 1]}({json.dumps(parts[-1])})" + (".first()" if ts else ".first")
 
 
-def _verified_steps(project: ProjectIR, ts: bool) -> List[str]:
-    """Emit the actual ordered checks instead of the generic recorded-flow URL check."""
-    steps = project.test_cases[0].steps
-    page_class = project.pages[0].name
-    bind = f"flow = new {page_class}(page)" if ts else f"flow = {page_class}(page)"
-    lines = []
-    if any(s.description == "assert_network" for s in steps):
-        lines.extend([
+def _verified_network_preamble(ts: bool) -> List[str]:
+    if ts:
+        return [
             "const seen: [string, string, number][] = [];",
             'page.context().on("response", r => {',
             "  const url = new URL(r.url());",
             "  seen.push([r.request().method(), url.origin + url.pathname, r.status()]);",
             "  if (seen.length > 100) seen.shift();",
             "});",
-        ] if ts else [
-            "from collections import deque",
-            "from urllib.parse import urlsplit",
-            "seen = deque(maxlen=100)",
-            "def response_key(r):",
-            "    url = urlsplit(r.url)",
-            "    return (r.request.method, url.scheme + '://' + url.netloc + url.path, r.status)",
-            'page.context.on("response", lambda r: seen.append(response_key(r)))',
-        ])
-    for i, step in enumerate(steps, 1):
-        action = "goto" if step.action == ActionType.GOTO else step.description
-        raw, value = step.target or "", step.value or ""
-        arg = value or raw
-        q = json.dumps
-        loc = f"flow.{raw}"
-        param = q(value)
-        if action in ("dialog", "fill") and value == "[REDACTED]":
-            name = f"CU_INPUT_{i}"
-            if ts:
-                lines.append(f'if (process.env.{name} === undefined) throw new Error("Missing {name}");')
-            param = f"process.env.{name}!" if ts else f'os.environ["{name}"]'
-        def call(js: str, py: str = "") -> None:
-            lines.append("await " + js + ";" if ts else (py or js))
+        ]
+    return [
+        "from collections import deque",
+        "from urllib.parse import urlsplit",
+        "seen = deque(maxlen=100)",
+        "def response_key(r):",
+        "    url = urlsplit(r.url)",
+        "    return (r.request.method, url.scheme + '://' + url.netloc + url.path, r.status)",
+        'page.context.on("response", lambda r: seen.append(response_key(r)))',
+    ]
 
-        if action == "goto":
-            call(f"page.goto({param})")
-        elif action in ("click", "check", "uncheck", "hover"):
-            call(f"{loc}.{action}()")
-        elif action == "fill":
-            call(f"{loc}.fill({param})")
-        elif action == "press":
-            call(f"{loc}.press({q(value or 'Enter')})")
-        elif action == "select":
-            call(f"{loc}.selectOption({param})", f"{loc}.select_option({param})")
-        elif action == "wait_for":
-            call(f"expect({loc}).toBeVisible()", f"expect({loc}).to_be_visible()")
-        elif action == "assert_text":
-            call(f"expect({loc}).toContainText({param}, {{ ignoreCase: true, useInnerText: true }})",
-                 f"expect({loc}).to_contain_text({param}, ignore_case=True, use_inner_text=True)")
-        elif action == "assert_url":
-            call(f"expect.poll(() => page.url().toLowerCase()).toContain({param}.toLowerCase())",
-                 f"expect(page).to_have_url(re.compile(re.escape({param}), re.I))")
-        elif action == "assert_network":
-            method, url = raw.split(" ", 1)
-            status = int(value)
-            if ts:
-                call(f"expect.poll(() => seen.some(([m, u, s]) => m === {q(method)} && u.includes({q(url)}) && s === {status})).toBe(true)")
-            else:
-                lines.extend([
-                    f"def matched_{i}(entry):",
-                    f"    return entry[0] == {q(method)} and {q(url)} in entry[1] and entry[2] == {status}",
-                    f"if not any(map(matched_{i}, seen)):",
-                    f'    page.context.wait_for_event("response", predicate=lambda r: matched_{i}(response_key(r)), timeout=3000)',
-                    f"assert any(map(matched_{i}, seen))",
-                ])
-        elif action == "mock_route":
-            mock = json.loads(value)
-            body, status = q(q(mock["body"])), int(mock["status"])
-            call(f'page.context().route({q(raw)}, route => route.fulfill({{ status: {status}, contentType: "application/json", body: {body} }}))',
-                 f'page.context.route({q(raw)}, lambda route: route.fulfill(status={status}, content_type="application/json", body={body}))')
-        elif action == "upload_file":
-            path = q("uploads/" + value.removeprefix("uploads/"))
-            call(f"{loc}.setInputFiles({path})", f"{loc}.set_input_files({path})")
-        elif action == "drag_drop":
-            call(f"{loc}.dragTo(flow.dropTarget{i})", f"{loc}.drag_to(flow.dropTarget{i})")
-        elif action == "dialog":
-            choice = "dismiss()" if raw == "dismiss" else f"accept({param})"
-            lines.append(f'page.once("dialog", d => d.{choice});' if ts else f'page.once("dialog", lambda d: d.{choice})')
-        elif action == "tab_new":
-            lines.append("page = await page.context().newPage();" if ts else "page = page.context.new_page()")
-            if arg:
-                call(f"page.goto({q(arg)})")
-            lines.append(bind + (";" if ts else ""))
-        elif action in ("tab_close", "tab_switch"):
-            pages = "page.context().pages()" if ts else "page.context.pages"
-            tab = f"{pages}[{int(arg)}]" if arg else "page"
-            if action == "tab_close":
-                call(tab + ".close()")
-                lines.append(f"if (page.isClosed()) page = {pages}[0];" if ts else f"if page.is_closed(): page = {pages}[0]")
-            else:
-                lines.append(f"page = {tab}" + (";" if ts else ""))
-            call("page.bringToFront()", "page.bring_to_front()")
-            lines.append(bind + (";" if ts else ""))
-        elif action == "viewport":
-            w, h = map(int, arg.split(","))
-            dims = q({"width": w, "height": h})
-            call(f"page.setViewportSize({dims})", f"page.set_viewport_size({dims})")
-        elif action == "emulate_media":
-            call(f"page.emulateMedia({{ colorScheme: {q(arg)} }})", f"page.emulate_media(color_scheme={q(arg)})")
-        elif action == "scroll":
-            if value == "into_view":
-                call(f"{loc}.scrollIntoViewIfNeeded()", f"{loc}.scroll_into_view_if_needed()")
-            elif arg in ("top", "bottom"):
-                position = "0" if arg == "top" else "document.documentElement.scrollHeight"
-                call(f'page.evaluate("() => window.scrollTo(0, {position})")')
-            else:
-                x, y = map(int, arg.split(","))
-                call(f"page.mouse.wheel({x}, {y})")
-        elif action == "screenshot":
-            call("page.screenshot()")
-        elif action != "tab_list":
-            raise ValueError("Unsupported recorded action")
+
+def _emit_verified_step(i: int, step: Any, bind: str, ts: bool) -> List[str]:
+    lines: List[str] = []
+    action = "goto" if step.action == ActionType.GOTO else step.description
+    raw, value = step.target or "", step.value or ""
+    arg = value or raw
+    q = json.dumps
+    loc = f"flow.{raw}"
+    param = q(value)
+    if action in ("dialog", "fill") and value == "[REDACTED]":
+        name = f"CU_INPUT_{i}"
+        if ts:
+            lines.append(f'if (process.env.{name} === undefined) throw new Error("Missing {name}");')
+        param = f"process.env.{name}!" if ts else f'os.environ["{name}"]'
+
+    def call(js: str, py: str = "") -> None:
+        lines.append("await " + js + ";" if ts else (py or js))
+
+    if action == "goto":
+        call(f"page.goto({param})")
+    elif action in ("click", "check", "uncheck", "hover"):
+        call(f"{loc}.{action}()")
+    elif action == "fill":
+        call(f"{loc}.fill({param})")
+    elif action == "press":
+        call(f"{loc}.press({q(value or 'Enter')})")
+    elif action == "select":
+        call(f"{loc}.selectOption({param})", f"{loc}.select_option({param})")
+    elif action == "wait_for":
+        call(f"expect({loc}).toBeVisible()", f"expect({loc}).to_be_visible()")
+    elif action == "assert_text":
+        call(f"expect({loc}).toContainText({param}, {{ ignoreCase: true, useInnerText: true }})",
+             f"expect({loc}).to_contain_text({param}, ignore_case=True, use_inner_text=True)")
+    elif action == "assert_url":
+        call(f"expect.poll(() => page.url().toLowerCase()).toContain({param}.toLowerCase())",
+             f"expect(page).to_have_url(re.compile(re.escape({param}), re.I))")
+    elif action == "assert_network":
+        method, url = raw.split(" ", 1)
+        status = int(value)
+        if ts:
+            call(f"expect.poll(() => seen.some(([m, u, s]) => m === {q(method)} && u.includes({q(url)}) && s === {status})).toBe(true)")
+        else:
+            lines.extend([
+                f"def matched_{i}(entry):",
+                f"    return entry[0] == {q(method)} and {q(url)} in entry[1] and entry[2] == {status}",
+                f"if not any(map(matched_{i}, seen)):",
+                f'    page.context.wait_for_event("response", predicate=lambda r: matched_{i}(response_key(r)), timeout=3000)',
+                f"assert any(map(matched_{i}, seen))",
+            ])
+    elif action == "mock_route":
+        mock = json.loads(value)
+        body, status = q(q(mock["body"])), int(mock["status"])
+        call(f'page.context().route({q(raw)}, route => route.fulfill({{ status: {status}, contentType: "application/json", body: {body} }}))',
+             f'page.context.route({q(raw)}, lambda route: route.fulfill(status={status}, content_type="application/json", body={body}))')
+    elif action == "upload_file":
+        path = q("uploads/" + value.removeprefix("uploads/"))
+        call(f"{loc}.setInputFiles({path})", f"{loc}.set_input_files({path})")
+    elif action == "drag_drop":
+        call(f"{loc}.dragTo(flow.dropTarget{i})", f"{loc}.drag_to(flow.dropTarget{i})")
+    elif action == "dialog":
+        choice = "dismiss()" if raw == "dismiss" else f"accept({param})"
+        lines.append(f'page.once("dialog", d => d.{choice});' if ts else f'page.once("dialog", lambda d: d.{choice})')
+    elif action == "tab_new":
+        lines.append("page = await page.context().newPage();" if ts else "page = page.context.new_page()")
+        if arg:
+            call(f"page.goto({q(arg)})")
+        lines.append(bind + (";" if ts else ""))
+    elif action in ("tab_close", "tab_switch"):
+        pages = "page.context().pages()" if ts else "page.context.pages"
+        tab = f"{pages}[{int(arg)}]" if arg else "page"
+        if action == "tab_close":
+            call(tab + ".close()")
+            lines.append(f"if (page.isClosed()) page = {pages}[0];" if ts else f"if page.is_closed(): page = {pages}[0]")
+        else:
+            lines.append(f"page = {tab}" + (";" if ts else ""))
+        call("page.bringToFront()", "page.bring_to_front()")
+        lines.append(bind + (";" if ts else ""))
+    elif action == "viewport":
+        w, h = map(int, arg.split(","))
+        dims = q({"width": w, "height": h})
+        call(f"page.setViewportSize({dims})", f"page.set_viewport_size({dims})")
+    elif action == "emulate_media":
+        call(f"page.emulateMedia({{ colorScheme: {q(arg)} }})", f"page.emulate_media(color_scheme={q(arg)})")
+    elif action == "scroll":
+        if value == "into_view":
+            call(f"{loc}.scrollIntoViewIfNeeded()", f"{loc}.scroll_into_view_if_needed()")
+        elif arg in ("top", "bottom"):
+            position = "0" if arg == "top" else "document.documentElement.scrollHeight"
+            call(f'page.evaluate("() => window.scrollTo(0, {position})")')
+        else:
+            x, y = map(int, arg.split(","))
+            call(f"page.mouse.wheel({x}, {y})")
+    elif action == "screenshot":
+        call("page.screenshot()")
+    elif action != "tab_list":
+        raise ValueError("Unsupported recorded action")
+    return lines
+
+
+def _verified_steps(project: ProjectIR, ts: bool) -> List[str]:
+    """Emit the actual ordered checks instead of the generic recorded-flow URL check."""
+    steps = project.test_cases[0].steps
+    page_class = project.pages[0].name
+    bind = f"flow = new {page_class}(page)" if ts else f"flow = {page_class}(page)"
+    lines = _verified_network_preamble(ts) if any(s.description == "assert_network" for s in steps) else []
+    for i, step in enumerate(steps, 1):
+        lines.extend(_emit_verified_step(i, step, bind, ts))
     return [("  " if ts else "    ") + line for line in lines]
 
 
@@ -358,273 +369,224 @@ export async function safeInteract(
 """
 
     @classmethod
+    def _emit_pw_ts_page(cls, page: PageClassIR, verified: bool) -> str:
+        code = [
+            'import { Page, Locator } from "@playwright/test";' if verified else
+            'import { Page, Locator, expect } from "@playwright/test";',
+            "",
+            f"export class {page.name} {{",
+            "  readonly page: Page;",
+        ]
+        if not verified:
+            code.insert(1, 'import { safeInteract } from "../helpers/safeInteract";')
+        for loc in page.locators:
+            code.append(f"  readonly {loc.name}: Locator;")
+        code.extend(["", "  constructor(page: Page) {", "    this.page = page;"])
+        for loc in page.locators:
+            if verified:
+                code.append(f"    this.{loc.name} = {_verified_locator(loc, True)};")
+            elif loc.strategy == LocatorStrategy.ROLE:
+                role_parts = loc.value.split("[name='")
+                role_name = escape_js(role_parts[0])
+                acc_name = escape_js(role_parts[1].rstrip("']") if len(role_parts) > 1 else "")
+                code.append(f"    this.{loc.name} = page.getByRole('{role_name}' as any, {{ name: '{acc_name}' }});")
+            elif loc.strategy == LocatorStrategy.TEST_ID:
+                code.append(f"    this.{loc.name} = page.getByTestId('{escape_js(loc.value)}');")
+            elif loc.strategy == LocatorStrategy.LABEL:
+                code.append(f"    this.{loc.name} = page.getByLabel('{escape_js(loc.value)}');")
+            elif loc.strategy == LocatorStrategy.PLACEHOLDER:
+                code.append(f"    this.{loc.name} = page.getByPlaceholder('{escape_js(loc.value)}');")
+            elif loc.strategy == LocatorStrategy.TEXT:
+                code.append(f"    this.{loc.name} = page.getByText('{escape_js(loc.value)}');")
+            else:
+                code.append(f"    this.{loc.name} = page.locator('{escape_js(loc.value)}');")
+        code.append("  }")
+        for m in page.methods:
+            params_decl = ", ".join([f"{p}: string" for p in m.parameters])
+            code.extend(["", f"  async {m.name}({params_decl}): Promise<void> {{"])
+            if not m.steps:
+                code.append("    // Auto-generated method stub")
+            for s in m.steps:
+                if s.action == ActionType.GOTO:
+                    code.append(f"    await this.page.goto('{escape_js(s.value or '')}');")
+                elif s.action == ActionType.CLICK:
+                    code.append(f"    await safeInteract(this.page, this.{s.target or 'element'}, {{ action: 'click', fallbackToJsDispatch: true, ensureVisible: true }});")
+                elif s.action == ActionType.FILL:
+                    target = s.target or "input"
+                    code.append(f"    await expect(this.{target}).toBeEditable();")
+                    code.append(f"    await safeInteract(this.page, this.{target}, {{ action: 'fill', value: '{escape_js(s.value or 'value')}' }});")
+                elif s.action == ActionType.WAIT:
+                    code.append(
+                        f"    await this.page.evaluate((sel) => (window as any).__qa?.probeStability(sel), '{escape_js(s.target)}'); // Event-Driven Stability Probe"
+                        if (s.is_sanitized_wait and s.target) else "    await this.page.waitForLoadState('domcontentloaded');"
+                    )
+                elif s.action == ActionType.ASSERT:
+                    code.append("    await expect(this.page).toHaveURL(/.+/);")
+                else:
+                    code.append(f"    // {s.description}")
+            code.append("  }")
+        code.append("}\n")
+        return "\n".join(code)
+
+    @classmethod
     def _emit_playwright_ts(cls, project: ProjectIR) -> Dict[str, str]:
         files: Dict[str, str] = {}
         verified = project.source_framework == "verified-session"
         if not verified:
             files["helpers/safeInteract.ts"] = cls._emit_safe_interact_helper()
         all_pages, step_locator_map = cls._build_pom_context(project)
-
         for page in all_pages:
-            code = [
-                'import { Page, Locator } from "@playwright/test";' if verified else
-                'import { Page, Locator, expect } from "@playwright/test";',
-                "",
-                f"export class {page.name} {{",
-                "  readonly page: Page;",
-            ]
-
-            if not verified:
-                code.insert(1, 'import { safeInteract } from "../helpers/safeInteract";')
-            for loc in page.locators:
-                code.append(f"  readonly {loc.name}: Locator;")
-
-            code.extend([
-                "",
-                "  constructor(page: Page) {",
-                "    this.page = page;",
-            ])
-
-            for loc in page.locators:
-                if verified:
-                    code.append(f"    this.{loc.name} = {_verified_locator(loc, True)};")
-                elif loc.strategy == LocatorStrategy.ROLE:
-                    role_parts = loc.value.split("[name='")
-                    role_name = escape_js(role_parts[0])
-                    acc_name = escape_js(role_parts[1].rstrip("']") if len(role_parts) > 1 else "")
-                    code.append(f"    this.{loc.name} = page.getByRole('{role_name}' as any, {{ name: '{acc_name}' }});")
-                elif loc.strategy == LocatorStrategy.TEST_ID:
-                    code.append(f"    this.{loc.name} = page.getByTestId('{escape_js(loc.value)}');")
-                elif loc.strategy == LocatorStrategy.LABEL:
-                    code.append(f"    this.{loc.name} = page.getByLabel('{escape_js(loc.value)}');")
-                elif loc.strategy == LocatorStrategy.PLACEHOLDER:
-                    code.append(f"    this.{loc.name} = page.getByPlaceholder('{escape_js(loc.value)}');")
-                elif loc.strategy == LocatorStrategy.TEXT:
-                    code.append(f"    this.{loc.name} = page.getByText('{escape_js(loc.value)}');")
-                else:
-                    code.append(f"    this.{loc.name} = page.locator('{escape_js(loc.value)}');")
-
-            code.append("  }")
-
-            for m in page.methods:
-                params_decl = ", ".join([f"{p}: string" for p in m.parameters])
-                code.extend([
-                    "",
-                    f"  async {m.name}({params_decl}): Promise<void> {{",
-                ])
-                if not m.steps:
-                    code.append("    // Auto-generated method stub")
-                for s in m.steps:
-                    if s.action == ActionType.GOTO:
-                        code.append(f"    await this.page.goto('{escape_js(s.value or '')}');")
-                    elif s.action == ActionType.CLICK:
-                        target = s.target or "element"
-                        code.append(f"    await safeInteract(this.page, this.{target}, {{ action: 'click', fallbackToJsDispatch: true, ensureVisible: true }});")
-                    elif s.action == ActionType.FILL:
-                        target = s.target or "input"
-                        val = s.value or "value"
-                        code.append(f"    await expect(this.{target}).toBeEditable();")
-                        code.append(f"    await safeInteract(this.page, this.{target}, {{ action: 'fill', value: '{escape_js(val)}' }});")
-                    elif s.action == ActionType.WAIT:
-                        if s.is_sanitized_wait and s.target:
-                            code.append(f"    await this.page.evaluate((sel) => (window as any).__qa?.probeStability(sel), '{escape_js(s.target)}'); // Event-Driven Stability Probe")
-                        else:
-                            code.append("    await this.page.waitForLoadState('domcontentloaded');")
-                    elif s.action == ActionType.ASSERT:
-                        code.append("    await expect(this.page).toHaveURL(/.+/);")
-                    else:
-                        code.append(f"    // {s.description}")
-                code.append("  }")
-
-            code.append("}\n")
-            files[f"pages/{page.name}.ts"] = "\n".join(code)
-
-        if project.test_cases:
-            t_code = ['import { test, expect } from "@playwright/test";']
-            if not verified:
-                t_code.append('import { safeInteract } from "../helpers/safeInteract";')
-            page_vars = {}
-            for page in all_pages:
-                t_code.append(f'import {{ {page.name} }} from "../pages/{page.name}";')
-                page_vars[page.name] = page.name[0].lower() + page.name[1:]
-            t_code.append("")
-
-            for tc in project.test_cases:
-                t_code.extend([
-                    f"test('{escape_js(tc.id)}: {escape_js(tc.title)}', async ({{ page }}) => {{",
-                ])
-                if verified:
-                    binding = "let" if any(s.description.startswith("tab_") for s in tc.steps) else "const"
-                    t_code.append(f"  {binding} flow = new {all_pages[0].name}(page);")
-                    t_code.extend(_verified_steps(project, True))
-                    t_code.append("});\n")
-                    continue
-                t_code.append("  const uniqueCode = 'AUTO_' + Date.now();")
-                if tc.hermetic_fixtures:
-                    t_code.append("  // --- [Hermetic Test Pre-flight Fixture Setup] ---")
-                    for hf in tc.hermetic_fixtures:
-                        t_code.append(f"  // Fixture: {hf.variable_name} ({hf.fixture_type})")
-                        if hf.code_snippet:
-                            for c_line in hf.code_snippet.splitlines():
-                                t_code.append(f"  {c_line}")
-                    t_code.append("")
-
-                for page in all_pages:
-                    t_code.append(f"  const {page_vars[page.name]} = new {page.name}(page);")
-
-                has_assert = False
-                for s in tc.steps:
-                    if s.action == ActionType.GOTO:
-                        t_code.append(f"  await page.goto('{escape_js(s.value or '')}');")
-                    elif s.action == ActionType.CLICK:
-                        p_name, prop = step_locator_map.get(s.target or "", ("", ""))
-                        loc_ref = f"{page_vars[p_name]}.{prop}" if p_name in page_vars else "page"
-                        t_code.append(f"  await safeInteract(page, {loc_ref}, {{ action: 'click', fallbackToJsDispatch: true, ensureVisible: true }});")
-                    elif s.action == ActionType.FILL:
-                        p_name, prop = step_locator_map.get(s.target or "", ("", ""))
-                        loc_ref = f"{page_vars[p_name]}.{prop}" if p_name in page_vars else "page"
-                        t_code.append(f"  await expect({loc_ref}).toBeEditable();")
-                        t_code.append(f"  await safeInteract(page, {loc_ref}, {{ action: 'fill', value: '{escape_js(s.value or '')}' }});")
-                    elif s.action == ActionType.WAIT:
-                        if s.is_sanitized_wait and s.target:
-                            t_code.append(f"  await page.evaluate((sel) => (window as any).__qa?.probeStability(sel), '{escape_js(s.target)}'); // Event-Driven Stability Probe")
-                        else:
-                            t_code.append("  await page.waitForLoadState('domcontentloaded');")
-                    elif s.action == ActionType.API_CALL:
-                        t_code.append(f"  await page.request.post('{escape_js(s.target or '')}', {{ data: {s.value or '{}'} }}); // {s.description}")
-                    elif s.action == ActionType.ASSERT:
-                        has_assert = True
-                        t_code.append("  await expect(page).toHaveURL(/.+/);")
-                    else:
-                        t_code.append(f"  // {s.description}")
-
-                if not has_assert:
-                    t_code.append("  await expect(page).toHaveURL(/.+/);")
-
+            files[f"pages/{page.name}.ts"] = cls._emit_pw_ts_page(page, verified)
+        if not project.test_cases:
+            return files
+        t_code = ['import { test, expect } from "@playwright/test";']
+        if not verified:
+            t_code.append('import { safeInteract } from "../helpers/safeInteract";')
+        page_vars = {}
+        for page in all_pages:
+            t_code.append(f'import {{ {page.name} }} from "../pages/{page.name}";')
+            page_vars[page.name] = page.name[0].lower() + page.name[1:]
+        t_code.append("")
+        for tc in project.test_cases:
+            t_code.append(f"test('{escape_js(tc.id)}: {escape_js(tc.title)}', async ({{ page }}) => {{")
+            if verified:
+                binding = "let" if any(s.description.startswith("tab_") for s in tc.steps) else "const"
+                t_code.append(f"  {binding} flow = new {all_pages[0].name}(page);")
+                t_code.extend(_verified_steps(project, True))
                 t_code.append("});\n")
-            files[f"tests/{project.name}.spec.ts"] = "\n".join(t_code)
-
+                continue
+            t_code.append("  const uniqueCode = 'AUTO_' + Date.now();")
+            if tc.hermetic_fixtures:
+                t_code.append("  // --- [Hermetic Test Pre-flight Fixture Setup] ---")
+                for hf in tc.hermetic_fixtures:
+                    t_code.append(f"  // Fixture: {hf.variable_name} ({hf.fixture_type})")
+                    t_code.extend(f"  {c_line}" for c_line in (hf.code_snippet or "").splitlines())
+                t_code.append("")
+            t_code.extend(f"  const {page_vars[p.name]} = new {p.name}(page);" for p in all_pages)
+            has_assert = False
+            for s in tc.steps:
+                if s.action == ActionType.GOTO:
+                    t_code.append(f"  await page.goto('{escape_js(s.value or '')}');")
+                elif s.action == ActionType.CLICK:
+                    p_name, prop = step_locator_map.get(s.target or "", ("", ""))
+                    loc_ref = f"{page_vars[p_name]}.{prop}" if p_name in page_vars else "page"
+                    t_code.append(f"  await safeInteract(page, {loc_ref}, {{ action: 'click', fallbackToJsDispatch: true, ensureVisible: true }});")
+                elif s.action == ActionType.FILL:
+                    p_name, prop = step_locator_map.get(s.target or "", ("", ""))
+                    loc_ref = f"{page_vars[p_name]}.{prop}" if p_name in page_vars else "page"
+                    t_code.append(f"  await expect({loc_ref}).toBeEditable();")
+                    t_code.append(f"  await safeInteract(page, {loc_ref}, {{ action: 'fill', value: '{escape_js(s.value or '')}' }});")
+                elif s.action == ActionType.WAIT:
+                    t_code.append(
+                        f"  await page.evaluate((sel) => (window as any).__qa?.probeStability(sel), '{escape_js(s.target)}'); // Event-Driven Stability Probe"
+                        if (s.is_sanitized_wait and s.target) else "  await page.waitForLoadState('domcontentloaded');"
+                    )
+                elif s.action == ActionType.API_CALL:
+                    t_code.append(f"  await page.request.post('{escape_js(s.target or '')}', {{ data: {s.value or '{}'} }}); // {s.description}")
+                elif s.action == ActionType.ASSERT:
+                    has_assert = True
+                    t_code.append("  await expect(page).toHaveURL(/.+/);")
+                else:
+                    t_code.append(f"  // {s.description}")
+            if not has_assert:
+                t_code.append("  await expect(page).toHaveURL(/.+/);")
+            t_code.append("});\n")
+        files[f"tests/{project.name}.spec.ts"] = "\n".join(t_code)
         return files
 
     # -------------------------------------------------------------------------
     # 2. Playwright Python Emitter
     # -------------------------------------------------------------------------
     @classmethod
+    def _emit_pw_py_page(cls, page: PageClassIR, verified: bool) -> str:
+        code = [
+            "import re",
+            "from playwright.sync_api import Page, expect",
+            "",
+            f"class {page.name}:",
+            "    def __init__(self, page: Page):",
+            "        self.page = page",
+        ]
+        for loc in page.locators:
+            if verified:
+                code.append(f"        self.{loc.name} = {_verified_locator(loc, False)}")
+            elif loc.strategy == LocatorStrategy.ROLE:
+                role_parts = loc.value.split("[name='")
+                r_name = escape_java(role_parts[0])
+                acc = escape_java(role_parts[1].rstrip("']") if len(role_parts) > 1 else "")
+                code.append(f'        self.{loc.name} = page.get_by_role("{r_name}", name="{acc}")')
+            elif loc.strategy == LocatorStrategy.TEST_ID:
+                code.append(f'        self.{loc.name} = page.get_by_test_id("{escape_java(loc.value)}")')
+            else:
+                code.append(f'        self.{loc.name} = page.locator("{escape_java(loc.value)}")')
+        if verified:
+            return "\n".join(code) + "\n"
+        code.extend(["", "    def verify_loaded(self):", '        expect(self.page).to_have_url(re.compile(r".+"))'])
+        for m in page.methods:
+            params_decl = ", ".join(["self"] + m.parameters)
+            code.extend(["", f"    def {m.name}({params_decl}):"])
+            if not m.steps:
+                code.append("        pass")
+            for s in m.steps:
+                if s.action == ActionType.CLICK:
+                    code.append(f"        self.{s.target}.click()")
+                elif s.action == ActionType.FILL:
+                    code.append(f'        self.{s.target}.fill("{escape_java(s.value or "")}")')
+                else:
+                    code.append(f"        # {s.description}")
+        code.append("\n")
+        return "\n".join(code)
+
+    @classmethod
     def _emit_playwright_python(cls, project: ProjectIR) -> Dict[str, str]:
         verified = project.source_framework == "verified-session"
         files: Dict[str, str] = {}
         all_pages, step_locator_map = cls._build_pom_context(project)
-
         for page in all_pages:
-            code = [
-                "import re",
-                "from playwright.sync_api import Page, expect",
-                "",
-                f"class {page.name}:",
-                "    def __init__(self, page: Page):",
-                "        self.page = page",
-            ]
-            for loc in page.locators:
-                if verified:
-                    code.append(f"        self.{loc.name} = {_verified_locator(loc, False)}")
-                elif loc.strategy == LocatorStrategy.ROLE:
-                    role_parts = loc.value.split("[name='")
-                    r_name = escape_java(role_parts[0])
-                    acc = escape_java(role_parts[1].rstrip("']") if len(role_parts) > 1 else "")
-                    code.append(f'        self.{loc.name} = page.get_by_role("{r_name}", name="{acc}")')
-                elif loc.strategy == LocatorStrategy.TEST_ID:
-                    code.append(f'        self.{loc.name} = page.get_by_test_id("{escape_java(loc.value)}")')
-                else:
-                    code.append(f'        self.{loc.name} = page.locator("{escape_java(loc.value)}")')
-
+            files[f"pages/{page.name}.py"] = cls._emit_pw_py_page(page, verified)
+        if not project.test_cases:
+            return files
+        t_code = (
+            ["import os", "import re", "from playwright.sync_api import Page, expect"]
+            if verified else ["import uuid", "import pytest", "from playwright.sync_api import Page"]
+        )
+        page_vars = {}
+        for page in all_pages:
+            t_code.append(f"from pages.{page.name} import {page.name}")
+            page_vars[page.name] = page.name[0].lower() + page.name[1:]
+        t_code.append("")
+        primary_page_var = page_vars[all_pages[0].name] if all_pages else None
+        for tc in project.test_cases:
+            func_name = re.sub(r'[^a-zA-Z0-9_]', '_', tc.id.lower())
+            t_code.extend([f"def test_{func_name}(page: Page):", f'    """{escape_java(tc.id)}: {escape_java(tc.title)}"""'])
             if verified:
-                files[f"pages/{page.name}.py"] = "\n".join(code) + "\n"
-                continue
-            code.extend([
-                "",
-                "    def verify_loaded(self):",
-                '        expect(self.page).to_have_url(re.compile(r".+"))',
-            ])
-
-            for m in page.methods:
-                params_decl = ", ".join(["self"] + m.parameters)
-                code.extend([
-                    "",
-                    f"    def {m.name}({params_decl}):",
-                ])
-                if not m.steps:
-                    code.append("        pass")
-                for s in m.steps:
-                    if s.action == ActionType.CLICK:
-                        code.append(f"        self.{s.target}.click()")
-                    elif s.action == ActionType.FILL:
-                        code.append(f'        self.{s.target}.fill("{escape_java(s.value or "")}")')
-                    else:
-                        code.append(f"        # {s.description}")
-
-            code.append("\n")
-            files[f"pages/{page.name}.py"] = "\n".join(code)
-
-        if project.test_cases:
-            t_code = [
-                "import uuid",
-                "import pytest",
-                "from playwright.sync_api import Page",
-            ]
-            if verified:
-                t_code = ["import os", "import re", "from playwright.sync_api import Page, expect"]
-            page_vars = {}
-            for page in all_pages:
-                t_code.append(f"from pages.{page.name} import {page.name}")
-                page_vars[page.name] = page.name[0].lower() + page.name[1:]
-            t_code.append("")
-            primary_page_var = page_vars[all_pages[0].name] if all_pages else None
-
-            for tc in project.test_cases:
-                func_name = re.sub(r'[^a-zA-Z0-9_]', '_', tc.id.lower())
-                t_code.extend([
-                    f"def test_{func_name}(page: Page):",
-                    f'    """{escape_java(tc.id)}: {escape_java(tc.title)}"""',
-                ])
-                if verified:
-                    t_code.append(f"    flow = {all_pages[0].name}(page)")
-                    t_code.extend(_verified_steps(project, False))
-                    t_code.append("")
-                    continue
-                t_code.append("    unique_code = f'AUTO_{uuid.uuid4().hex[:8]}'")
-                for page in all_pages:
-                    t_code.append(f"    {page_vars[page.name]} = {page.name}(page)")
-
-                has_assert = False
-                for s in tc.steps:
-                    if s.action == ActionType.GOTO:
-                        t_code.append(f"    page.goto('{escape_java(s.value or s.target or '')}')")
-                    elif s.action == ActionType.CLICK:
-                        p_name, prop = step_locator_map.get(s.target or "", ("", ""))
-                        if p_name in page_vars:
-                            t_code.append(f"    {page_vars[p_name]}.{prop}.click()")
-                    elif s.action == ActionType.FILL:
-                        p_name, prop = step_locator_map.get(s.target or "", ("", ""))
-                        if p_name in page_vars:
-                            t_code.append(f"    {page_vars[p_name]}.{prop}.fill('{escape_java(s.value or '')}')")
-                    elif s.action == ActionType.ASSERT:
-                        has_assert = True
-                        if primary_page_var:
-                            t_code.append(f"    {primary_page_var}.verify_loaded()")
-                        else:
-                            t_code.append("    assert page.url != ''")
-                    else:
-                        t_code.append(f"    # {s.description}")
-
-                if not has_assert:
-                    if primary_page_var:
-                        t_code.append(f"    {primary_page_var}.verify_loaded()")
-                    else:
-                        t_code.append("    assert page.url != ''")
+                t_code.append(f"    flow = {all_pages[0].name}(page)")
+                t_code.extend(_verified_steps(project, False))
                 t_code.append("")
-
-            files[f"tests/test_{project.name.lower()}.py"] = "\n".join(t_code)
-
+                continue
+            t_code.append("    unique_code = f'AUTO_{uuid.uuid4().hex[:8]}'")
+            t_code.extend(f"    {page_vars[p.name]} = {p.name}(page)" for p in all_pages)
+            has_assert = False
+            for s in tc.steps:
+                if s.action == ActionType.GOTO:
+                    t_code.append(f"    page.goto('{escape_java(s.value or s.target or '')}')")
+                elif s.action == ActionType.CLICK:
+                    p_name, prop = step_locator_map.get(s.target or "", ("", ""))
+                    if p_name in page_vars:
+                        t_code.append(f"    {page_vars[p_name]}.{prop}.click()")
+                elif s.action == ActionType.FILL:
+                    p_name, prop = step_locator_map.get(s.target or "", ("", ""))
+                    if p_name in page_vars:
+                        t_code.append(f"    {page_vars[p_name]}.{prop}.fill('{escape_java(s.value or '')}')")
+                elif s.action == ActionType.ASSERT:
+                    has_assert = True
+                    t_code.append(f"    {primary_page_var}.verify_loaded()" if primary_page_var else "    assert page.url != ''")
+                else:
+                    t_code.append(f"    # {s.description}")
+            if not has_assert:
+                t_code.append(f"    {primary_page_var}.verify_loaded()" if primary_page_var else "    assert page.url != ''")
+            t_code.append("")
+        files[f"tests/test_{project.name.lower()}.py"] = "\n".join(t_code)
         return files
 
     # -------------------------------------------------------------------------

@@ -263,10 +263,10 @@ def test_dynamic_app_discovery_priority_and_unresolved_open(tmp_path, filesystem
     orig_which = il.shutil.which
     try:
         il.shutil.which = lambda name: "/usr/bin/libreoffice" if name == "libreoffice" else None
-        linux_apps = il.discover_installed_apps(platform="linux")
+        linux_apps = il.discover_installed_apps(platform="linux", roots=(), force=True)
         assert linux_apps["excel"][1] == "libreoffice"
         il.shutil.which = lambda name: None
-        assert il.discover_installed_apps(platform="linux") == {}
+        assert il.discover_installed_apps(platform="linux", roots=(), force=True) == {}
     finally:
         il.shutil.which = orig_which
     il._APP_CACHE = None

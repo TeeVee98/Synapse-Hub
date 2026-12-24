@@ -734,6 +734,102 @@ class NativeDesktopDriver:
             return cmd.target
         return None
 
+    def _dispatch_open_app(self, verb: str, target: str) -> Tuple[bool, Optional[str]]:
+        resolved = self._resolve_open_target(target)
+        if resolved is None:
+            return False, "CU_E005_POLICY_BLOCKED"
+        cmd = instant_launcher.InstantCommand("open_app", resolved, Path(resolved).stem, f"Open {resolved}")
+
+        def _wrap(argv: List[str]) -> Tuple[int, str]:
+            rc, out, err = self._runner(argv)
+            return rc, (err or out).strip()
+
+        if self.platform == "linux" and verb == "focus_app":
+            res: Dict[str, object] = {"ok": True}
+        else:
+            res = instant_launcher.execute_instant_command(
+                cmd,
+                mode="drive",
+                platform=self.platform,
+                runner=None if self.platform == "linux" and self._native_runner else _wrap,
+            )
+        ok = bool(res.get("ok"))
+        if not ok:
+            self.last_detail = str(res.get("error") or "Launch failed.")
+            return False, None
+        self.active_app = Path(resolved).stem
+        self._last_elements.clear()
+        if self.platform == "linux" and self._native_runner:
+            from tools.computer_use.desktop_catalog import linux_entry
+            self._linux_pid = None
+            entry = linux_entry(Path(resolved))
+            self._linux_names = [self.active_app, *(entry or ())]
+            reply = self._linux_call("bind")
+            ok = bool(reply.get("ok") and reply.get("pid"))
+            self._linux_pid = reply.get("pid")
+            self.active_app = reply.get("app") or self._linux_names[0]
+            self.last_detail = reply.get("error", "")
+        return ok, None
+
+    async def _dispatch_linux_action(self, verb: str, target: str, value: str) -> Tuple[bool, Optional[str]]:
+        from tools.computer_use.drivers.windows_plan import match_control
+        observed = await self.observe_masked("DesktopApp")
+        raw_obs_els = observed.get("elements")
+        obs_els = raw_obs_els if isinstance(raw_obs_els, list) else []
+        ref = "focused" if verb != "click" and target == "focused" else match_control(obs_els, target)
+        if ref == "focused":
+            editors = [str(e["ref"]) for e in obs_els if isinstance(e, dict) and e.get("editable") and not e.get("sensitive")]
+            if len(editors) == 1:
+                ref = editors[0]
+        if ref and not self._is_sensitive_target(ref):
+            label = self._last_elements.get(ref, {}).get("label") or target
+            if self.approve_control and not self.approve_control(f"{self.active_app} · {verb} · {label}"):
+                return False, "CU_E005_POLICY_BLOCKED"
+            reply = self._linux_call(verb, ref, value)
+            self.last_detail = reply.get("detail") or reply.get("error", "")
+            return reply.get("ok") is True, None
+        return False, None
+
+    def _dispatch_macos_action(self, verb: str, target: str, value: str) -> Tuple[bool, Optional[str]]:
+        if verb == "click":
+            cached = self._last_elements.get(target)
+            label = str(cached["label"]) if cached is not None else target
+            if self._is_sensitive_target(label) or (self.approve_control and not self.approve_control(
+                    f"{self.active_app} · click · {label}")):
+                return False, "CU_E005_POLICY_BLOCKED"
+            rc, _, _ = self._run_jxa(_JXA_CLICK, [self.active_app or "Finder", label])
+            return rc == 0, None
+        if verb in ("type", "fill"):
+            if target != "focused" and self._native_runner:
+                self.last_detail = "Select the empty editor first."
+                return False, "CU_E005_POLICY_BLOCKED"
+            rc, _, _ = self._run_jxa(_JXA_TYPE, [value or target, self.active_app])
+            return rc == 0, None
+        if verb in ("press", "shortcut"):
+            parsed = _parse_shortcut(value or target)
+            if parsed is None:
+                return False, "CU_E005_POLICY_BLOCKED"
+            kind, key_val, mods = parsed
+            rc, _, _ = self._run_jxa(_JXA_KEY, [kind, key_val, *mods, self.active_app])
+            return rc == 0, None
+        if verb == "scroll":
+            direction = "up" if (value or target).strip().lower() == "up" else "down"
+            rc, _, _ = self._run_jxa(_JXA_SCROLL, [direction, self.active_app])
+            return rc == 0, None
+        return False, "CU_E005_POLICY_BLOCKED"
+
+    def _dispatch_draw_action(self, target: str, value: str) -> Tuple[bool, Optional[str]]:
+        from tools.computer_use.drivers import paint_plan
+        ok = False
+        if self._use_windows and self.allow_drawing and self.requested_target == "mspaint.exe" and target == "canvas":
+            try:
+                scene = paint_plan.validate(value)
+            except ValueError as exc:
+                self.last_detail = str(exc)
+            else:
+                ok = bool(self._windows_action("open_app", "mspaint.exe", "draw:scene:" + scene))
+        return ok, (None if ok else "CU_E005_POLICY_BLOCKED")
+
     async def dispatch(
         self,
         action: str,
@@ -770,8 +866,7 @@ class NativeDesktopDriver:
             self.last_detail = "The planner requested a different application or URL."
             return self._receipt(verb, target, value, mode, False, t0, "CU_E005_POLICY_BLOCKED")
         if verb == "clear_overlay":
-            ok = self.clear_overlay()
-            return self._receipt(verb, target, value, mode, ok, t0)
+            return self._receipt(verb, target, value, mode, self.clear_overlay(), t0)
         if verb in ("type", "fill") and self._is_sensitive_target(target):
             return self._receipt(verb, target, value, mode, False, t0, "CU_E004_PASSWORD_MASK_HOLD")
 
@@ -792,19 +887,9 @@ class NativeDesktopDriver:
             ok = True
         elif verb == "open_url":
             url_cmd = instant_launcher.InstantCommand("open_url_system", target, target, f"Open {target}")
-            res = instant_launcher.execute_instant_command(url_cmd, mode="drive", platform=self.platform)
-            ok = bool(res.get("ok"))
+            ok = bool(instant_launcher.execute_instant_command(url_cmd, mode="drive", platform=self.platform).get("ok"))
         elif verb == "draw":
-            from tools.computer_use.drivers import paint_plan
-            if self._use_windows and self.allow_drawing and self.requested_target == "mspaint.exe" and target == "canvas":
-                try:
-                    scene = paint_plan.validate(value)
-                except ValueError as exc:
-                    self.last_detail = str(exc)
-                else:
-                    ok = bool(self._windows_action("open_app", "mspaint.exe", "draw:scene:" + scene))
-            if not ok:
-                err_code = "CU_E005_POLICY_BLOCKED"
+            ok, err_code = self._dispatch_draw_action(target, value)
         elif self._use_windows and verb in (
             "observe", "open_app", "focus_app", "type", "fill", "click", "double_click", "right_click",
             "mouse_click", "mouse_drag", "draw_strokes", "screenshot", "scroll", "press", "shortcut",
@@ -813,94 +898,24 @@ class NativeDesktopDriver:
             if not ok:
                 err_code = "CU_E008_HUMAN_TAKEOVER" if self.last_human_interference else "CU_E001_SIDECAR_UNAVAILABLE"
         elif verb in ("open_app", "focus_app"):
-            resolved = self._resolve_open_target(target)
-            if resolved is None:
-                err_code = "CU_E005_POLICY_BLOCKED"
-            else:
-                cmd = instant_launcher.InstantCommand("open_app", resolved, Path(resolved).stem, f"Open {resolved}")
-                def _wrap(argv: List[str]) -> Tuple[int, str]:
-                    rc, out, err = self._runner(argv)
-                    return rc, (err or out).strip()
-                if self.platform == "linux" and verb == "focus_app":
-                    res = {"ok": True}
-                else:
-                    res = instant_launcher.execute_instant_command(
-                        cmd, mode="drive", platform=self.platform,
-                        runner=None if self.platform == "linux" and self._native_runner else _wrap)
-                ok = bool(res.get("ok"))
-                if not ok:
-                    self.last_detail = str(res.get("error") or "Launch failed.")
-                if ok:
-                    self.active_app = Path(resolved).stem
-                    self._last_elements.clear()
-                    if self.platform == "linux" and self._native_runner:
-                        from tools.computer_use.desktop_catalog import linux_entry
-                        self._linux_pid = None
-                        entry = linux_entry(Path(resolved))
-                        self._linux_names = [self.active_app, *(entry or ())]
-                        reply = self._linux_call("bind")
-                        ok = bool(reply.get("ok") and reply.get("pid"))
-                        self._linux_pid = reply.get("pid")
-                        self.active_app = reply.get("app") or self._linux_names[0]
-                        self.last_detail = reply.get("error", "")
+            ok, err_code = self._dispatch_open_app(verb, target)
         elif verb == "observe":
             observed = await self.observe_masked("DesktopApp", max_nodes=180)
             raw_obs_els = observed.get("elements")
             obs_els = raw_obs_els if isinstance(raw_obs_els, list) else []
             ok = bool(observed.get("ok") and obs_els)
-            self.last_detail = ", ".join(str(e["label"]) for e in obs_els if isinstance(e, dict) and e.get("label"))[:640]
-            if not ok:
-                self.last_detail = str(observed.get("error") or "No accessible controls found.")
+            self.last_detail = (
+                ", ".join(str(e["label"]) for e in obs_els if isinstance(e, dict) and e.get("label"))[:640]
+                if ok else str(observed.get("error") or "No accessible controls found.")
+            )
         elif verb == "screenshot":
             ok = self._capture_shot() is not None
         elif self.platform == "linux" and self._linux_pid and verb in ("click", "type", "fill"):
-            from tools.computer_use.drivers.windows_plan import match_control
-            observed = await self.observe_masked("DesktopApp")
-            raw_obs_els = observed.get("elements")
-            obs_els = raw_obs_els if isinstance(raw_obs_els, list) else []
-            ref = "focused" if verb != "click" and target == "focused" else match_control(obs_els, target)
-            if ref == "focused":
-                editors = [str(e["ref"]) for e in obs_els if isinstance(e, dict) and e.get("editable") and not e.get("sensitive")]
-                if len(editors) == 1:
-                    ref = editors[0]
-            if ref and not self._is_sensitive_target(ref):
-                label = self._last_elements.get(ref, {}).get("label") or target
-                if self.approve_control and not self.approve_control(f"{self.active_app} · {verb} · {label}"):
-                    return self._receipt(verb, target, value, mode, False, t0, "CU_E005_POLICY_BLOCKED")
-                reply = self._linux_call(verb, ref, value)
-                self.last_detail = reply.get("detail") or reply.get("error", "")
-                ok = reply.get("ok") is True
+            ok, err_code = await self._dispatch_linux_action(verb, target, value)
         elif self.platform != "darwin":
             err_code = "CU_E001_SIDECAR_UNAVAILABLE"
-        elif verb == "click":
-            cached = self._last_elements.get(target)
-            label = str(cached["label"]) if cached is not None else target
-            if self._is_sensitive_target(label) or (self.approve_control and not self.approve_control(
-                    f"{self.active_app} · click · {label}")):
-                return self._receipt(verb, target, value, mode, False, t0, "CU_E005_POLICY_BLOCKED")
-            app_name = self.active_app or "Finder"
-            rc, _, _ = self._run_jxa(_JXA_CLICK, [app_name, label])
-            ok = (rc == 0)
-        elif verb in ("type", "fill"):
-            if target != "focused" and self._native_runner:
-                self.last_detail = "Select the empty editor first."
-                return self._receipt(verb, target, value, mode, False, t0, "CU_E005_POLICY_BLOCKED")
-            rc, _, _ = self._run_jxa(_JXA_TYPE, [value or target, self.active_app])
-            ok = (rc == 0)
-        elif verb in ("press", "shortcut"):
-            parsed = _parse_shortcut(value or target)
-            if parsed is None:
-                err_code = "CU_E005_POLICY_BLOCKED"
-            else:
-                kind, key_val, mods = parsed
-                rc, _, _ = self._run_jxa(_JXA_KEY, [kind, key_val, *mods, self.active_app])
-                ok = (rc == 0)
-        elif verb == "scroll":
-            direction = "up" if (value or target).strip().lower() == "up" else "down"
-            rc, _, _ = self._run_jxa(_JXA_SCROLL, [direction, self.active_app])
-            ok = (rc == 0)
         else:
-            err_code = "CU_E005_POLICY_BLOCKED"
+            ok, err_code = self._dispatch_macos_action(verb, target, value)
 
         if capture_screenshot and ok and verb != "screenshot":
             self._capture_shot()

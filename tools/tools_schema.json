@@ -7877,6 +7877,14 @@
       "category": "ai",
       "classification": "internal_helper"
     },
+    "tools/computer_use/__init__.py": {
+      "category": "computer_use",
+      "classification": "internal_helper"
+    },
+    "tools/computer_use/session_daemon.py": {
+      "category": "computer_use",
+      "classification": "internal_helper"
+    },
     "tools/context/ast_cache.py": {
       "category": "context",
       "classification": "internal_helper"
@@ -8015,10 +8023,6 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/hub/brain_indexer.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
     "tools/core/cache_prefix_enforcer.py": {
       "category": "core",
       "classification": "internal_helper"
@@ -8035,18 +8039,6 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/hub/config_decoupler.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/count_tokens.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/db_sandbox.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
     "tools/core/debt_harvester.py": {
       "category": "core",
       "classification": "internal_helper"
@@ -8059,14 +8051,6 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/hub/distill_skill.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/fact_forcing_gate.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
     "tools/core/flaky_history.py": {
       "category": "core",
       "classification": "internal_helper"
@@ -8075,19 +8059,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/hub/generate_homebrew_formula.py": "Hub-internal release pipeline Homebrew Formula generator invoked by release.yml.",
-    "tools/hub/harness_sentinel.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
     "tools/core/init_config.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/knowledge_editorial_council.py": "Hub-internal QA knowledge freshness editorial council (ADR-0072).",
-    "tools/hub/knowledge_promoter.py": "Hub-internal bottom-up federated knowledge promoter and redactor (ADR-0072).",
-    "tools/hub/knowledge_synthesizer.py": "Hub-internal anti-poisoning skill patch synthesizer (ADR-0072).",
-    "tools/hub/kv_cache_sentinel.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -8099,10 +8071,6 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/hub/package_release.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
     "tools/core/policy_pack.py": {
       "category": "core",
       "classification": "internal_helper"
@@ -8111,12 +8079,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/hub/qa_radar.py": "Hub-internal zero-token global QA radar scanner (ADR-0072).",
     "tools/core/repo_map.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/rule_harvester.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -8125,10 +8088,6 @@
       "classification": "internal_helper"
     },
     "tools/core/scaffold.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/schema_minifier.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -8144,23 +8103,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/hub/skill_vault.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
     "tools/core/state_machine.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/sync_schemas.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/sync_skills_manifest.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/task_memory_manager.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -8169,19 +8112,6 @@
       "classification": "internal_helper"
     },
     "tools/core/test_impact.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/test_layout_migrator.py": "Internal Hub AST test-domain layout migration helper (ADR-0071)",
-    "tools/hub/test_memory_os.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/validate_host_interop.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/hub/watch_mode.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -8204,6 +8134,84 @@
     },
     "tools/design/visual_diff_canvas.py": {
       "category": "design",
+      "classification": "internal_helper"
+    },
+    "tools/hub/brain_indexer.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/config_decoupler.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/count_tokens.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/db_sandbox.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/distill_skill.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/fact_forcing_gate.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/generate_homebrew_formula.py": "Hub-internal release pipeline Homebrew Formula generator invoked by release.yml.",
+    "tools/hub/harness_sentinel.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/knowledge_editorial_council.py": "Hub-internal QA knowledge freshness editorial council (ADR-0072).",
+    "tools/hub/knowledge_promoter.py": "Hub-internal bottom-up federated knowledge promoter and redactor (ADR-0072).",
+    "tools/hub/knowledge_synthesizer.py": "Hub-internal anti-poisoning skill patch synthesizer (ADR-0072).",
+    "tools/hub/kv_cache_sentinel.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/package_release.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/qa_radar.py": "Hub-internal zero-token global QA radar scanner (ADR-0072).",
+    "tools/hub/rule_harvester.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/schema_minifier.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/skill_vault.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/sync_schemas.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/sync_skills_manifest.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/task_memory_manager.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/test_layout_migrator.py": "Internal Hub AST test-domain layout migration helper (ADR-0071)",
+    "tools/hub/test_memory_os.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/validate_host_interop.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/hub/watch_mode.py": {
+      "category": "core",
       "classification": "internal_helper"
     },
     "tools/lint/agent_canary.py": {

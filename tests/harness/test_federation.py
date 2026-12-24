@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
+from pathlib import Path
 import pytest
 
 from tools.harness import experience_library as el

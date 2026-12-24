@@ -108,9 +108,6 @@ def test_boundary_runbook():
 
 
 def test_cli_exact_collection(tmp_path):
-    import subprocess
-    import sys
-
     testfile = tmp_path / "test_cases.py"
     testfile.write_text(
         "def test_keep(): assert __name__.endswith('cases')\ndef test_other(): raise RuntimeError('wrong lane')\n"

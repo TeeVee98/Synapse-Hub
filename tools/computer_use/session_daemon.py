@@ -128,8 +128,10 @@ def _write_state_file(state_file: Path, payload: Dict[str, object]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             if os.name == "nt":
-                # Apply an owner-only DACL before writing the session credential.
+                # Strip pre-existing explicit ACEs before applying owner-only DACL (prior to writing credentials).
                 acl = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+                subprocess.run([str(acl), str(tmp), "/reset"],
+                               check=True, capture_output=True, timeout=10)
                 subprocess.run([str(acl), str(tmp), "/inheritance:r", "/grant:r", "*S-1-3-4:F"],
                                check=True, capture_output=True, timeout=10)
             else:
@@ -307,6 +309,111 @@ class WarmBrowserSessionState:
                 self.current_url = str(obs["url"])
             return obs
 
+    def _parse_act_step(self, raw_step: object) -> Tuple[Optional[Tuple[str, str, str, bool]], Optional[Dict[str, object]]]:
+        if not isinstance(raw_step, dict):
+            return None, {"ok": False, "error": "Each step must be an object"}
+        if not all(isinstance(raw_step.get(k, ""), str) for k in ("action", "target", "value")):
+            return None, {"ok": False, "error": "Expected strings for action, target and value"}
+        action = str(raw_step.get("action", "")).strip().lower()
+        target = str(raw_step.get("target", "")).strip()
+        value = str(raw_step.get("value", ""))
+        if not action or (action.startswith("assert_") and not (value or target).strip()):
+            return None, {"ok": False, "error": "Empty action or assertion"}
+        if not _safe_input(action) or not _safe_input(target) or not _safe_input(value):
+            return None, {"ok": False, "status": "needs_human", "error": "Sensitive input blocked"}
+        return (action, target, value, bool(raw_step.get("requires_confirmation", False))), None
+
+    def _dispatch_act_step(
+        self,
+        driver: VisiblePlaywrightDriver,
+        collector: CuEvidenceCollector,
+        action: str,
+        target: str,
+        value: str,
+        effective_mode: CuMode,
+        want_shot: bool,
+    ) -> Tuple[bool, Dict[str, object]]:
+        receipt = asyncio.run(driver.dispatch(action, target, mode=effective_mode, value=value, capture_screenshot=want_shot))
+        details = driver.last_result
+        if isinstance(details.get("url"), str):
+            self.current_url = str(details["url"])
+        replay: Dict[str, object] = {key: details[key] for key in ("locator", "destination") if key in details}
+        replay["value"] = "[REDACTED]" if value and action in ("type", "fill", "dialog") else value
+        self.step_seq += 1
+        collector.record_action(
+            action_id=f"sess-{self.step_seq}",
+            action=action,
+            selector=target,
+            value=value,
+            mode=effective_mode,
+            surface="playwright",
+            ok=receipt.ok,
+            latency_ms=receipt.latency_ms,
+            error_code=receipt.error_code,
+            replay=replay,
+        )
+        entry: Dict[str, object] = {
+            "action": action,
+            "target": target,
+            "ok": receipt.ok,
+            "latency_ms": round(receipt.latency_ms, 2),
+            "error_code": receipt.error_code,
+            **{k: details[k] for k in ("tabs", "error", "detail") if k in details},
+        }
+        return receipt.ok, entry
+
+    def _execute_act_batch(
+        self,
+        driver: VisiblePlaywrightDriver,
+        collector: CuEvidenceCollector,
+        raw_steps: List[object],
+        mode: CuMode,
+        confirm_external: bool,
+        shot_every: bool,
+    ) -> Dict[str, object]:
+        results: List[Dict[str, object]] = []
+        passed = 0
+        failed = 0
+        batch_len = len(raw_steps)
+        for idx, raw_step in enumerate(raw_steps):
+            parsed, err_resp = self._parse_act_step(raw_step)
+            if err_resp is not None or parsed is None:
+                return err_resp or {"ok": False, "error": "Invalid step"}
+            action, target, value, req_confirm = parsed
+            policy = evaluate_cu_policy(
+                action, value or target, target, mode=mode, app_name="Google Chrome",
+                allowed_apps=(), deny_apps=("1Password", "Keychain Access", "Terminal"),
+                capabilities=driver.capabilities(), target_env=self.current_url,
+            )
+            if not policy.allowed:
+                failed += 1
+                results.append({"action": action, "target": target, "ok": False,
+                                "error_code": policy.error_code, "reason": policy.reason})
+                return {"ok": False, "status": "stopped", "passed_steps": passed, "failed_steps": failed,
+                        "steps": results, "evidence_chain_valid": collector.verify_chain()}
+            if (policy.requires_confirmation or req_confirm) and not confirm_external:
+                preview = value if action not in ("type", "fill", "dialog", "mock_route") else "[REDACTED]"
+                draft = build_bug_comment_preview(
+                    issue_ref=target, target_url=self.current_url,
+                    failed_steps=(preview or f"{action} on {target}",),
+                    evidence_dir=str(collector.output_dir),
+                )
+                return {"ok": False, "status": "needs_human", "bug_draft": draft, "passed_steps": passed,
+                        "failed_steps": failed, "steps": results, "evidence_chain_valid": collector.verify_chain()}
+            want_shot = shot_every or idx == batch_len - 1 or action.lower().startswith("assert_")
+            ok, entry = self._dispatch_act_step(driver, collector, action, target, value, policy.effective_mode, want_shot)
+            results.append(entry)
+            if ok:
+                passed += 1
+            else:
+                failed += 1
+                break
+        shots_dir = collector.output_dir / "shots"
+        shots = sorted(str(p) for p in shots_dir.glob("*.png")) if shots_dir.is_dir() else []
+        return {"ok": failed == 0, "status": "done" if failed == 0 else driver.last_result.get("status", "step_failed"),
+                "passed_steps": passed, "failed_steps": failed, "steps": results,
+                "evidence_chain_valid": collector.verify_chain(), "screenshots": shots}
+
     def act(self, body: Dict[str, object]) -> Dict[str, object]:
         raw_steps = body.get("steps", [])
         if not isinstance(raw_steps, list) or len(raw_steps) > MAX_BATCH_STEPS:
@@ -321,133 +428,11 @@ class WarmBrowserSessionState:
             self.touch()
             if self.driver is None or self.collector is None:
                 return {"ok": False, "error": "No warm browser open. Call open first."}
-
             if not self.collector.verify_chain():
                 return {"ok": False, "error": "Invalid evidence chain"}
             if self.trace_finalized:
                 return {"ok": False, "error": "Trace finalized. Start a new browser session."}
-            results: List[Dict[str, object]] = []
-            passed = 0
-            failed = 0
-            batch_len = len(raw_steps)
-            for idx, raw_step in enumerate(raw_steps):
-                if not isinstance(raw_step, dict):
-                    return {"ok": False, "error": "Each step must be an object"}
-                if not all(isinstance(raw_step.get(k, ""), str) for k in ("action", "target", "value")):
-                    return {"ok": False, "error": "Expected strings for action, target and value"}
-                action = str(raw_step.get("action", "")).strip().lower()
-                target = str(raw_step.get("target", "")).strip()
-                value = str(raw_step.get("value", ""))
-                if not action or (action.startswith("assert_") and not (value or target).strip()):
-                    return {"ok": False, "error": "Empty action or assertion"}
-                if not _safe_input(action) or not _safe_input(target) or not _safe_input(value):
-                    return {"ok": False, "status": "needs_human", "error": "Sensitive input blocked"}
-                req_confirm = bool(raw_step.get("requires_confirmation", False))
-                policy = evaluate_cu_policy(
-                    action,
-                    value or target,
-                    target,
-                    mode=mode,
-                    app_name="Google Chrome",
-                    allowed_apps=(),
-                    deny_apps=("1Password", "Keychain Access", "Terminal"),
-                    capabilities=self.driver.capabilities(),
-                    target_env=self.current_url,
-                )
-                if not policy.allowed:
-                    failed += 1
-                    results.append(
-                        {
-                            "action": action,
-                            "target": target,
-                            "ok": False,
-                            "error_code": policy.error_code,
-                            "reason": policy.reason,
-                        }
-                    )
-                    return {
-                        "ok": False,
-                        "status": "stopped",
-                        "passed_steps": passed,
-                        "failed_steps": failed,
-                        "steps": results,
-                        "evidence_chain_valid": self.collector.verify_chain(),
-                    }
-                if (policy.requires_confirmation or req_confirm) and not confirm_external:
-                    preview = value if action not in ("type", "fill", "dialog", "mock_route") else "[REDACTED]"
-                    draft = build_bug_comment_preview(
-                        issue_ref=target,
-                        target_url=self.current_url,
-                        failed_steps=(preview or f"{action} on {target}",),
-                        evidence_dir=str(self.collector.output_dir),
-                    )
-                    return {
-                        "ok": False,
-                        "status": "needs_human",
-                        "bug_draft": draft,
-                        "passed_steps": passed,
-                        "failed_steps": failed,
-                        "steps": results,
-                        "evidence_chain_valid": self.collector.verify_chain(),
-                    }
-
-                want_shot = shot_every or idx == batch_len - 1 or action.lower().startswith("assert_")
-                receipt = asyncio.run(
-                    self.driver.dispatch(
-                        action,
-                        target,
-                        mode=policy.effective_mode,
-                        value=value,
-                        capture_screenshot=want_shot,
-                    )
-                )
-                details = self.driver.last_result
-                if isinstance(details.get("url"), str):
-                    self.current_url = str(details["url"])
-                replay: Dict[str, object] = {key: details[key] for key in ("locator", "destination") if key in details}
-                replay["value"] = "[REDACTED]" if value and action in ("type", "fill", "dialog") else value
-                self.step_seq += 1
-                self.collector.record_action(
-                    action_id=f"sess-{self.step_seq}",
-                    action=action,
-                    selector=target,
-                    value=value,
-                    mode=policy.effective_mode,
-                    surface="playwright",
-                    ok=receipt.ok,
-                    latency_ms=receipt.latency_ms,
-                    error_code=receipt.error_code,
-                    replay=replay,
-                )
-                if receipt.ok:
-                    passed += 1
-                else:
-                    failed += 1
-                results.append(
-                    {
-                        "action": action,
-                        "target": target,
-                        "ok": receipt.ok,
-                        "latency_ms": round(receipt.latency_ms, 2),
-                        "error_code": receipt.error_code,
-                        **{k: details[k] for k in ("tabs", "error", "detail") if k in details},
-                    }
-                )
-
-                if not receipt.ok:
-                    break
-
-            shots_dir = self.collector.output_dir / "shots"
-            shots = sorted(str(p) for p in shots_dir.glob("*.png")) if shots_dir.is_dir() else []
-            return {
-                "ok": failed == 0,
-                "status": "done" if failed == 0 else self.driver.last_result.get("status", "step_failed"),
-                "passed_steps": passed,
-                "failed_steps": failed,
-                "steps": results,
-                "evidence_chain_valid": self.collector.verify_chain(),
-                "screenshots": shots,
-            }
+            return self._execute_act_batch(self.driver, self.collector, raw_steps, mode, confirm_external, shot_every)
 
     def close_browser(self) -> Dict[str, object]:
         with self._lock:

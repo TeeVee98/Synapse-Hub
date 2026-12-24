@@ -463,7 +463,6 @@ def _run_harness_federate(args: Any, root: Path) -> tuple[dict[str, Any], int]:
 def _run_harness_pilot(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     from dataclasses import asdict
     import json
-    import math
     from tools.orchestration.qa_execution import confined
     harness_pilot = _optional_module("tools.report.harness_pilot", "qa harness pilot")
 

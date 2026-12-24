@@ -40,7 +40,7 @@ from tools.core.file_lock import FileLock
 _WHEEL_LOCK = os.path.join(tempfile.gettempdir(), "synapse_wheel_build.lock")
 
 with open(os.path.join(REPO_ROOT, "package.json"), "r", encoding="utf-8") as f:
-    CURRENT_VERSION = json.load(f).get("version", "9.1.0")
+    CURRENT_VERSION = json.load(f).get("version", "9.1.1")
 with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as f:
     CATALOG_SKILLS = json.load(f)["skills"]
 
@@ -82,12 +82,12 @@ class TestReleaseEngineeringAndPackaging(unittest.TestCase):
             self.assertIn("skills_manifest.json", names, "skills_manifest.json missing from wheel")
             self.assertIn("AGENTS.md", names, "AGENTS.md missing from wheel")
 
-            # 2. Domain Skills + 7 Workflow Skills (.agent/skills/) with SKILL.md
+            # 2. Domain Skills + 8 Workflow Skills (.agent/skills/) with SKILL.md
             skills = [n for n in names if n.endswith("/SKILL.md") and "claude-ecosystem-repos" not in n]
             domain_skills = [n for n in skills if not n.startswith(".agent/skills/")]
             workflow_skills = [n for n in skills if n.startswith(".agent/skills/")]
             self.assertCountEqual(domain_skills, [row["path"] for row in CATALOG_SKILLS])
-            self.assertEqual(len(workflow_skills), 7, f"Expected 7 workflow skills in wheel, found {len(workflow_skills)}")
+            self.assertEqual(len(workflow_skills), 8, f"Expected 8 workflow skills in wheel, found {len(workflow_skills)}")
 
             # 3. 15 Core Rules
             rules = [n for n in names if (n.startswith(".agents/rules/") or any(n.startswith(p) for p in ("playbooks/standards/", "playbooks/automation/", "playbooks/testing/", "standards/", "automation/", "testing/"))) and n.endswith(".md") and not n.endswith("/SKILL.md") and "/examples/" not in n and ("_rules.md" in n or any(r in n for r in ("author-integrity", "communication-style", "git-push", "context-engineering", "graphify", "lessons-learned", "skill-precedence", "stack-auto-router", "systematic-debugging", "mandatory-playwright")))]
@@ -196,12 +196,12 @@ venv_site_packages = {repr(site_packages_hint)}
             self.assertIn("skills_manifest.json", stripped, "skills_manifest.json missing from sdist")
             self.assertIn("AGENTS.md", stripped, "AGENTS.md missing from sdist")
 
-            # 2. Domain Skills + 7 Workflow Skills (.agent/skills/) with SKILL.md
+            # 2. Domain Skills + 8 Workflow Skills (.agent/skills/) with SKILL.md
             skills = [n for n in stripped if n.endswith("/SKILL.md") and not any(x in n for x in ("claude-ecosystem-repos", "examples/"))]
             domain_skills = [n for n in skills if not n.startswith(".agent/skills/")]
             workflow_skills = [n for n in skills if n.startswith(".agent/skills/")]
             self.assertCountEqual(domain_skills, [row["path"] for row in CATALOG_SKILLS])
-            self.assertEqual(len(workflow_skills), 7, f"Expected 7 workflow skills in sdist, found {len(workflow_skills)}")
+            self.assertEqual(len(workflow_skills), 8, f"Expected 8 workflow skills in sdist, found {len(workflow_skills)}")
 
             # 3. 15 Core Rules
             rules = [n for n in stripped if (n.startswith(".agents/rules/") or any(n.startswith(p) for p in ("playbooks/standards/", "playbooks/automation/", "playbooks/testing/", "standards/", "automation/", "testing/"))) and n.endswith(".md") and not n.endswith("/SKILL.md") and "/examples/" not in n and ("_rules.md" in n or any(r in n for r in ("author-integrity", "communication-style", "git-push", "context-engineering", "graphify", "lessons-learned", "skill-precedence", "stack-auto-router", "systematic-debugging", "mandatory-playwright")))]

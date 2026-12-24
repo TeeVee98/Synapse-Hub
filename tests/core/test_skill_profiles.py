@@ -167,8 +167,8 @@ class TestCoreDefaultProfileAndOverlapDisambiguation(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="core_opt1_") as tmpdir:
             res = sp.install_codex_skills(tmpdir, profile="core")
-            # 12 core domain skills + 7 workflow skills = 19 (not all 59!)
-            self.assertEqual(len(res.installed_skills), 19, f"Expected 19 skills for core, got {len(res.installed_skills)}")
+            # 12 core domain skills + 8 workflow skills = 20 (not all 60!)
+            self.assertEqual(len(res.installed_skills), 20, f"Expected 20 skills for core, got {len(res.installed_skills)}")
             self.assertIn("clean-pom-crafter", res.installed_skills)
             self.assertIn("systematic-debugging", res.installed_skills)
             self.assertNotIn("katalon-cli-runner", res.installed_skills)
@@ -202,8 +202,8 @@ class TestCoreDefaultProfileAndOverlapDisambiguation(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="auto_opt1_") as tmpdir:
             res_auto = sp.install_codex_skills(tmpdir, profile="auto")
-            # Empty repo with no detected framework resolves to lean 'core' (19 skills)
-            self.assertEqual(len(res_auto.installed_skills), 19)
+            # Empty repo with no detected framework resolves to lean 'core' (20 skills)
+            self.assertEqual(len(res_auto.installed_skills), 20)
 
     def test_core_default_cli_and_resilience_real_eval_10_of_10(self):
         cmd = [sys.executable, os.path.join(REPO_ROOT, "benchmarks", "qa_eval", "skill_agent_real_eval.py"), "--gate", "--json"]
@@ -241,7 +241,7 @@ class TestComposableProfiles(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             deploy = sp.install_codex_skills(tmp_dir, profile="core,manual-qa")
-            self.assertEqual(len(deploy.installed_skills), len(combo_ids) + 7)
+            self.assertEqual(len(deploy.installed_skills), len(combo_ids) + 8)
             self.assertIn("rbt-manual-testing", deploy.installed_skills)
             self.assertIn("clean-pom-crafter", deploy.installed_skills)
             manifest_path = os.path.join(tmp_dir, ".agents", "skills", ".synapse-managed.json")

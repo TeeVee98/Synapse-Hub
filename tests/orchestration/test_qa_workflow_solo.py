@@ -195,7 +195,7 @@ def test_resilience_detects_junit_path_in_command_and_env(tmp_path: Path) -> Non
     assert spc._infer_solo_test_file("pytest -q", "pytest") == "tests/solo_suite.py"
     assert spc._infer_solo_test_file("npx playwright test", "playwright") == "tests/solo_suite.spec.ts"
 
-    # Skipped test produces status='blocked' WITH attempts -> still imported (NOT dropped as corrupt), and never creates .identity.key
+    # Skipped test produces status='blocked' WITH attempts -> still imported (NOT dropped as corrupt), and persists .identity.key (Wave W2-01 parity)
     skip_xml = b'<testsuite tests="1" skipped="1"><testcase classname="T" name="test_skip"><skipped/></testcase></testsuite>'
     obs_sk, info_sk = spc.ingest_solo_observation(
         str(tmp_path), milestone="M5C", phase="green", receipt_digest="rcpt_sk",
@@ -205,7 +205,7 @@ def test_resilience_detects_junit_path_in_command_and_env(tmp_path: Path) -> Non
     )
     assert obs_sk.imported is True
     assert info_sk["evidence_gap"] == ""
-    assert not (tmp_path / ".synapse/runtime/qa/.identity.key").exists()
+    assert (tmp_path / ".synapse/runtime/qa/.identity.key").is_file()
 
     # Ingesting passing XML preserves exit_code=0 in report (kills exit_code=0 -> 1 mutant)
     pass_xml = b'<testsuite tests="1"><testcase classname="T" name="test_ok" time="0.01"/></testsuite>'

@@ -244,7 +244,7 @@ from tools.lint import micro_mutator  # noqa: F401
 from tools.orchestration import matrix_sharder  # noqa: F401
 
 SERVER_NAME = "enterprise-agent-qa"
-SERVER_VERSION = "9.1.0"
+SERVER_VERSION = "9.1.1"
 
 MCP_TOOLS = [
     {

@@ -457,7 +457,7 @@ class TestWave3SkillIntegrity(unittest.TestCase):
 
     def test_cli_schema_and_link_validator_domain_and_workflow_skills(self):
         """CLI & Gate: validate_skills_schema --check-links passes for both skills/ and .agent/skills/."""
-        for rel_dir, expected_total in (("skills", 52), (".agent/skills", 7)):
+        for rel_dir, expected_total in (("skills", 52), (".agent/skills", 8)):
             proc = subprocess.run(
                 [
                     sys.executable,

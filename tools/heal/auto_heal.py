@@ -435,6 +435,23 @@ def _should_skip_project_state_update(target_dir: str, dry_run: bool) -> bool:
     return bool(os.environ.get("PYTEST_CURRENT_TEST")) and os.path.abspath(target_dir) == os.path.abspath(HUB_ROOT)
 
 
+def _anchor_project_watchpoint(target_dir: str, dry_run: bool, test_name: str, failing_file: str, line_num: int) -> None:
+    """Writes the failing watchpoint to PROJECT_STATE.md unless guarded by dry-run/test/worktree."""
+    print(f"\n{BOLD}[2/2] Anchoring Watchpoint in PROJECT_STATE.md...{RESET}")
+    if _should_skip_project_state_update(target_dir, dry_run):
+        print("  [SKIP] Project state watchpoint update suppressed (dry-run/test/worktree guard).")
+        return
+    try:
+        project_state.update_state(
+            target_dir=target_dir,
+            watchpoint=f"{test_name} -> {failing_file}:{line_num}",
+            gate_status="HEALING_IN_PROGRESS",
+        )
+        print("  [OK] Project state watchpoint updated.")
+    except Exception as e:
+        print(f"  ⚠️ Could not update PROJECT_STATE.md: {e}")
+
+
 def diagnose_and_plan_heal(
     target_dir: str = HUB_ROOT,
     junit_xml_path: Optional[str] = None,
@@ -520,19 +537,7 @@ def diagnose_and_plan_heal(
         lessons=lessons,
     )
 
-    print(f"\n{BOLD}[2/2] Anchoring Watchpoint in PROJECT_STATE.md...{RESET}")
-    if _should_skip_project_state_update(target_dir, dry_run):
-        print("  [SKIP] Project state watchpoint update suppressed (dry-run/test/worktree guard).")
-    else:
-        try:
-            project_state.update_state(
-                target_dir=target_dir,
-                watchpoint=f"{test_name} -> {failing_file}:{line_num}",
-                gate_status="HEALING_IN_PROGRESS"
-            )
-            print("  [OK] Project state watchpoint updated.")
-        except Exception as e:
-            print(f"  ⚠️ Could not update PROJECT_STATE.md: {e}")
+    _anchor_project_watchpoint(target_dir, dry_run, test_name, failing_file, line_num)
 
     print(f"{BOLD}{CYAN}======================================================================{RESET}\n")
     return plan

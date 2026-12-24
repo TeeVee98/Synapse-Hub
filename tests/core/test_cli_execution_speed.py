@@ -45,6 +45,8 @@ const pom = require('./bin/lib/pom-indexer');
 const rsf = fs.readFileSync(path.resolve('bin/lib/rule-scanner-fixer.js'), 'utf8');
 const clean = stripCommentsAndStrings(rsf, '.js');
 
+// Warm up V8 JIT once before timing to avoid cold-start jitter on Intel CI runners.
+pom.buildPomAssertionIndex(path.resolve('bin'), 3, 2000);
 const t0 = performance.now();
 const idx = pom.buildPomAssertionIndex(path.resolve('bin'), 3, 2000);
 const binMs = performance.now() - t0;

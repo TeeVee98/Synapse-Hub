@@ -18,7 +18,6 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 import json
 import os
-import subprocess
 import sys
 from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 

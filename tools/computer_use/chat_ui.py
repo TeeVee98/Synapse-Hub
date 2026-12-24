@@ -4,8 +4,6 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 """Local Computer Use chat, with an isolated warm browser and authenticated event stream."""
 from __future__ import annotations
-import asyncio
-import sys
 
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -23,17 +21,18 @@ import tempfile
 import threading
 import time
 import webbrowser
-from typing import Optional, cast
+from typing import TYPE_CHECKING, Optional, cast
 from urllib.parse import parse_qs, urlsplit
 
+if TYPE_CHECKING:
+    from tools.computer_use.drivers import native_desktop_driver
+
+import tools.computer_use._chat_ui_exec as chat_ui_exec
 import tools.computer_use.chat_workspace as workspace
 from tools.computer_use.contracts import CuMode, PlannerBackend
 from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
-from tools.computer_use.drivers import native_desktop_driver, paint_plan
-from tools.computer_use.grounding.ax_matcher import fold_diacritics
 import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.killswitch import CuKillSwitch
-from tools.computer_use.live_operator import run_autonomous_qa_session
 from tools.computer_use.planner_cli import (
     CliRunnerFn,
     QuotaExceededError,
@@ -508,13 +507,12 @@ class ChatState:
         return {"ok": True}
 
     def _execute(self, run: Run, turn: workspace.Turn) -> None:
-        final: Payload = {"event": "error", "reason": "Run failed. Check Chrome and the selected source."}
+        final_ref: list[Payload] = [{"event": "error", "reason": "Run failed. Check Chrome and the selected source."}]
 
         def stream(data: Payload) -> None:
-            nonlocal final
             event = str(data["event"])
             if event in ("done", "stopped", "max_turns", "needs_human"):
-                final = dict(data)
+                final_ref[0] = dict(data)
                 return
             fields: Payload = {k: data[k] for k in ("turn", "step", "action", "target", "ok", "latency_ms",
                       "act_ms", "observe_ms", "plan_ms", "total_ms", "ai_calls", "execution_mode", "tree_hash",
@@ -531,199 +529,42 @@ class ChatState:
             backend = turn.source
             deterministic = backend == "host_mcp"
             instant = (
-                instant_launcher.resolve_instant_command(
-                    run.goal,
-                    has_testcase=bool(run.testcase),
-                    has_url=bool(run.url),
-                )
-                if not turn.options.guides
-                else None
+                instant_launcher.resolve_instant_command(run.goal, has_testcase=bool(run.testcase), has_url=bool(run.url))
+                if not turn.options.guides else None
             )
             if instant is not None:
-                if not self.switch.check_state():
-                    self.publish(
-                        "session_start",
-                        surface="instant",
-                        backend=run.source,
-                        resolved="deterministic_only",
-                        mode=run.mode,
-                    )
-                if (sys.platform == "win32" and run.mode == "drive" and instant.kind == "open_app"
-                        and instant.target in {"notepad.exe", "wordpad.exe", "explorer.exe", "calc.exe",
-                                               "scalc.exe", "soffice.exe", "swriter.exe", "simpress.exe", "mspaint.exe"}):
-                    native = native_desktop_driver.NativeDesktopDriver()
-                    with self.condition:
-                        self.desktop_driver = native
-                    if self.switch.check_state():
-                        return
-                    native.channel = self._windows_channel
-                    receipt = asyncio.run(native.dispatch("open_app", instant.target))
-                    self._windows_channel = native.channel
-                    res = {"ok": receipt.ok, "latency_ms": receipt.latency_ms, "error": native.last_detail}
-                else:
-                    res = instant_launcher.execute_instant_command(instant, mode=run.mode)
-                ok = bool(res.get("ok"))
-                if not self.switch.check_state():
-                    self.publish(
-                        "step_done",
-                        turn=1,
-                        step=1,
-                        action=instant.kind,
-                        target=instant.target,
-                        ok=ok,
-                        latency_ms=res.get("latency_ms", 0.0),
-                        compiler="instant_0tok",
-                    )
-                if ok:
-                    final = {
-                        "event": "done",
-                        "turns": 1,
-                        "passed_steps": 1,
-                        "failed_steps": 0,
-                        "exportable": False,
-                        "evidence_chain_valid": True,
-                    }
-                else:
-                    final = {
-                        "event": "error",
-                        "reason": str(res.get("error") or "Failed to launch target."),
-                    }
+                final_ref[0] = chat_ui_exec.execute_instant_turn(self, run, instant)
                 return
-
             batch = _steps(run.goal, run.testcase) if deterministic else None
             if batch and not _safe_input(json.dumps(batch)):
                 raise Rejected(400, "Sensitive test case input blocked")
-
-            # Route multi-step desktop-app tasks directly to NativeDesktopDriver (never spawns Chrome).
             desktop_intent = (
                 instant_launcher.detect_desktop_app_intent(run.goal)
-                if (not run.url and not run.testcase and batch is None)
-                else None
+                if (not run.url and not run.testcase and batch is None) else None
             )
-            # Reject unresolved single-step open requests honestly instead of touching Chrome.
             if (deterministic or not desktop_intent) and not run.url and not run.testcase and batch is None:
                 missing_app = instant_launcher.is_unresolved_open_request(run.goal)
                 if missing_app is not None:
-                    final = {"event": "error", "reason": f"Application '{missing_app}' was not found on this machine."}
+                    final_ref[0] = {"event": "error", "reason": f"Application '{missing_app}' was not found on this machine."}
                     return
-
             if desktop_intent is not None:
-                ev_dir = self.root / ("desktop-" + secrets.token_hex(8))
-                ev_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-                desk_plan = native_desktop_driver.try_compile_desktop_command(run.goal)
-                if not deterministic:
-                    # Keep exact verified local macros. Free-form tasks use the selected provider.
-                    macro = desk_plan and len(desk_plan.steps) == 1 and desk_plan.steps[0].value.startswith(
-                        ("sample:", "sample-file:", "calculate:", "draw:"))
-                    if not macro or turn.options.guides:
-                        desk_plan = None
-                if deterministic and desk_plan is None:
-                    final = {
-                        "event": "error",
-                        "reason": "Connect an AI provider for multi-step desktop actions, or use a simple open/type/shortcut command.",
-                    }
-                    return
-                desk_host = (
-                    {
-                        "steps": [
-                            {"surface": s.surface, "action": s.action, "target": s.target, "value": s.value}
-                            for s in desk_plan.steps
-                        ],
-                        "done": True,
-                        "summary": desk_plan.summary,
-                    }
-                    if desk_plan is not None
-                    else None
+                final_ref[0] = chat_ui_exec.execute_desktop_turn(
+                    self, run, turn, desktop_intent, deterministic, backend, stream, final_ref
                 )
-                desktop_drv = native_desktop_driver.NativeDesktopDriver(
-                    screenshot_dir=ev_dir / "shots",
-                    active_app=desktop_intent[0] if desktop_intent[0] != "Desktop" else "",
-                )
-                with self.condition:
-                    desktop_drv.channel = self._windows_channel
-                    matched_apps = {
-                        spec.display_name
-                        for alias, spec in instant_launcher.APP_ALIASES.items()
-                        if len(alias) >= 3 and re.search(rf"\b{re.escape(alias)}\b", fold_diacritics(run.goal))
-                    }
-                    if desk_plan is None and len(matched_apps) >= 2:
-                        desktop_drv.allow_multi_app = True
-                        desktop_drv.requested_target = None
-                    elif desk_plan is None and desktop_intent[1]:
-                        desktop_drv.requested_target = desktop_intent[1]
-                        desktop_drv.allow_drawing = bool(sys.platform == "win32" and desktop_intent[1] == "mspaint.exe"
-                                                         and paint_plan.subject(run.goal))
-                    desktop_drv.approve_control = lambda label: self._pause(label)
-                    self.desktop_driver = desktop_drv
-                    self.desktop_evidence_dir = ev_dir
-                result = run_autonomous_qa_session(
-                    run.goal, mode=run.mode, backend="host_mcp" if desk_plan else backend,
-                    max_turns=1 if desk_plan else run.turns,
-                    prefer_planner=desk_plan is None,
-                    host_response=desk_host, browser_driver=None, desktop_driver=desktop_drv,
-                    evidence_dir=ev_dir, killswitch=self.switch, on_event=stream,
-                    screenshot_every_step=False, planner_runner=turn.planner, resume_fn=self._pause,
-                    confirm_comment_fn=lambda draft: self._pause("comment_confirmation_required", draft),
-                    pause_event=self.pause_event,
-                    redirect_goal_fn=lambda: self._redirect_queue.popleft() if self._redirect_queue else None,
-                )
-                if result.status == "done" and result.passed_steps > 0 and not result.failed_steps:
-                    final = {"event": "done", "turns": result.turns, "passed_steps": result.passed_steps,
-                             "failed_steps": 0, "exportable": False, "evidence_chain_valid": True,
-                             "reason": desktop_drv.last_detail}
-                elif result.status == "stopped" or self.switch.check_state():
-                    final = {"event": "stopped", "reason": final.get("reason", "Canceled")}
-                elif result.status == "needs_human":
-                    final = {"event": "needs_human", "reason": str(final.get("reason") or "accessibility_permission_required")}
-                else:
-                    final = {"event": "error", "reason": desktop_drv.last_detail or "Desktop action did not complete. Check Accessibility permission and app state.",
-                             "failed_steps": result.failed_steps}
                 return
-
-            if not run.url:
-                inferred_url = instant_launcher.extract_implied_url(run.goal)
-                if inferred_url:
-                    run = Run(run.goal, inferred_url, run.source, run.mode, run.turns, run.testcase)
-            browser = self._session(run)
-            if self.switch.check_state():
-                raise InterruptedError
-            result = run_autonomous_qa_session(
-                run.goal, mode=run.mode, backend=backend, max_turns=1 if deterministic else run.turns,
-                prefer_planner=bool(turn.options.guides),
-                testcase_path=None if deterministic else run.testcase, host_response=batch,
-                browser_driver=browser.driver, warm_session=browser, evidence_dir=browser.evidence_dir,
-                killswitch=self.switch, on_event=stream, screenshot_every_step=False,
-                planner_runner=turn.planner, resume_fn=self._pause,
-                confirm_comment_fn=lambda draft: self._pause("comment_confirmation_required", draft),
+            final_ref[0] = chat_ui_exec.execute_browser_turn(
+                self, run, turn, Run, Rejected, deterministic, backend, batch, stream, final_ref
             )
-            if result.status == "done" and result.passed_steps > 0 and not result.failed_steps:
-                collector = browser.collector
-                if not collector or not collector.verify_chain():
-                    raise Rejected(400, "Evidence chain verification failed")
-                exportable = run.mode == "drive" and any(
-                    json.loads(line)["payload"].get("action") in ("assert_text", "assert_url", "assert_network")
-                    for line in collector.dump_jsonl().splitlines()
-                )
-                final = {"event": "done", "turns": result.turns, "passed_steps": result.passed_steps,
-                         "failed_steps": 0, "exportable": exportable, "evidence_chain_valid": True}
-            elif result.status == "stopped" or self.switch.check_state():
-                final = {"event": "stopped", "reason": final.get("reason", "Canceled")}
-            elif result.status == "needs_human" and deterministic:
-                final = {"event": "error", "reason": "Use a direct instruction or a JSON array of browser steps."}
-            else:
-                final = {"event": "error", "reason": "No verified completion. Check the steps or turn limit.",
-                         "failed_steps": result.failed_steps}
         except Rejected as exc:
-            final = {"event": "error", "reason": str(exc)}
+            final_ref[0] = {"event": "error", "reason": str(exc)}
         except PermissionError:
-            final = {"event": "error", "stage": "providerSignIn"}
+            final_ref[0] = {"event": "error", "stage": "providerSignIn"}
         except QuotaExceededError:
-            final = {"event": "error", "stage": "providerQuota"}
+            final_ref[0] = {"event": "error", "stage": "providerQuota"}
         except subprocess.TimeoutExpired:
-            final = {"event": "error", "stage": "providerUnavailable"}
+            final_ref[0] = {"event": "error", "stage": "providerUnavailable"}
         except Exception as exc:
-            # Planner and browser exceptions may contain page data or command arguments.
-            final = {"event": "error", "reason": f"Run failed ({type(exc).__name__}). Check the source and inputs."}
+            final_ref[0] = {"event": "error", "reason": f"Run failed ({type(exc).__name__}). Check the source and inputs."}
         finally:
             turn.close()
             self.pause_event.clear()
@@ -736,6 +577,7 @@ class ChatState:
                 self.worker = None
                 self.pending = None
                 if self.switch.trip_reason != "User stop":
+                    final = final_ref[0]
                     if self.switch.check_state():
                         final = {"event": "stopped", "reason": "Canceled"}
                     self.exportable = final.get("exportable") is True

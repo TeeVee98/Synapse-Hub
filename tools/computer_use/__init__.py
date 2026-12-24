@@ -45,6 +45,51 @@ def run_cu_doctor() -> Dict[str, object]:
     }
 
 
+def _add_session_subparsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    p_sess = sub.add_parser("session", help="Control a warm persistent browser session across turns")
+    sess_sub = p_sess.add_subparsers(dest="session_action", required=True)
+
+    ps_open = sess_sub.add_parser("open", help="Open or reuse warm Chrome window")
+    ps_open.add_argument("--url", required=True, help="Target URL")
+    ps_open.add_argument("--headless", action="store_true", help="Run headless (default: visible Chrome)")
+    ps_open.add_argument("--record-trace", action="store_true", help="Record actions until export or close")
+    ps_open.add_argument("--profile-dir", default=None, help="Optional persistent profile dir")
+    ps_open.add_argument("--evidence-dir", default=".synapse/runtime/computer_use/warm_session")
+    ps_open.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
+    ps_open.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    ps_obs = sess_sub.add_parser("observe", help="Observe live @eN refs, ARIA snapshot, and errors")
+    ps_obs.add_argument("--max-nodes", type=int, default=120)
+    ps_obs.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
+    ps_obs.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    ps_act = sess_sub.add_parser("act", help="Execute a batch of actions/assertions on warm Chrome")
+    ps_act.add_argument("--steps-json", required=True, help="JSON array of step objects (max 8)")
+    ps_act.add_argument(
+        "--mode",
+        choices=["read-only", "dry-run", "background", "drive"],
+        default="drive",
+    )
+    ps_act.add_argument("--confirm-external", action="store_true")
+    ps_act.add_argument("--screenshot-every-step", action="store_true")
+    ps_act.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
+    ps_act.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    ps_export = sess_sub.add_parser("export-playwright", help="Export verified actions and finalize the trace")
+    ps_export.add_argument("--out", required=True)
+    ps_export.add_argument("--target", choices=["playwright-ts", "playwright-python"], default="playwright-ts")
+    ps_export.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
+    ps_export.add_argument("--json", action="store_true")
+
+    ps_status = sess_sub.add_parser("status", help="Check warm browser daemon status")
+    ps_status.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
+    ps_status.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    ps_close = sess_sub.add_parser("close", help="Close warm browser and stop daemon")
+    ps_close.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
+    ps_close.add_argument("--json", action="store_true", help="Emit JSON output")
+
+
 def _build_cu_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agent-qa cu",
@@ -111,49 +156,7 @@ def _build_cu_parser() -> argparse.ArgumentParser:
     p_live.add_argument("--stream", action="store_true", help="Stream step progress events to stderr")
     p_live.add_argument("--json", action="store_true", help="Emit JSON output")
 
-    p_sess = sub.add_parser("session", help="Control a warm persistent browser session across turns")
-    sess_sub = p_sess.add_subparsers(dest="session_action", required=True)
-
-    ps_open = sess_sub.add_parser("open", help="Open or reuse warm Chrome window")
-    ps_open.add_argument("--url", required=True, help="Target URL")
-    ps_open.add_argument("--headless", action="store_true", help="Run headless (default: visible Chrome)")
-    ps_open.add_argument("--record-trace", action="store_true", help="Record actions until export or close")
-    ps_open.add_argument("--profile-dir", default=None, help="Optional persistent profile dir")
-    ps_open.add_argument("--evidence-dir", default=".synapse/runtime/computer_use/warm_session")
-    ps_open.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
-    ps_open.add_argument("--json", action="store_true", help="Emit JSON output")
-
-    ps_obs = sess_sub.add_parser("observe", help="Observe live @eN refs, ARIA snapshot, and errors")
-    ps_obs.add_argument("--max-nodes", type=int, default=120)
-    ps_obs.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
-    ps_obs.add_argument("--json", action="store_true", help="Emit JSON output")
-
-    ps_act = sess_sub.add_parser("act", help="Execute a batch of actions/assertions on warm Chrome")
-    ps_act.add_argument("--steps-json", required=True, help="JSON array of step objects (max 8)")
-    ps_act.add_argument(
-        "--mode",
-        choices=["read-only", "dry-run", "background", "drive"],
-        default="drive",
-    )
-    ps_act.add_argument("--confirm-external", action="store_true")
-    ps_act.add_argument("--screenshot-every-step", action="store_true")
-    ps_act.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
-    ps_act.add_argument("--json", action="store_true", help="Emit JSON output")
-
-    ps_export = sess_sub.add_parser("export-playwright", help="Export verified actions and finalize the trace")
-    ps_export.add_argument("--out", required=True)
-    ps_export.add_argument("--target", choices=["playwright-ts", "playwright-python"], default="playwright-ts")
-    ps_export.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
-    ps_export.add_argument("--json", action="store_true")
-
-    ps_status = sess_sub.add_parser("status", help="Check warm browser daemon status")
-    ps_status.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
-    ps_status.add_argument("--json", action="store_true", help="Emit JSON output")
-
-    ps_close = sess_sub.add_parser("close", help="Close warm browser and stop daemon")
-    ps_close.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
-    ps_close.add_argument("--json", action="store_true", help="Emit JSON output")
-
+    _add_session_subparsers(sub)
     return parser
 
 
@@ -269,6 +272,99 @@ def cmd_cu_live(
     return 0 if result.status in ("done", "needs_human") else 1
 
 
+def _dispatch_cu_run(args: argparse.Namespace) -> int:
+    from tools.computer_use.intent_router import route_bilingual_cu_intent
+    from tools.computer_use.policy_guard import evaluate_cu_policy
+    from tools.computer_use.surface_router import select_execution_surface
+
+    route = route_bilingual_cu_intent(args.goal, is_browser=bool(args.browser))
+    surface = select_execution_surface(
+        args.goal,
+        is_instant=route.matched_instant,
+        has_dom=bool(args.browser),
+    )
+    mode: CuMode = args.mode
+    policy = evaluate_cu_policy(
+        route.canonical_action or "plan_action",
+        args.goal,
+        "",
+        mode=mode,
+        app_name=args.app,
+        allowed_apps=(),
+        deny_apps=("1Password", "Keychain Access", "Terminal"),
+    )
+    out = {
+        "route": {
+            "matched_instant": route.matched_instant,
+            "canonical_action": route.canonical_action,
+            "target_surface": route.target_surface,
+            "latency_ms": round(route.latency_ms, 3),
+            "confidence": route.confidence,
+        },
+        "surface": {
+            "surface": surface.surface,
+            "requires_sidecar": surface.requires_sidecar,
+            "rationale": surface.rationale,
+        },
+        "policy": {
+            "allowed": policy.allowed,
+            "requires_confirmation": policy.requires_confirmation,
+            "effective_mode": policy.effective_mode,
+            "reason": policy.reason,
+            "error_code": policy.error_code,
+        },
+    }
+    print(json.dumps(out, indent=2) if args.json else json.dumps(out))
+    return 0 if policy.allowed else 1
+
+
+def _dispatch_cu_session(args: argparse.Namespace) -> int:
+    from tools.computer_use.session_daemon import (
+        session_act,
+        session_close,
+        session_export_playwright,
+        session_observe,
+        session_open,
+        session_status,
+    )
+
+    state_path = Path(args.state_file)
+    if args.session_action == "open":
+        res = session_open(
+            args.url,
+            record_trace=args.record_trace,
+            headless=bool(args.headless),
+            profile_dir=args.profile_dir,
+            evidence_dir=args.evidence_dir,
+            state_file=state_path,
+        )
+    elif args.session_action == "observe":
+        res = session_observe(max_nodes=args.max_nodes, state_file=state_path)
+    elif args.session_action == "act":
+        raw_steps = json.loads(args.steps_json)
+        if not isinstance(raw_steps, list):
+            print(json.dumps({"ok": False, "error": "--steps-json must decode to a list"}))
+            return 1
+        sess_mode: CuMode = args.mode
+        res = session_act(
+            raw_steps,
+            mode=sess_mode,
+            confirm_external=bool(args.confirm_external),
+            screenshot_every_step=bool(args.screenshot_every_step),
+            state_file=state_path,
+        )
+    elif args.session_action == "export-playwright":
+        res = session_export_playwright(args.out, target=args.target, state_file=state_path)
+    elif args.session_action == "status":
+        res = session_status(state_file=state_path)
+    elif args.session_action == "close":
+        res = session_close(state_file=state_path)
+    else:
+        return 2
+    print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else json.dumps(res, ensure_ascii=False))
+    return 0 if res.get("ok") else 1
+
+
 def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
     """Lazy CLI entrypoint for `agent-qa cu` commands."""
     raw_argv: List[str] = list(argv) if argv is not None else sys.argv[1:]
@@ -294,49 +390,7 @@ def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
         return 0 if obs.get("ok", False) else 1
 
     if args.cu_command == "run":
-        from tools.computer_use.intent_router import route_bilingual_cu_intent
-        from tools.computer_use.policy_guard import evaluate_cu_policy
-        from tools.computer_use.surface_router import select_execution_surface
-
-        route = route_bilingual_cu_intent(args.goal, is_browser=bool(args.browser))
-        surface = select_execution_surface(
-            args.goal,
-            is_instant=route.matched_instant,
-            has_dom=bool(args.browser),
-        )
-        mode: CuMode = args.mode
-        policy = evaluate_cu_policy(
-            route.canonical_action or "plan_action",
-            args.goal,
-            "",
-            mode=mode,
-            app_name=args.app,
-            allowed_apps=(),
-            deny_apps=("1Password", "Keychain Access", "Terminal"),
-        )
-        out = {
-            "route": {
-                "matched_instant": route.matched_instant,
-                "canonical_action": route.canonical_action,
-                "target_surface": route.target_surface,
-                "latency_ms": round(route.latency_ms, 3),
-                "confidence": route.confidence,
-            },
-            "surface": {
-                "surface": surface.surface,
-                "requires_sidecar": surface.requires_sidecar,
-                "rationale": surface.rationale,
-            },
-            "policy": {
-                "allowed": policy.allowed,
-                "requires_confirmation": policy.requires_confirmation,
-                "effective_mode": policy.effective_mode,
-                "reason": policy.reason,
-                "error_code": policy.error_code,
-            },
-        }
-        print(json.dumps(out, indent=2) if args.json else json.dumps(out))
-        return 0 if policy.allowed else 1
+        return _dispatch_cu_run(args)
 
     if args.cu_command == "live":
         if args.backend == "auto":
@@ -363,50 +417,7 @@ def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
         )
 
     if args.cu_command == "session":
-        from tools.computer_use.session_daemon import (
-            session_act,
-            session_close,
-            session_export_playwright,
-            session_observe,
-            session_open,
-            session_status,
-        )
-
-        state_path = Path(args.state_file)
-        if args.session_action == "open":
-            res = session_open(
-                args.url,
-                record_trace=args.record_trace,
-                headless=bool(args.headless),
-                profile_dir=args.profile_dir,
-                evidence_dir=args.evidence_dir,
-                state_file=state_path,
-            )
-        elif args.session_action == "observe":
-            res = session_observe(max_nodes=args.max_nodes, state_file=state_path)
-        elif args.session_action == "act":
-            raw_steps = json.loads(args.steps_json)
-            if not isinstance(raw_steps, list):
-                print(json.dumps({"ok": False, "error": "--steps-json must decode to a list"}))
-                return 1
-            sess_mode: CuMode = args.mode
-            res = session_act(
-                raw_steps,
-                mode=sess_mode,
-                confirm_external=bool(args.confirm_external),
-                screenshot_every_step=bool(args.screenshot_every_step),
-                state_file=state_path,
-            )
-        elif args.session_action == "export-playwright":
-            res = session_export_playwright(args.out, target=args.target, state_file=state_path)
-        elif args.session_action == "status":
-            res = session_status(state_file=state_path)
-        elif args.session_action == "close":
-            res = session_close(state_file=state_path)
-        else:
-            return 2
-        print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else json.dumps(res, ensure_ascii=False))
-        return 0 if res.get("ok") else 1
+        return _dispatch_cu_session(args)
 
     return 2
 

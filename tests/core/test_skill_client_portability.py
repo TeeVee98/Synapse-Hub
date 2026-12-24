@@ -237,7 +237,7 @@ if __name__ == "__main__":
 
 def test_explicit_codex_positive_exports(tmp_path):
     from tools.core import setup_project as sp
-    for profile, count in (("core", 19), ("full", 59)):
+    for profile, count in (("core", 20), ("full", 60)):
         result = sp.install_codex_skills(str(tmp_path), profile)
         assert len(set(result.installed_skills)) == len(result.installed_skills) == count
         root = Path(result.target_dir)

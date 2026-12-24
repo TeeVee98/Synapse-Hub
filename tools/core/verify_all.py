@@ -499,6 +499,30 @@ def _format_gate_breakdown(strict_passed_cnt: int, heuristic_cnt: int, skipped_c
     return ", ".join(detail_parts)
 
 
+def _execute_gates_without_state_sync(
+    gates: List[Tuple[str, str, Any]],
+    gate_toggles: Dict[str, Any],
+    repo_root: str,
+    effective_mode: str,
+    output_format: str,
+    effective_parallel: bool,
+    fast: bool,
+    static_gate8: bool,
+) -> Tuple[bool, List[Tuple[str, bool, str]]]:
+    """Runs gates with tracked PROJECT_STATE synchronization disabled to prevent nested write drift."""
+    prev_skip_state_sync = os.environ.get("SYNAPSE_SKIP_PROJECT_STATE_SYNC")
+    os.environ["SYNAPSE_SKIP_PROJECT_STATE_SYNC"] = "1"
+    try:
+        return _execute_gates_with_cache(
+            gates, gate_toggles, repo_root, effective_mode, output_format, effective_parallel, fast, static_gate8=static_gate8
+        )
+    finally:
+        if prev_skip_state_sync is None:
+            os.environ.pop("SYNAPSE_SKIP_PROJECT_STATE_SYNC", None)
+        else:
+            os.environ["SYNAPSE_SKIP_PROJECT_STATE_SYNC"] = prev_skip_state_sync
+
+
 def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, report_path: Optional[str] = None, sarif_out: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     """Programmatic entrypoint returning (exit_code, result_dict) in memory for all 11 DoD Quality Gates."""
     clear_gate_findings()
@@ -660,25 +684,9 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
 
         gates = [(g.key, g.name, _make_gate_runner(g)) for g in ALL_GATES]
 
-        effective_parallel = parallel or fast
-        prev_skip_state_sync = os.environ.get("SYNAPSE_SKIP_PROJECT_STATE_SYNC")
-        os.environ["SYNAPSE_SKIP_PROJECT_STATE_SYNC"] = "1"
-        try:
-            all_passed, gate_results = _execute_gates_with_cache(
-                gates,
-                gate_toggles,
-                repo_root,
-                effective_mode,
-                output_format,
-                effective_parallel,
-                fast,
-                static_gate8=(not test_cmd and not live_sample),
-            )
-        finally:
-            if prev_skip_state_sync is None:
-                os.environ.pop("SYNAPSE_SKIP_PROJECT_STATE_SYNC", None)
-            else:
-                os.environ["SYNAPSE_SKIP_PROJECT_STATE_SYNC"] = prev_skip_state_sync
+        all_passed, gate_results = _execute_gates_without_state_sync(
+            gates, gate_toggles, repo_root, effective_mode, output_format, parallel or fast, fast, static_gate8=(not test_cmd and not live_sample)
+        )
 
         strict_passed_cnt = sum(1 for _, p, s in gate_results if p and s == "PASS")
         heuristic_cnt = sum(1 for _, p, s in gate_results if p and s == "HEURISTIC_PASS")

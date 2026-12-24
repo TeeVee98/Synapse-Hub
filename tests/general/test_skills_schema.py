@@ -102,7 +102,7 @@ class TestSkillsSchema(unittest.TestCase):
         invalid = [f"---\n{header}\n---\n# Bad\n" for header in bad_headers]
         files = sorted(_get_skill_files())
         workflows = sorted((REPO_ROOT / ".agent/skills").glob("*/SKILL.md"))
-        self.assertEqual((len(files), len(workflows)), (52, 7))
+        self.assertEqual((len(files), len(workflows)), (52, 8))
         catalog = [path.read_text(encoding="utf-8") for path in files + workflows]
         cases = [sample, *invalid, "", "---\nname: missing-end\n", *catalog]
         validator = TOOLS_DIR / "lint/validate_skills_schema.py"
@@ -356,9 +356,9 @@ class TestSkillsSchema(unittest.TestCase):
         )
         self.assertEqual(res_wf.returncode, 0, res_wf.stdout + res_wf.stderr)
         wf_json = json.loads(res_wf.stdout)
-        self.assertEqual(wf_json["total_skills"], 7, wf_json)
+        self.assertEqual(wf_json["total_skills"], 8, wf_json)
         self.assertEqual(wf_json["layout_profile"], "workflow_1level")
-        self.assertEqual(len(wf_json["scanned_files"]), 7)
+        self.assertEqual(len(wf_json["scanned_files"]), 8)
         self.assertTrue(wf_json["passed"])
 
         # 2. skills scans exact 52 domain skills with domain_catalog_2level profile
@@ -429,7 +429,7 @@ class TestSkillsSchema(unittest.TestCase):
             self.assertEqual(emp_json["total_skills"], 0)
             self.assertFalse(emp_json["passed"])
 
-            # Collision guard on .agent/skills reports 7 scanned files and fails on empty dir instead of 58/58
+            # Collision guard on .agent/skills reports 8 scanned files and fails on empty dir instead of 60/60
             res_cg_wf = run_cli_inprocess(
                 [sys.executable, str(coll_script), "--dir", ".agent/skills", "--threshold", "0.75", "--json"],
                 cwd=str(REPO_ROOT),
@@ -440,7 +440,7 @@ class TestSkillsSchema(unittest.TestCase):
             )
             self.assertEqual(res_cg_wf.returncode, 0, res_cg_wf.stdout + res_cg_wf.stderr)
             cg_wf = json.loads(res_cg_wf.stdout)
-            self.assertEqual(cg_wf["scanned_count"], 7)
+            self.assertEqual(cg_wf["scanned_count"], 8)
 
             res_cg_emp = run_cli_inprocess(
                 [sys.executable, str(coll_script), "--dir", str(empty_dir), "--threshold", "0.75", "--json"],

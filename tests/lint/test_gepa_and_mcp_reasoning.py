@@ -7,7 +7,6 @@
 """4-Scenario Verification Battery for M6: GEPA Reflective Pareto Optimizer & 6 MCP Reasoning Tools."""
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 

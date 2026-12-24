@@ -13,10 +13,11 @@ import logging
 from pathlib import Path
 import threading
 import time
-from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Literal, Optional, Sequence, Tuple
 import uuid
 
 from tools.computer_use.contracts import (
+    CuErrorCode,
     CuMode,
     LiveSessionResultDTO,
     PlannerBackend,
@@ -148,6 +149,497 @@ def _extract_aom_node_dicts(obs: Dict[str, object]) -> Tuple[Dict[str, object], 
     return tuple(out)
 
 
+class _SessionCtx:
+    """Mutable loop state passed across decomposed turn helpers."""
+
+    def __init__(
+        self,
+        *,
+        goal: str,
+        effective_goal: str,
+        mode: CuMode,
+        backend: PlannerBackend,
+        testcase_path: Optional[str],
+        max_turns: int,
+        browser_driver: Optional[VisiblePlaywrightDriver],
+        desktop_driver: Optional[FreefallWsSidecarDriver | NativeDesktopDriver],
+        native_desktop: Optional[NativeDesktopDriver],
+        killswitch: CuKillSwitch,
+        collector: CuEvidenceCollector,
+        surface: str,
+        allowed_apps: Tuple[str, ...],
+        deny_apps: Tuple[str, ...],
+        planner_runner: Optional[CliRunnerFn],
+        host_response: Optional[Dict[str, object]],
+        confirm_comment_fn: Optional[ConfirmCallback],
+        on_event: Optional[EventCallback],
+        screenshot_every_step: bool,
+        warm_session: Optional[WarmBrowserSessionState],
+        resume_fn: Optional[ConfirmCallback],
+        prefer_planner: bool,
+        pause_event: Optional[threading.Event],
+        redirect_goal_fn: Optional[RedirectGoalFn],
+    ) -> None:
+        self.goal = goal
+        self.effective_goal = effective_goal
+        self.mode = mode
+        self.backend = backend
+        self.testcase_path = testcase_path
+        self.max_t = max(1, max_turns)
+        self.browser_driver = browser_driver
+        self.desktop_driver = desktop_driver
+        self.native_desktop = native_desktop
+        self.killswitch = killswitch
+        self.collector = collector
+        self.surface = surface
+        self.allowed_apps = allowed_apps
+        self.deny_apps = deny_apps
+        self.planner_runner = planner_runner
+        self.host_response = host_response
+        self.confirm_comment_fn = confirm_comment_fn
+        self.on_event = on_event
+        self.screenshot_every_step = screenshot_every_step
+        self.warm_session = warm_session
+        self.resume_fn = resume_fn
+        self.prefer_planner = prefer_planner
+        self.pause_event = pause_event
+        self.redirect_goal_fn = redirect_goal_fn
+        self.history: List[str] = [f"surface={surface}"]
+        self.passed_steps = 0
+        self.failed_steps = 0
+        self.turns = 0
+        self.ai_calls = 0
+        self.previous_action: object = None
+        self.prev_obs: Optional[Dict[str, object]] = None
+        self.completed_step_labels: List[str] = []
+        self.run_id = uuid.uuid4().hex[:12]
+        self.session_t0 = time.perf_counter()
+
+    def save_cp(self, status: str, obs_dict: Optional[Dict[str, object]] = None) -> None:
+        if not isinstance(self.desktop_driver, NativeDesktopDriver):
+            return
+        binding = getattr(self.desktop_driver, "_binding", {}) or {}
+        _write_checkpoint(
+            self.collector.output_dir,
+            SessionCheckpointDTO(
+                run_id=self.run_id,
+                goal=self.effective_goal,
+                backend=self.backend,
+                completed_steps=tuple(self.completed_step_labels[-40:]),
+                active_app=str(self.desktop_driver.active_app or ""),
+                hwnd=int(binding.get("hwnd") or 0),
+                pid=int(binding.get("pid") or 0),
+                obs_hash=str((obs_dict or {}).get("tree_hash") or ""),
+                status=status,
+            ),
+        )
+
+    def result(
+        self,
+        status: Literal["done", "needs_human", "stopped", "max_turns", "error"],
+        *,
+        error_code: Optional[CuErrorCode] = None,
+        bug_draft: Optional[str] = None,
+        failed_delta: int = 0,
+    ) -> LiveSessionResultDTO:
+        return LiveSessionResultDTO(
+            status=status,
+            turns=self.turns,
+            passed_steps=self.passed_steps,
+            failed_steps=self.failed_steps + failed_delta,
+            evidence_dir=str(self.collector.output_dir),
+            error_code=error_code,
+            bug_draft=bug_draft,
+        )
+
+
+def _prepare_effective_goal(goal: str, testcase_path: Optional[str], warm_session: Optional[WarmBrowserSessionState]) -> str:
+    if not testcase_path:
+        return goal
+    loader = load_chat_steps if warm_session is not None else load_testcase_steps
+    tc_steps = loader(testcase_path)
+    if not tc_steps or len(tc_steps) > 100:
+        raise ValueError("Expected between 1 and 100 test case steps")
+    summary = "; ".join(
+        f"{s.tc_id}#{s.step_no}: {s.action} | Data: {s.test_data} | Expected: {s.expected_result}"
+        for s in tc_steps
+    )
+    effective_goal = f"{goal} | TestCases: {summary}"
+    if warm_session is not None:
+        from tools.computer_use.session_daemon import _safe_input
+        if not _safe_input(effective_goal):
+            raise ValueError("Sensitive test case input blocked")
+    return effective_goal
+
+
+def _check_turn_guards(ctx: _SessionCtx) -> Optional[LiveSessionResultDTO]:
+    if not _wait_if_paused(ctx.pause_event, ctx.killswitch, ctx.desktop_driver, ctx.on_event):
+        ks_err = ctx.killswitch.check_state() or "CU_E007_KILLSWITCH_TRIPPED"
+        ctx.save_cp("stopped")
+        _emit(ctx.on_event, "stopped", reason=ks_err, turns=ctx.turns)
+        return ctx.result("stopped", error_code=ks_err)
+    if ctx.redirect_goal_fn is not None:
+        new_goal = ctx.redirect_goal_fn()
+        if isinstance(new_goal, str) and new_goal.strip() and new_goal.strip() != ctx.effective_goal:
+            ctx.effective_goal = new_goal.strip()
+            ctx.history.append(f"redirected_goal:{ctx.effective_goal[:120]}")
+            _emit(ctx.on_event, "redirected", goal=ctx.effective_goal[:200])
+    ks_err_opt = ctx.killswitch.check_state()
+    if ks_err_opt is not None:
+        ctx.save_cp("stopped")
+        _emit(ctx.on_event, "stopped", reason=ks_err_opt, turns=ctx.turns)
+        return ctx.result("stopped", error_code=ks_err_opt)
+    return None
+
+
+def _observe_turn(ctx: _SessionCtx) -> Tuple[Optional[Dict[str, object]], Optional[Dict[str, object]], Optional[LiveSessionResultDTO]]:
+    obs_t0 = time.perf_counter()
+    obs: Dict[str, object] = {"url": "", "surface": ctx.surface}
+    if ctx.browser_driver is not None:
+        obs = asyncio.run(ctx.browser_driver.observe_masked("Google Chrome", max_nodes=500))
+    elif ctx.desktop_driver is not None:
+        obs = asyncio.run(ctx.desktop_driver.observe_masked("DesktopApp", max_nodes=500))
+    obs_ms = round((time.perf_counter() - obs_t0) * 1000.0, 2)
+    if ctx.native_desktop is not None and ctx.native_desktop.requested_target:
+        obs["installed_apps"] = [ctx.native_desktop.requested_target]
+        if ctx.native_desktop.platform == "win32" and not ctx.native_desktop._binding:
+            obs["app"] = ""
+            obs["window_bound"] = False
+        obs["running_apps"] = []
+        if ctx.native_desktop.allow_drawing:
+            obs["can_draw"] = True
+    if ctx.native_desktop is not None and obs.get("ok") is not True:
+        ctx.save_cp("error", obs)
+        return None, None, ctx.result("error", failed_delta=1)
+    if ctx.warm_session is not None and obs.get("ok") is not True:
+        raise RuntimeError("Browser observation failed")
+    raw_els_obs = obs.get("elements")
+    el_count = len(raw_els_obs) if isinstance(raw_els_obs, list) else 0
+    _emit(
+        ctx.on_event, "observed", turn=ctx.turns + 1, url=str(obs.get("url", "")),
+        elements=el_count, observe_ms=obs_ms, tree_hash=str(obs.get("tree_hash", "")),
+    )
+    planner_obs = obs
+    if (
+        ctx.native_desktop is not None and ctx.prev_obs is not None
+        and ctx.prev_obs.get("app") == obs.get("app") and bool(obs.get("app")) and obs.get("elements")
+    ):
+        planner_obs = {**{k: v for k, v in obs.items() if k != "elements"}, **compute_observation_delta(ctx.prev_obs, obs)}
+    ctx.prev_obs = obs
+    return obs, planner_obs, None
+
+
+def _plan_turn(ctx: _SessionCtx, planner_obs: Dict[str, object]) -> object:
+    ctx.turns += 1
+    fast_plan = (
+        try_compile_deterministic_turn(ctx.goal, planner_obs)
+        if (ctx.host_response is None and ctx.turns == 1 and not ctx.testcase_path and not ctx.prefer_planner)
+        else None
+    )
+    if fast_plan is not None:
+        _emit(
+            ctx.on_event, "planned", turn=ctx.turns, steps=len(fast_plan.steps),
+            done=fast_plan.done, summary=fast_plan.summary, compiler="deterministic_0tok",
+        )
+        return fast_plan
+    if ctx.native_desktop is not None:
+        _emit(ctx.on_event, "planned", turn=ctx.turns, stage="desktopPlanning")
+    plan_t0 = time.perf_counter()
+    ctx.ai_calls += 1
+    plan = plan_next_live_turn(
+        ctx.effective_goal, planner_obs, backend=ctx.backend, history=tuple(ctx.history),
+        host_response=ctx.host_response, runner=ctx.planner_runner,
+        timeout_s=120.0 if ctx.native_desktop is not None else 45.0,
+    )
+    plan_ms = round((time.perf_counter() - plan_t0) * 1000.0, 2)
+    _emit(
+        ctx.on_event, "planned", turn=ctx.turns, steps=len(plan.steps),
+        done=plan.done, summary=plan.summary, plan_ms=plan_ms, ai_calls=ctx.ai_calls,
+    )
+    return plan
+
+
+def _validate_desktop_plan(ctx: _SessionCtx, plan: object, obs: Dict[str, object]) -> Tuple[object, str, Optional[LiveSessionResultDTO]]:
+    from typing import Any
+    p: Any = plan
+    nd = ctx.native_desktop
+    if nd is None or not p.steps:
+        return p, "", None
+    if len(p.steps) > MAX_DESKTOP_BATCH:
+        p = replace(p, steps=p.steps[:MAX_DESKTOP_BATCH], done=False)
+    if len(p.steps) > 1 and p.steps[0].action in ("open_app", "focus_app"):
+        p = replace(p, steps=p.steps[:1], done=False)
+    else:
+        for b_idx, b_step in enumerate(p.steps):
+            if b_idx > 0 and b_step.action in ("open_app", "focus_app"):
+                p = replace(p, steps=p.steps[:b_idx], done=False)
+                break
+    issue = _check_desktop_steps_issue(nd, p.steps, obs, ctx.turns, ctx.on_event)
+    if issue:
+        if ctx.turns < ctx.max_t and not any(issue in previous for previous in ctx.history):
+            ctx.history.append("Rejected before input. " + issue)
+            _emit(ctx.on_event, "planned", turn=ctx.turns, stage="desktopRetry")
+            return p, "retry", None
+        nd.last_detail = issue
+        ctx.save_cp("error", obs)
+        return p, "abort", ctx.result("error", failed_delta=1)
+    signature = (p.steps, obs.get("app"), obs.get("elements"))
+    if signature == ctx.previous_action:
+        nd.last_detail = "Repeated action without a UI change."
+        ctx.save_cp("error", obs)
+        return p, "abort", ctx.result("error", failed_delta=1)
+    ctx.previous_action = signature
+    first_act = p.steps[0].action
+    _emit(ctx.on_event, "planned", turn=ctx.turns, action=first_act, stage="paintRendering" if first_act == "draw" else "desktopActing")
+    return p, "", None
+
+
+def _check_desktop_steps_issue(
+    nd: NativeDesktopDriver,
+    steps: Sequence[object] | Tuple[object, ...],
+    obs: Dict[str, object],
+    turns: int,
+    on_event: Optional[EventCallback],
+) -> str:
+    from typing import Any
+    raw_obs_els = obs.get("elements")
+    el_items = raw_obs_els if isinstance(raw_obs_els, list) else []
+    for raw_step in steps:
+        step: Any = raw_step
+        if step.surface != "desktop_ax":
+            return "Invalid desktop target surface."
+        if step.action == "draw":
+            from tools.computer_use.drivers import paint_plan
+            _emit(on_event, "planned", turn=turns, stage="paintChecking")
+            if not nd.allow_drawing or step.target != "canvas":
+                return "Invalid drawing target"
+            try:
+                paint_plan.validate(step.value)
+            except ValueError as exc:
+                return str(exc)
+        elif step.action in ("click", "double_click", "right_click", "fill", "type") and step.target.startswith(("@win", "@ax")):
+            seen = [e for e in el_items if isinstance(e, dict) and e.get("ref") == step.target and not e.get("sensitive") and e.get("enabled", True)]
+            if len(seen) != 1:
+                return "Invalid control reference. Inspect the available controls again."
+        elif step.action not in _SUPPORTED_DESKTOP_ACTIONS:
+            return "Invalid action. Use only the supported desktop actions."
+    return ""
+
+
+def _dispatch_step_driver(
+    ctx: _SessionCtx,
+    step: object,
+    obs: Dict[str, object],
+    effective_mode: CuMode,
+    confirm: bool,
+    want_shot: bool,
+    idx: int,
+) -> Tuple[object, str, bool]:
+    from typing import Any
+    s: Any = step
+    target_used = str(s.target)
+    if ctx.warm_session is not None and ctx.browser_driver is not None:
+        action = "click" if confirm and s.action in ("submit_comment", "post_comment") else s.action
+        batch = ctx.warm_session.act({
+            "steps": [{"action": action, "target": target_used, "value": s.value if action == s.action else ""}],
+            "mode": effective_mode, "confirm_external": confirm, "screenshot_every_step": want_shot,
+        })
+        if not batch.get("steps") or not batch.get("evidence_chain_valid") or batch.get("status") == "stopped":
+            raise ValueError("Browser action rejected by the session guard")
+        return ctx.collector.receipts[-1], target_used, True
+    if s.surface == "playwright" and ctx.browser_driver is not None:
+        receipt = asyncio.run(ctx.browser_driver.dispatch(s.action, target_used, mode=effective_mode, value=s.value, capture_screenshot=want_shot))
+        if not receipt.ok and receipt.error_code == "CU_E009_STALE_TARGET" and not s.action.lower().startswith("assert_") and not target_used.startswith("@e"):
+            proposal = propose_visual_ax_heal(target_used, s.value or target_used, aom_nodes=_extract_aom_node_dicts(obs), diff_touches_assertion=False)
+            if proposal.proposed_locator and not proposal.requires_human_review and proposal.proposed_locator != target_used:
+                target_used = proposal.proposed_locator
+                receipt = asyncio.run(ctx.browser_driver.dispatch(s.action, target_used, mode=effective_mode, value=s.value, capture_screenshot=True))
+                ctx.history.append(f"healed:{s.target}->{target_used}")
+        return receipt, target_used, True
+    if ctx.desktop_driver is not None:
+        if isinstance(ctx.desktop_driver, NativeDesktopDriver):
+            return asyncio.run(ctx.desktop_driver.dispatch(s.action, target_used, mode=effective_mode, value=s.value, capture_screenshot=want_shot)), target_used, False
+        return asyncio.run(ctx.desktop_driver.dispatch(s.action, target_used, mode=effective_mode)), target_used, False
+    return ctx.collector.record_action(
+        action_id=f"sim-t{ctx.turns}-s{idx}", action=s.action, selector=target_used,
+        value=s.value, mode="dry-run", surface=s.surface, ok=True, latency_ms=0.1,
+    ), target_used, False
+
+
+def _execute_turn_step(
+    ctx: _SessionCtx,
+    step: object,
+    obs: Dict[str, object],
+    idx: int,
+    batch_len: int,
+) -> Tuple[bool, bool, Optional[LiveSessionResultDTO]]:
+    from typing import Any
+    s: Any = step
+    if not _wait_if_paused(ctx.pause_event, ctx.killswitch, ctx.desktop_driver, ctx.on_event):
+        ks_err = ctx.killswitch.check_state() or "CU_E007_KILLSWITCH_TRIPPED"
+        ctx.save_cp("stopped", obs)
+        _emit(ctx.on_event, "stopped", reason=ks_err, turns=ctx.turns)
+        return False, False, ctx.result("stopped", error_code=ks_err)
+    ks_err_step = ctx.killswitch.check_state()
+    if ks_err_step is not None:
+        _emit(ctx.on_event, "stopped", reason=ks_err_step, turns=ctx.turns)
+        return False, False, ctx.result("stopped", error_code=ks_err_step)
+    if ctx.warm_session is not None and s.surface != "playwright" and not (s.surface == "desktop_ax" and ctx.desktop_driver is not None):
+        raise ValueError("The chat window only controls browser actions")
+    app_name = "Google Chrome" if s.surface == "playwright" else "DesktopApp"
+    caps = (
+        ctx.browser_driver.capabilities() if (s.surface == "playwright" and ctx.browser_driver is not None)
+        else (ctx.desktop_driver.capabilities() if ctx.desktop_driver is not None else None)
+    )
+    policy = evaluate_cu_policy(
+        s.action, s.value or s.target, s.target, mode=ctx.mode, app_name=app_name,
+        allowed_apps=ctx.allowed_apps, deny_apps=ctx.deny_apps, capabilities=caps, target_env=str(obs.get("url", "")),
+    )
+    if not policy.allowed:
+        ctx.failed_steps += 1
+        _emit(ctx.on_event, "stopped", reason=policy.error_code or "CU_E005_POLICY_BLOCKED", turns=ctx.turns)
+        return False, False, ctx.result("stopped", error_code=policy.error_code or "CU_E005_POLICY_BLOCKED")
+    confirm = policy.requires_confirmation or s.requires_confirmation
+    if confirm:
+        raw_console = obs.get("console_errors", ())
+        console_tuple = tuple(str(x) for x in raw_console) if isinstance(raw_console, (list, tuple)) else ()
+        draft = build_bug_comment_preview(
+            issue_ref=s.target, target_url=str(obs.get("url", "")),
+            failed_steps=(f"{s.action} on {s.target}" if s.action in ("fill", "type", "dialog") else s.value or f"{s.action} on {s.target}",),
+            console_errors=console_tuple, evidence_dir=str(ctx.collector.output_dir),
+        )
+        if not (ctx.confirm_comment_fn(draft) if ctx.confirm_comment_fn is not None else False):
+            _emit(ctx.on_event, "needs_human", reason="comment_confirmation_required", turns=ctx.turns)
+            return False, False, ctx.result("needs_human", bug_draft=draft)
+    want_shot = ctx.screenshot_every_step or idx == batch_len - 1 or s.action.lower().startswith("assert_")
+    if ctx.killswitch.check_state() is not None:
+        return False, False, ctx.result("stopped")
+    receipt_obj, target_used, ran_browser = _dispatch_step_driver(ctx, s, obs, policy.effective_mode, confirm, want_shot, idx)
+    receipt: Any = receipt_obj
+    if ctx.warm_session is None:
+        ctx.collector.record_action(
+            action_id=f"live-t{ctx.turns}-s{idx}", action=s.action, selector=target_used, value=s.value,
+            mode=policy.effective_mode, surface=s.surface, ok=receipt.ok,
+            latency_ms=receipt.latency_ms, error_code=receipt.error_code,
+        )
+    if receipt.ok:
+        ctx.passed_steps += 1
+        ctx.completed_step_labels.append(f"t{ctx.turns}.{idx}:{s.action}:{target_used}")
+        ctx.save_cp("running", obs)
+    else:
+        ctx.failed_steps += 1
+    _emit(
+        ctx.on_event, "step_done", turn=ctx.turns, step=idx + 1, action=s.action, target=target_used,
+        latency_ms=round(receipt.latency_ms, 2), act_ms=round(receipt.latency_ms, 2),
+        execution_mode=getattr(ctx.desktop_driver, "last_mode", "") if isinstance(ctx.desktop_driver, NativeDesktopDriver) else "playwright",
+        evidence_chain_valid=ctx.collector.verify_chain(),
+        screenshot=Path(str(ctx.browser_driver.last_result.get("screenshot_path", ""))).name
+        if ctx.warm_session is not None and ctx.browser_driver is not None else "",
+        ok=receipt.ok,
+    )
+    ctx.history.append(f"t{ctx.turns}.{idx}:{s.surface}:{s.action}:{receipt.ok}")
+    if not receipt.ok and (ctx.warm_session is not None or isinstance(ctx.desktop_driver, NativeDesktopDriver)):
+        ctx.save_cp("error", obs)
+        return ran_browser, False, ctx.result("error", error_code=receipt.error_code)
+    return ran_browser, bool(receipt.ok), None
+
+
+def _post_batch_verify(ctx: _SessionCtx, plan: object, obs: Dict[str, object], ran_browser_step: bool, turn_failed: int) -> Optional[LiveSessionResultDTO]:
+    from typing import Any
+    p: Any = plan
+    if ran_browser_step and ctx.browser_driver is not None:
+        verify_obs = asyncio.run(ctx.browser_driver.observe_masked("Google Chrome", max_nodes=200))
+        if ctx.warm_session is not None:
+            while gate := detect_human_gate(verify_obs):
+                if not ctx.resume_fn or not ctx.resume_fn(gate):
+                    return ctx.result("stopped")
+                verify_obs = asyncio.run(ctx.browser_driver.observe_masked("Google Chrome", max_nodes=200))
+            if verify_obs.get("ok") is not True:
+                raise RuntimeError("Browser verification failed")
+        console_errs = verify_obs.get("console_errors", [])
+        net_errs = verify_obs.get("network_errors", [])
+        c_count = len(console_errs) if isinstance(console_errs, list) else 0
+        n_count = len(net_errs) if isinstance(net_errs, list) else 0
+        _emit(ctx.on_event, "verified", turn=ctx.turns, console_errors=c_count, network_errors=n_count)
+        ctx.history.append(f"verify.t{ctx.turns}:console={c_count},net={n_count}")
+    if ctx.native_desktop is not None and p.done and p.steps and ctx.mode == "drive" and not turn_failed:
+        _emit(ctx.on_event, "planned", turn=ctx.turns, stage="desktopVerifying")
+        detail = ctx.native_desktop.last_detail
+        checked = asyncio.run(ctx.native_desktop.observe_masked("DesktopApp", max_nodes=48))
+        if checked.get("ok") and detail:
+            ctx.native_desktop.last_detail = detail
+        if checked.get("ok") is not True or checked.get("needs_permission"):
+            return ctx.result("error", failed_delta=1)
+        checked_els = checked.get("elements")
+        _emit(ctx.on_event, "verified", turn=ctx.turns, elements=len(checked_els) if isinstance(checked_els, list) else 0)
+    if p.done and turn_failed == 0:
+        ctx.save_cp("done", obs)
+        _emit(
+            ctx.on_event, "done", turns=ctx.turns, passed_steps=ctx.passed_steps,
+            failed_steps=ctx.failed_steps, ai_calls=ctx.ai_calls,
+            total_ms=round((time.perf_counter() - ctx.session_t0) * 1000.0, 2),
+        )
+        return ctx.result("done")
+    if p.done and turn_failed > 0:
+        ctx.history.append(f"override:done->continue(failed={turn_failed})")
+    return None
+
+
+def _init_session_ctx(
+    *,
+    goal: str,
+    mode: CuMode,
+    backend: PlannerBackend,
+    testcase_path: Optional[str],
+    max_turns: int,
+    browser_driver: Optional[VisiblePlaywrightDriver],
+    desktop_driver: Optional[FreefallWsSidecarDriver | NativeDesktopDriver],
+    killswitch: CuKillSwitch,
+    evidence_dir: Path,
+    allowed_apps: Tuple[str, ...],
+    deny_apps: Tuple[str, ...],
+    planner_runner: Optional[CliRunnerFn],
+    host_response: Optional[Dict[str, object]],
+    confirm_comment_fn: Optional[ConfirmCallback],
+    on_event: Optional[EventCallback],
+    screenshot_every_step: bool,
+    warm_session: Optional[WarmBrowserSessionState],
+    resume_fn: Optional[ConfirmCallback],
+    prefer_planner: bool,
+    pause_event: Optional[threading.Event],
+    redirect_goal_fn: Optional[RedirectGoalFn],
+) -> _SessionCtx:
+    if warm_session is not None:
+        if warm_session.collector is None or warm_session.driver is not browser_driver:
+            raise ValueError("An open matching browser session is required")
+        collector = warm_session.collector
+    else:
+        collector = CuEvidenceCollector(output_dir=evidence_dir, session_id="cu-live")
+    effective_goal = _prepare_effective_goal(goal, testcase_path, warm_session)
+    surface_sel = select_execution_surface(
+        effective_goal,
+        has_dom=browser_driver is not None,
+        has_desktop_ax=desktop_driver is not None,
+        sidecar_available=desktop_driver is not None,
+    )
+    _emit(on_event, "session_start", surface=surface_sel.surface, backend=backend, mode=mode)
+    native_desktop: Optional[NativeDesktopDriver] = (
+        desktop_driver
+        if browser_driver is None and isinstance(desktop_driver, NativeDesktopDriver) and host_response is None
+        else None
+    )
+    return _SessionCtx(
+        goal=goal, effective_goal=effective_goal, mode=mode, backend=backend,
+        testcase_path=testcase_path, max_turns=max_turns, browser_driver=browser_driver,
+        desktop_driver=desktop_driver, native_desktop=native_desktop, killswitch=killswitch,
+        collector=collector, surface=surface_sel.surface, allowed_apps=allowed_apps, deny_apps=deny_apps,
+        planner_runner=planner_runner, host_response=host_response, confirm_comment_fn=confirm_comment_fn,
+        on_event=on_event, screenshot_every_step=screenshot_every_step, warm_session=warm_session,
+        resume_fn=resume_fn, prefer_planner=prefer_planner, pause_event=pause_event,
+        redirect_goal_fn=redirect_goal_fn,
+    )
+
+
 def _run_session_sync_step(
     *,
     goal: str,
@@ -172,567 +664,62 @@ def _run_session_sync_step(
     pause_event: Optional[threading.Event] = None,
     redirect_goal_fn: Optional[RedirectGoalFn] = None,
 ) -> LiveSessionResultDTO:
-    if warm_session is not None:
-        if warm_session.collector is None or warm_session.driver is not browser_driver:
-            raise ValueError("An open matching browser session is required")
-        collector = warm_session.collector
-    else:
-        collector = CuEvidenceCollector(output_dir=evidence_dir, session_id="cu-live")
-    effective_goal = goal
-    if testcase_path:
-        loader = load_chat_steps if warm_session is not None else load_testcase_steps
-        tc_steps = loader(testcase_path)
-        if not tc_steps or len(tc_steps) > 100:
-            raise ValueError("Expected between 1 and 100 test case steps")
-        summary = "; ".join(
-            f"{s.tc_id}#{s.step_no}: {s.action} | Data: {s.test_data} | Expected: {s.expected_result}"
-            for s in tc_steps
-        )
-        effective_goal = f"{goal} | TestCases: {summary}"
-        if warm_session is not None:
-            from tools.computer_use.session_daemon import _safe_input
-            if not _safe_input(effective_goal):
-                raise ValueError("Sensitive test case input blocked")
-
-    surface_sel = select_execution_surface(
-        effective_goal,
-        has_dom=browser_driver is not None,
-        has_desktop_ax=desktop_driver is not None,
-        sidecar_available=desktop_driver is not None,
+    ctx = _init_session_ctx(
+        goal=goal, mode=mode, backend=backend, testcase_path=testcase_path, max_turns=max_turns,
+        browser_driver=browser_driver, desktop_driver=desktop_driver, killswitch=killswitch,
+        evidence_dir=evidence_dir, allowed_apps=allowed_apps, deny_apps=deny_apps,
+        planner_runner=planner_runner, host_response=host_response, confirm_comment_fn=confirm_comment_fn,
+        on_event=on_event, screenshot_every_step=screenshot_every_step, warm_session=warm_session,
+        resume_fn=resume_fn, prefer_planner=prefer_planner, pause_event=pause_event,
+        redirect_goal_fn=redirect_goal_fn,
     )
-    _emit(on_event, "session_start", surface=surface_sel.surface, backend=backend, mode=mode)
-
-    history: List[str] = [f"surface={surface_sel.surface}"]
-    passed_steps = 0
-    failed_steps = 0
-    turns = 0
-    ai_calls = 0
-    max_t = max(1, max_turns)
-    native_desktop: Optional[NativeDesktopDriver] = (
-        desktop_driver
-        if browser_driver is None and isinstance(desktop_driver, NativeDesktopDriver) and host_response is None
-        else None
-    )
-    previous_action = None
-    prev_obs: Optional[Dict[str, object]] = None
-    completed_step_labels: List[str] = []
-    run_id = uuid.uuid4().hex[:12]
-    session_t0 = time.perf_counter()
-
-    def _save_cp(status: str, obs_dict: Optional[Dict[str, object]] = None) -> None:
-        if not isinstance(desktop_driver, NativeDesktopDriver):
-            return
-        binding = getattr(desktop_driver, "_binding", {}) or {}
-        _write_checkpoint(
-            collector.output_dir,
-            SessionCheckpointDTO(
-                run_id=run_id,
-                goal=effective_goal,
-                backend=backend,
-                completed_steps=tuple(completed_step_labels[-40:]),
-                active_app=str(desktop_driver.active_app or ""),
-                hwnd=int(binding.get("hwnd") or 0),
-                pid=int(binding.get("pid") or 0),
-                obs_hash=str((obs_dict or {}).get("tree_hash") or ""),
-                status=status,
-            ),
-        )
-
     try:
-      while turns < max_t:
-        if not _wait_if_paused(pause_event, killswitch, desktop_driver, on_event):
-            ks_err = killswitch.check_state() or "CU_E007_KILLSWITCH_TRIPPED"
-            _save_cp("stopped")
-            _emit(on_event, "stopped", reason=ks_err, turns=turns)
-            return LiveSessionResultDTO(
-                status="stopped",
-                turns=turns,
-                passed_steps=passed_steps,
-                failed_steps=failed_steps,
-                evidence_dir=str(collector.output_dir),
-                error_code=ks_err,
-            )
-
-        if redirect_goal_fn is not None:
-            new_goal = redirect_goal_fn()
-            if isinstance(new_goal, str) and new_goal.strip() and new_goal.strip() != effective_goal:
-                effective_goal = new_goal.strip()
-                history.append(f"redirected_goal:{effective_goal[:120]}")
-                _emit(on_event, "redirected", goal=effective_goal[:200])
-
-        ks_err_opt = killswitch.check_state()
-        if ks_err_opt is not None:
-            _save_cp("stopped")
-            _emit(on_event, "stopped", reason=ks_err_opt, turns=turns)
-            return LiveSessionResultDTO(
-                status="stopped",
-                turns=turns,
-                passed_steps=passed_steps,
-                failed_steps=failed_steps,
-                evidence_dir=str(collector.output_dir),
-                error_code=ks_err_opt,
-            )
-
-        # Observe
-        obs_t0 = time.perf_counter()
-        obs: Dict[str, object] = {"url": "", "surface": surface_sel.surface}
-        if browser_driver is not None:
-            obs = asyncio.run(browser_driver.observe_masked("Google Chrome", max_nodes=500))
-        elif desktop_driver is not None:
-            obs = asyncio.run(desktop_driver.observe_masked("DesktopApp", max_nodes=500))
-        obs_ms = round((time.perf_counter() - obs_t0) * 1000.0, 2)
-        if native_desktop is not None and native_desktop.requested_target:
-            obs["installed_apps"] = [native_desktop.requested_target]
-            if native_desktop.platform == "win32" and not native_desktop._binding:
-                obs["app"] = ""
-                obs["window_bound"] = False
-            obs["running_apps"] = []
-            if native_desktop.allow_drawing:
-                obs["can_draw"] = True
-        if native_desktop is not None and obs.get("ok") is not True:
-            _save_cp("error", obs)
-            return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
-        if warm_session is not None and obs.get("ok") is not True:
-            raise RuntimeError("Browser observation failed")
-        raw_els_obs = obs.get("elements")
-        el_count = len(raw_els_obs) if isinstance(raw_els_obs, list) else 0
-        _emit(
-            on_event,
-            "observed",
-            turn=turns + 1,
-            url=str(obs.get("url", "")),
-            elements=el_count,
-            observe_ms=obs_ms,
-            tree_hash=str(obs.get("tree_hash", "")),
-        )
-
-        # Build compact delta observation when staying on the same bound desktop window.
-        planner_obs = obs
-        if (
-            native_desktop is not None
-            and prev_obs is not None
-            and prev_obs.get("app") == obs.get("app")
-            and bool(obs.get("app"))
-            and obs.get("elements")
-        ):
-            delta = compute_observation_delta(prev_obs, obs)
-            planner_obs = {
-                **{k: v for k, v in obs.items() if k != "elements"},
-                **delta,
-            }
-        prev_obs = obs
-
-        gate = detect_human_gate(obs)
-        if obs.get("status") == "needs_human" or gate is not None:
-            reason = (
-                "accessibility_permission_required"
-                if obs.get("needs_permission") == "accessibility"
-                else (gate or "challenge")
-            )
-            if resume_fn is not None:
-                if resume_fn(reason):
+        while ctx.turns < ctx.max_t:
+            guard = _check_turn_guards(ctx)
+            if guard is not None:
+                return guard
+            obs, planner_obs, obs_err = _observe_turn(ctx)
+            if obs_err is not None or obs is None or planner_obs is None:
+                return obs_err or ctx.result("error", failed_delta=1)
+            gate = detect_human_gate(obs)
+            if obs.get("status") == "needs_human" or gate is not None:
+                reason = "accessibility_permission_required" if obs.get("needs_permission") == "accessibility" else (gate or "challenge")
+                if ctx.resume_fn is not None:
+                    if not ctx.resume_fn(reason) and ctx.killswitch.check_state() is None:
+                        ctx.killswitch.trip("Human takeover canceled")
                     continue
-                if killswitch.check_state() is None:
-                    killswitch.trip("Human takeover canceled")
+                _emit(ctx.on_event, "needs_human", reason=reason, turns=ctx.turns)
+                return ctx.result("needs_human")
+            from typing import Any
+            p_any: Any = _plan_turn(ctx, planner_obs)
+            if p_any.needs_human_reason:
+                if ctx.resume_fn and p_any.needs_human_reason.lower() in ("login", "2fa", "captcha", "challenge"):
+                    if ctx.resume_fn(p_any.needs_human_reason.lower()):
+                        continue
+                    return ctx.result("stopped")
+                _emit(ctx.on_event, "needs_human", reason=p_any.needs_human_reason, turns=ctx.turns)
+                return ctx.result("needs_human")
+            p_any, status, desk_err = _validate_desktop_plan(ctx, p_any, obs)
+            if status == "retry":
                 continue
-            _emit(on_event, "needs_human", reason=reason, turns=turns)
-            return LiveSessionResultDTO(
-                status="needs_human",
-                turns=turns,
-                passed_steps=passed_steps,
-                failed_steps=failed_steps,
-                evidence_dir=str(collector.output_dir),
-            )
-
-        turns += 1
-        fast_plan = (
-            try_compile_deterministic_turn(goal, obs)
-            if (host_response is None and turns == 1 and not testcase_path and not prefer_planner)
-            else None
-        )
-        if fast_plan is not None:
-            plan = fast_plan
-            _emit(
-                on_event,
-                "planned",
-                turn=turns,
-                steps=len(plan.steps),
-                done=plan.done,
-                summary=plan.summary,
-                compiler="deterministic_0tok",
-            )
-        else:
-            if native_desktop is not None:
-                _emit(on_event, "planned", turn=turns, stage="desktopPlanning")
-            plan_t0 = time.perf_counter()
-            ai_calls += 1
-            plan = plan_next_live_turn(
-                effective_goal,
-                planner_obs,
-                backend=backend,
-                history=tuple(history),
-                host_response=host_response,
-                runner=planner_runner,
-                timeout_s=120.0 if native_desktop is not None else 45.0,
-            )
-            plan_ms = round((time.perf_counter() - plan_t0) * 1000.0, 2)
-            _emit(
-                on_event,
-                "planned",
-                turn=turns,
-                steps=len(plan.steps),
-                done=plan.done,
-                summary=plan.summary,
-                plan_ms=plan_ms,
-                ai_calls=ai_calls,
-            )
-        if plan.needs_human_reason:
-            if resume_fn and plan.needs_human_reason.lower() in ("login", "2fa", "captcha", "challenge"):
-                if resume_fn(plan.needs_human_reason.lower()):
-                    continue
-                return LiveSessionResultDTO("stopped", turns, passed_steps, failed_steps, str(collector.output_dir))
-            _emit(on_event, "needs_human", reason=plan.needs_human_reason, turns=turns)
-            return LiveSessionResultDTO(
-                status="needs_human",
-                turns=turns,
-                passed_steps=passed_steps,
-                failed_steps=failed_steps,
-                evidence_dir=str(collector.output_dir),
-            )
-
-        # Policy/Confirm -> Act -> Self-Heal -> Record across batched steps
-        ran_browser_step = False
-        turn_failed = 0
-        batch_len = len(plan.steps)
-        if native_desktop is not None and plan.steps:
-            # Conditional batching (1-5 steps): stop right after open_app/focus_app if more steps follow
-            # so unobserved targets are never dispatched stale.
-            if len(plan.steps) > MAX_DESKTOP_BATCH:
-                plan = replace(plan, steps=plan.steps[:MAX_DESKTOP_BATCH], done=False)
-            if len(plan.steps) > 1 and plan.steps[0].action in ("open_app", "focus_app"):
-                plan = replace(plan, steps=plan.steps[:1], done=False)
-            else:
-                for b_idx, b_step in enumerate(plan.steps):
-                    if b_idx > 0 and b_step.action in ("open_app", "focus_app"):
-                        plan = replace(plan, steps=plan.steps[:b_idx], done=False)
-                        break
-            issue = ""
-            raw_obs_els = obs.get("elements")
-            el_items = raw_obs_els if isinstance(raw_obs_els, list) else []
-            for step in plan.steps:
-                if step.surface != "desktop_ax":
-                    issue = "Invalid desktop target surface."
-                    break
-                if step.action == "draw":
-                    from tools.computer_use.drivers import paint_plan
-                    _emit(on_event, "planned", turn=turns, stage="paintChecking")
-                    if not native_desktop.allow_drawing or step.target != "canvas":
-                        issue = "Invalid drawing target"
-                        break
-                    try:
-                        paint_plan.validate(step.value)
-                    except ValueError as exc:
-                        issue = str(exc)
-                        break
-                elif step.action in ("click", "double_click", "right_click", "fill", "type") and step.target.startswith(("@win", "@ax")):
-                    seen = [e for e in el_items if isinstance(e, dict) and e.get("ref") == step.target
-                            and not e.get("sensitive") and e.get("enabled", True)]
-                    if len(seen) != 1:
-                        issue = "Invalid control reference. Inspect the available controls again."
-                        break
-                elif step.action not in _SUPPORTED_DESKTOP_ACTIONS:
-                    issue = "Invalid action. Use only the supported desktop actions."
-                    break
-            if issue:
-                if turns < max_t and not any(issue in previous for previous in history):
-                    history.append("Rejected before input. " + issue)
-                    _emit(on_event, "planned", turn=turns, stage="desktopRetry")
-                    continue
-                native_desktop.last_detail = issue
-                _save_cp("error", obs)
-                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
-            signature = (plan.steps, obs.get("app"), obs.get("elements"))
-            if signature == previous_action:
-                native_desktop.last_detail = "Repeated action without a UI change."
-                _save_cp("error", obs)
-                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
-            previous_action = signature
-            first_act = plan.steps[0].action
-            _emit(on_event, "planned", turn=turns, action=first_act,
-                  stage="paintRendering" if first_act == "draw" else "desktopActing")
-        for idx, step in enumerate(plan.steps):
-            if not _wait_if_paused(pause_event, killswitch, desktop_driver, on_event):
-                ks_err = killswitch.check_state() or "CU_E007_KILLSWITCH_TRIPPED"
-                _save_cp("stopped", obs)
-                _emit(on_event, "stopped", reason=ks_err, turns=turns)
-                return LiveSessionResultDTO(
-                    status="stopped",
-                    turns=turns,
-                    passed_steps=passed_steps,
-                    failed_steps=failed_steps,
-                    evidence_dir=str(collector.output_dir),
-                    error_code=ks_err,
-                )
-            ks_err_step = killswitch.check_state()
-            if ks_err_step is not None:
-                _emit(on_event, "stopped", reason=ks_err_step, turns=turns)
-                return LiveSessionResultDTO(
-                    status="stopped",
-                    turns=turns,
-                    passed_steps=passed_steps,
-                    failed_steps=failed_steps,
-                    evidence_dir=str(collector.output_dir),
-                    error_code=ks_err_step,
-                )
-
-            if warm_session is not None and step.surface != "playwright":
-                if not (step.surface == "desktop_ax" and desktop_driver is not None):
-                    raise ValueError("The chat window only controls browser actions")
-            app_name = "Google Chrome" if step.surface == "playwright" else "DesktopApp"
-            caps = (
-                browser_driver.capabilities()
-                if (step.surface == "playwright" and browser_driver is not None)
-                else (desktop_driver.capabilities() if desktop_driver is not None else None)
-            )
-            policy = evaluate_cu_policy(
-                step.action,
-                step.value or step.target,
-                step.target,
-                mode=mode,
-                app_name=app_name,
-                allowed_apps=allowed_apps,
-                deny_apps=deny_apps,
-                capabilities=caps,
-                target_env=str(obs.get("url", "")),
-            )
-            if not policy.allowed:
-                failed_steps += 1
-                _emit(on_event, "stopped", reason=policy.error_code or "CU_E005_POLICY_BLOCKED", turns=turns)
-                return LiveSessionResultDTO(
-                    status="stopped",
-                    turns=turns,
-                    passed_steps=passed_steps,
-                    failed_steps=failed_steps,
-                    evidence_dir=str(collector.output_dir),
-                    error_code=policy.error_code or "CU_E005_POLICY_BLOCKED",
-                )
-
-            confirm = policy.requires_confirmation or step.requires_confirmation
-            if confirm:
-                raw_console = obs.get("console_errors", ())
-                console_tuple = (
-                    tuple(str(x) for x in raw_console)
-                    if isinstance(raw_console, (list, tuple))
-                    else ()
-                )
-                draft = build_bug_comment_preview(
-                    issue_ref=step.target,
-                    target_url=str(obs.get("url", "")),
-                    failed_steps=(f"{step.action} on {step.target}" if step.action in ("fill", "type", "dialog")
-                                  else step.value or f"{step.action} on {step.target}",),
-                    console_errors=console_tuple,
-                    evidence_dir=str(collector.output_dir),
-                )
-                confirmed = confirm_comment_fn(draft) if confirm_comment_fn is not None else False
-                if not confirmed:
-                    _emit(on_event, "needs_human", reason="comment_confirmation_required", turns=turns)
-                    return LiveSessionResultDTO(
-                        status="needs_human",
-                        turns=turns,
-                        passed_steps=passed_steps,
-                        failed_steps=failed_steps,
-                        evidence_dir=str(collector.output_dir),
-                        bug_draft=draft,
-                    )
-
-            want_shot = (
-                screenshot_every_step
-                or idx == batch_len - 1
-                or step.action.lower().startswith("assert_")
-            )
-            target_used = step.target
-            if killswitch.check_state() is not None:
-                return LiveSessionResultDTO("stopped", turns, passed_steps, failed_steps, str(collector.output_dir))
-            if warm_session is not None and browser_driver is not None:
-                ran_browser_step = True
-                action = "click" if confirm and step.action in ("submit_comment", "post_comment") else step.action
-                batch = warm_session.act({
-                    "steps": [{"action": action, "target": target_used, "value": step.value if action == step.action else ""}],
-                    "mode": policy.effective_mode, "confirm_external": confirm,
-                    "screenshot_every_step": want_shot,
-                })
-                if not batch.get("steps") or not batch.get("evidence_chain_valid") or batch.get("status") == "stopped":
-                    raise ValueError("Browser action rejected by the session guard")
-                receipt = collector.receipts[-1]
-            elif step.surface == "playwright" and browser_driver is not None:
-                ran_browser_step = True
-                receipt = asyncio.run(
-                    browser_driver.dispatch(
-                        step.action,
-                        target_used,
-                        mode=policy.effective_mode,
-                        value=step.value,
-                        capture_screenshot=want_shot,
-                    )
-                )
-                # Locator-only Truth-Anchor self-healing retry (never for assertions or @e refs)
-                if (
-                    not receipt.ok
-                    and receipt.error_code == "CU_E009_STALE_TARGET"
-                    and not step.action.lower().startswith("assert_")
-                    and not target_used.startswith("@e")
-                ):
-                    aom_nodes = _extract_aom_node_dicts(obs)
-                    label_hint = step.value or target_used
-                    proposal = propose_visual_ax_heal(
-                        target_used,
-                        label_hint,
-                        aom_nodes=aom_nodes,
-                        diff_touches_assertion=False,
-                    )
-                    if (
-                        proposal.proposed_locator
-                        and not proposal.requires_human_review
-                        and proposal.proposed_locator != target_used
-                    ):
-                        target_used = proposal.proposed_locator
-                        receipt = asyncio.run(
-                            browser_driver.dispatch(
-                                step.action,
-                                target_used,
-                                mode=policy.effective_mode,
-                                value=step.value,
-                                capture_screenshot=True,
-                            )
-                        )
-                        history.append(f"healed:{step.target}->{target_used}")
-            elif desktop_driver is not None:
-                if isinstance(desktop_driver, NativeDesktopDriver):
-                    receipt = asyncio.run(
-                        desktop_driver.dispatch(
-                            step.action,
-                            target_used,
-                            mode=policy.effective_mode,
-                            value=step.value,
-                            capture_screenshot=want_shot,
-                        )
-                    )
-                else:
-                    receipt = asyncio.run(
-                        desktop_driver.dispatch(
-                            step.action,
-                            target_used,
-                            mode=policy.effective_mode,
-                        )
-                    )
-            else:
-                receipt = collector.record_action(
-                    action_id=f"sim-t{turns}-s{idx}",
-                    action=step.action,
-                    selector=target_used,
-                    value=step.value,
-                    mode="dry-run",
-                    surface=step.surface,
-                    ok=True,
-                    latency_ms=0.1,
-                )
-
-            if warm_session is None:
-                collector.record_action(
-                    action_id=f"live-t{turns}-s{idx}",
-                    action=step.action,
-                    selector=target_used,
-                    value=step.value,
-                    mode=policy.effective_mode,
-                    surface=step.surface,
-                    ok=receipt.ok,
-                    latency_ms=receipt.latency_ms,
-                    error_code=receipt.error_code,
-                )
-            if receipt.ok:
-                passed_steps += 1
-                completed_step_labels.append(f"t{turns}.{idx}:{step.action}:{target_used}")
-                _save_cp("running", obs)
-            else:
-                failed_steps += 1
-                turn_failed += 1
-            _emit(
-                on_event,
-                "step_done",
-                turn=turns,
-                step=idx + 1,
-                action=step.action,
-                target=target_used,
-                latency_ms=round(receipt.latency_ms, 2),
-                act_ms=round(receipt.latency_ms, 2),
-                execution_mode=getattr(desktop_driver, "last_mode", "") if isinstance(desktop_driver, NativeDesktopDriver) else "playwright",
-                evidence_chain_valid=collector.verify_chain(),
-                screenshot=Path(str(browser_driver.last_result.get("screenshot_path", ""))).name
-                if warm_session is not None and browser_driver is not None else "",
-                ok=receipt.ok,
-            )
-            history.append(f"t{turns}.{idx}:{step.surface}:{step.action}:{receipt.ok}")
-            if not receipt.ok and (warm_session is not None or isinstance(desktop_driver, NativeDesktopDriver)):
-                _save_cp("error", obs)
-                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps, str(collector.output_dir),
-                                            error_code=receipt.error_code)
-
-        # Post-batch verification observe (console/network errors delta)
-        if ran_browser_step and browser_driver is not None:
-            verify_obs = asyncio.run(browser_driver.observe_masked("Google Chrome", max_nodes=200))
-            if warm_session is not None:
-                while gate := detect_human_gate(verify_obs):
-                    if not resume_fn or not resume_fn(gate):
-                        return LiveSessionResultDTO("stopped", turns, passed_steps, failed_steps, str(collector.output_dir))
-                    verify_obs = asyncio.run(browser_driver.observe_masked("Google Chrome", max_nodes=200))
-                if verify_obs.get("ok") is not True:
-                    raise RuntimeError("Browser verification failed")
-            console_errs = verify_obs.get("console_errors", [])
-            net_errs = verify_obs.get("network_errors", [])
-            c_count = len(console_errs) if isinstance(console_errs, list) else 0
-            n_count = len(net_errs) if isinstance(net_errs, list) else 0
-            _emit(on_event, "verified", turn=turns, console_errors=c_count, network_errors=n_count)
-            history.append(f"verify.t{turns}:console={c_count},net={n_count}")
-
-        if native_desktop is not None and plan.done and plan.steps and mode == "drive" and not turn_failed:
-            _emit(on_event, "planned", turn=turns, stage="desktopVerifying")
-            detail = native_desktop.last_detail
-            checked = asyncio.run(native_desktop.observe_masked("DesktopApp", max_nodes=48))
-            if checked.get("ok") and detail:
-                native_desktop.last_detail = detail
-            if checked.get("ok") is not True or checked.get("needs_permission"):
-                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
-            checked_els = checked.get("elements")
-            checked_count = len(checked_els) if isinstance(checked_els, list) else 0
-            _emit(on_event, "verified", turn=turns, elements=checked_count)
-        if plan.done and turn_failed == 0:
-            _save_cp("done", obs)
-            _emit(
-                on_event, "done", turns=turns, passed_steps=passed_steps, failed_steps=failed_steps,
-                ai_calls=ai_calls, total_ms=round((time.perf_counter() - session_t0) * 1000.0, 2),
-            )
-            return LiveSessionResultDTO(
-                status="done",
-                turns=turns,
-                passed_steps=passed_steps,
-                failed_steps=failed_steps,
-                evidence_dir=str(collector.output_dir),
-            )
-        if plan.done and turn_failed > 0:
-            history.append(f"override:done->continue(failed={turn_failed})")
-
-      _save_cp("max_turns")
-      _emit(on_event, "max_turns", turns=turns, passed_steps=passed_steps, failed_steps=failed_steps)
-      return LiveSessionResultDTO(
-        status="max_turns",
-        turns=turns,
-        passed_steps=passed_steps,
-        failed_steps=failed_steps,
-        evidence_dir=str(collector.output_dir),
-      )
+            if desk_err is not None:
+                return desk_err
+            ran_browser_step, turn_failed = False, 0
+            for idx, step in enumerate(p_any.steps):
+                ran_b, ok, step_ret = _execute_turn_step(ctx, step, obs, idx, len(p_any.steps))
+                ran_browser_step = ran_browser_step or ran_b
+                turn_failed += int(not ok)
+                if step_ret is not None:
+                    return step_ret
+            done_res = _post_batch_verify(ctx, p_any, obs, ran_browser_step, turn_failed)
+            if done_res is not None:
+                return done_res
+        ctx.save_cp("max_turns")
+        _emit(ctx.on_event, "max_turns", turns=ctx.turns, passed_steps=ctx.passed_steps, failed_steps=ctx.failed_steps)
+        return ctx.result("max_turns")
     finally:
-      if isinstance(desktop_driver, NativeDesktopDriver):
-          desktop_driver.clear_overlay()
+        if isinstance(desktop_driver, NativeDesktopDriver):
+            desktop_driver.clear_overlay()
 
 
 def run_autonomous_qa_session(

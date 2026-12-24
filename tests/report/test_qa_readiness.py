@@ -9,6 +9,7 @@ from dataclasses import FrozenInstanceError
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
