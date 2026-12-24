@@ -56,7 +56,8 @@ def test_positive_sites_search_and_apps():
     assert excel_linux is not None and excel_linux.target == "libreoffice"
 
     calc = il.resolve_instant_command("open calculator", platform="darwin")
-    assert calc is not None and calc.kind == "open_app" and calc.target == "Calculator"
+    assert calc is not None and calc.kind == "open_app" and calc.display_name == "Calculator"
+    assert calc.target == "Calculator" or calc.target.endswith("/Calculator.app")
 
     bare = il.resolve_instant_command("youtube", platform="darwin")
     assert bare is not None and bare.target == "https://www.youtube.com"
@@ -157,8 +158,10 @@ def test_boundary_dry_run_multi_step_and_implied_url():
     assert il.resolve_instant_command("github.com") is not None
     assert il.resolve_instant_command("mở https://example.com:0") is None
     assert il.resolve_instant_command("mở https://bad host") is None
-    assert il.resolve_instant_command("mở google chrome") is not None
-    assert il.resolve_instant_command("mở google chrome").target == "Google Chrome"  # type: ignore[union-attr]
+    chrome = il.resolve_instant_command("mở google chrome")
+    assert chrome is not None and chrome.kind == "open_app"
+    assert chrome.display_name == "Google Chrome"
+    assert chrome.target == "Google Chrome" or chrome.target.endswith("/Google Chrome.app")
     assert il.resolve_instant_command("mở excel", platform="win32") is not None
     assert il.execute_instant_command(yt, mode="drive", platform="win32", runner=spy)["ok"] is True
     assert calls[-1] == ["cmd", "/c", "start", "", "https://www.youtube.com"]
@@ -195,6 +198,89 @@ def test_boundary_dry_run_multi_step_and_implied_url():
         il._APPS["excel"].display_name = "Other"  # type: ignore[misc]
     with pytest.raises(FrozenInstanceError):
         il.SITE_ALIASES["youtube"].url = "https://other.test"  # type: ignore[misc]
+
+
+def test_dynamic_app_discovery_priority_and_unresolved_open(tmp_path):
+    apps_root = tmp_path / "Applications"
+    apps_root.mkdir()
+    (apps_root / "Discord.app").mkdir()
+    (apps_root / "Notion.app").mkdir()
+    utils = apps_root / "Utilities"
+    utils.mkdir()
+    (utils / "CustomTool.app").mkdir()
+    outside = tmp_path / "outside.app"
+    outside.mkdir()
+    (apps_root / "Escape.app").symlink_to(outside)
+
+    found = il.discover_installed_apps(platform="darwin", roots=(apps_root,), force=True)
+    assert found["discord"] == ("Discord", str((apps_root / "Discord.app").resolve()))
+    assert found["notion"] == ("Notion", str((apps_root / "Notion.app").resolve()))
+    assert found["customtool"] == ("CustomTool", str((utils / "CustomTool.app").resolve()))
+    assert "escape" not in found
+
+    # Installed desktop app (Notion) takes priority over web alias (notion.so)
+    cmd = il.resolve_instant_command("mở notion", platform="darwin", installed_apps=found)
+    assert cmd is not None and cmd.kind == "open_app" and cmd.display_name == "Notion"
+
+    # Trusted root allowlist accepts real bundle, blocks symlink escape and outside bundle
+    assert il.is_allowed_app_target(str((apps_root / "Discord.app").resolve()), platform="darwin", roots=(apps_root,)) is True
+    assert il.is_allowed_app_target(str(apps_root / "Escape.app"), platform="darwin", roots=(apps_root,)) is False
+    assert il.is_allowed_app_target(str(outside), platform="darwin", roots=(apps_root,)) is False
+
+    # Unresolved explicit open request reports target name instead of falling through
+    assert il.is_unresolved_open_request("mở app_chua_cai_99", platform="darwin", installed_apps=found) == "app_chua_cai_99"
+    assert il.is_unresolved_open_request("mở discord", platform="darwin", installed_apps=found) is None
+    assert il.is_unresolved_open_request("mở discord", has_url=True, platform="darwin", installed_apps=found) is None
+    assert il.is_unresolved_open_request("mở discord rồi bấm gửi", platform="darwin", installed_apps=found) is None
+
+    # Desktop-app multi-step detection skips browser URL tasks
+    assert il.detect_desktop_app_intent("mở discord rồi bấm gửi", platform="darwin", installed_apps=found) is not None
+    assert il.detect_desktop_app_intent("chụp màn hình", platform="darwin", installed_apps=found) == ("Desktop", "")
+    assert il.detect_desktop_app_intent("open https://discord.com/app", platform="darwin", installed_apps=found) is None
+    assert il.detect_desktop_app_intent("mở chrome kiểm tra form", platform="darwin", installed_apps=found) is None
+
+    # Verify _register_bundle_aliases edge cases and prefix stripping (Microsoft / Google).
+    alias_map: dict[str, tuple[str, str]] = {}
+    il._register_bundle_aliases(alias_map, "", "/empty.app")
+    assert alias_map == {}
+    il._register_bundle_aliases(alias_map, "Microsoft AB", "/Applications/Microsoft AB.app")
+    assert "ab" not in alias_map
+    assert "microsoft ab" in alias_map
+    il._register_bundle_aliases(alias_map, "Microsoft Excel", "/Applications/Microsoft Excel.app")
+    assert alias_map["microsoft excel"][0] == "Microsoft Excel"
+    assert alias_map["microsoftexcel"][0] == "Microsoft Excel"
+    assert alias_map["excel"][0] == "Microsoft Excel"
+    il._register_bundle_aliases(alias_map, "Notes", "/System/Applications/Notes.app")
+    assert "notes" in alias_map and list(alias_map.keys()).count("notes") == 1
+    assert "notes" == "notes".replace(" ", "")
+
+    # Verify non-darwin discovery branches and cache/symlink boundaries.
+    win_apps = il.discover_installed_apps(platform="win32")
+    assert "excel" in win_apps and win_apps["excel"][1] == "excel.exe"
+    orig_which = il.shutil.which
+    try:
+        il.shutil.which = lambda name: "/usr/bin/libreoffice" if name == "libreoffice" else None
+        linux_apps = il.discover_installed_apps(platform="linux")
+        assert linux_apps["excel"][1] == "libreoffice"
+        il.shutil.which = lambda name: None
+        assert il.discover_installed_apps(platform="linux") == {}
+    finally:
+        il.shutil.which = orig_which
+    il._APP_CACHE = None
+    first_scan = il.discover_installed_apps(platform="darwin")
+    cached_scan = il.discover_installed_apps(platform="darwin")
+    assert cached_scan is first_scan
+    empty_file = tmp_path / "not_a_dir.app"
+    empty_file.write_text("x", encoding="utf-8")
+    (apps_root / "Sub").mkdir()
+    (apps_root / "Sub" / "SubLink.app").symlink_to(outside)
+    (apps_root / "Sub" / "Plain.txt").write_text("hi", encoding="utf-8")
+    found2 = il.discover_installed_apps(platform="darwin", roots=(apps_root, tmp_path / "missing_root"), force=True)
+    assert "discord" in found2 and "sublink" not in found2 and "plain" not in found2
+    assert len(il._macos_app_roots()) == 4
+    assert il.is_allowed_app_target("", platform="darwin", roots=(apps_root,)) is False
+    assert il.is_allowed_app_target("bad;target", platform="darwin", roots=(apps_root,)) is False
+    assert il.is_allowed_app_target("/Applications/NotAnApp.txt", platform="darwin", roots=(apps_root,)) is False
 
 
 def test_resilience_chat_state_instant_bypasses_playwright_and_infers_url(tmp_path, monkeypatch):

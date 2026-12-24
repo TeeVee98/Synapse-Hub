@@ -298,10 +298,10 @@ function renderComposer(tab){
   if(!chat){
     const turns=input("number",{value:state.turns,min:1,max:50});
     turns.oninput=()=>state.turns=turns.valueAsNumber;
-    const modeNote=state.mode==="dry-run"?t("actionSimulate"):state.mode==="read-only"?t("readOnlyMode"):t("liveControlBadge");
-    studioBanner=el("div","scopeNote",
-      chip(modeNote,state.mode==="drive"?"fail":"badgeMuted"),
-      state.linkedCase?chip(`${state.linkedCase.case_id} · v${state.linkedCase.revision}`):null);
+    const chips=[];
+    if(state.mode==="dry-run")chips.push(chip(t("actionSimulate"),"badgeMuted"));
+    if(state.linkedCase)chips.push(chip(`${state.linkedCase.case_id} · v${state.linkedCase.revision}`));
+    if(chips.length)studioBanner=el("div","scopeNote",...chips);
     if(state.recording){
       const stopRec=button("stop",async()=>{
         try{
@@ -316,6 +316,7 @@ function renderComposer(tab){
         el("span","spacer"),
         stopRec);
       recBar.id="recordingBanner";
+      studioBanner??=el("div","scopeNote");
       studioBanner.append(recBar);
     }else if(state.recordedSteps.length){
       const assertion=input("text",{value:state.recordAssertion,placeholder:t("independentAssertion"),maxLength:300,required:false});
@@ -333,10 +334,10 @@ function renderComposer(tab){
         ...state.recordedSteps.map((s,i)=>el("span","line",chip(String(i+1)),el("code","",`${s.action} ${s.target}${s.value?" "+s.value:""}`))),
         label("independentAssertion",assertion),
         discardBtn);
+      studioBanner??=el("div","scopeNote");
       studioBanner.append(list);
     }
-    composer.append(el("div","browserBar",
-      selector("mode",["drive","read-only","dry-run"].map(m=>[m,modeName(m)]),state.mode,m=>{state.mode=m;redraw()}),direct?null:label("turns",turns)));
+    if(!direct)composer.append(el("div","browserBar",label("turns",turns)));
   }
   const draft=Object.assign(el("textarea"),{value:state.draft,maxLength:16000,placeholder:t(chat?"typeHere":"goal"),rows:3});
   draft.setAttribute("aria-label",draft.placeholder);
@@ -392,7 +393,7 @@ function renderComposer(tab){
     if(chat)return submitTurn(tab,state);
     if(!Number.isInteger(state.turns)||state.turns<1||state.turns>50)return toast(t("invalid"),true);
     if(browserApproved)return submitTurn(tab,state);
-    dialog(t("browserConsent"),[hint(t("browserNote")),el("b","",modeName(state.mode)+" · "+providerName(provider?.resolved||state.source)),
+    dialog(t("browserConsent"),[hint(t("browserNote")),el("b","",providerName(provider?.resolved||state.source)),
       direct?null:hint(t("shareBrowser"))],"approve",()=>{browserApproved=true;$("modal").close();submitTurn(tab,state)});
   },"primary","send");
   send.disabled=!!running||(!direct&&!provider)||attaching;
@@ -412,7 +413,7 @@ function message(event){
   const title=chat?(mine?t("me"):"Synapse"):t(event.event==="done"?(event.live?"complete":"simulated"):event.event);
   const node=el("div","message"+(mine?" mine":""),el("strong","",title));
   if(event.event==="chat_error")node.append(hint(t("aiError")+" · "+event.reason));
-  else if(userGoal)node.append(hint(modeName(event.mode)),el("div","answer",event.text));
+  else if(userGoal)node.append(el("div","answer",event.text));
   else if(mine)node.append(hint([providerName(event.backend),event.model,...event.skills].filter(Boolean).join(" · ")),el("div","answer",event.text));
   else if(chat){
     const content=el("div","answer");

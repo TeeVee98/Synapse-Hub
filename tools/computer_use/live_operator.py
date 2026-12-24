@@ -20,6 +20,7 @@ from tools.computer_use.drivers.live_browser_driver import (
     VisiblePlaywrightDriver,
     detect_human_gate,
 )
+from tools.computer_use.drivers.native_desktop_driver import NativeDesktopDriver
 from tools.computer_use.evidence_collector import CuEvidenceCollector
 from tools.computer_use.fast_compiler import try_compile_deterministic_turn
 from tools.computer_use.grounding.visual_healer_bridge import propose_visual_ax_heal
@@ -157,13 +158,18 @@ def _run_session_sync_step(
 
         gate = detect_human_gate(obs)
         if obs.get("status") == "needs_human" or gate is not None:
+            reason = (
+                "accessibility_permission_required"
+                if obs.get("needs_permission") == "accessibility"
+                else (gate or "challenge")
+            )
             if resume_fn is not None:
-                if resume_fn(gate or "challenge"):
+                if resume_fn(reason):
                     continue
                 if killswitch.check_state() is None:
                     killswitch.trip("Human takeover canceled")
                 continue
-            _emit(on_event, "needs_human", reason=gate or "challenge", turns=turns)
+            _emit(on_event, "needs_human", reason=reason, turns=turns)
             return LiveSessionResultDTO(
                 status="needs_human",
                 turns=turns,
@@ -238,7 +244,8 @@ def _run_session_sync_step(
                 )
 
             if warm_session is not None and step.surface != "playwright":
-                raise ValueError("The chat window only controls browser actions")
+                if not (step.surface == "desktop_ax" and desktop_driver is not None):
+                    raise ValueError("The chat window only controls browser actions")
             app_name = "Google Chrome" if step.surface == "playwright" else "DesktopApp"
             caps = (
                 browser_driver.capabilities()
@@ -358,13 +365,24 @@ def _run_session_sync_step(
                         )
                         history.append(f"healed:{step.target}->{target_used}")
             elif desktop_driver is not None:
-                receipt = asyncio.run(
-                    desktop_driver.dispatch(
-                        step.action,
-                        target_used,
-                        mode=policy.effective_mode,
+                if isinstance(desktop_driver, NativeDesktopDriver):
+                    receipt = asyncio.run(
+                        desktop_driver.dispatch(
+                            step.action,
+                            target_used,
+                            mode=policy.effective_mode,
+                            value=step.value,
+                            capture_screenshot=want_shot,
+                        )
                     )
-                )
+                else:
+                    receipt = asyncio.run(
+                        desktop_driver.dispatch(
+                            step.action,
+                            target_used,
+                            mode=policy.effective_mode,
+                        )
+                    )
             else:
                 receipt = collector.record_action(
                     action_id=f"sim-t{turns}-s{idx}",

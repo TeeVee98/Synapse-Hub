@@ -133,7 +133,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | updating | Đang cập nhật… |
 | dashboard | Tổng quan |
 | chat | Trò chuyện AI |
-| computer | Điều khiển web |
+| computer | Điều khiển máy tính |
 | skills | Kỹ năng |
 | performance | Hiệu năng |
 | projects | Dự án |
@@ -156,10 +156,10 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | diagnose | Gợi ý cách điều tra lỗi kiểm thử này. |
 | chatTitle | Mình có thể giúp gì? |
 | chatHint | Đặt câu hỏi, lập kế hoạch kiểm thử hoặc dùng kỹ năng của Hub. |
-| browserTitle | Bạn muốn làm gì? |
-| browserHint | Gõ lệnh trực tiếp (không cần nhập URL) — ví dụ "mở youtube", "mở excel", hoặc đính kèm ca kiểm thử. |
+| browserTitle | Điều khiển máy tính |
+| browserHint | Nhập yêu cầu để thao tác trên ứng dụng máy tính hoặc trình duyệt, hoặc đính kèm ca kiểm thử. |
 | typeHere | Nhắn cho Synapse… |
-| goal | Gõ lệnh (vd: mở youtube, mở excel) hoặc dán bước JSON… |
+| goal | Nhập lệnh để Synapse thực hiện… |
 | backend | Nhà cung cấp |
 | model | Mô hình |
 | defaultModel | Mặc định |
@@ -180,8 +180,8 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | closeBrowser | Đóng trình duyệt |
 | allowAI | Kết nối nhà cung cấp |
 | aiNote | Cho phép lấy danh sách mô hình trong cửa sổ này. Chỉ khi bạn gửi, tin nhắn và kỹ năng đã chọn mới được chuyển đi. Khi điều khiển web bằng AI, nội dung trang và bước kiểm thử cũng có thể được gửi. |
-| browserConsent | Cho phép lần chạy này? |
-| browserNote | Trình duyệt riêng sẽ mở hoặc tiếp tục phiên trước. Thao tác thật có thể sửa dữ liệu. Ảnh và bản ghi lưu ở máy. |
+| browserConsent | Cho phép điều khiển máy tính? |
+| browserNote | Synapse có thể mở và thao tác với ứng dụng hoặc trình duyệt trên máy này. Ảnh chụp và nhật ký lưu cục bộ. |
 | noProvider | Chưa tìm thấy CLI phù hợp. Hãy cài và đăng nhập nhà cung cấp để trò chuyện. |
 | aiError | Kiểm tra đăng nhập, mô hình hoặc kết nối. |
 | working | Đang xử lý… |

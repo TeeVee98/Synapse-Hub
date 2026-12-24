@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, urlsplit
 import tools.computer_use.chat_workspace as workspace
 from tools.computer_use.contracts import CuMode, PlannerBackend
 from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
+from tools.computer_use.drivers import native_desktop_driver
 from tools.computer_use import instant_launcher
 from tools.computer_use.killswitch import CuKillSwitch
 from tools.computer_use.live_operator import run_autonomous_qa_session
@@ -158,6 +159,8 @@ class ChatState:
         self.busy = False
         self.exportable = False
         self.browser: Optional[WarmBrowserSessionState] = None
+        self.desktop_evidence_dir: Optional[Path] = None
+        self.desktop_driver: Optional[native_desktop_driver.NativeDesktopDriver] = None
         self.mode: Optional[CuMode] = None
         self.uploads: dict[str, Path] = {}
         self.root = root.resolve()
@@ -206,9 +209,10 @@ class ChatState:
         if not name.endswith(".png"):
             raise Rejected(403, "Only PNG screenshots are available")
         browser = self.browser
-        if not browser or not browser.evidence_dir:
+        evidence_dir = (browser.evidence_dir if browser and browser.evidence_dir else None) or self.desktop_evidence_dir
+        if not evidence_dir:
             raise Rejected(404, "No active evidence")
-        folder = browser.evidence_dir / "shots"
+        folder = evidence_dir / "shots"
         candidate = folder / name
         path = candidate.resolve()
         if folder.resolve() != folder or not path.is_relative_to(folder) or candidate.is_symlink():
@@ -426,6 +430,8 @@ class ChatState:
                     self.browser.driver.interrupt()
                 elif self.launching:
                     self.launching.interrupt()
+                if self.desktop_driver:
+                    self.desktop_driver.interrupt()
                 self.publish("stopped", reason="User stop", chat=self.chat)
         return {"ok": True}
 
@@ -500,6 +506,69 @@ class ChatState:
             batch = _steps(run.goal, run.testcase) if deterministic else None
             if batch and not _safe_input(json.dumps(batch)):
                 raise Rejected(400, "Sensitive test case input blocked")
+
+            # Reject unresolved single-step open requests honestly instead of touching Chrome.
+            if not run.url and not run.testcase and batch is None:
+                missing_app = instant_launcher.is_unresolved_open_request(run.goal)
+                if missing_app is not None:
+                    final = {"event": "error", "reason": f"Application '{missing_app}' was not found on this machine."}
+                    return
+
+            # Route multi-step desktop-app tasks directly to NativeDesktopDriver (never spawns Chrome).
+            desktop_intent = (
+                instant_launcher.detect_desktop_app_intent(run.goal)
+                if (not run.url and not run.testcase and batch is None)
+                else None
+            )
+            if desktop_intent is not None:
+                ev_dir = self.root / ("desktop-" + secrets.token_hex(8))
+                ev_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+                desk_plan = native_desktop_driver.try_compile_desktop_command(run.goal) if deterministic else None
+                if deterministic and desk_plan is None:
+                    final = {
+                        "event": "error",
+                        "reason": "Connect an AI provider for multi-step desktop actions, or use a simple open/type/shortcut command.",
+                    }
+                    return
+                desk_host = (
+                    {
+                        "steps": [
+                            {"surface": s.surface, "action": s.action, "target": s.target, "value": s.value}
+                            for s in desk_plan.steps
+                        ],
+                        "done": True,
+                        "summary": desk_plan.summary,
+                    }
+                    if desk_plan is not None
+                    else None
+                )
+                desktop_drv = native_desktop_driver.NativeDesktopDriver(
+                    screenshot_dir=ev_dir / "shots",
+                    active_app=desktop_intent[0] if desktop_intent[0] != "Desktop" else "",
+                )
+                with self.condition:
+                    self.desktop_driver = desktop_drv
+                    self.desktop_evidence_dir = ev_dir
+                result = run_autonomous_qa_session(
+                    run.goal, mode=run.mode, backend=backend, max_turns=1 if deterministic else run.turns,
+                    prefer_planner=bool(turn.options.guides),
+                    host_response=desk_host, browser_driver=None, desktop_driver=desktop_drv,
+                    evidence_dir=ev_dir, killswitch=self.switch, on_event=stream,
+                    screenshot_every_step=False, planner_runner=turn.planner, resume_fn=self._pause,
+                    confirm_comment_fn=lambda draft: self._pause("comment_confirmation_required", draft),
+                )
+                if result.status == "done" and result.passed_steps > 0 and not result.failed_steps:
+                    final = {"event": "done", "turns": result.turns, "passed_steps": result.passed_steps,
+                             "failed_steps": 0, "exportable": False, "evidence_chain_valid": True}
+                elif result.status == "stopped" or self.switch.check_state():
+                    final = {"event": "stopped", "reason": final.get("reason", "Canceled")}
+                elif result.status == "needs_human":
+                    final = {"event": "needs_human", "reason": str(final.get("reason") or "accessibility_permission_required")}
+                else:
+                    final = {"event": "error", "reason": "Desktop action did not complete. Check Accessibility permission and app state.",
+                             "failed_steps": result.failed_steps}
+                return
+
             if not run.url:
                 inferred_url = instant_launcher.extract_implied_url(run.goal)
                 if inferred_url:
@@ -542,6 +611,7 @@ class ChatState:
             with self.condition:
                 self.turn = None
                 self.launching = None
+                self.desktop_driver = None
                 self.worker = None
                 self.pending = None
                 if self.switch.trip_reason != "User stop":
