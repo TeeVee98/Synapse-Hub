@@ -55,8 +55,8 @@ jobs:
               expected_head_sha=os.environ["EXPECTED_HEAD_SHA"],
               author=os.environ.get("PR_AUTHOR", ""),
               reviewers=reviewers,
-              fixture_passed=os.environ.get("FIXTURE_PASSED", "false").lower() == "true",
-              negative_control_failed=os.environ.get("NEGATIVE_CONTROL_FAILED", "false").lower() == "true",
+              fixture_passed=(os.environ.get("FIXTURE_PASSED") or "").lower() == "true",
+              negative_control_failed=(os.environ.get("NEGATIVE_CONTROL_FAILED") or "").lower() == "true",
           )
           print(format_moderation_annotations(record))
           if record.decision != "approved":
