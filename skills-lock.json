@@ -80,7 +80,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/09-ci-and-devops/ci-cd-pipeline-templates/SKILL.md",
       "skillPath": "skills/09-ci-and-devops/ci-cd-pipeline-templates/SKILL.md",
-      "skillFolderHash": "bae3a954df19c5b3693e86dd89d65da4ae2702c4a2eb0320b732e720b180e0ee",
+      "skillFolderHash": "8b3a34da1eef75d010655ca22f95485e0e063c4dd8f3ad1314130bdcf6612b99",
       "installedAt": "2026-12-03T08:35:00Z",
       "updatedAt": "2026-12-03T08:35:00Z"
     },
@@ -122,7 +122,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/e2e-testing-patterns/SKILL.md",
       "skillPath": "skills/01-web-automation/e2e-testing-patterns/SKILL.md",
-      "skillFolderHash": "acdb4b9b1508476469bc204f4874794ae250f2176eea5c4b454bb370784b1029",
+      "skillFolderHash": "ba08c2ec8e6735b8b1e58279219f7c9a5b0845c9eca3444f54fdbbc50a1fa97f",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },

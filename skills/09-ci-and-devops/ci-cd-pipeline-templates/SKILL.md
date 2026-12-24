@@ -49,6 +49,7 @@ Select the target CI platform profile, adapt its template from `examples/`, and 
 ### Profile A: GitHub Actions (`.github/workflows/*.yml`)
 
 - Reference templates: [matrix_test_pipeline.yml](examples/matrix_test_pipeline.yml) and [jmeter_perf_pipeline.yml](examples/jmeter_perf_pipeline.yml).
+- **Approved Compatibility Matrix Generation (ADR-0091):** For cross-OS Web/Mobile/Desktop CI matrices (`strategy.matrix.include` and non-Linux GitLab runner tags), emit SHA-pinned workflows from an approved baseline or sprint matrix via `agent-qa lab pairwise emit --matrix <approved.json> --baseline .synapse/compat_baseline.json --out-dir . --targets github,gitlab` rather than hand-authoring unpinned matrix jobs.
 - **Supply-Chain Pinning:** Pin all `uses:` directives to 40-character commit SHAs with version comments.
 - **Concurrency:** Cancel stale PR runs (`concurrency: { group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true }`).
 - **Playwright Sharding:** Run `npx playwright test --shard=${{ matrix.shard }} --reporter=list,html,junit` with `retention-days: 14` and `if-no-files-found: error`.

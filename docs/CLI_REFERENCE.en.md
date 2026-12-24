@@ -181,7 +181,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `lookup-tc` | `qa` | `python` | Search test cases by ID, tag, priority, or flow | `synapse-hub lab lookup-tc login` |
 | `lookup-xpath` | `qa` | `python` | Query cached resilient XPath & AOM locators | `synapse-hub lab lookup-xpath submit` |
 | `manual` | `qa` | `python` | Run /manual BRD audit, 25-field checklist query, RTM check & bilingual spec mutation | `synapse-hub lab manual --fields email` |
-| `pairwise` | `qa` | `python` | Generate combinatorial pairwise (All-Pairs) test matrices | `synapse-hub lab pairwise --params '{"browser":["chrome","firefox"],"os":["win","mac"]}' --json` |
+| `pairwise` | `qa` | `python` | Generate constraint-aware pairwise and feature-driven web/mobile/desktop compatibility matrices with sprint slicing, config emit, and lightweight reports | `synapse-hub lab pairwise --params '{"browser":["chrome","firefox"],"os":["win","mac"]}' --json` |
 | `review-spec` | `qa` | `python` | Stress-test specifications and user stories with zero-context checks | `synapse-hub lab review-spec docs/SPEC.md --json` |
 | `tot-test` | `qa` | `python` | Generate Tree-of-Thoughts exploratory test charters (offline heuristic) | `synapse-hub lab tot-test expand-story --story-file docs/STORY.md` |
 | `verify-manual` | `qa` | `python` | Execute Triple-Filter linter on manual test cases (ISO 29119-3 & Golden Ratio) | `synapse-hub lab verify-manual --audit-all` |

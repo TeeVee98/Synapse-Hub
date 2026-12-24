@@ -79,6 +79,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "architect scalable cross-browser Playwright and Cypress E2E test suites",
             "structure end-to-end checkout flow automation across Chromium WebKit Firefox",
             "run Playwright tests against local webapp with managed dev server lifecycle",
+            "generate feature-driven cross-browser device compatibility matrix for web mobile desktop sprint",
         ),
         utterances_vi=(
             "thiết kế kiến trúc kiểm thử E2E đa trình duyệt có sharding và quy tắc retry cho CI",
@@ -86,6 +87,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "xây dựng kịch bản kiểm thử tự động E2E cho luồng thanh toán và đặt hàng",
             "tổ chức bộ test Playwright Cypress quy mô lớn có phân mảnh song song",
             "chạy kiểm thử Playwright trên ứng dụng web nội bộ có quản lý vòng đời server",
+            "phân tích ma trận tương thích đa trình duyệt đa thiết bị đa nền tảng web mobile desktop theo từng sprint",
         ),
         confidence_threshold=0.42,
     ),

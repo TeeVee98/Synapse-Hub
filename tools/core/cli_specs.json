@@ -5730,8 +5730,8 @@
         "all-pairs"
       ],
       "help": {
-        "$en": "Combinatorial pairwise test matrix generator",
-        "$vi": "Bộ sinh ma trận ca kiểm thử tổ hợp pairwise (All-Pairs)"
+        "$en": "PICT-grade pairwise generator and cross-browser/device/platform compatibility matrix planner (analyze, approve, sprint, emit, report)",
+        "$vi": "Bộ sinh pairwise chuẩn PICT và lập ma trận tương thích đa trình duyệt/đa thiết bị/đa nền tảng (analyze, approve, sprint, emit, report)"
       },
       "handler": "cmd_pairwise",
       "namespace": "lab",
@@ -5739,10 +5739,11 @@
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "legacy_compat",
-      "summary_en": "Generate combinatorial pairwise (All-Pairs) test matrices",
-      "summary_vi": "Sinh ma trận ca kiểm thử tổ hợp pairwise (All-Pairs)",
+      "summary_en": "Generate constraint-aware pairwise and feature-driven web/mobile/desktop compatibility matrices with sprint slicing, config emit, and lightweight reports",
+      "summary_vi": "Sinh ma trận tổ hợp pairwise và ma trận tương thích đa trình duyệt, đa thiết bị, đa nền tảng theo tính năng và sprint kèm xuất cấu hình và báo cáo nhẹ",
       "examples": [
-        "synapse-hub lab pairwise --params '{\"browser\":[\"chrome\",\"firefox\"],\"os\":[\"win\",\"mac\"]}' --json"
+        "synapse-hub lab pairwise --params '{\"browser\":[\"chrome\",\"firefox\"],\"os\":[\"win\",\"mac\"]}' --json",
+        "synapse-hub lab pairwise analyze --project-dir . --features payment,apple_pay --out .synapse/compat_proposal.json"
       ],
       "engine": "python"
     },

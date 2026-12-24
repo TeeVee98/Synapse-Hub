@@ -526,10 +526,14 @@ _CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern[str], ...], Tuple[re
             ),
         ),
         (
-            re.compile(r"(?:@playwright/test|\bplaywright\b|\bpage\.locator\b|\bpage\.getByRole\b|\bBasePage\b|\bcy\.(?:visit|get)\b|\bkatalon\b)", re.IGNORECASE),
+            re.compile(
+                r"(?:@playwright/test|\bplaywright\b|\bpage\.locator\b|\bpage\.getByRole\b|\bBasePage\b|\bcy\.(?:visit|get)\b|\bkatalon\b"
+                r"|\bcross[-_\s]browser\b|\bcompatibility\s+matrix\b|\bpairwise\b|ma\s+trận\s+tương\s+thích|đa\s+nền\s+tảng|đa\s+thiết\s+bị|đa\s+trình\s+duyệt)",
+                re.IGNORECASE,
+            ),
         ),
         ("clean-pom-crafter", "e2e-testing-patterns", "playwright-live-interaction"),
-        ("tools/lint/infer_linter.py", "tools/heal/auto_heal.py"),
+        ("tools/lint/infer_linter.py", "tools/heal/auto_heal.py", "tools/api/pairwise_generator.py"),
     ),
     (
         "03-api-and-contracts",

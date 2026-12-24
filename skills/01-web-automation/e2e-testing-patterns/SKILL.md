@@ -219,6 +219,13 @@ After collecting coverage from the application under test, run `tools/report/cov
 - **Deferred & Granular Retries (Playwright v1.66.0):** Prefer `retryStrategy: 'deferred'` and granular per-project/per-config retry controls (`testConfig.retries`, `testProject.retries`) over blind immediate retries to avoid masking deterministic regressions.
 - **Semantic ARIA & Clock Verification:** Combine `toMatchAriaSnapshot()` for resilient UI structure checks with `page.clock` for deterministic time-dependent journeys alongside W3C WebDriver BiDi cross-browser alignment. See deep guide [playwright_2026_patterns.md](references/playwright_2026_patterns.md) and runnable Clean POM example [playwright_2026_retries_clock_aria.ts](examples/playwright_2026_retries_clock_aria.ts).
 
+### Compatibility Matrix Workflow (Web, Mobile & Desktop — ADR-0091)
+Whenever a task asks for multi-browser, multi-device, or multi-platform test coverage (or sprint-scoped compatibility matrices), run the gated 4-step workflow via `agent-qa lab pairwise` (or `npx @teevee98/synapse-hub lab pairwise` in client mode):
+1. **Analyze (unapproved proposal only):** Run `agent-qa lab pairwise analyze --project-dir . --features <comma_separated_features> --out .synapse/compat_proposal.json` and present the Markdown rationale table (`why_selected`) to the user. Never emit config files before approval.
+2. **Approve & Lock Baseline:** Only after explicit user sign-off, run `agent-qa lab pairwise approve --proposal .synapse/compat_proposal.json --baseline .synapse/compat_baseline.json` (SHA-256 locked).
+3. **Slice per Sprint:** For each sprint, derive a feature-scoped, deterministically rotated matrix with `agent-qa lab pairwise sprint --baseline .synapse/compat_baseline.json --sprint <SXX> --features <impacted_features> --out .synapse/compat_<SXX>.json` (or `--changed-files`).
+4. **Emit Configs & Lightweight Report:** Emit runnable artifacts via `agent-qa lab pairwise emit --matrix <baseline_or_sprint.json> --baseline .synapse/compat_baseline.json --out-dir <dir> --targets playwright,github,gitlab,appium,desktop,markdown` and aggregate JUnit/Playwright/Appium results via `agent-qa lab pairwise report --matrix <...> --inputs <files> --gate-tier1 100`.
+
 ## 4. Verification Points & DoD
 
 1. Test scenarios map to critical business user journeys with explicit assertions.

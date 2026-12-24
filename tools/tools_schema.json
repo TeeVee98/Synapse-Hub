@@ -3702,11 +3702,297 @@
           "required": false,
           "help": "JSON string or file path containing parameter domains."
         },
+        "--constraints": {
+          "type": "string",
+          "required": false,
+          "help": "JSON array or file path of PICT-style constraint rules."
+        },
+        "--seeds": {
+          "type": "string",
+          "required": false,
+          "help": "JSON array or file path of mandatory Tier-1 seed row objects."
+        },
+        "--weights": {
+          "type": "string",
+          "required": false,
+          "help": "JSON object or file path of parameter value tie-break weights."
+        },
+        "--strength": {
+          "type": "integer",
+          "default": 2,
+          "required": false,
+          "help": "Combinatorial strength t (default: 2)."
+        },
+        "--seed": {
+          "type": "integer",
+          "required": false,
+          "help": "Deterministic RNG seed for tie-breaking."
+        },
+        "--backend": {
+          "type": "string",
+          "choices": [
+            "stdlib",
+            "pict",
+            "auto"
+          ],
+          "default": "stdlib",
+          "required": false,
+          "help": "Solver backend."
+        },
         "--json": {
           "type": "boolean",
           "default": false,
           "required": false,
           "help": "Output JSON format."
+        }
+      },
+      "subcommands": {
+        "analyze": {
+          "args": {
+            "--project-dir": {
+              "type": "string",
+              "required": false,
+              "help": "Project directory to inspect for platform signals."
+            },
+            "--project-name": {
+              "type": "string",
+              "required": false,
+              "help": "Display name for the product or service."
+            },
+            "--platforms": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Comma-separated platforms (web,mobile,desktop)."
+            },
+            "--features": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Comma-separated feature risk tags."
+            },
+            "--constraints": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "JSON string or file path of extra DSL constraints."
+            },
+            "--strength": {
+              "type": "integer",
+              "default": 2,
+              "required": false,
+              "help": "Combinatorial strength t (default: 2)."
+            },
+            "--seed": {
+              "type": "integer",
+              "default": 42,
+              "required": false,
+              "help": "Deterministic RNG tie-breaking seed."
+            },
+            "--backend": {
+              "type": "string",
+              "choices": [
+                "stdlib",
+                "pict",
+                "auto"
+              ],
+              "default": "stdlib",
+              "required": false,
+              "help": "Solver backend."
+            },
+            "--out": {
+              "type": "string",
+              "required": false,
+              "help": "Write proposal JSON to this path."
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Output JSON format."
+            }
+          }
+        },
+        "approve": {
+          "args": {
+            "--proposal": {
+              "type": "string",
+              "required": true,
+              "help": "Path to analyzed compat_proposal.json."
+            },
+            "--baseline": {
+              "type": "string",
+              "default": ".synapse/compat_baseline.json",
+              "required": false,
+              "help": "Output locked baseline JSON path."
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Output JSON format."
+            }
+          }
+        },
+        "sprint": {
+          "args": {
+            "--baseline": {
+              "type": "string",
+              "default": ".synapse/compat_baseline.json",
+              "required": false,
+              "help": "Path to approved baseline JSON."
+            },
+            "--sprint": {
+              "type": "string",
+              "required": true,
+              "help": "Sprint identifier (e.g. S12) for deterministic rotation."
+            },
+            "--features": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Comma-separated impacted feature tags for this sprint."
+            },
+            "--changed-files": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Comma-separated changed file paths for auto mapping."
+            },
+            "--max-secondary": {
+              "type": "integer",
+              "default": 4,
+              "required": false,
+              "help": "Max rotated secondary cells per sprint."
+            },
+            "--out": {
+              "type": "string",
+              "required": false,
+              "help": "Write sprint matrix JSON to this path."
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Output JSON format."
+            }
+          }
+        },
+        "emit": {
+          "args": {
+            "--matrix": {
+              "type": "string",
+              "required": true,
+              "help": "Approved baseline or sprint matrix JSON path."
+            },
+            "--baseline": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Locked baseline JSON path for sprint verification."
+            },
+            "--out-dir": {
+              "type": "string",
+              "required": true,
+              "help": "Output directory for generated config files."
+            },
+            "--targets": {
+              "type": "string",
+              "default": "playwright,github,markdown",
+              "required": false,
+              "help": "Comma-separated emit targets."
+            },
+            "--appium-provider": {
+              "type": "string",
+              "choices": [
+                "local",
+                "browserstack",
+                "saucelabs"
+              ],
+              "default": "local",
+              "required": false,
+              "help": "Appium capability provider."
+            },
+            "--playwright-image": {
+              "type": "string",
+              "default": "mcr.microsoft.com/playwright:v1.52.0-noble",
+              "required": false,
+              "help": "Pinned GitLab Playwright image."
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Output JSON format."
+            }
+          }
+        },
+        "report": {
+          "args": {
+            "--matrix": {
+              "type": "string",
+              "required": true,
+              "help": "Planned baseline or sprint matrix JSON path."
+            },
+            "--inputs": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Comma-separated JUnit XML or JSON report files."
+            },
+            "--merge": {
+              "type": "string",
+              "choices": [
+                "sum",
+                "latest"
+              ],
+              "default": "sum",
+              "required": false,
+              "help": "Duplicate cell merge policy."
+            },
+            "--cell-map": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Optional JSON object or file mapping filename to cell_id."
+            },
+            "--gate-tier1": {
+              "type": "number",
+              "default": 100.0,
+              "required": false,
+              "help": "Required Tier-1 pass rate percentage."
+            },
+            "--gate-overall": {
+              "type": "number",
+              "default": 0.0,
+              "required": false,
+              "help": "Required overall pass rate percentage."
+            },
+            "--out-json": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Optional path to write compact JSON report."
+            },
+            "--out-md": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Optional path to write Markdown report table."
+            },
+            "--html": {
+              "type": "string",
+              "default": "",
+              "required": false,
+              "help": "Optional opt-in path to write HTML heatmap."
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false,
+              "help": "Output JSON format."
+            }
+          }
         }
       },
       "examples": [
