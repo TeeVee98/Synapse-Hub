@@ -158,3 +158,8 @@ dialog input[type=checkbox]{accent-color:var(--brand)}
 @media(max-height:650px){.choice small,.keys{display:none}.choice{min-height:38px}.meta{font-size:11px}.options{margin-top:4px}}
 
 #globalStopBar { position:fixed;bottom:40px;right:18px;z-index:18;border:1px solid var(--bad);border-radius:10px;box-shadow:0 6px 18px #0002 }
+.progressCard { display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--wash);font-size:12px }
+.progressCard .phasePill { font-weight:650;color:var(--brand) }
+.progressCard .metrics { color:var(--muted);font-variant-numeric:tabular-nums }
+.providerBadge { font-size:11px;padding:1px 7px;border-radius:999px;background:var(--tint);color:var(--brand);font-weight:600 }
+.providerBadge.warn { background:var(--warn);color:var(--bad) }

@@ -76,3 +76,38 @@ def test_resilience_observation_is_bound_and_masked(monkeypatch):
     assert not asyncio.run(driver.dispatch("type", "@ax1", value="test")).ok
     assert not asyncio.run(driver.dispatch("type", "focused", value="test")).ok
     assert helper.call_count == 3
+
+
+def test_m1_bridge_source_contracts_cached_uia_dpi_and_no_stall():
+    """M1 contracts: CacheRequest, DPI v2, zero 420ms stall, SendInput, and CaptureRegion."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / "desktop"
+    auto_src = (root / "WindowsAutomation.cs").read_text(encoding="utf-8")
+    ctrl_src = (root / "WindowsControls.cs").read_text(encoding="utf-8")
+
+    # Positive: batched CacheRequest, in-process ref cache, tree_hash, observe_ms
+    assert "CacheRequest" in ctrl_src
+    assert "ElementCache" in ctrl_src or "CachedControls" in ctrl_src
+    assert "tree_hash" in ctrl_src
+    assert "observe_ms" in ctrl_src
+    assert "window_rect" in auto_src
+    assert "dpi_scale" in auto_src
+    assert "SetProcessDpiAwarenessContext" in auto_src
+
+    # Negative/Safety: password hold and window ownership checks remain intact
+    assert "IsPassword" in ctrl_src
+    assert "Sensitive(" in ctrl_src
+    assert "CheckWindow()" in auto_src
+
+    # Boundary: blocking 420ms post-command pointer stall removed
+    assert "ElapsedMilliseconds<420" not in auto_src
+
+    # Resilience/Generalized input: SendInput keyboard, mouse_click, mouse_drag, ping, clear_overlay, screenshot
+    assert "SendInput" in auto_src
+    assert "divideButton" in auto_src
+    assert "decimalSeparatorButton" in auto_src
+    assert "CaptureRegion" in auto_src
+    assert "\"ping\"" in auto_src
+    assert "\"clear_overlay\"" in auto_src
+    assert "\"mouse_click\"" in auto_src
+    assert "\"mouse_drag\"" in auto_src

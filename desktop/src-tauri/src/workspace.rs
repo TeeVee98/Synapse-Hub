@@ -74,7 +74,8 @@ fn encode(input: &Value) -> Result<Vec<u8>, String> {
     match input["op"].as_str() {
         Some(
             "catalog" | "events" | "models" | "chat" | "run" | "upload" | "screenshot" | "confirm"
-            | "stop" | "new-chat" | "export" | "close-browser" | "record-start" | "record-stop"
+            | "stop" | "pause" | "resume" | "retry" | "redirect"
+            | "new-chat" | "export" | "close-browser" | "record-start" | "record-stop"
             | "record-discard",
         ) => (),
         _ => return Err("denied".into()),
@@ -135,7 +136,7 @@ mod tests {
         for op in ["view", "set", "project", "shell", "add", "record-eval"] {
             assert!(encode(&json!({"op":op})).is_err());
         }
-        for op in ["record-start", "record-stop", "record-discard"] {
+        for op in ["record-start", "record-stop", "record-discard", "pause", "resume", "retry", "redirect"] {
             assert!(encode(&json!({"op": op})).is_ok());
         }
         let line = encode(&json!({"op":"chat","body":{"goal":"one\ntwo"}})).unwrap();

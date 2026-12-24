@@ -110,6 +110,8 @@ _APPS: Dict[str, _AppSpec] = {
     "libreoffice_writer": _AppSpec("LibreOffice Writer", (), ("swriter.exe",), ("lowriter",)),
     "libreoffice_impress": _AppSpec("LibreOffice Impress", (), ("simpress.exe",), ("loimpress",)),
     "paint": _AppSpec("Paint", (), ("mspaint.exe",), ()),
+    "wordpad": _AppSpec("WordPad", (), ("wordpad.exe",), ()),
+    "explorer": _AppSpec("File Explorer", ("Finder",), ("explorer.exe",), ("nautilus", "xdg-open")),
     "calculator": _AppSpec("Calculator", ("Calculator",), ("calc.exe",), ("gnome-calculator", "kcalc")),
     "notes": _AppSpec("Notes", ("Notes",), ("notepad.exe",), ("gedit",)),
     "finder": _AppSpec("Finder", ("Finder",), ("explorer.exe",), ("nautilus", "xdg-open")),
@@ -160,6 +162,8 @@ APP_ALIASES: Dict[str, _AppSpec] = {
     "microsoft paint": _APPS["paint"],
     "ms paint": _APPS["paint"],
     "mspaint": _APPS["paint"],
+    "wordpad": _APPS["wordpad"],
+    "word pad": _APPS["wordpad"],
     "calculator": _APPS["calculator"],
     "calc": _APPS["calculator"],
     "may tinh": _APPS["calculator"],
@@ -167,9 +171,9 @@ APP_ALIASES: Dict[str, _AppSpec] = {
     "ghi chu": _APPS["notes"],
     "notepad": _APPS["notes"],
     "finder": _APPS["finder"],
-    "file explorer": _APPS["finder"],
-    "explorer": _APPS["finder"],
-    "thu muc": _APPS["finder"],
+    "file explorer": _APPS["explorer"],
+    "explorer": _APPS["explorer"],
+    "thu muc": _APPS["explorer"],
     "calendar": _APPS["calendar"],
     "lich": _APPS["calendar"],
     "mail": _APPS["mail"],
@@ -307,29 +311,39 @@ def _registered(plat, roots=None, force=False):
 
 def windows_executable(exe: str) -> Optional[Path]:
     """Resolve only known executable names under protected Windows installation roots."""
-    if sys.platform != "win32" or not exe.endswith(".exe") or not is_allowed_app_target(exe, platform="win32"):
+    if sys.platform != "win32" or not exe.lower().endswith(".exe") or not is_allowed_app_target(exe, platform="win32"):
         return None
-    if exe not in {n for spec in _APPS.values() for n in spec.win32} and exe not in {v[1] for v in _registered("win32").values()}:
+    low = exe.lower()
+    if low not in {n.lower() for spec in _APPS.values() for n in spec.win32} and low not in {v[1].lower() for v in _registered("win32").values()}:
         return None
     import winreg
-    roots = [Path(os.environ[key]).resolve() for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)")
-             if os.environ.get(key)]
-    system = Path(os.environ["SystemRoot"]).resolve() / "System32"
-    paths = [system / exe]
-    if exe in {"scalc.exe", "soffice.exe", "swriter.exe", "simpress.exe"}:
+    raw_roots = [os.environ[key] for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)")
+                 if os.environ.get(key)]
+    if os.environ.get("LOCALAPPDATA"):
+        raw_roots.append(str(Path(os.environ["LOCALAPPDATA"]) / "Programs"))
+    roots = [Path(r).resolve() for r in raw_roots]
+    sys_root = Path(os.environ["SystemRoot"]).resolve()
+    system = sys_root / "System32"
+    paths = [system / exe, sys_root / exe]
+    if low == "wordpad.exe":
+        paths.extend(root / "Windows NT" / "Accessories" / "wordpad.exe" for root in roots)
+    if low in {"scalc.exe", "soffice.exe", "swriter.exe", "simpress.exe"}:
         paths.extend(root / "LibreOffice" / "program" / exe for root in roots)
+    if low == "code.exe" and os.environ.get("LOCALAPPDATA"):
+        paths.append(Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Microsoft VS Code" / "Code.exe")
     key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths" + "\\" + exe
-    for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
-        try:
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | view) as handle:
-                raw, _kind = winreg.QueryValueEx(handle, "")
-                paths.append(Path(os.path.expandvars(str(raw).strip('"'))))
-        except OSError:
-            continue
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                with winreg.OpenKey(hive, key, 0, winreg.KEY_READ | view) as handle:
+                    raw, _kind = winreg.QueryValueEx(handle, "")
+                    paths.append(Path(os.path.expandvars(str(raw).strip('"'))))
+            except OSError:
+                continue
     for path in paths:
         if path.is_absolute() and path.is_file():
             resolved = path.resolve()
-            if resolved.name.lower() == exe.lower() and any(resolved.is_relative_to(r) for r in [system, *roots]):
+            if resolved.name.lower() == low and any(resolved.is_relative_to(r) for r in [sys_root, system, *roots]):
                 return resolved
     return None
 

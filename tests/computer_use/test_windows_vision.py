@@ -81,3 +81,33 @@ def test_positive_windows_observe_and_click_plans():
     plan = compile_goal("Mở Paint, bấm View rồi bấm Home")
     assert plan and [s.target for s in plan.steps] == ["mspaint.exe", "View", "Home"]
     assert compile_goal("Open Paint and click ") is None
+
+
+def test_m2_overlay_sta_thread_human_interference_and_direct_canvas():
+    """M2 contracts: dedicated non-blocking STA overlay, human-interference pause, direct_canvas & file_render disclosure."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / "desktop"
+    draw_src = (root / "WindowsDrawing.cs").read_text(encoding="utf-8")
+    scene_src = (root / "WindowsScene.cs").read_text(encoding="utf-8")
+
+    # Positive: dedicated STA thread with BeginInvoke, click-through WS_EX flags, ripple & highlight rect
+    assert "ApartmentState.STA" in draw_src
+    assert "BeginInvoke" in draw_src
+    assert "0x08000000" in draw_src  # WS_EX_NOACTIVATE
+    assert "0x00000020" in draw_src  # WS_EX_TRANSPARENT
+    assert "HighlightRect" in draw_src
+    assert "ShowClick" in draw_src
+    assert "ShowDrag" in draw_src
+
+    # Negative/Safety: human-interference check aborts stroke and flags reply
+    assert "human_interference" in draw_src
+    assert "GetCursorPos" in draw_src
+
+    # Boundary/Disclosure: generalized draw_strokes + explicit direct_canvas vs file_render modes
+    assert "draw_strokes" in draw_src or "DrawStrokes" in draw_src
+    assert "direct_canvas" in draw_src
+    assert "file_render" in scene_src
+    assert "file_render" in draw_src
+
+    # Resilience: clean shutdown disposes overlay thread cleanly
+    assert "DisposeOverlay" in draw_src or "Hide()" in draw_src

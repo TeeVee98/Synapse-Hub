@@ -462,3 +462,16 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | consentRequired | Cần xác nhận |
 | noAutoPublish | Chỉ là bản nháp cục bộ — không tự động đăng tải. |
 | noAutoCodeEdit | Không tự động chỉnh sửa mã nguồn. |
+| providerQuota | Nhà cung cấp đã chạm giới hạn hoặc hết hạn mức. Hãy tự chọn nhà cung cấp khác khi cần. |
+| providerReady | Sẵn sàng |
+| providerVision | Hỗ trợ ảnh |
+| providerLoginNeeded | Cần đăng nhập |
+| pauseRun | Tạm dừng |
+| resumeRun | Tiếp tục |
+| retryRun | Thử lại |
+| redirectRun | Đổi yêu cầu |
+| redirectPlaceholder | Nhập yêu cầu mới cho bước tiếp theo… |
+| redirected | Đã cập nhật yêu cầu |
+| resumed | Đã tiếp tục phiên |
+| phaseIdle | Chờ |
+| phaseWorking | Đang xử lý |

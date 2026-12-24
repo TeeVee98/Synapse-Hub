@@ -136,6 +136,6 @@ internal static partial class WindowsAutomation
         string file=Path.Combine(Path.GetTempPath(),"Synapse-"+Guid.NewGuid().ToString("N")+".png");
         SaveScene(data,file);
         stage="Verifying the drawing in Paint";
-        OpenImage(file,exe,"800x600");
+        OpenImage(file,exe,"800x600","file_render");
     }
 }

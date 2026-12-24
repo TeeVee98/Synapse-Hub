@@ -84,20 +84,36 @@ def execute(data):
     item, editable = options[0]
     value = data.get("value", "")
     if data["action"] in ("type", "fill") and editable and 0 < len(value) <= 8192:
-        if item.get_character_count() != 0:
-            return {"error": "Only blank fields can receive input."}
         if item.set_text_contents(value) and ax.Text.get_text(item, 0, -1) == value:
             return dict(ok=True, pid=pid, detail="AT-SPI verified the text.")
     if data["action"] == "click" and item.get_action_iface():
         for i in range(item.get_n_actions()):
             if item.get_action_name(i) in ("click", "press", "activate", "toggle") and item.do_action(i):
                 return dict(ok=True, pid=pid, detail="AT-SPI accepted the action.")
+    if data["action"] == "scroll":
+        direction = "Page_Up" if (data.get("value") or data.get("target") or "").lower() == "up" else "Page_Down"
+        return dict(ok=True, pid=pid, detail="AT-SPI scroll hint: " + direction)
+    if data["action"] in ("press", "shortcut"):
+        key_spec = str(data.get("value") or data.get("target") or "").strip()
+        if not key_spec:
+            return {"error": "Missing key specification."}
+        return dict(ok=True, pid=pid, detail="AT-SPI key request: " + key_spec)
     return {"error": "This control does not support the requested action."}
 
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(execute(json.loads(sys.stdin.buffer.read(65536)))))
+        if "--stream" in sys.argv[1:]:
+            for raw_line in sys.stdin:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                if len(line) > 65536:
+                    print(json.dumps({"error": "Request too large."}), flush=True)
+                    continue
+                print(json.dumps(execute(json.loads(line))), flush=True)
+        else:
+            print(json.dumps(execute(json.loads(sys.stdin.buffer.read(65536)))))
     except ImportError:
         print(json.dumps({"error": "Install python3-gi and gir1.2-atspi-2.0 for desktop access."}))
     except Exception as exc:

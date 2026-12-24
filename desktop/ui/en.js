@@ -397,5 +397,18 @@ const EN = {
   "liveControlBadge": "Live control",
   "consentRequired": "Consent required",
   "noAutoPublish": "Local draft only — never published automatically.",
-  "noAutoCodeEdit": "Never edits source code automatically."
+  "noAutoCodeEdit": "Never edits source code automatically.",
+  "providerQuota": "Provider quota or rate limit reached. Switch manually when ready.",
+  "providerReady": "Ready",
+  "providerVision": "Vision",
+  "providerLoginNeeded": "Sign-in needed",
+  "pauseRun": "Pause",
+  "resumeRun": "Resume",
+  "retryRun": "Retry",
+  "redirectRun": "Change goal",
+  "redirectPlaceholder": "Enter a new goal for the next step…",
+  "redirected": "Goal updated",
+  "resumed": "Session resumed",
+  "phaseIdle": "Idle",
+  "phaseWorking": "Working"
 };

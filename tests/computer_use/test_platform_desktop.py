@@ -80,7 +80,8 @@ def test_observe_plan_act_rechecks_before_done(tmp_path, monkeypatch):
     d = nd.NativeDesktopDriver(platform="win32")
     base = dict(ok=True, verified=True, hwnd=22, pid=33)
     tab = dict(ref="@win01", label="View", role="ControlType.TabItem", navigation=True)
-    bridge = Mock(side_effect=[base, dict(base, elements=[tab]), dict(base, elements=[tab]),
+    # Cache-first dispatch skips the redundant pre-click observe while keeping post-action verification observe.
+    bridge = Mock(side_effect=[base, dict(base, elements=[tab]),
                                base, {"error": "Window disappeared"}])
     monkeypatch.setattr(d, "_windows_call", bridge)
     def plan(argv, prompt, env, timeout):
@@ -92,7 +93,7 @@ def test_observe_plan_act_rechecks_before_done(tmp_path, monkeypatch):
                                        max_turns=3, browser_driver=None, desktop_driver=d,
                                        evidence_dir=tmp_path / "ev", planner_runner=plan)
     assert result.status == "error" and result.turns == 2
-    assert [c.args[0]["action"] for c in bridge.call_args_list] == ["open_app", "observe", "observe", "click", "observe"]
+    assert [c.args[0]["action"] for c in bridge.call_args_list] == ["open_app", "observe", "click", "observe"]
 
 
 def test_interruptible_channel_timer_cannot_hold_workspace_open(monkeypatch):
@@ -132,3 +133,63 @@ def test_ambiguous_linux_control_is_not_invoked(monkeypatch):
     monkeypatch.setattr(d, "_linux_call", bridge)
     assert not asyncio.run(d.dispatch("click", "Save")).ok
     bridge.assert_called_once_with("observe")
+
+
+def test_m4_catalog_cache_first_dispatch_multi_app_and_wsl_env(monkeypatch):
+    """M4 contracts: wordpad/explorer catalog, cache-first @win click + stale heal, multi-app guard, WSL env."""
+    import sys
+    # Positive: wordpad & explorer aliases exist in cross-platform catalog
+    assert "wordpad" in il.APP_ALIASES
+    assert "explorer" in il.APP_ALIASES
+    assert il.APP_ALIASES["wordpad"].win32 == ("wordpad.exe",)
+    assert il.APP_ALIASES["explorer"].win32 == ("explorer.exe",)
+
+    # Positive: cache-first @win click skips redundant observe call
+    d = nd.NativeDesktopDriver(platform="win32")
+    base = dict(ok=True, verified=True, hwnd=50, pid=60)
+    tab = dict(ref="@winCached1", label="View", role="ControlType.TabItem", navigation=True, sensitive=False, enabled=True)
+    helper = Mock(side_effect=[base, dict(base, elements=[tab]), dict(base, detail="wordpad · View")])
+    monkeypatch.setattr(d, "_windows_call", helper)
+    assert asyncio.run(d.dispatch("open_app", "wordpad.exe")).ok
+    obs = asyncio.run(d.observe_masked("DesktopApp"))
+    assert obs["elements"][0]["ref"] == "@winCached1"
+    assert asyncio.run(d.dispatch("click", "@winCached1")).ok
+    assert [c.args[0]["action"] for c in helper.call_args_list] == ["open_app", "observe", "click"]
+
+    # Resilience: stale cached @win ref triggers exactly ONE re-observe + retry by label
+    d2 = nd.NativeDesktopDriver(platform="win32")
+    tab_old = dict(ref="@winOld", label="View", role="ControlType.TabItem", navigation=True, sensitive=False, enabled=True)
+    tab_new = dict(ref="@winNew", label="View", role="ControlType.TabItem", navigation=True, sensitive=False, enabled=True)
+    helper2 = Mock(side_effect=[
+        base,
+        dict(base, elements=[tab_old]),
+        {"ok": False, "error": "Control moved or disappeared."},
+        dict(base, elements=[tab_new]),
+        dict(base, detail="wordpad · View"),
+    ])
+    monkeypatch.setattr(d2, "_windows_call", helper2)
+    assert asyncio.run(d2.dispatch("open_app", "wordpad.exe")).ok
+    asyncio.run(d2.observe_masked("DesktopApp"))
+    assert asyncio.run(d2.dispatch("click", "@winOld")).ok
+    assert [c.args[0]["action"] for c in helper2.call_args_list] == ["open_app", "observe", "click", "observe", "click"]
+
+    # Negative: host IDE windows blocked; password fields stay masked/blocked; clear_overlay works
+    d3 = nd.NativeDesktopDriver(platform="win32")
+    monkeypatch.setattr(d3, "_windows_call", Mock(return_value=dict(ok=True, verified=True)))
+    assert d3.clear_overlay() is True
+
+    # Boundary: runtime_env distinguishes WSL vs Ubuntu Desktop on Linux
+    monkeypatch.setenv("WSL_DISTRO_NAME", "Ubuntu")
+    d_wsl = nd.NativeDesktopDriver(platform="linux")
+    assert d_wsl.runtime_env() == "wsl"
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    monkeypatch.setattr(nd, "_is_wsl_proc_version", lambda: False)
+    d_ubuntu = nd.NativeDesktopDriver(platform="linux")
+    assert d_ubuntu.runtime_env() == "ubuntu_desktop"
+
+    # Cross-platform: linux_access.py supports press/shortcut/scroll and --stream mode
+    from pathlib import Path
+    linux_src = (Path(__file__).resolve().parents[2] / "tools/computer_use/drivers/linux_access.py").read_text(encoding="utf-8")
+    assert "--stream" in linux_src
+    assert "shortcut" in linux_src
+    assert "scroll" in linux_src

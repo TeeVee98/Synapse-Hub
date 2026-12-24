@@ -215,7 +215,8 @@ function forgetComputerUse(){
   localStorage.removeItem(computerUseKey);
   computerUseThisWindow=false;
 }
-const names={agy_cli:"Antigravity",codex_cli:"Codex",claude_cli:"Claude Code",ollama_local:"Ollama"};
+const names={agy_cli:"Antigravity",codex_cli:"Codex",claude_cli:"Claude Code",gemini_cli:"Gemini CLI",ollama_local:"Ollama"};
+let paused=false,lastRunError=false,lastRunMetrics={ttfa_ms:null,step_ms:null,phase:""};
 const providerName=id=>names[id]||t(id==="auto"?"automatic":"direct");
 const modeName=mode=>t({"dry-run":"dryRun","read-only":"inspect",drive:"drive"}[mode]);
 const reportError=err=>toast(err?.message||t("failedRun"),true);
@@ -318,6 +319,11 @@ function renderComposer(tab){
   const bar=el("div","studioBar",source);
   if(!state.source)bar.append(hint(t("noProvider")));
   else if(!direct&&!provider){
+    const meta=catalog.sources.find(s=>s.id===state.source);
+    if(meta?.authenticated==="signed_in")bar.append(el("span","providerBadge",t("providerReady")));
+    else if(meta?.authenticated==="login_required")bar.append(el("span","providerBadge warn",t("providerLoginNeeded")));
+    if(meta?.quota_status==="quota_exhausted")bar.append(el("span","providerBadge warn",t("providerQuota")));
+    if(meta?.supports_vision)bar.append(el("span","providerBadge",t("providerVision")));
     const b=button("allowAI",()=>connect(state),"primary","lock");b.id="connect";bar.append(b);
   }else if(provider){
     const pairs=provider.models.map(m=>[m.id,m.label]);
@@ -352,16 +358,38 @@ function renderComposer(tab){
     },"quiet","close");
     close.disabled=!!running;bar.append(close);
   }
-  const feed=el("div","scroll thread");feed.setAttribute("role","log");
+  const feed=el("div","scroll thread");feed.id=tab+"Feed";feed.setAttribute("role","log");
   if(!state.log.length&&!running)feed.append(el("div","welcome",icon(tab),el("h1","",t(chat?"chatTitle":"browserTitle")),hint(t(chat?"chatHint":"browserHint"))));
   for(const event of state.log)feed.append(message(event));
-  if(running===tab&&!pending){
-    const elapsed=el("span","elapsed");
+  let progressCard=null;
+  if(!chat&&(running===tab||lastRunError)){
+    const elapsed=el("span","elapsed");elapsed.id="liveElapsed";
     const started=state.startedAt||performance.now();
-    const update=()=>{elapsed.textContent=Math.floor((performance.now()-started)/1000)+" s"};
-    update();
-    const clock=setInterval(()=>{if(elapsed.isConnected)update();else clearInterval(clock)},1000);
-    feed.append(el("div","line waiting",el("span","spinner"),t("working"),elapsed));
+    const update=()=>{elapsed.textContent=((performance.now()-started)/1000).toFixed(1)+" s"};
+    if(running===tab){update();const clock=setInterval(()=>{if(elapsed.isConnected&&running===tab)update();else clearInterval(clock)},150);}
+    const phase=el("span","phasePill",paused?t("paused"):(lastRunMetrics.phase?t(lastRunMetrics.phase):t(running===tab?"phaseWorking":"phaseIdle")));phase.id="livePhase";
+    const metrics=el("span","metrics",formatLiveMetrics());metrics.id="liveMetrics";
+    progressCard=el("div","progressCard",running===tab&&!paused?el("span","spinner"):null,phase,metrics,running===tab?elapsed:null,el("span","spacer"));
+    progressCard.id="liveProgressCard";
+    if(running===tab){
+      const pBtn=button(paused?"resumeRun":"pauseRun",async()=>{
+        try{await studio(paused?"resume":"pause");paused=!paused;updateProgressIncremental()}catch(err){reportError(err)}
+      },"quiet",paused?"resume":"pause");pBtn.id="pauseResumeBtn";
+      const redirBtn=button("redirectRun",()=>{
+        const nextGoal=input("text",{value:"",placeholder:t("redirectPlaceholder"),maxLength:4000,required:false});
+        dialog(t("redirectRun"),[nextGoal],"apply",async()=>{
+          const val=nextGoal.value.trim();if(!val)return;
+          $("modal").close();
+          try{await studio("redirect",{goal:val})}catch(err){reportError(err)}
+        });
+      },"quiet","edit");redirBtn.id="redirectGoalBtn";
+      progressCard.append(pBtn,redirBtn);
+    }else if(lastRunError){
+      const rBtn=button("retryRun",async()=>{
+        try{running="computer";paused=false;lastRunError=false;emptyPolls=0;state.startedAt=performance.now();await studio("retry");redraw();await events()}catch(err){running="";reportError(err)}
+      },"quiet","refresh");rBtn.id="retryRunBtn";
+      progressCard.append(rBtn);
+    }
   }
   const composer=el("div","composer card");
   let studioBanner=null;
@@ -500,7 +528,7 @@ function renderComposer(tab){
   const decision=pending&&!chat?approval():null;
   const focused=document.activeElement===$(tab).querySelector("textarea");
   const selection=focused?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
-  $(tab).replaceChildren(bar,...(studioBanner?[studioBanner]:[]),feed,...(decision?[decision]:[]),composer);
+  $(tab).replaceChildren(bar,...(studioBanner?[studioBanner]:[]),feed,...(progressCard?[progressCard]:[]),...(decision?[decision]:[]),composer);
   if(focused){draft.focus();draft.setSelectionRange(...selection)}
   feed.scrollTop=feed.scrollHeight;
 }
@@ -567,13 +595,25 @@ async function submitTurn(tab,state){
     state.log=[{event:"user_goal",text:state.draft||state.file?.name||"",mode:state.mode}];
     state.live=body.mode==="drive";state.replayId="";exportable=false;
   }
-  emptyPolls=0;
+  emptyPolls=0;paused=false;lastRunError=false;lastRunMetrics={ttfa_ms:null,step_ms:null,phase:chat?"phaseWorking":"desktopPlanning"};
   running=tab;redraw();
   try{
     await studio(chat?"chat":"run",body,{allow_ai:!!provider,allow_browser:!chat});
     if(state.draft===body.goal)state.draft="";
     await events();
   }catch(err){running="";redraw();reportError(err)}
+}
+function formatLiveMetrics(){
+  const parts=[];
+  if(lastRunMetrics.ttfa_ms!=null)parts.push("TTFA "+ms(lastRunMetrics.ttfa_ms));
+  if(lastRunMetrics.step_ms!=null)parts.push(t("step_done")+" "+ms(lastRunMetrics.step_ms));
+  return parts.join(" · ");
+}
+function updateProgressIncremental(){
+  const phase=$("livePhase"),metrics=$("liveMetrics"),pBtn=$("pauseResumeBtn");
+  if(phase)phase.textContent=paused?t("paused"):(lastRunMetrics.phase?t(lastRunMetrics.phase):t("phaseWorking"));
+  if(metrics)metrics.textContent=formatLiveMetrics();
+  if(pBtn)pBtn.textContent=t(paused?"resumeRun":"pauseRun");
 }
 let pollTimer, pollActive=false;
 window.addEventListener("focus",()=>{
@@ -587,20 +627,38 @@ async function events(){
     const result=await studio("events",{},{after:cursor});
     cursor=result.cursor;
     emptyPolls=result.events.length?0:emptyPolls+1;
+    let needFullRedraw=false;
     for(const e of result.events){
       if(e.event==="chat_reset")continue;
       const state=e.chat?chatState:runState;
       e.live=state.live;state.log.push(e);
       if(state.log.length>512)state.log.shift();
-      if(e.event==="needs_human"){pending=e;if(active!=="computer")toast(t("needs_human"),true)}
-      if(e.event==="done")exportable=e.exportable;
+      if(e.stage)lastRunMetrics.phase=e.stage;
+      if(e.plan_ms!=null)lastRunMetrics.ttfa_ms=e.plan_ms;
+      if(e.act_ms!=null||e.latency_ms!=null)lastRunMetrics.step_ms=e.act_ms??e.latency_ms;
+      if(e.event==="paused"){paused=true;lastRunMetrics.phase="paused"}
+      if(e.event==="resumed"){paused=false;lastRunMetrics.phase="phaseWorking"}
+      if(e.event==="error"||e.event==="stopped")lastRunError=true;
+      if(e.event==="needs_human"){pending=e;needFullRedraw=true;if(active!=="computer")toast(t("needs_human"),true)}
+      if(e.event==="done"){exportable=e.exportable;lastRunError=false;paused=false}
+      // Incremental append avoids rebuilding composer DOM on every event (<10ms update).
+      const feed=$(e.chat?"chatFeed":"computerFeed");
+      if(feed&&!needFullRedraw){
+        const welcome=feed.querySelector(".welcome");if(welcome)welcome.remove();
+        feed.append(message(e));
+        while(feed.children.length>512)feed.firstElementChild.remove();
+        feed.scrollTop=feed.scrollHeight;
+      }else{
+        needFullRedraw=true;
+      }
     }
+    if(result.events.length)updateProgressIncremental();
     if(!result.running){
       if(active!==running&&result.events.length)toast(t(running)+" · "+t(result.events.at(-1).event==="done"?"complete":result.events.at(-1).event==="chat_done"?"chat":result.events.at(-1).event));
-      running="";pending=null;emptyPolls=0;
+      running="";pending=null;paused=false;emptyPolls=0;needFullRedraw=true;
     }
-    if(result.events.length||!running)redraw();
-    if(running)pollTimer=setTimeout(events,pending?350:(emptyPolls<5?40:100));
-  }catch(err){running="";pending=null;emptyPolls=0;redraw();reportError(err)}
+    if(needFullRedraw)redraw();
+    if(running)pollTimer=setTimeout(events,pending?250:(emptyPolls<5?20:50));
+  }catch(err){running="";pending=null;paused=false;lastRunError=true;emptyPolls=0;redraw();reportError(err)}
   finally{pollActive=false}
 }

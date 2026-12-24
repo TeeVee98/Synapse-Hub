@@ -7,14 +7,20 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
+from dataclasses import asdict, replace
+import json
+import logging
 from pathlib import Path
+import threading
+import time
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
+import uuid
 
 from tools.computer_use.contracts import (
     CuMode,
     LiveSessionResultDTO,
     PlannerBackend,
+    SessionCheckpointDTO,
 )
 from tools.computer_use.drivers.freefall_ws_driver import FreefallWsSidecarDriver
 from tools.computer_use.drivers.live_browser_driver import (
@@ -40,6 +46,76 @@ if TYPE_CHECKING:
 
 ConfirmCallback = Callable[[str], bool]
 EventCallback = Callable[[Dict[str, object]], None]
+RedirectGoalFn = Callable[[], Optional[str]]
+_LOGGER = logging.getLogger(__name__)
+MAX_DESKTOP_BATCH = 5
+_SUPPORTED_DESKTOP_ACTIONS = frozenset({
+    "open_app", "focus_app", "observe", "list_apps", "type", "fill",
+    "press", "shortcut", "scroll", "click", "double_click", "right_click",
+    "mouse_click", "mouse_drag", "draw_strokes", "draw", "wait", "screenshot",
+    "open_url", "clear_overlay",
+})
+
+
+def compute_observation_delta(
+    prev_obs: Dict[str, object],
+    curr_obs: Dict[str, object],
+) -> Dict[str, object]:
+    """Compute a compact element delta for Turn 2+ on the same bound window."""
+    prev_els = {
+        str(e["ref"]): e for e in (prev_obs.get("elements") or [])
+        if isinstance(e, dict) and e.get("ref")
+    }
+    curr_els = {
+        str(e["ref"]): e for e in (curr_obs.get("elements") or [])
+        if isinstance(e, dict) and e.get("ref")
+    }
+    added = [e for ref, e in curr_els.items() if ref not in prev_els]
+    removed = [
+        {"ref": ref, "label": str(prev_els[ref].get("label") or "")}
+        for ref in prev_els if ref not in curr_els
+    ]
+    changed = [e for ref, e in curr_els.items() if ref in prev_els and prev_els[ref] != e]
+    unchanged_count = len(curr_els) - len(added) - len(changed)
+    return {
+        "delta_mode": True,
+        "unchanged_count": max(0, unchanged_count),
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+    }
+
+
+def _write_checkpoint(evidence_dir: Path, checkpoint: SessionCheckpointDTO) -> None:
+    """Atomically write local checkpoint JSON without risking partial writes."""
+    try:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        dest = evidence_dir / "checkpoint.json"
+        tmp = evidence_dir / ".checkpoint.tmp"
+        tmp.write_text(json.dumps(asdict(checkpoint), indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(dest)
+    except OSError as exc:
+        _LOGGER.debug("Checkpoint persistence skipped: %s", exc)
+
+
+def _wait_if_paused(
+    pause_event: Optional[threading.Event],
+    killswitch: CuKillSwitch,
+    desktop_driver: Optional[FreefallWsSidecarDriver],
+    on_event: Optional[EventCallback],
+) -> bool:
+    """Block cleanly while paused, hiding overlay; return False if killswitch trips."""
+    if pause_event is None or not pause_event.is_set():
+        return killswitch.check_state() is None
+    if isinstance(desktop_driver, NativeDesktopDriver):
+        desktop_driver.clear_overlay()
+    _emit(on_event, "paused", reason="user_pause")
+    while pause_event.is_set():
+        if killswitch.check_state() is not None:
+            return False
+        pause_event.wait(timeout=0.1)
+    _emit(on_event, "resumed")
+    return killswitch.check_state() is None
 
 
 def _emit(on_event: Optional[EventCallback], event: str, **fields: object) -> None:
@@ -89,6 +165,8 @@ def _run_session_sync_step(
     warm_session: Optional[WarmBrowserSessionState],
     resume_fn: Optional[ConfirmCallback],
     prefer_planner: bool,
+    pause_event: Optional[threading.Event] = None,
+    redirect_goal_fn: Optional[RedirectGoalFn] = None,
 ) -> LiveSessionResultDTO:
     if warm_session is not None:
         if warm_session.collector is None or warm_session.driver is not browser_driver:
@@ -124,13 +202,59 @@ def _run_session_sync_step(
     passed_steps = 0
     failed_steps = 0
     turns = 0
+    ai_calls = 0
     max_t = max(1, max_turns)
     autonomous_desktop = browser_driver is None and isinstance(desktop_driver, NativeDesktopDriver) and host_response is None
     previous_action = None
+    prev_obs: Optional[Dict[str, object]] = None
+    completed_step_labels: List[str] = []
+    run_id = uuid.uuid4().hex[:12]
+    session_t0 = time.perf_counter()
 
-    while turns < max_t:
+    def _save_cp(status: str, obs_dict: Optional[Dict[str, object]] = None) -> None:
+        if not isinstance(desktop_driver, NativeDesktopDriver):
+            return
+        binding = getattr(desktop_driver, "_binding", {}) or {}
+        _write_checkpoint(
+            collector.output_dir,
+            SessionCheckpointDTO(
+                run_id=run_id,
+                goal=effective_goal,
+                backend=backend,
+                completed_steps=tuple(completed_step_labels[-40:]),
+                active_app=str(desktop_driver.active_app or ""),
+                hwnd=int(binding.get("hwnd") or 0),
+                pid=int(binding.get("pid") or 0),
+                obs_hash=str((obs_dict or {}).get("tree_hash") or ""),
+                status=status,
+            ),
+        )
+
+    try:
+      while turns < max_t:
+        if not _wait_if_paused(pause_event, killswitch, desktop_driver, on_event):
+            ks_err = killswitch.check_state() or "CU_E007_KILLSWITCH_TRIPPED"
+            _save_cp("stopped")
+            _emit(on_event, "stopped", reason=ks_err, turns=turns)
+            return LiveSessionResultDTO(
+                status="stopped",
+                turns=turns,
+                passed_steps=passed_steps,
+                failed_steps=failed_steps,
+                evidence_dir=str(collector.output_dir),
+                error_code=ks_err,
+            )
+
+        if redirect_goal_fn is not None:
+            new_goal = redirect_goal_fn()
+            if isinstance(new_goal, str) and new_goal.strip() and new_goal.strip() != effective_goal:
+                effective_goal = new_goal.strip()
+                history.append(f"redirected_goal:{effective_goal[:120]}")
+                _emit(on_event, "redirected", goal=effective_goal[:200])
+
         ks_err = killswitch.check_state()
         if ks_err is not None:
+            _save_cp("stopped")
             _emit(on_event, "stopped", reason=ks_err, turns=turns)
             return LiveSessionResultDTO(
                 status="stopped",
@@ -142,11 +266,13 @@ def _run_session_sync_step(
             )
 
         # Observe
+        obs_t0 = time.perf_counter()
         obs: Dict[str, object] = {"url": "", "surface": surface_sel.surface}
         if browser_driver is not None:
             obs = asyncio.run(browser_driver.observe_masked("Google Chrome", max_nodes=500))
         elif desktop_driver is not None:
             obs = asyncio.run(desktop_driver.observe_masked("DesktopApp", max_nodes=500))
+        obs_ms = round((time.perf_counter() - obs_t0) * 1000.0, 2)
         if autonomous_desktop and desktop_driver.requested_target:
             obs["installed_apps"] = [desktop_driver.requested_target]
             if desktop_driver.platform == "win32" and not desktop_driver._binding:
@@ -156,6 +282,7 @@ def _run_session_sync_step(
             if desktop_driver.allow_drawing:
                 obs["can_draw"] = True
         if autonomous_desktop and obs.get("ok") is not True:
+            _save_cp("error", obs)
             return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
         if warm_session is not None and obs.get("ok") is not True:
             raise RuntimeError("Browser observation failed")
@@ -167,7 +294,25 @@ def _run_session_sync_step(
             turn=turns + 1,
             url=str(obs.get("url", "")),
             elements=el_count,
+            observe_ms=obs_ms,
+            tree_hash=str(obs.get("tree_hash", "")),
         )
+
+        # Build compact delta observation when staying on the same bound desktop window.
+        planner_obs = obs
+        if (
+            autonomous_desktop
+            and prev_obs is not None
+            and prev_obs.get("app") == obs.get("app")
+            and bool(obs.get("app"))
+            and obs.get("elements")
+        ):
+            delta = compute_observation_delta(prev_obs, obs)
+            planner_obs = {
+                **{k: v for k, v in obs.items() if k != "elements"},
+                **delta,
+            }
+        prev_obs = obs
 
         gate = detect_human_gate(obs)
         if obs.get("status") == "needs_human" or gate is not None:
@@ -211,15 +356,18 @@ def _run_session_sync_step(
         else:
             if autonomous_desktop:
                 _emit(on_event, "planned", turn=turns, stage="desktopPlanning")
+            plan_t0 = time.perf_counter()
+            ai_calls += 1
             plan = plan_next_live_turn(
                 effective_goal,
-                obs,
+                planner_obs,
                 backend=backend,
                 history=tuple(history),
                 host_response=host_response,
                 runner=planner_runner,
                 timeout_s=120.0 if autonomous_desktop else 45.0,
             )
+            plan_ms = round((time.perf_counter() - plan_t0) * 1000.0, 2)
             _emit(
                 on_event,
                 "planned",
@@ -227,6 +375,8 @@ def _run_session_sync_step(
                 steps=len(plan.steps),
                 done=plan.done,
                 summary=plan.summary,
+                plan_ms=plan_ms,
+                ai_calls=ai_calls,
             )
         if plan.needs_human_reason:
             if resume_fn and plan.needs_human_reason.lower() in ("login", "2fa", "captcha", "challenge"):
@@ -247,43 +397,73 @@ def _run_session_sync_step(
         turn_failed = 0
         batch_len = len(plan.steps)
         if autonomous_desktop and plan.steps:
-            if len(plan.steps) > 1:
+            # Conditional batching (1-5 steps): stop right after open_app/focus_app if more steps follow
+            # so unobserved targets are never dispatched stale.
+            if len(plan.steps) > MAX_DESKTOP_BATCH:
+                plan = replace(plan, steps=plan.steps[:MAX_DESKTOP_BATCH], done=False)
+            if len(plan.steps) > 1 and plan.steps[0].action in ("open_app", "focus_app"):
                 plan = replace(plan, steps=plan.steps[:1], done=False)
-            step = plan.steps[0]
+            else:
+                for b_idx, b_step in enumerate(plan.steps):
+                    if b_idx > 0 and b_step.action in ("open_app", "focus_app"):
+                        plan = replace(plan, steps=plan.steps[:b_idx], done=False)
+                        break
             issue = ""
-            if step.action == "draw":
-                from tools.computer_use.drivers import paint_plan
-                _emit(on_event, "planned", turn=turns, stage="paintChecking")
-                if not desktop_driver.allow_drawing or step.target != "canvas":
-                    issue = "Invalid drawing target"
-                else:
+            obs_els = obs.get("elements", [])
+            for step in plan.steps:
+                if step.surface != "desktop_ax":
+                    issue = "Invalid desktop target surface."
+                    break
+                if step.action == "draw":
+                    from tools.computer_use.drivers import paint_plan
+                    _emit(on_event, "planned", turn=turns, stage="paintChecking")
+                    if not desktop_driver.allow_drawing or step.target != "canvas":
+                        issue = "Invalid drawing target"
+                        break
                     try:
                         paint_plan.validate(step.value)
                     except ValueError as exc:
                         issue = str(exc)
-            elif step.action in ("click", "fill", "type") and step.target.startswith(("@win", "@ax")):
-                seen = [e for e in obs.get("elements", []) if isinstance(e, dict) and e.get("ref") == step.target
-                        and not e.get("sensitive") and e.get("enabled", True)]
-                if len(seen) != 1:
-                    issue = "Invalid control reference. Inspect the available controls again."
-            elif step.action not in ("open_app", "focus_app", "observe", "list_apps", "type", "fill",
-                                     "press", "shortcut", "scroll", "click", "wait", "screenshot"):
-                issue = "Invalid action. Use only the supported desktop actions."
+                        break
+                elif step.action in ("click", "double_click", "right_click", "fill", "type") and step.target.startswith(("@win", "@ax")):
+                    seen = [e for e in obs_els if isinstance(e, dict) and e.get("ref") == step.target
+                            and not e.get("sensitive") and e.get("enabled", True)]
+                    if len(seen) != 1:
+                        issue = "Invalid control reference. Inspect the available controls again."
+                        break
+                elif step.action not in _SUPPORTED_DESKTOP_ACTIONS:
+                    issue = "Invalid action. Use only the supported desktop actions."
+                    break
             if issue:
                 if turns < max_t and not any(issue in previous for previous in history):
                     history.append("Rejected before input. " + issue)
                     _emit(on_event, "planned", turn=turns, stage="desktopRetry")
                     continue
                 desktop_driver.last_detail = issue
-                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps+1, str(collector.output_dir))
+                _save_cp("error", obs)
+                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
             signature = (plan.steps, obs.get("app"), obs.get("elements"))
-            if signature == previous_action or any(step.surface != "desktop_ax" for step in plan.steps):
-                desktop_driver.last_detail = "Repeated action without a UI change or invalid desktop target."
+            if signature == previous_action:
+                desktop_driver.last_detail = "Repeated action without a UI change."
+                _save_cp("error", obs)
                 return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
             previous_action = signature
-            _emit(on_event, "planned", turn=turns, action=step.action,
-                  stage="paintRendering" if step.action == "draw" else "desktopActing")
+            first_act = plan.steps[0].action
+            _emit(on_event, "planned", turn=turns, action=first_act,
+                  stage="paintRendering" if first_act == "draw" else "desktopActing")
         for idx, step in enumerate(plan.steps):
+            if not _wait_if_paused(pause_event, killswitch, desktop_driver, on_event):
+                ks_err = killswitch.check_state() or "CU_E007_KILLSWITCH_TRIPPED"
+                _save_cp("stopped", obs)
+                _emit(on_event, "stopped", reason=ks_err, turns=turns)
+                return LiveSessionResultDTO(
+                    status="stopped",
+                    turns=turns,
+                    passed_steps=passed_steps,
+                    failed_steps=failed_steps,
+                    evidence_dir=str(collector.output_dir),
+                    error_code=ks_err,
+                )
             ks_err = killswitch.check_state()
             if ks_err is not None:
                 _emit(on_event, "stopped", reason=ks_err, turns=turns)
@@ -462,6 +642,8 @@ def _run_session_sync_step(
                 )
             if receipt.ok:
                 passed_steps += 1
+                completed_step_labels.append(f"t{turns}.{idx}:{step.action}:{target_used}")
+                _save_cp("running", obs)
             else:
                 failed_steps += 1
                 turn_failed += 1
@@ -473,6 +655,8 @@ def _run_session_sync_step(
                 action=step.action,
                 target=target_used,
                 latency_ms=round(receipt.latency_ms, 2),
+                act_ms=round(receipt.latency_ms, 2),
+                execution_mode=getattr(desktop_driver, "last_mode", "") if isinstance(desktop_driver, NativeDesktopDriver) else "playwright",
                 evidence_chain_valid=collector.verify_chain(),
                 screenshot=Path(str(browser_driver.last_result.get("screenshot_path", ""))).name
                 if warm_session is not None and browser_driver is not None else "",
@@ -480,6 +664,7 @@ def _run_session_sync_step(
             )
             history.append(f"t{turns}.{idx}:{step.surface}:{step.action}:{receipt.ok}")
             if not receipt.ok and (warm_session is not None or isinstance(desktop_driver, NativeDesktopDriver)):
+                _save_cp("error", obs)
                 return LiveSessionResultDTO("error", turns, passed_steps, failed_steps, str(collector.output_dir),
                                             error_code=receipt.error_code)
 
@@ -510,7 +695,11 @@ def _run_session_sync_step(
                 return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
             _emit(on_event, "verified", turn=turns, elements=len(checked.get("elements") or []))
         if plan.done and turn_failed == 0:
-            _emit(on_event, "done", turns=turns, passed_steps=passed_steps, failed_steps=failed_steps)
+            _save_cp("done", obs)
+            _emit(
+                on_event, "done", turns=turns, passed_steps=passed_steps, failed_steps=failed_steps,
+                ai_calls=ai_calls, total_ms=round((time.perf_counter() - session_t0) * 1000.0, 2),
+            )
             return LiveSessionResultDTO(
                 status="done",
                 turns=turns,
@@ -521,14 +710,18 @@ def _run_session_sync_step(
         if plan.done and turn_failed > 0:
             history.append(f"override:done->continue(failed={turn_failed})")
 
-    _emit(on_event, "max_turns", turns=turns, passed_steps=passed_steps, failed_steps=failed_steps)
-    return LiveSessionResultDTO(
+      _save_cp("max_turns")
+      _emit(on_event, "max_turns", turns=turns, passed_steps=passed_steps, failed_steps=failed_steps)
+      return LiveSessionResultDTO(
         status="max_turns",
         turns=turns,
         passed_steps=passed_steps,
         failed_steps=failed_steps,
         evidence_dir=str(collector.output_dir),
-    )
+      )
+    finally:
+      if isinstance(desktop_driver, NativeDesktopDriver):
+          desktop_driver.clear_overlay()
 
 
 def run_autonomous_qa_session(
@@ -552,6 +745,8 @@ def run_autonomous_qa_session(
     warm_session: Optional[WarmBrowserSessionState] = None,
     resume_fn: Optional[ConfirmCallback] = None,
     prefer_planner: bool = False,
+    pause_event: Optional[threading.Event] = None,
+    redirect_goal_fn: Optional[RedirectGoalFn] = None,
 ) -> LiveSessionResultDTO:
     """Execute a bounded, policy-guarded autonomous QA session across Web and Desktop."""
     ks = killswitch or CuKillSwitch()
@@ -576,4 +771,6 @@ def run_autonomous_qa_session(
         warm_session=warm_session,
         resume_fn=resume_fn,
         prefer_planner=prefer_planner,
+        pause_event=pause_event,
+        redirect_goal_fn=redirect_goal_fn,
     )
