@@ -263,3 +263,124 @@ def test_m69_boundary_ttl_90d_and_cap_2048_pruning(tmp_path: Path) -> None:
     assert len(lib_capped.retrieve_top_k("web_pom", "note", k=1)) == 1
     with pytest.raises(ValueError, match="max_entries"):
         el.ExperienceLibrary(tmp_path / "badcap", max_entries=0)
+
+
+def test_w4_07_boundary_cli_and_resilience_ttl_before_dedup_body_dedup_incremental_and_loop_wiring(
+    tmp_path: Path,
+) -> None:
+    """W4-07 (RC-062, RC-063): TTL before dedup, duplicate body across cues, incremental _persist, and loop lesson wiring."""
+    import os
+    from tools.harness import budget_ledger, evidence_tree, loop
+
+    surf = _surface()
+    t0 = 1_700_000_000
+    lib = el.ExperienceLibrary(tmp_path / "lib", loop_mode="agg")
+
+    # RC-062: expired entry (created_at <= now - ttl_seconds) MUST NOT block re-admission without prune()
+    les_exp = _lesson(task_id="exp-1", cue="cue alpha", lesson="Unique expired lesson body alpha.")
+    first = lib.record(les_exp, task_seq=1, surface=surf, leak=_clean_leak(), now=t0)
+    assert first.admitted is True
+    readmitted = lib.record(les_exp, task_seq=2, surface=surf, leak=_clean_leak(), now=t0 + el.TTL_SECONDS)
+    assert readmitted.admitted is True and readmitted.reason == "admitted"
+
+    # RC-062: identical lesson body under distinct cue ('c1' vs 'c2') MUST be rejected
+    c1 = lib.record(
+        _lesson(task_id="b1", cue="c1", lesson="Always isolate retry clocks explicitly."),
+        task_seq=3,
+        surface=surf,
+        leak=_clean_leak(),
+        now=t0 + el.TTL_SECONDS + 1,
+    )
+    assert c1.admitted is True
+    c2 = lib.record(
+        _lesson(task_id="b2", cue="c2", lesson="Always isolate retry clocks explicitly."),
+        task_seq=4,
+        surface=surf,
+        leak=_clean_leak(),
+        now=t0 + el.TTL_SECONDS + 2,
+    )
+    assert c2.admitted is False and c2.reason in ("duplicate_lesson_body", "gate9_collision")
+
+    # RC-062: incremental _persist must NOT rewrite untouched component markdown files
+    c1_md = tmp_path / "lib" / "agg" / "components" / "web_pom" / f"{c1.entry_id}.md"
+    old_ns = 1_700_000_000_000_000_000
+    os.utime(c1_md, ns=(old_ns, old_ns))
+    c3 = lib.record(
+        _lesson(task_id="b3", cue="totally different cue", lesson="Prefer explicit schema field checks on HTTP endpoints."),
+        task_seq=5,
+        surface=surf,
+        leak=_clean_leak(),
+        now=t0 + el.TTL_SECONDS + 3,
+    )
+    assert c3.admitted is True
+    assert c1_md.stat().st_mtime_ns == old_ns
+
+    # RC-063: propose_probe_compose injects retrieved lessons into pack/library/, passes retrieved_lessons kwarg,
+    # records extracted causal lessons, and verifies cache prefix anchor
+    pack = evidence_tree.build_evidence_tree(tmp_path / "ctx", "t-w407", sections={"task": {"g.md": "check\n"}})
+    seen_lessons: list[tuple[el.LibraryEntry, ...]] = []
+
+    def _proposer(
+        role: str,
+        replica: int,
+        current: dict[str, str],
+        attempt: int,
+        *,
+        retrieved_lessons: tuple[el.LibraryEntry, ...] = (),
+    ) -> dict[str, str]:
+        if role == "inv" and attempt == 0:
+            seen_lessons.append(retrieved_lessons)
+            return {"tools/harness/helper.py": "def ok() -> bool:\n    return bool(1)\n"}
+        return {}
+
+    base_tree = {
+        "AGENTS.md": "## 0. PRECEDENCE\nRules.\n\n## 1. ALWAYS\nSafe.\n\n## 1.1 PRE-FLIGHT\nVerify.\n\n## 2. RECOMMENDED\nUse skill alpha.\n",
+        "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: Smoke.\n---\nUse tools/harness/helper.py.\n",
+        "tools/harness/helper.py": "def ok() -> bool:\n    return True\n",
+    }
+    lib_loop = el.ExperienceLibrary(tmp_path / "loop_lib", loop_mode="agg")
+    seed_adm = lib_loop.record(
+        _lesson(task_id="seed-1", domain="web_pom", cue="locator hydration", lesson="Use web-first assertions for hydration."),
+        task_seq=1,
+        surface=surf,
+        leak=_clean_leak(),
+        now=t0,
+    )
+    assert seed_adm.admitted is True
+    probes_map = {
+        "base-1": loop.ProbeResult("base-1", True, True, True, 80.0),
+        "inv-1": loop.ProbeResult("inv-1", True, True, True, 90.0),
+        "dom-1": loop.ProbeResult("dom-1", True, True, True, 80.0),
+        "compose-1": loop.ProbeResult("compose-1", True, True, True, 90.0),
+    }
+    ev = loop.propose_probe_compose(
+        pack,
+        budget_ledger.BudgetTracker("agg", k=1),
+        surf,
+        base_tree=base_tree,
+        mode="agg",
+        k=1,
+        proposer_fn=_proposer,
+        probe_fn=lambda lbl, _t: probes_map[lbl],
+        library=lib_loop,
+        domain="web_pom",
+        cue="locator hydration",
+        before_task_seq=5,
+    )
+    assert ev.retrieved_entry_ids == (seed_adm.entry_id,)
+    assert seen_lessons and [e.entry_id for e in seen_lessons[0]] == [seed_adm.entry_id]
+    assert (Path(pack.root_path) / "library" / f"{seed_adm.entry_id}.md").is_file()
+    assert ev.recorded_entry_ids
+    assert ev.cache_prefix_verified is True
+
+    # Missing ## 1.1 sets cache_prefix_verified=False
+    ev_no_prefix = loop.propose_probe_compose(
+        pack,
+        budget_ledger.BudgetTracker("agg", k=1),
+        surf,
+        base_tree={**base_tree, "AGENTS.md": "## 0. PRECEDENCE\nRules.\n"},
+        mode="agg",
+        k=1,
+        probe_fn=lambda lbl, _t: probes_map[lbl],
+    )
+    assert ev_no_prefix.cache_prefix_verified is False

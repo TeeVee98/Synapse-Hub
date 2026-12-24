@@ -26,7 +26,10 @@ _KEY_REL_PATH = ".synapse/runtime/qa/.identity.key"
 _MIN_KEY_BYTES = 16
 _MAX_TITLE_LEN = 180
 _PRIVATE_NAME_RE = re.compile(
-    r"(?:\b[A-Z0-9]{3,}_[A-Z0-9_]{2,}\b|\d{3,}|@|://|\b[0-9a-fA-F]{12,}\b|"
+    r"(?:(?<![A-Za-z0-9])(?:CUST|CUSTOMER|CANARY|TENANT|CLIENT|ACCT|ACCOUNT|ORG|PRIV|SECRET|PROD|INTERNAL)_[A-Za-z0-9_]{2,}|"
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|"
+    r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/@]+:[^\s/@]+@|"
+    r"\b[0-9a-fA-F]{12,}\b|"
     r"(?i:\b(?:customer|canary|secret|bearer|password|passwd|ssn|token|api[_-]?key)\b))"
 )
 

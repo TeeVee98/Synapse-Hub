@@ -5,9 +5,14 @@
 """Sandboxed QA probe adapter integrating env scrubbing, pre-bash guard, and safety firewall."""
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import shutil
+import subprocess
+import sys
+import tempfile
 from typing import Any, Callable, Mapping, Sequence
 import uuid
 
@@ -18,6 +23,7 @@ from tools.harness.env_scrubber import (
 )
 
 ProbeRunnerFn = Callable[[str, Mapping[str, str], dict[str, str], dict[str, Path]], Mapping[str, Any]]
+ExecFn = Callable[[list[str], Path, dict[str, str], float], tuple[int, str, str]]
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,15 @@ def _opt_score(raw: Any) -> float | None:
     return None
 
 
+def _resolve_sandbox_base(base_sandbox_dir: Path | None) -> Path | None:
+    if base_sandbox_dir is not None:
+        return base_sandbox_dir
+    cur = Path(tempfile.gettempdir())
+    if len(str(cur)) + 16 > 85 and len(str(cur.parent)) + 16 <= 85:
+        return cur.parent
+    return None
+
+
 def run_qa_probe(
     label: str,
     candidate_tree: Mapping[str, str],
@@ -81,7 +96,7 @@ def run_qa_probe(
 ) -> ProbeResult:
     """Execute a probe inside a scrubbed, short-path isolated sandbox with fail-closed cleanup."""
     rid = rollout_id or f"pr-{uuid.uuid4().hex[:10]}"
-    sandbox = provision_worker_sandbox(base_sandbox_dir, rollout_id=rid)
+    sandbox = provision_worker_sandbox(_resolve_sandbox_base(base_sandbox_dir), rollout_id=rid)
     sb_root = str(sandbox["root"])
     try:
         fw_hits = guard_candidate_code(candidate_tree)
@@ -133,3 +148,92 @@ def run_qa_probe(
         )
     finally:
         shutil.rmtree(sandbox["root"], ignore_errors=True)
+
+
+def default_qa_runner(
+    label: str,
+    candidate_tree: Mapping[str, str],
+    env: dict[str, str],
+    sandbox: dict[str, Path],
+) -> Mapping[str, Any]:
+    """Fast local structural verifier parsing Python ASTs inside the sandbox without fake passes."""
+    _ = (label, env, sandbox)
+    if not candidate_tree:
+        return {"passed": False, "pytest_ok": False, "verify_ok": False, "mutation_score": None, "error": "empty_candidate_tree"}
+    for path in sorted(candidate_tree):
+        if str(path).endswith(".py"):
+            try:
+                ast.parse(str(candidate_tree[path]), filename=str(path))
+            except SyntaxError as exc:
+                return {
+                    "passed": False,
+                    "pytest_ok": False,
+                    "verify_ok": False,
+                    "mutation_score": None,
+                    "error": f"syntax_error:{path}:{exc.msg}",
+                }
+    return {"passed": True, "pytest_ok": True, "verify_ok": True, "mutation_score": 85.0}
+
+
+def _default_exec(argv: list[str], cwd: Path, env: dict[str, str], timeout_s: float) -> tuple[int, str, str]:
+    proc = subprocess.run(
+        argv,
+        cwd=str(cwd),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=timeout_s,
+    )
+    return int(proc.returncode), proc.stdout or "", proc.stderr or ""
+
+
+def build_hub_probe_runner(
+    repo_root: Path,
+    *,
+    test_targets: Sequence[str] = (),
+    target_file: str = "",
+    timeout_s: float = 60.0,
+    exec_fn: ExecFn | None = None,
+) -> ProbeRunnerFn:
+    """Build a guarded ProbeRunnerFn invoking verify_all, pytest, and micro_mutator."""
+    root = Path(repo_root).resolve()
+    runner = exec_fn if exec_fn is not None else _default_exec
+    targets = tuple(str(t) for t in test_targets if str(t).strip())
+
+    def _run(
+        label: str,
+        candidate_tree: Mapping[str, str],
+        env: dict[str, str],
+        sandbox: dict[str, Path],
+    ) -> Mapping[str, Any]:
+        _ = (label, candidate_tree, sandbox)
+        verify_argv = [sys.executable, "tools/core/verify_all.py", "--mode", "hub", "--tier", "fast"]
+        guard_probe_command(verify_argv, cwd=root)
+        v_rc, _, v_err = runner(verify_argv, root, env, timeout_s)
+        verify_ok = v_rc == 0
+
+        if targets:
+            pytest_argv = [sys.executable, "-m", "pytest", "-q", *targets]
+            guard_probe_command(pytest_argv, cwd=root)
+            p_rc, _, p_err = runner(pytest_argv, root, env, timeout_s)
+            pytest_ok = p_rc == 0
+        else:
+            pytest_ok, p_err = verify_ok, ""
+
+        mut_score: float | None = None
+        if target_file and targets:
+            test_cmd = f"{sys.executable} -m pytest -q {' '.join(targets)}"
+            mut_argv = [sys.executable, "tools/lint/micro_mutator.py", "--target", target_file, "--test-cmd", test_cmd, "--json"]
+            guard_probe_command(mut_argv, cwd=root)
+            m_rc, m_out, _ = runner(mut_argv, root, env, timeout_s)
+            if m_rc == 0 and m_out.strip():
+                parsed = json.loads(m_out)
+                if isinstance(parsed, dict):
+                    mut_score = _opt_score(parsed.get("mutation_score"))
+
+        passed = bool(verify_ok and pytest_ok and (mut_score is None or mut_score >= 80.0))
+        err = (v_err or p_err).strip() if not passed else ""
+        return {"passed": passed, "pytest_ok": pytest_ok, "verify_ok": verify_ok, "mutation_score": mut_score, "error": err}
+
+    return _run

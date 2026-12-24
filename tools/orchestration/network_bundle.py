@@ -12,7 +12,7 @@ import re
 from typing import Any, Mapping
 
 from tools.core import repair_memory
-from tools.orchestration.network_policy import SharingPolicy
+from tools.orchestration.network_policy import SharingPolicy, can_contribute
 from tools.orchestration.qa_case import _PRIVATE_NAME_RE
 
 CATALOG_VERSION = 1
@@ -75,7 +75,7 @@ class LessonCard:
     support_band: str
 
     def __post_init__(self) -> None:
-        if isinstance(self.schema, bool) or self.schema != CATALOG_VERSION:
+        if type(self.schema) is not int or self.schema != CATALOG_VERSION:
             raise ValueError(f"Unsupported LessonCard schema version: {self.schema}")
         for field_name, allowed in (
             ("domain", ALLOWED_DOMAINS),
@@ -85,7 +85,7 @@ class LessonCard:
             ("support_band", ALLOWED_SUPPORT_BANDS),
         ):
             val = getattr(self, field_name)
-            if not isinstance(val, str) or val not in allowed:
+            if type(val) is not str or val not in allowed:
                 raise ValueError(f"Invalid LessonCard {field_name}: {val!r}")
 
 
@@ -190,11 +190,28 @@ def project_lesson(
     local_lesson: Mapping[str, Any] | None = None,
 ) -> tuple[LessonCard | None, str]:
     """Map one local verified observation onto a bounded LessonCard tuple or return a refusal reason."""
-    _ = (lesson_ref, policy)
+    if not isinstance(lesson_ref, str) or not lesson_ref.strip():
+        return None, "missing_lesson_ref"
+    try:
+        validate_no_protected_markers(lesson_ref)
+    except ValueError:
+        return None, "protected_marker_in_ref"
+    if not can_contribute(policy):
+        return None, "policy_contribute_disabled"
     if not isinstance(local_lesson, Mapping):
         return None, "missing_local_lesson"
-    if str(local_lesson.get("verdict", "") or "") == "confounded":
+    verdict = str(local_lesson.get("verdict", "") or "")
+    if verdict == "confounded":
         return None, "confounded_not_exportable"
+    if verdict and verdict != "helped":
+        return None, "verdict_not_exportable"
+    if local_lesson.get("verified") is False or local_lesson.get("verifier_backed") is False:
+        return None, "not_verifier_backed"
+    if local_lesson.get("quarantined") is True:
+        return None, "quarantined_or_unverified"
+    v_status = local_lesson.get("verification_status")
+    if v_status is not None and str(v_status) != "verified":
+        return None, "quarantined_or_unverified"
     try:
         card = LessonCard(
             schema=CATALOG_VERSION,

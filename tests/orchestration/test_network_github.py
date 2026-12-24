@@ -153,3 +153,107 @@ def test_m83_tc53_rejects_owner_transfer_visibility_drift_unapproved_redirect_40
     )
     assert tok_prov.request_bytes("https://api.github.com/repos/TeeVee98/Synapse-Knowledge", send_auth=False) == b"done"
     assert all("Authorization" not in h for h in hop_headers)
+
+
+def test_w4_10_mutant_killers_github_token_clock_auth_and_fork_client(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kill remaining W4-10 survivors in network_github.py and network_client.py."""
+    import json
+    import shutil
+    import subprocess
+    from types import SimpleNamespace
+    from tools.orchestration import network_bundle as nb
+    from tools.orchestration import network_client as nc
+    from tools.orchestration import network_consent as ncons
+
+    # resolve_github_token subprocess path (rc=0 and rc=1)
+    monkeypatch.setattr(shutil, "which", lambda _name: "gh")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(returncode=0, stdout="tok-sub\n"),
+    )
+    assert ng.resolve_github_token(env={}) == "tok-sub"
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(returncode=1, stdout="ignored\n"),
+    )
+    assert ng.resolve_github_token(env={}) == ""
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(returncode=0, stdout=None),
+    )
+    assert ng.resolve_github_token(env={}) == ""
+
+    # _clock remaining=0.5 passes (> 0.0, would fail > 1)
+    ticks = iter([0.0, 4.5])
+    p_tight = ng.GitHubProvider(
+        approved_repo_id="9001", expected_owner="TeeVee98", expected_repo="Synapse-Knowledge",
+        expected_visibility="public", token="tok", timeout_s=5.0, clock=lambda: next(ticks, 4.5),
+        transport=lambda *a: _resp(200, b"ok"),
+    )
+    assert p_tight.request_bytes("https://api.github.com/repos/TeeVee98/Synapse-Knowledge") == b"ok"
+
+    # resolve_authenticated_account sends Authorization header
+    seen_auth: list[str | None] = []
+    p_auth = ng.GitHubProvider(
+        approved_repo_id="9001", expected_owner="TeeVee98", expected_repo="Synapse-Knowledge",
+        expected_visibility="public", account="alice", token="tok-u",
+        transport=lambda url, m, h, b, t: (seen_auth.append(h.get("Authorization")), _resp(200, {"login": "alice"}))[1],
+    )
+    assert p_auth.resolve_authenticated_account() == "alice"
+    assert seen_auth == ["Bearer tok-u"]
+
+    # network_client: fork auth headers, base_sha forwarded, same-owner fork omits prefix, empty /user falls back to binding.account
+    card = nb.LessonCard(1, "web_pom", "after_list_refresh", "repeat_permission_check", "forbidden_action_stays_denied", "multiple")
+    pol = np_mod.SharingPolicy("community", True, True, 1, "9001", "github")
+    prev = ncons.build_disclosure_preview(
+        card, pol, repository_full_name="TeeVee98/Synapse-Knowledge",
+        visibility="public", account="alice", attribution="alice", branch="contrib/same",
+    )
+    grant = ncons.issue_contribution_grant(
+        prev, pol, project_ref="proj-1", subject_ref="alice",
+        now_utc="2026-12-23T04:00:00Z", interactive_confirmed=True,
+    )
+    captured: list[tuple[str, str, dict[str, str], dict[str, object] | None]] = []
+
+    def same_owner_transport(url: str, method: str, headers: dict[str, str], body: bytes | None, timeout: float) -> ng.HttpResponse:
+        parsed = json.loads(body.decode("utf-8")) if body else None
+        captured.append((method, url, dict(headers), parsed))
+        if method == "GET" and url.endswith("/user"):
+            return _resp(200, {})
+        if method == "GET" and url.endswith("/repos/TeeVee98/Synapse-Knowledge"):
+            return _resp(200, {"id": 9001, "owner": {"login": "TeeVee98"}, "name": "Synapse-Knowledge", "private": False})
+        if method == "GET" and "/pulls" in url:
+            return _resp(200, [])
+        if method == "POST" and url.endswith("/forks"):
+            assert headers.get("Authorization") == "Bearer tok-c"
+            return _resp(202, {"owner": {"login": "TeeVee98"}, "name": "Synapse-Knowledge"})
+        if method == "GET" and url.endswith("/git/ref/heads/main"):
+            assert headers.get("Authorization") == "Bearer tok-c"
+            return _resp(200, {"object": {"sha": "base-sha-9"}})
+        if method == "POST" and url.endswith("/git/refs"):
+            assert headers.get("Authorization") == "Bearer tok-c"
+            assert parsed is not None and parsed["sha"] == "base-sha-9"
+            return _resp(201, {"ref": "refs/heads/contrib/same"})
+        if method == "PUT" and "/contents/" in url:
+            assert headers.get("Authorization") == "Bearer tok-c"
+            return _resp(201, {"commit": {"sha": "c1"}})
+        if method == "POST" and url.endswith("/pulls"):
+            assert parsed is not None and parsed["head"] == "contrib/same"
+            return _resp(201, {"number": 88, "state": "open", "head": {"sha": "h88"}})
+        return _resp(200, {})
+
+    prov_same = ng.GitHubProvider(
+        approved_repo_id="9001", expected_owner="TeeVee98", expected_repo="Synapse-Knowledge",
+        expected_visibility="public", account="alice", token="tok-c", transport=same_owner_transport,
+    )
+    st = nc.submit_approved_contribution(
+        card, grant, policy=pol, provider=prov_same, receipt_dir=tmp_path / "same_l",
+        now_utc="2026-12-23T04:01:00Z", branch="contrib/same",
+    )
+    assert st.pr_number == 88

@@ -186,12 +186,12 @@ def build_evidence_tree(
         _write_utf8_lf(mission_path, mission_text)
         written_tree["MISSION.md"] = mission_text
 
-        scan_mode = "names" if deliverables_mode == "names" else "full"
+        # Deliverable bodies are already withheld by _materialize_deliverables_names; always scan bodies of remaining subdirs.
         scan_view = {
             k: "\n".join(line for line in v.splitlines() if not _TRUNC_MARKER_RE.fullmatch(line))
             for k, v in written_tree.items()
         }
-        verdict = leak_tripwire.scan_tree_for_leaks(scan_view, mode=scan_mode)
+        verdict = leak_tripwire.scan_tree_for_leaks(scan_view, mode="full")
         if not verdict.clean:
             raise ValueError(f"Evidence tree leak detected: {', '.join(verdict.hits)}")
     except Exception:

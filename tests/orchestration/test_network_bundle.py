@@ -118,3 +118,52 @@ def test_m80_tc51_rejects_duplicate_keys_extra_nested_enums_size_and_100_markers
     with pytest.raises(ValueError, match="schema"):
         nb.LessonCard(99, "web_pom", "after_list_refresh", "repeat_permission_check", "forbidden_action_stays_denied", "single")
     assert nb.validate_no_protected_markers("plain safe guidance") == "plain safe guidance"
+
+
+def test_w4_09_positive_negative_boundary_cli_and_resilience_schema_and_project_lesson() -> None:
+    """W4-09 (RC-072): Exact int schema, exact str fields, benign markers allowed, and strict project_lesson gating."""
+    # Exact int schema rejects float 1.0
+    with pytest.raises(ValueError, match="schema"):
+        nb.LessonCard(1.0, "web_pom", "after_list_refresh", "repeat_permission_check", "forbidden_action_stays_denied", "single")  # type: ignore[arg-type]
+
+    # Exact str rejects str subclass
+    class _StrSub(str):
+        pass
+
+    with pytest.raises(ValueError, match="domain"):
+        nb.LessonCard(1, _StrSub("web_pom"), "after_list_refresh", "repeat_permission_check", "forbidden_action_stays_denied", "single")
+
+    # Benign technical tokens allowed by validate_no_protected_markers
+    assert nb.validate_no_protected_markers("HTTP 404 KEEP_BASE ISO_29119_PART3") == "HTTP 404 KEEP_BASE ISO_29119_PART3"
+
+    pol_ok = np_mod.resolve_sharing_policy({"mode": "community", "receive": True, "contribute": True, "provider": "github"})
+    pol_priv = np_mod.resolve_sharing_policy(None)
+    pol_ro = np_mod.resolve_sharing_policy({"mode": "community", "receive": True, "contribute": False, "provider": "github"})
+    valid_local = {
+        "domain": "web_pom",
+        "trigger": "after_list_refresh",
+        "check": "repeat_permission_check",
+        "expected": "forbidden_action_stays_denied",
+        "support_band": "multiple",
+        "verdict": "helped",
+        "verified": True,
+        "verifier_backed": True,
+        "quarantined": False,
+        "verification_status": "verified",
+    }
+
+    # Positive
+    card, reason = nb.project_lesson("local-ok-1", pol_ok, local_lesson=valid_local)
+    assert card is not None and reason == "ok"
+
+    # Negative/Boundary rejections
+    assert nb.project_lesson("   ", pol_ok, local_lesson=valid_local)[0] is None
+    assert nb.project_lesson("CANARY_SECRET_1", pol_ok, local_lesson=valid_local)[1] == "protected_marker_in_ref"
+    assert nb.project_lesson("local-ok-1", pol_priv, local_lesson=valid_local)[1] == "policy_contribute_disabled"
+    assert nb.project_lesson("local-ok-1", pol_ro, local_lesson=valid_local)[1] == "policy_contribute_disabled"
+    assert nb.project_lesson("local-ok-1", pol_ok, local_lesson={**valid_local, "verdict": "hurt"})[1] == "verdict_not_exportable"
+    assert nb.project_lesson("local-ok-1", pol_ok, local_lesson={**valid_local, "verdict": "no observed effect"})[1] == "verdict_not_exportable"
+    assert nb.project_lesson("local-ok-1", pol_ok, local_lesson={**valid_local, "verified": False})[1] == "not_verifier_backed"
+    assert nb.project_lesson("local-ok-1", pol_ok, local_lesson={**valid_local, "verifier_backed": False})[1] == "not_verifier_backed"
+    assert nb.project_lesson("local-ok-1", pol_ok, local_lesson={**valid_local, "quarantined": True})[1] == "quarantined_or_unverified"
+    assert nb.project_lesson("local-ok-1", pol_ok, local_lesson={**valid_local, "verification_status": "unverified"})[1] == "quarantined_or_unverified"

@@ -10,7 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 import time
-from typing import Mapping
+from typing import Any, Mapping
 
 from tools.core import repair_memory
 from tools.harness import leak_tripwire
@@ -63,6 +63,11 @@ class LibraryEntry:
 
 
 _ID_ALPHABET = "ghijklmnopqrstuvwxyz"
+
+
+def _body_digest(text: str) -> str:
+    norm = " ".join(str(text).lower().split())
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
 
 def compute_entry_id(lesson: CausalLesson) -> str:
@@ -148,9 +153,7 @@ def admit_lesson(
     if repair_memory._SENSITIVE.search(combined):
         return LibraryAdmission(entry_id, False, "sensitive_pattern", 0.0, quarantined=True)
     fields = {"cue": lesson.cue, "lesson": lesson.lesson, "evidence": lesson.evidence}
-    if not leak_tripwire.check_proposer_prompt_terms(fields).clean:
-        return LibraryAdmission(entry_id, False, "leak_detected", 0.0, quarantined=True)
-    if not leak_tripwire.scan_tree_for_leaks(fields, mode="full").clean:
+    if not leak_tripwire.is_clean_text(fields, check_prompt_terms=True).clean:
         return LibraryAdmission(entry_id, False, "leak_detected", 0.0, quarantined=True)
     if not _component_on_surface(lesson.component, surface):
         return LibraryAdmission(entry_id, False, "off_surface_component", 0.0, quarantined=True)
@@ -198,6 +201,26 @@ class ExperienceLibrary:
         raw = json.loads(self._network_refs_file.read_text(encoding="utf-8"))
         return len(raw) if isinstance(raw, list) else 0
 
+    def record_network_ref(self, ref: Mapping[str, Any]) -> None:
+        """Append one deduplicated network lesson reference without touching offline entries."""
+        dig = str(ref.get("lesson_digest", "") or "").strip()
+        if not dig:
+            raise ValueError("Network reference requires lesson_digest")
+        raw = json.loads(self._network_refs_file.read_text(encoding="utf-8")) if self._network_refs_file.is_file() else []
+        items = [r for r in raw if isinstance(r, dict)] if isinstance(raw, list) else []
+        if any(r.get("lesson_digest") == dig for r in items):
+            return
+        items.append(dict(ref))
+        self._write_text(self._network_refs_file, json.dumps(items, indent=2, sort_keys=True) + "\n")
+
+    def clear_network_refs(self) -> int:
+        """Delete persisted network references on opt-out without creating missing directories."""
+        if not self._network_refs_file.is_file():
+            return 0
+        count = self.network_refs_count()
+        self._network_refs_file.unlink()
+        return count
+
     def _load_entries(self) -> list[LibraryEntry]:
         if not self._entries_file.is_file():
             return []
@@ -222,7 +245,13 @@ class ExperienceLibrary:
         existing = self._telemetry_file.read_text(encoding="utf-8") if self._telemetry_file.is_file() else ""
         self._write_text(self._telemetry_file, existing + json.dumps(row, sort_keys=True) + "\n")
 
-    def _persist(self) -> None:
+    def _persist(
+        self,
+        *,
+        added_entry: LibraryEntry | None = None,
+        removed_entries: tuple[LibraryEntry, ...] = (),
+        full_sync: bool = False,
+    ) -> None:
         self._entries.sort(key=lambda e: (e.task_seq, e.created_at, e.entry_id))
         serialized = json.dumps([asdict(e) for e in self._entries], indent=2, sort_keys=True) + "\n"
         self._write_text(self._entries_file, serialized)
@@ -233,24 +262,31 @@ class ExperienceLibrary:
         for entry in self._entries:
             rel = Path("components") / entry.domain / f"{entry.entry_id}.md"
             valid_rel.add(rel)
-            comp_body = (
-                f"# {entry.entry_id}\n\n"
-                f"- domain: {entry.domain}\n"
-                f"- verdict: {entry.verdict}\n"
-                f"- component: {entry.component}\n"
-                f"- cue: {entry.cue}\n"
-                f"- evidence: {entry.evidence}\n\n"
-                f"{entry.lesson}\n"
-            )
-            self._write_text(self.root_dir / rel, comp_body)
+            if full_sync or (added_entry is not None and entry.entry_id == added_entry.entry_id):
+                comp_body = (
+                    f"# {entry.entry_id}\n\n"
+                    f"- domain: {entry.domain}\n"
+                    f"- verdict: {entry.verdict}\n"
+                    f"- component: {entry.component}\n"
+                    f"- cue: {entry.cue}\n"
+                    f"- evidence: {entry.evidence}\n\n"
+                    f"{entry.lesson}\n"
+                )
+                self._write_text(self.root_dir / rel, comp_body)
             index_lines.append(f"- [{entry.entry_id}]({rel.as_posix()}) | {entry.domain} | {entry.verdict} | {entry.cue}")
             exp_lines.append(f"## {entry.entry_id} ({entry.domain})\n{entry.lesson}\n")
 
-        comp_root = self.root_dir / "components"
-        if comp_root.is_dir():
-            for existing_md in sorted(comp_root.rglob("*.md")):
-                if existing_md.relative_to(self.root_dir) not in valid_rel:
-                    existing_md.unlink()
+        if full_sync:
+            comp_root = self.root_dir / "components"
+            if comp_root.is_dir():
+                for existing_md in sorted(comp_root.rglob("*.md")):
+                    if existing_md.relative_to(self.root_dir) not in valid_rel:
+                        existing_md.unlink()
+        else:
+            for rem in removed_entries:
+                rem_path = self.root_dir / "components" / rem.domain / f"{rem.entry_id}.md"
+                if rem_path.is_file():
+                    rem_path.unlink()
 
         self._write_text(self._index_file, "\n".join(index_lines) + "\n")
         self._write_text(self._experience_file, "\n".join(exp_lines) + "\n")
@@ -274,6 +310,7 @@ class ExperienceLibrary:
     ) -> LibraryAdmission:
         """Validate, deduplicate, archive confounded telemetry, or persist an admitted lesson."""
         ts = int(time.time()) if now is None else int(now)
+        expired_removed = self._apply_retention(ts)
         adm = admit_lesson(
             lesson,
             surface,
@@ -283,12 +320,23 @@ class ExperienceLibrary:
             collision_threshold=collision_threshold,
         )
         if adm.archived_telemetry:
+            if expired_removed:
+                self._persist(removed_entries=expired_removed)
             self._append_telemetry(lesson, task_seq, ts)
             return adm
         if not adm.admitted:
+            if expired_removed:
+                self._persist(removed_entries=expired_removed)
             return adm
         if any(e.entry_id == adm.entry_id for e in self._entries):
+            if expired_removed:
+                self._persist(removed_entries=expired_removed)
             return LibraryAdmission(adm.entry_id, False, "duplicate_entry", adm.collision_score)
+        body_hash = _body_digest(lesson.lesson)
+        if any(_body_digest(e.lesson) == body_hash for e in self._entries):
+            if expired_removed:
+                self._persist(removed_entries=expired_removed)
+            return LibraryAdmission(adm.entry_id, False, "duplicate_lesson_body", adm.collision_score)
         entry = LibraryEntry(
             entry_id=adm.entry_id,
             task_id=lesson.task_id,
@@ -304,27 +352,30 @@ class ExperienceLibrary:
             loop_mode=self.loop_mode,
         )
         self._entries.append(entry)
-        self._apply_retention(ts)
-        self._persist()
+        cap_removed = self._apply_retention(ts)
+        all_removed = expired_removed + cap_removed
+        self._persist(added_entry=entry, removed_entries=all_removed)
         return adm
 
-    def _apply_retention(self, now: int) -> int:
+    def _apply_retention(self, now: int) -> tuple[LibraryEntry, ...]:
         cutoff = now - self.ttl_seconds
+        expired = [e for e in self._entries if e.created_at <= cutoff]
         kept = [e for e in self._entries if e.created_at > cutoff]
         kept.sort(key=lambda e: (e.task_seq, e.created_at, e.entry_id))
+        overflow: list[LibraryEntry] = []
         if len(kept) > self.max_entries:
+            overflow = kept[: len(kept) - self.max_entries]
             kept = kept[-self.max_entries :]
-        removed = len(self._entries) - len(kept)
         self._entries = kept
-        return removed
+        return tuple(expired + overflow)
 
     def prune(self, *, now: int | None = None) -> int:
         """Remove expired or over-cap entries and refresh markdown indexes."""
         ts = int(time.time()) if now is None else int(now)
         removed = self._apply_retention(ts)
-        if removed > 0 or self._entries_file.is_file():
-            self._persist()
-        return removed
+        if removed or self._entries_file.is_file():
+            self._persist(removed_entries=removed, full_sync=True)
+        return len(removed)
 
     def retain(self, max_task_seq: int) -> tuple[LibraryEntry, ...]:
         """Return admitted entries strictly earlier than max_task_seq."""

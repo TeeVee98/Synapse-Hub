@@ -49,10 +49,14 @@ def _prompt_fields_for(
 
 
 def _scan_fields(fields: dict[str, str]) -> leak_tripwire.LeakVerdict:
-    term_verdict = leak_tripwire.check_proposer_prompt_terms(fields)
-    tree_verdict = leak_tripwire.scan_tree_for_leaks(fields, mode="full")
-    hits = term_verdict.hits + tree_verdict.hits
-    return leak_tripwire.LeakVerdict(clean=not hits, hits=hits, mode="prompt")
+    return leak_tripwire.is_clean_text(fields, check_prompt_terms=True)
+
+
+def verify_cache_prefix_anchor(agents_text: str, anchor: str = CACHE_PREFIX_ANCHOR) -> bool:
+    """Verify AGENTS.md preserves the immutable section 0-1.1 cache-prefix anchor."""
+    if anchor != CACHE_PREFIX_ANCHOR or not isinstance(agents_text, str):
+        return False
+    return all(marker in agents_text for marker in ("## 0.", "## 1.", "## 1.1"))
 
 
 @dataclass(frozen=True)

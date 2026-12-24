@@ -101,3 +101,4 @@ def test_negative_all_fail_none_judge_and_self_improve_harness_bridge() -> None:
         select_best_candidate(survivors, min_mutation=-1.0)
     with pytest.raises(ValueError, match="min_mutation"):
         select_best_candidate(survivors, min_mutation=True)  # type: ignore[arg-type]
+    assert select_best_candidate([CandidateScore("base-1", True, True, True, 0.0)], min_mutation=0.0).tier1_passed is True

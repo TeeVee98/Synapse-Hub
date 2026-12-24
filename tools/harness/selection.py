@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import random
 from typing import Callable, Sequence, TypeGuard
 
@@ -49,7 +50,7 @@ def _anon_token(index: int) -> str:
 
 
 def _is_valid_score(value: float | None) -> TypeGuard[int | float]:
-    return not isinstance(value, bool) and isinstance(value, (int, float))
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value))
 
 
 def _passes_tier1(cand: CandidateScore, min_mutation: float) -> bool:
@@ -78,7 +79,12 @@ def select_best_candidate(
     """Select the best candidate via Tier-1 hard gates and seeded blind Tier-2 tie-breaking."""
     if not candidates:
         raise ValueError("Candidate pool must not be empty")
-    if isinstance(min_mutation, bool) or not isinstance(min_mutation, (int, float)) or float(min_mutation) < 0.0:
+    if (
+        isinstance(min_mutation, bool)
+        or not isinstance(min_mutation, (int, float))
+        or not math.isfinite(float(min_mutation))
+        or float(min_mutation) < 0.0
+    ):
         raise ValueError("min_mutation must be a non-negative number")
     bases = [c for c in candidates if c.is_base]
     if not bases:

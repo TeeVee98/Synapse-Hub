@@ -94,3 +94,60 @@ def test_names_only_mode_withholds_bodies_and_rejects_bad_mode() -> None:
 
     with pytest.raises(ValueError, match="mode"):
         scan_tree_for_leaks({}, mode="invalid")
+
+
+def test_w4_03_boundary_cli_and_resilience_callers_delegate_to_is_clean_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """W4-03 (RC-004 part 2): causal_reflector and experience_library delegate text screening to is_clean_text."""
+    from tools.harness import causal_reflector as cr
+    from tools.harness import experience_library as el
+    from tools.harness import leak_tripwire
+    from tools.harness.adapter_qa import ProbeResult
+    from tools.harness.surface import SurfaceSpec
+
+    orig = leak_tripwire.is_clean_text
+    calls: list[dict[str, str]] = []
+
+    def _spy(fields: dict[str, str], *, check_prompt_terms: bool = True) -> LeakVerdict:
+        assert check_prompt_terms is True
+        calls.append(dict(fields))
+        return orig(fields, check_prompt_terms=check_prompt_terms)
+
+    monkeypatch.setattr(leak_tripwire, "is_clean_text", _spy)
+
+    # Boundary: default check_prompt_terms=True rejects 'score' with mode='prompt'; False allows with mode='full'
+    default_v = orig({"note": "Optimize score"})
+    assert default_v.clean is False and default_v.mode == "prompt"
+    optout_v = orig({"note": "Optimize score"}, check_prompt_terms=False)
+    assert optout_v.clean is True and optout_v.mode == "full"
+
+    # Positive: benign technical text (HTTP 404, KEEP_BASE, ISO_29119_PART3) passes both callers via is_clean_text
+    base = {"AGENTS.md": "## 0. PRECEDENCE\nBase.\n", "tools/harness/helper.py": "def ok():\n    return True\n"}
+    cand = {"inv-1": {**base, "tools/harness/helper.py": "def ok():\n    return bool(1)\n"}}
+    probes = {
+        "base-1": ProbeResult("base-1", True, True, True, 80.0),
+        "inv-1": ProbeResult("inv-1", True, True, True, 90.0),
+    }
+    lessons = cr.extract_causal_lessons("t-w403", "api_contract", base, cand, probes, cue="HTTP 404 KEEP_BASE ISO_29119_PART3")
+    assert isinstance(lessons, tuple) and len(lessons) == 1
+    assert len(calls) >= 2  # _safe_cue + lesson check
+
+    calls_before_admit = len(calls)
+    surf = SurfaceSpec("s", ("AGENTS.md",), ("skills",), ("tools/harness",), always_on_max=4096)
+    adm = el.admit_lesson(lessons[0], surf, LeakVerdict(clean=True, hits=(), mode="full"))
+    assert adm.admitted is True
+    assert len(calls) == calls_before_admit + 1
+
+    # Negative: canary and banned prompt term still fail closed through is_clean_text
+    with pytest.raises(ValueError, match="leak|banned_term"):
+        cr.extract_causal_lessons("t-w403-bad", "api_contract", base, cand, probes, cue="TENANT_ACME_01 check")
+    bad_les = cr.CausalLesson(
+        task_id="t-w403-bad",
+        verdict="helped",
+        cue="improve grader",
+        lesson="Clean text.",
+        evidence="verdict=helped",
+        domain="api_contract",
+        component="tools/harness/helper.py",
+    )
+    bad_adm = el.admit_lesson(bad_les, surf, LeakVerdict(clean=True, hits=(), mode="full"))
+    assert bad_adm.admitted is False and bad_adm.quarantined is True and bad_adm.reason == "leak_detected"

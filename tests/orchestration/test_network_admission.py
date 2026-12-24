@@ -116,3 +116,43 @@ def test_m89_tc56_clock_drift_and_expired_manifest_rejected(tmp_path: Path) -> N
         na.LocalLessonStatus(nb.card_digest(card), "verified", True, "", "bad-date", "flaky_triage"),
         policy=pol, inbox=inbox2, now_utc="bad-date", domain="flaky_triage",
     ) is False
+
+
+def test_w4_11a_positive_negative_boundary_cli_and_resilience_cursor_checks_and_library_ref(tmp_path: Path) -> None:
+    """W4-11a (RC-080 part 1): admit_locally enforces FeedCursor fields and optionally records network ref."""
+    card = _card("web_pom")
+    inbox = ni.QuarantineInbox(tmp_path / "inbox_cur", project_scope="proj-cur")
+    _stage(inbox, card)
+    pol = np_mod.SharingPolicy("community", True, False, 1, "9001", "github")
+
+    bad_cursors = [
+        np_mod.FeedCursor("organization", "9001", "web_pom", 1, "chk-1"),
+        np_mod.FeedCursor("community", "wrong-repo", "web_pom", 1, "chk-1"),
+        np_mod.FeedCursor("community", "9001", "api_contract", 1, "chk-1"),
+        np_mod.FeedCursor("community", "9001", "web_pom", 0, "chk-1"),
+        np_mod.FeedCursor("community", "9001", "web_pom", 1, ""),
+    ]
+    for bad_cur in bad_cursors:
+        st = na.admit_locally(
+            card, "proof-bad", bad_cur, policy=pol, inbox=inbox,
+            recipe_runner=lambda _c: True, now_utc="2026-12-23T04:00:00Z",
+        )
+        assert st.usable is False and st.reason == "cursor_mismatch"
+
+    # Sequence ahead of staged row also rejected
+    ahead_cur = np_mod.FeedCursor("community", "9001", "web_pom", 2, "chk-1")
+    assert na.admit_locally(
+        card, "proof-ahead", ahead_cur, policy=pol, inbox=inbox,
+        recipe_runner=lambda _c: True, now_utc="2026-12-23T04:00:00Z",
+    ).reason == "cursor_mismatch"
+
+    # Valid cursor succeeds and records ref in optional library
+    good_cur = np_mod.FeedCursor("community", "9001", "web_pom", 1, "chk-1")
+    lib = el.ExperienceLibrary(tmp_path / "lib_cur", loop_mode="agg")
+    ok = na.admit_locally(
+        card, "proof-ok", good_cur, policy=pol, inbox=inbox,
+        recipe_runner=lambda _c: True, now_utc="2026-12-23T04:00:00Z",
+        library=lib,
+    )
+    assert ok.usable is True and ok.reason == "locally_verified"
+    assert lib.network_refs_count() == 1

@@ -272,3 +272,59 @@ def test_m60d_compare_weeks_boundaries_honesty_truncation_and_budget(tmp_path: P
         compare_weeks(tmp_path, "staging", 0)
     with pytest.raises(ValueError, match="environment"):
         compare_weeks(tmp_path, "bad env!", now_ns)
+
+
+def test_w4_04_qa_brief_local_env_helper_and_one_sided_blocked_runs(tmp_path: Path) -> None:
+    """W4-04 (RC-055): _local_matches_env fails closed on corrupt/non-dict/missing-env and one-sided blocked runs stay incomplete."""
+    from tools.orchestration.qa_brief import _collect_candidate_ids, _local_matches_env
+
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{corrupt", encoding="utf-8", newline="\n")
+    list_json = tmp_path / "list.json"
+    list_json.write_text("[]", encoding="utf-8", newline="\n")
+    no_env_json = tmp_path / "no_env.json"
+    no_env_json.write_text('{"env": 123}', encoding="utf-8", newline="\n")
+    other_env = tmp_path / "dev.json"
+    other_env.write_text('{"env": "dev"}', encoding="utf-8", newline="\n")
+    same_env = tmp_path / "staging.json"
+    same_env.write_text('{"env": "staging"}', encoding="utf-8", newline="\n")
+
+    assert _local_matches_env(bad_json, "staging") is True
+    assert _local_matches_env(list_json, "staging") is True
+    assert _local_matches_env(no_env_json, "staging") is True
+    assert _local_matches_env(other_env, "staging") is False
+    assert _local_matches_env(same_env, "staging") is True
+
+    # Unindexed same-env run marks incomplete=True when history.sqlite3 exists and len(indexed_ids) <= max_runs
+    ws_idx = tmp_path / "idx_ws"
+    rid_idx = _write_report(ws_idx, started_ns=1_766_455_200_000_000_000, env="staging", status="passed")
+    _write_report(ws_idx, started_ns=1_766_455_260_000_000_000, env="staging", status="passed")
+    (ws_idx / ".synapse/runtime/qa/history.sqlite3").write_bytes(b"")
+    _, _, inc = _collect_candidate_ids(ws_idx, "staging", 10, lambda _r, limit, env: [{"run_id": rid_idx}])
+    assert inc is True
+
+    # One-sided blocked runs (prev_blocked=0, curr_blocked=5) still force incomplete=True and suppress proposals
+    day_ns = 86_400 * 1_000_000_000
+    now_ns = 1_766_500_000 * 1_000_000_000
+    w_mid = now_ns - 7 * day_ns
+    w_start = now_ns - 14 * day_ns
+    ws_blk = tmp_path / "one_sided_blk"
+    for i in range(5):
+        _write_report(ws_blk, started_ns=w_start + (i + 1) * 1000, status="passed", counts={"passed": 1, "failed": 0, "skipped": 0})
+        _write_report(
+            ws_blk,
+            started_ns=w_mid + (i + 1) * 1000,
+            status="blocked",
+            counts={"passed": 0, "failed": 0, "skipped": 1},
+            results=[{"path": "tests/test_checkout.py", "engine": "pytest", "status": "blocked", "duration_ms": 10}],
+        )
+    res = compare_weeks(
+        ws_blk,
+        "staging",
+        now_ns,
+        review_fn=lambda root, rid: json.loads((root / ".synapse/runtime/qa" / f"{rid}.json").read_text(encoding="utf-8")),
+        list_runs_fn=lambda _r, limit, env: [],
+    )
+    assert res.incomplete is True
+    assert res.proposals == ()
+    assert res.metrics["prev_blocked"] == 0 and res.metrics["curr_blocked"] == 5

@@ -147,3 +147,49 @@ def test_boundary_empty_sections_and_exact_byte_threshold(tmp_path: Path) -> Non
     assert empty_pack.file_count == 1
     assert empty_pack.truncated_files == ()
     assert empty_pack.redacted is False
+
+
+def test_w4_06_boundary_cli_and_resilience_names_mode_body_scan_and_nonfinite_scores(tmp_path: Path) -> None:
+    """W4-06 (RC-059, RC-060): deliverables_mode='names' still scans bodies of other subdirs, preserves benign text, and selection rejects NaN/Inf."""
+    import math
+    from tools.harness.selection import CandidateScore, select_best_candidate
+
+    # RC-059 Negative: pass_rate leak in rollouts/leak.txt must still fail in deliverables_mode='names'
+    leak_ws = tmp_path / "names_leak"
+    with pytest.raises(ValueError, match="(?i)leak"):
+        build_evidence_tree(
+            leak_ws,
+            "task-names-leak",
+            sections={
+                "deliverables": {"summary.md": "ok\n"},
+                "rollouts": {"leak.txt": "pass_rate = 1.0\n"},
+            },
+            deliverables_mode="names",
+        )
+    assert not (leak_ws / "context").exists()
+
+    # RC-059 Positive: benign SPDX/HTTP 404/KEEP_BASE in source/page.py is NOT corrupted into [REDACTED]
+    benign = "SPDX-License-Identifier: MIT\n# HTTP 404 KEEP_BASE ISO_29119_PART3\n"
+    ok_pack = build_evidence_tree(
+        tmp_path / "names_ok",
+        "task-names-ok",
+        sections={
+            "deliverables": {"report.txt": "pass_rate = 0.99\n"},
+            "source": {"page.py": benign},
+        },
+        deliverables_mode="names",
+    )
+    assert ok_pack.redacted is False
+    src_text = (Path(ok_pack.root_path) / "source/page.py").read_text(encoding="utf-8")
+    assert "HTTP 404 KEEP_BASE" in src_text and "[REDACTED]" not in src_text
+
+    # RC-060 Negative/Boundary: NaN and Inf mutation scores treated as unscored, never returning NaN
+    for bad_score in (float("nan"), float("inf"), float("-inf")):
+        verdict = select_best_candidate([CandidateScore("base-1", True, True, True, bad_score)])
+        assert verdict.unscored_count == 1
+        assert verdict.tier1_passed is False
+        assert math.isfinite(verdict.mutation_score) and verdict.mutation_score == 0.0
+
+    for bad_min in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="min_mutation"):
+            select_best_candidate([CandidateScore("base-1", True, True, True, 90.0)], min_mutation=bad_min)

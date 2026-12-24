@@ -166,3 +166,57 @@ def test_m67_boundary_distinct_pack_ids_and_cache_prefix_integrity() -> None:
         verdict = pp.validate_prompt_pack(tampered)
         assert verdict.clean is False
         assert any("banned_term" in h for h in verdict.hits)
+
+
+def test_w4_02_cli_and_resilience_narrow_private_regex_is_clean_text_and_prefix_anchor() -> None:
+    """W4-02 (RC-004 part 1): Allow benign technical strings, block canaries/emails/cred URLs, verify prefix anchor."""
+    from tools.harness import leak_tripwire
+    from tools.orchestration import qa_case
+
+    # Positive: benign technical text passes _PRIVATE_NAME_RE, is_clean_text, and PromptPack
+    benign = (
+        "SPDX-License-Identifier: MIT Copyright (c) 2026 Author (@TeeVee98) "
+        "https://github.com/TeeVee98/Synapse-Hub HTTP 404 KEEP_BASE ISO_29119_PART3 "
+        "tools/harness skills 2026"
+    )
+    assert qa_case._PRIVATE_NAME_RE.search(benign) is None
+    assert leak_tripwire.is_clean_text({"note": benign}, check_prompt_terms=True).clean is True
+    clean_pack = pp.build_prompt_pack(
+        domain="api_contract",
+        prompt_pack_id="qa.api_contract.w402",
+        role_guidance="Assert HTTP 404 KEEP_BASE and ISO_29119_PART3 without altering SPDX headers.",
+        invariant_rules=("Preserve https://github.com/TeeVee98/Synapse-Hub references and @TeeVee98.",),
+        domain_cues=("tools/harness", "skills"),
+        forbidden_actions=("Hide 500 responses or skip boundary checks.",),
+    )
+    assert pp.validate_prompt_pack(clean_pack).clean is True
+
+    # Negative: canaries, prefixed identifiers, embedded names, emails, credentialed URLs, and 16-hex rejected
+    for bad in (
+        "CUSTOMER_DEMO_182",
+        "test_checkout_CUSTOMER_DEMO_182",
+        "CANARY_ALPHA_9",
+        "TENANT_ACME_01",
+        "CLIENT_FOO_12",
+        "ACCT_99_WEST",
+        "ORG_PRIVATE_7",
+        "PRIV_DATA_1",
+        "PROD_KEY_2",
+        "INTERNAL_HOST_3",
+        "alice@example.com",
+        "https://user:pass@github.com/org/repo",
+        "abcdef0123456789",
+    ):
+        assert qa_case._PRIVATE_NAME_RE.search(bad) is not None, f"Should match: {bad}"
+        assert leak_tripwire.is_clean_text({"note": bad}, check_prompt_terms=False).clean is False
+
+    # Boundary: check_prompt_terms=False allows 'score', True rejects it
+    assert leak_tripwire.is_clean_text({"note": "Check score field."}, check_prompt_terms=False).clean is True
+    assert leak_tripwire.is_clean_text({"note": "Check score field."}, check_prompt_terms=True).clean is False
+
+    # Cache prefix anchor verification (positive, missing section, bad anchor, non-str)
+    valid_agents = "## 0. PRECEDENCE\nRules.\n## 1. ALWAYS\nSafe.\n## 1.1 PRE-FLIGHT\nCheck.\n"
+    assert pp.verify_cache_prefix_anchor(valid_agents) is True
+    assert pp.verify_cache_prefix_anchor("## 0. PRECEDENCE\n## 1. ALWAYS\n") is False
+    assert pp.verify_cache_prefix_anchor(valid_agents, anchor="AGENTS.md §2-only") is False
+    assert pp.verify_cache_prefix_anchor(123) is False  # type: ignore[arg-type]

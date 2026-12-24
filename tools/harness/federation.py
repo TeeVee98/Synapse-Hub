@@ -14,6 +14,7 @@ from typing import Any, Mapping, Sequence
 from tools.core import repair_memory
 from tools.harness import leak_tripwire
 from tools.harness.experience_library import LibraryEntry
+from tools.harness.surface import HarnessSurface, SurfaceSpec, _CORE_LOCKED_FILES_LOWER
 from tools.hub.federated_knowledge_lake import FederatedKnowledgeLake
 from tools.orchestration.network_bundle import is_executable_or_hook_path
 from tools.orchestration.qa_case import _PRIVATE_NAME_RE
@@ -33,6 +34,7 @@ class FederationBundle:
     lessons: tuple[dict[str, Any], ...] = ()
     quarantined_status: str = "unverified"
     scrubbed_count: int = 0
+    leaks_rejected: int = 0
 
 
 def _bundle_digest(lessons: Sequence[Mapping[str, Any]]) -> str:
@@ -114,8 +116,9 @@ def import_anonymized_bundle(
     opt_in: bool = False,
     verify_digest: bool = True,
 ) -> FederationBundle:
-    """Import an opt-in external bundle, blocking executables and quarantining as unverified."""
-    _ = surface
+    """Import an opt-in external bundle, blocking executables/immutables/leaks and quarantining as unverified."""
+    if not isinstance(surface, (HarnessSurface, SurfaceSpec)):
+        raise ValueError("Federation import requires a valid HarnessSurface or SurfaceSpec surface")
     if opt_in is not True:
         raise ValueError("Federation import requires explicit opt-in")
     if not isinstance(target_project, str) or not target_project.strip():
@@ -129,19 +132,30 @@ def import_anonymized_bundle(
         if not expected or expected != actual:
             raise ValueError("Federation bundle digest mismatch")
 
+    imm_lower = (_CORE_LOCKED_FILES_LOWER | {str(p).replace("\\", "/").lower() for p in surface.immutable_paths}) - {"agents.md"}
     scope = target_project.strip()
     accepted: list[dict[str, Any]] = []
     rejected_exec = 0
+    rejected_leaks = 0
     scrubbed = 0
     for item in raw_lessons:
         if not isinstance(item, Mapping):
             continue
-        if is_executable_or_hook_entry(item):
+        comp_low = str(item.get("component", "") or "").replace("\\", "/").strip().lower()
+        if is_executable_or_hook_entry(item) or comp_low in imm_lower:
             rejected_exec += 1
             continue
-        cue_clean, c1 = _scrub_text(str(item.get("cue", "")))
-        lesson_clean, c2 = _scrub_text(str(item.get("lesson", "")))
-        ev_clean, c3 = _scrub_text(str(item.get("evidence", "")))
+        raw_fields = {
+            "cue": str(item.get("cue", "")),
+            "lesson": str(item.get("lesson", "")),
+            "evidence": str(item.get("evidence", "")),
+        }
+        if not leak_tripwire.is_clean_text(raw_fields, check_prompt_terms=True).clean:
+            rejected_leaks += 1
+            continue
+        cue_clean, c1 = _scrub_text(raw_fields["cue"])
+        lesson_clean, c2 = _scrub_text(raw_fields["lesson"])
+        ev_clean, c3 = _scrub_text(raw_fields["evidence"])
         if c1 or c2 or c3:
             scrubbed += 1
         accepted.append({
@@ -165,4 +179,5 @@ def import_anonymized_bundle(
         lessons=tuple(accepted),
         quarantined_status="unverified",
         scrubbed_count=scrubbed,
+        leaks_rejected=rejected_leaks,
     )

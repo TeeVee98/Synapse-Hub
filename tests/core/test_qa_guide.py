@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
+from pathlib import Path
 
 import pytest
 
@@ -276,3 +277,140 @@ def test_m60b_role_cards_handoffs_graph_and_untrusted_goal_safety() -> None:
     # Plain goal without Vietnamese phrases does not inject 'regression' or 'qa'
     plain_api = preview(GuideRequest(goals=(Goal(task="openapi"),), role="starter", scope="execution-authorized", desired_result="ok"))
     assert all("synapse-hub qa" != s for s in plain_api.suggestions)
+
+
+def test_w4_04_boundary_cli_and_resilience_guide_scope_and_brief_env_blocked(tmp_path: Path) -> None:
+    """W4-04 (RC-054, RC-055): Scope checks precede manual goal, unknown scopes fail closed, qa_brief filters env and blocked."""
+    import hashlib
+    import json
+    from tools.orchestration.qa_brief import compare_weeks
+    from tools.orchestration.qa_case import canonical_project_id
+
+    # RC-054: manual role with chat-only / files-only must NOT return synapse-hub manual
+    man_chat = preview(
+        GuideRequest(
+            goals=(Goal(task="Review BRD requirements"),),
+            role="manual",
+            locale="en",
+            scope="chat-only",
+            desired_result="checklist",
+        )
+    )
+    assert man_chat.state == "preview"
+    assert man_chat.next_action == "review_unverified_checklist"
+    assert "unverified checklist" in man_chat.graph.lower()
+
+    man_files = preview(
+        GuideRequest(
+            goals=(Goal(task="Review BRD requirements"),),
+            role="manual",
+            locale="en",
+            scope="files-only",
+            desired_result="checklist",
+        )
+    )
+    assert man_files.state == "preview"
+    assert man_files.next_action == "synapse-hub qa review"
+
+    # RC-054 Negative/Boundary: unknown scope fails closed; blank/None stays needs_input
+    with pytest.raises(ValueError, match="scope"):
+        preview(
+            GuideRequest(
+                goals=(Goal(task="Run regression"),),
+                role="sdet",
+                scope="unknown",
+                desired_result="verified report",
+            )
+        )
+    assert preview(GuideRequest(goals=(Goal(task="Run regression"),), role="sdet", scope="   ", desired_result="ok")).state == "needs_input"
+
+    # RC-055: adding an indexed dev run to a clean 5+5 staging repo with history.sqlite3 stays complete
+    day_ns = 86_400 * 1_000_000_000
+    now_ns = 1_766_500_000 * 1_000_000_000
+    w_mid = now_ns - 7 * day_ns
+    w_start = now_ns - 14 * day_ns
+    ws = tmp_path / "env_ws"
+    store = ws / ".synapse/runtime/qa"
+    store.mkdir(parents=True)
+    (store / "history.sqlite3").write_bytes(b"")
+    proj = canonical_project_id(ws)
+
+    def _emit(started: int, *, env: str, status: str) -> str:
+        payload = {
+            "schema": 2,
+            "started_ns": started,
+            "status": status,
+            "counts": {"passed": 1 if status == "passed" else 0, "failed": 0, "skipped": 1 if status == "blocked" else 0},
+            "results": [{"path": "tests/t.py", "engine": "pytest", "status": status, "duration_ms": 10}],
+            "project": proj,
+            "env": env,
+            "revision": "r1",
+            "producer": "local",
+            "trust": "local",
+            "exclude_from_product_stats": False,
+        }
+        raw = json.dumps(payload).encode("utf-8")
+        rid = f"{started}-{hashlib.sha256(raw).hexdigest()[:20]}"
+        (store / f"{rid}.json").write_bytes(raw)
+        return rid
+
+    staging_ids: list[str] = []
+    for i in range(5):
+        staging_ids.append(_emit(w_start + (i + 1) * 1000, env="staging", status="passed"))
+    for i in range(5):
+        staging_ids.append(_emit(w_mid + (i + 1) * 1000, env="staging", status="failed"))
+    _emit(w_mid + 9000, env="dev", status="passed")
+
+    def _loader(root: Path, rid: str) -> dict[str, object]:
+        return json.loads((root / ".synapse/runtime/qa" / f"{rid}.json").read_text(encoding="utf-8"))
+
+    res_env = compare_weeks(
+        ws,
+        "staging",
+        now_ns,
+        review_fn=_loader,
+        list_runs_fn=lambda _r, limit, env: [{"run_id": rid} for rid in staging_ids],
+    )
+    assert res_env.incomplete is False
+    assert res_env.support == (5, 5)
+    assert len(res_env.proposals) >= 1
+
+    # RC-055: corrupt local JSON still marks incomplete=True even when DB exists
+    (store / f"{w_mid + 50000}-{'d' * 20}.json").write_text("{corrupt", encoding="utf-8", newline="\n")
+    res_corrupt = compare_weeks(
+        ws,
+        "staging",
+        now_ns,
+        review_fn=_loader,
+        list_runs_fn=lambda _r, limit, env: [{"run_id": rid} for rid in staging_ids],
+    )
+    assert res_corrupt.incomplete is True and res_corrupt.proposals == ()
+
+    # RC-055: 5+5 blocked runs report prev_blocked/curr_blocked, incomplete=True, proposals=()
+    blk_ws = tmp_path / "blk_ws"
+    blk_store = blk_ws / ".synapse/runtime/qa"
+    blk_store.mkdir(parents=True)
+    blk_proj = canonical_project_id(blk_ws)
+    for base in (w_start, w_mid):
+        for i in range(5):
+            payload = {
+                "schema": 2,
+                "started_ns": base + (i + 1) * 1000,
+                "status": "blocked",
+                "counts": {"passed": 0, "failed": 0, "skipped": 1},
+                "results": [{"path": "tests/t.py", "engine": "pytest", "status": "blocked", "duration_ms": 10}],
+                "project": blk_proj,
+                "env": "staging",
+                "revision": "r1",
+                "producer": "local",
+                "trust": "local",
+                "exclude_from_product_stats": False,
+            }
+            raw = json.dumps(payload).encode("utf-8")
+            rid = f"{payload['started_ns']}-{hashlib.sha256(raw).hexdigest()[:20]}"
+            (blk_store / f"{rid}.json").write_bytes(raw)
+    res_blk = compare_weeks(blk_ws, "staging", now_ns, review_fn=_loader, list_runs_fn=lambda _r, limit, env: [])
+    assert res_blk.incomplete is True
+    assert res_blk.proposals == ()
+    assert res_blk.metrics["prev_blocked"] == 5
+    assert res_blk.metrics["curr_blocked"] == 5

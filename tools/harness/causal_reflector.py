@@ -80,11 +80,9 @@ def _pick_base_probe(probes: Mapping[str, ProbeResult]) -> ProbeResult | None:
 
 
 def _check_text_clean(fields: Mapping[str, str]) -> None:
-    term_verdict = leak_tripwire.check_proposer_prompt_terms(fields)
-    tree_verdict = leak_tripwire.scan_tree_for_leaks(fields, mode="full")
-    hits = term_verdict.hits + tree_verdict.hits
-    if hits:
-        raise ValueError(f"CausalLesson leak detected: {', '.join(hits)}")
+    verdict = leak_tripwire.is_clean_text(fields, check_prompt_terms=True)
+    if not verdict.clean:
+        raise ValueError(f"CausalLesson leak detected: {', '.join(verdict.hits)}")
 
 
 def _classify_isolated(base_probe: ProbeResult, cand_probe: ProbeResult) -> tuple[str, float]:

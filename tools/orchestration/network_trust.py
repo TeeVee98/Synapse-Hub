@@ -119,6 +119,19 @@ def verify_signature_with_node(
     return out.get("valid") is True
 
 
+def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"JSON contains duplicate key: {k}")
+        obj[k] = v
+    return obj
+
+
+def _is_sha256_hex(val: str) -> bool:
+    return len(val) == 64 and all(c in "0123456789abcdef" for c in val.lower())
+
+
 def verify_signed_manifest(
     manifest_bytes: bytes,
     sig_b64: str,
@@ -133,8 +146,10 @@ def verify_signed_manifest(
 ) -> VerifiedManifest:
     """Authenticate manifest signature, pinned key_id, repo/audience binding, sequence, expiry, and revocation digest."""
     try:
-        parsed = json.loads(manifest_bytes.decode("utf-8"))
+        parsed = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=_reject_duplicate_pairs)
     except (UnicodeDecodeError, ValueError) as exc:
+        if "duplicate key" in str(exc):
+            raise
         raise ValueError(f"Invalid manifest JSON: {exc}") from exc
     if not isinstance(parsed, dict):
         raise ValueError("Invalid manifest: expected JSON object")
@@ -158,7 +173,12 @@ def verify_signed_manifest(
     exp_dt = _parse_utc(exp_str)
     if now_dt is None or exp_dt is None or now_dt > exp_dt:
         raise ValueError("Manifest signature expired or invalid timestamp")
-    rev_digest = str(parsed.get("revocation_digest", "") or "")
+    source_commit = str(parsed.get("source_commit", "") or "").strip()
+    if not source_commit:
+        raise ValueError("Manifest missing required source_commit")
+    rev_digest = str(parsed.get("revocation_digest", "") or "").strip()
+    if not _is_sha256_hex(rev_digest):
+        raise ValueError("Manifest missing or invalid revocation_digest")
     if revoked_bytes is not None:
         actual_rev = hashlib.sha256(revoked_bytes).hexdigest()
         if rev_digest != actual_rev:
@@ -174,7 +194,7 @@ def verify_signed_manifest(
         expires_utc=exp_str,
         repository_id=repo_id,
         tag=str(parsed.get("tag", "") or ""),
-        source_commit=str(parsed.get("source_commit", "") or ""),
+        source_commit=source_commit,
         revocation_digest=rev_digest,
         assets=assets,
     )

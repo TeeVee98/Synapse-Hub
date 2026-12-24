@@ -254,3 +254,166 @@ def test_m70_propose_probe_compose_wires_prefix_safe_library_and_mode_guard(tmp_
             cue="wait pattern",
             before_task_seq=5,
         )
+
+
+def test_w4_05_mutant_killers_for_merge_and_adapter_qa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Strengthen assertions for W4-05 _merge_surface_diff, stop-early improvement, _resolve_sandbox_base, default_qa_runner, and _default_exec."""
+    import sys
+    import tempfile
+    from tools.harness import adapter_qa
+
+    # _merge_surface_diff removes keys deleted by a branch
+    seed = {"a.py": "1", "del.py": "old"}
+    inv = {"a.py": "1"}  # deleted del.py
+    dom = {"a.py": "1", "del.py": "old", "b.md": "dom"}
+    merged = loop._merge_surface_diff(seed, inv, dom)
+    assert "del.py" not in merged and merged["b.md"] == "dom"
+
+    # propose_probe_compose does NOT stop early when compose-1 improves over base-1 (or base mutation_score is None)
+    pack = et.build_evidence_tree(tmp_path / "ctx_imp", "t-imp", sections={"task": {"g.md": "ok\n"}})
+    base_tree = {
+        "AGENTS.md": "## 0. PRECEDENCE\nRules.\n",
+        "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: Smoke.\n---\nUse tools/harness/helper.py.\n",
+        "tools/harness/helper.py": "def ok() -> bool:\n    return True\n",
+    }
+    imp_res = loop.propose_probe_compose(
+        pack,
+        budget_ledger.BudgetTracker("agg", k=2, max_keep_base_streak=1),
+        _surface(),
+        base_tree=base_tree,
+        mode="agg",
+        k=2,
+        probe_fn=lambda lbl, _t: adapter_qa.ProbeResult(lbl, True, True, True, 95.0 if lbl.startswith("compose-") else 85.0),
+    )
+    assert len(imp_res.finals) == 2
+
+    none_base_res = loop.propose_probe_compose(
+        pack,
+        budget_ledger.BudgetTracker("agg", k=2, max_keep_base_streak=1),
+        _surface(),
+        base_tree=base_tree,
+        mode="agg",
+        k=2,
+        probe_fn=lambda lbl, _t: adapter_qa.ProbeResult(lbl, True, True, True, None if lbl.startswith("base-") else 85.0),
+    )
+    assert len(none_base_res.finals) == 2
+
+    # _resolve_sandbox_base returns None for short temp and very long temp whose parent is also too long
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: "C:/t")
+    assert adapter_qa._resolve_sandbox_base(None) is None
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: "C:/" + ("x" * 100) + "/sub")
+    assert adapter_qa._resolve_sandbox_base(None) is None
+    monkeypatch.undo()
+
+    # default_qa_runner empty tree and syntax error set all tri-state booleans False
+    empty_out = adapter_qa.default_qa_runner("b", {}, {}, {"root": tmp_path})
+    assert empty_out["passed"] is False and empty_out["pytest_ok"] is False and empty_out["verify_ok"] is False
+    syn_out = adapter_qa.default_qa_runner("b", {"bad.py": "def (:\n"}, {}, {"root": tmp_path})
+    assert syn_out["passed"] is False and syn_out["pytest_ok"] is False and syn_out["verify_ok"] is False
+
+    # _default_exec preserves stdout and stderr
+    rc, out, err = adapter_qa._default_exec(
+        [sys.executable, "-c", "import sys; sys.stdout.write('ok_out'); sys.stderr.write('ok_err')"],
+        tmp_path,
+        {},
+        5.0,
+    )
+    assert rc == 0 and out == "ok_out" and err == "ok_err"
+
+
+def test_w4_07_mutant_killers_expired_unlink_persist_and_cap_overflow(tmp_path: Path) -> None:
+    """Kill remaining W4-07 survivors in experience_library.py (expired unlink, persist on non-admit, cap overflow)."""
+    surf = _surface()
+    clean = leak_tripwire.LeakVerdict(clean=True, hits=(), mode="full")
+    t0 = 1_700_000_000
+
+    # (a) Confounded record triggers unlink/persist of expired entry
+    lib_a = el.ExperienceLibrary(tmp_path / "lib_a", loop_mode="agg")
+    exp_a = lib_a.record(_make_lesson(1, lesson_text="Expired body a."), task_seq=1, surface=surf, leak=clean, now=t0)
+    md_a = tmp_path / "lib_a" / "agg" / "components" / "web_pom" / f"{exp_a.entry_id}.md"
+    assert md_a.is_file()
+    lib_a.record(_make_lesson(2, verdict="confounded", component=""), task_seq=2, surface=surf, leak=clean, now=t0 + el.TTL_SECONDS)
+    assert not md_a.exists()
+    assert exp_a.entry_id not in (tmp_path / "lib_a" / "agg" / "entries.json").read_text(encoding="utf-8")
+
+    # (b) Unadmitted record (verifier_backed=False) triggers persist of expired entry
+    lib_b = el.ExperienceLibrary(tmp_path / "lib_b", loop_mode="agg")
+    exp_b = lib_b.record(_make_lesson(1, lesson_text="Expired body b."), task_seq=1, surface=surf, leak=clean, now=t0)
+    md_b = tmp_path / "lib_b" / "agg" / "components" / "web_pom" / f"{exp_b.entry_id}.md"
+    lib_b.record(_make_lesson(2, lesson_text="Unverified."), task_seq=2, surface=surf, leak=clean, verifier_backed=False, now=t0 + el.TTL_SECONDS)
+    assert not md_b.exists()
+    assert exp_b.entry_id not in (tmp_path / "lib_b" / "agg" / "entries.json").read_text(encoding="utf-8")
+
+    # (c) duplicate_entry AND (d) duplicate_lesson_body trigger persist of expired entry
+    lib_c = el.ExperienceLibrary(tmp_path / "lib_c", loop_mode="agg")
+    exp_c = lib_c.record(_make_lesson(1, lesson_text="Expired body c."), task_seq=1, surface=surf, leak=clean, now=t0)
+    md_c = tmp_path / "lib_c" / "agg" / "components" / "web_pom" / f"{exp_c.entry_id}.md"
+    kept_c = lib_c.record(_make_lesson(2, cue="shared cue", lesson_text="Active body c."), task_seq=2, surface=surf, leak=clean, now=t0 + 10)
+    dup_res = lib_c.record(_make_lesson(3, cue="shared cue", lesson_text="Active body c."), task_seq=3, surface=surf, leak=clean, now=t0 + el.TTL_SECONDS)
+    assert dup_res.reason == "duplicate_entry"
+    assert not md_c.exists()
+    assert exp_c.entry_id not in (tmp_path / "lib_c" / "agg" / "entries.json").read_text(encoding="utf-8")
+    assert kept_c.entry_id in (tmp_path / "lib_c" / "agg" / "entries.json").read_text(encoding="utf-8")
+
+    lib_d = el.ExperienceLibrary(tmp_path / "lib_d", loop_mode="agg")
+    exp_d = lib_d.record(_make_lesson(1, lesson_text="Expired body d."), task_seq=1, surface=surf, leak=clean, now=t0)
+    md_d = tmp_path / "lib_d" / "agg" / "components" / "web_pom" / f"{exp_d.entry_id}.md"
+    lib_d.record(_make_lesson(2, cue="cue one", lesson_text="Shared active body d."), task_seq=2, surface=surf, leak=clean, now=t0 + 10)
+    bdup_res = lib_d.record(_make_lesson(3, cue="cue two", lesson_text="Shared active body d."), task_seq=3, surface=surf, leak=clean, now=t0 + el.TTL_SECONDS)
+    assert bdup_res.reason == "duplicate_lesson_body"
+    assert not md_d.exists()
+    assert exp_d.entry_id not in (tmp_path / "lib_d" / "agg" / "entries.json").read_text(encoding="utf-8")
+
+    # Cap overflow unlinks oldest component markdown while keeping newest 2
+    lib_cap = el.ExperienceLibrary(tmp_path / "lib_cap", loop_mode="agg", max_entries=2)
+    ids = [
+        lib_cap.record(_make_lesson(i, cue=f"cap cue {i}", lesson_text=f"Cap distinct note number {i}."), task_seq=i, surface=surf, leak=clean, now=t0 + i).entry_id
+        for i in (1, 2, 3)
+    ]
+    comp_dir = tmp_path / "lib_cap" / "agg" / "components" / "web_pom"
+    assert not (comp_dir / f"{ids[0]}.md").exists()
+    assert (comp_dir / f"{ids[1]}.md").is_file()
+    assert (comp_dir / f"{ids[2]}.md").is_file()
+
+
+def test_w4_08_mutant_killers_federation_and_double_replay(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kill remaining W4-08 survivors in federation.py and qa_optional_routes.py double-order replay."""
+    from types import SimpleNamespace
+    from tools.harness import federation as fed
+    from tools.orchestration import qa_optional_routes
+
+    assert fed.FederationBundle("b", 0, 0, "d").leaks_rejected == 0
+    imp = fed.import_anonymized_bundle(
+        {"bundle_id": "fed-nc", "lessons": [{"entry_id": "e1", "domain": "web_pom", "cue": "c", "lesson": "ok", "evidence": "e"}]},
+        surface=_surface(),
+        target_project="p",
+        opt_in=True,
+        verify_digest=False,
+    )
+    assert imp.lesson_count == 1 and imp.executables_rejected == 0 and imp.leaks_rejected == 0
+
+    args = SimpleNamespace(library_action="replay", loop_mode="agg", domain=None, prefix_limit=None, library_root=".synapse/runtime/harness_library")
+    seq_calls = iter([
+        loop.ReplayBound(1, 0, True, index_digest="aaa", retrieval_sets={"a": ()}),
+        loop.ReplayBound(1, 0, True, index_digest="bbb", retrieval_sets={"a": ()}),
+    ])
+    monkeypatch.setattr(loop, "replay_library_stream", lambda *a, **kw: next(seq_calls))
+    res_dig, _ = qa_optional_routes._run_harness_library(args, tmp_path)
+    assert res_dig["valid"] is False
+
+    fwd_leak = iter([
+        loop.ReplayBound(1, 1, True, index_digest="aaa", retrieval_sets={"a": ()}),
+        loop.ReplayBound(1, 0, True, index_digest="aaa", retrieval_sets={"a": ()}),
+    ])
+    monkeypatch.setattr(loop, "replay_library_stream", lambda *a, **kw: next(fwd_leak))
+    assert qa_optional_routes._run_harness_library(args, tmp_path)[0]["valid"] is False
+
+    rev_leak = iter([
+        loop.ReplayBound(1, 0, True, index_digest="aaa", retrieval_sets={"a": ()}),
+        loop.ReplayBound(1, 1, True, index_digest="aaa", retrieval_sets={"a": ()}),
+    ])
+    monkeypatch.setattr(loop, "replay_library_stream", lambda *a, **kw: next(rev_leak))
+    assert qa_optional_routes._run_harness_library(args, tmp_path)[0]["valid"] is False

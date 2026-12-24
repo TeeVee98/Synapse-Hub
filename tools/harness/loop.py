@@ -6,13 +6,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import inspect
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from tools.harness import leak_tripwire
-from tools.harness.adapter_qa import ProbeResult
+from tools.harness import causal_reflector, leak_tripwire, prompt_packs
+from tools.harness.adapter_qa import ProbeResult, default_qa_runner, run_qa_probe
 from tools.harness.budget_ledger import BudgetLedger, BudgetTracker
-from tools.harness.evidence_tree import EvidencePack
+from tools.harness.evidence_tree import EVIDENCE_HEADER, EvidencePack, render_library_section
 from tools.harness.experience_library import ExperienceLibrary
 from tools.harness.surface import (
     HarnessSurface,
@@ -56,6 +57,8 @@ class EvolutionRun:
     probes: dict[str, ProbeResult] | None = None
     retries_preserved: int = 0
     retrieved_entry_ids: tuple[str, ...] = ()
+    recorded_entry_ids: tuple[str, ...] = ()
+    cache_prefix_verified: bool = False
 
 
 def demo_proposer_fn(role: str, replica: int, current: Mapping[str, str], attempt: int) -> dict[str, str]:
@@ -139,6 +142,23 @@ def _ensure_tracker(ledger_or_budget: BudgetLedger | BudgetTracker, mode: str, k
     return BudgetTracker(mode, k=k)
 
 
+def _merge_surface_diff(
+    seed_tree: Mapping[str, str],
+    inv_tree: Mapping[str, str],
+    dom_tree: Mapping[str, str],
+) -> dict[str, str]:
+    """Three-way merge preserving non-conflicting edits from both inv and dom branches."""
+    merged = dict(seed_tree)
+    for branch in (inv_tree, dom_tree):
+        for key in list(seed_tree):
+            if key not in branch:
+                merged.pop(key, None)
+        for key, val in branch.items():
+            if seed_tree.get(key) != val:
+                merged[key] = val
+    return merged
+
+
 def _run_replica(
     idx: int,
     *,
@@ -175,7 +195,7 @@ def _run_replica(
     tracker.record_rollout(f"dom-{idx}")
     probes[f"dom-{idx}"] = prober(f"dom-{idx}", dom_tree)
 
-    comp_seed = read_surface(seed_tree, {**inv_tree, **dom_tree})
+    comp_seed = read_surface(_merge_surface_diff(seed_tree, inv_tree, dom_tree))
     tracker.record_session(f"compose-{idx}")
     comp_tree, comp_fb, comp_pres = _run_stage_with_retry("compose", idx, spec, comp_seed, proposer)
     preserved += comp_pres
@@ -254,6 +274,29 @@ def replay_library_stream(
     )
 
 
+def _inject_retrieved_lessons(
+    pack_root: Path,
+    retrieved: Sequence[Any],
+    proposer: ProposerFn,
+) -> ProposerFn:
+    if retrieved and pack_root.is_dir():
+        lib_dir = pack_root / "library"
+        lib_dir.mkdir(parents=True, exist_ok=True)
+        for rel_name, doc in render_library_section(retrieved).items():
+            (lib_dir / rel_name).write_bytes((EVIDENCE_HEADER + doc).replace("\r\n", "\n").encode("utf-8"))
+    try:
+        params = inspect.signature(proposer).parameters
+    except (TypeError, ValueError):
+        return proposer
+    accepts_lessons = "retrieved_lessons" in params or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+    if not accepts_lessons:
+        return proposer
+    frozen = tuple(retrieved)
+    return lambda role, rep, cur, att: proposer(role, rep, cur, att, retrieved_lessons=frozen)  # type: ignore[call-arg]
+
+
 def propose_probe_compose(
     pack: EvidencePack,
     ledger: BudgetLedger | BudgetTracker,
@@ -277,16 +320,24 @@ def propose_probe_compose(
     if isinstance(k, bool) or not isinstance(k, int) or k < 1:
         raise ValueError("k must be a positive integer")
     retrieved_ids: tuple[str, ...] = ()
+    retrieved_lessons: tuple[Any, ...] = ()
     if library is not None:
         if library.loop_mode != mode:
             raise ValueError(f"Library loop_mode '{library.loop_mode}' must match evolution mode '{mode}'")
-        retrieved = library.retrieve_top_k(domain, cue, k=5, before_task_seq=before_task_seq)
-        retrieved_ids = tuple(e.entry_id for e in retrieved)
+        retrieved_lessons = library.retrieve_top_k(domain, cue, k=5, before_task_seq=before_task_seq)
+        retrieved_ids = tuple(e.entry_id for e in retrieved_lessons)
     spec = _coerce_spec(surface)
     tracker = _ensure_tracker(ledger, mode, k)
-    proposer = proposer_fn if proposer_fn is not None else demo_proposer_fn
-    prober = probe_fn if probe_fn is not None else demo_probe_fn
+    base_proposer = proposer_fn if proposer_fn is not None else demo_proposer_fn
+    proposer = _inject_retrieved_lessons(Path(pack.root_path), retrieved_lessons, base_proposer)
+    prober = (
+        probe_fn
+        if probe_fn is not None
+        else (lambda lbl, tree: run_qa_probe(lbl, tree, runner_fn=default_qa_runner))
+    )
     current_base = read_surface(base_tree or {})
+    initial_base = dict(current_base)
+    cache_prefix_ok = prompt_packs.verify_cache_prefix_anchor(str(initial_base.get("AGENTS.md", "")))
 
     all_cands: dict[str, dict[str, str]] = {}
     all_probes: dict[str, ProbeResult] = {}
@@ -307,6 +358,29 @@ def propose_probe_compose(
         diversity_pool.extend([cands[f"inv-{idx}"], cands[f"dom-{idx}"]])
         if mode == "seq":
             current_base = final_tree
+        base_p = probes[f"base-{idx}"]
+        comp_p = probes[f"compose-{idx}"]
+        improved = (
+            comp_p.verify_ok is True
+            and comp_p.pytest_ok is True
+            and comp_p.mutation_score is not None
+            and (base_p.mutation_score is None or comp_p.mutation_score > base_p.mutation_score)
+        )
+        if tracker.record_outcome("ADOPTED" if improved else "KEEP_BASE"):
+            break
+
+    recorded_ids: list[str] = []
+    if library is not None and domain in prompt_packs.PROMPT_PACKS:
+        extracted = causal_reflector.extract_causal_lessons(
+            pack.task_id, domain, initial_base, all_cands, all_probes, cue=cue,
+        )
+        if isinstance(extracted, tuple):
+            clean_leak = leak_tripwire.LeakVerdict(clean=True, hits=(), mode="full")
+            seq = before_task_seq if before_task_seq is not None else 1
+            for les in extracted:
+                adm = library.record(les, task_seq=seq, surface=spec, leak=clean_leak)
+                if adm.admitted:
+                    recorded_ids.append(adm.entry_id)
 
     final_ledger = tracker.finalize(enforce_identity=True)
     return EvolutionRun(
@@ -320,4 +394,6 @@ def propose_probe_compose(
         probes=all_probes,
         retries_preserved=total_preserved,
         retrieved_entry_ids=retrieved_ids,
+        recorded_entry_ids=tuple(recorded_ids),
+        cache_prefix_verified=cache_prefix_ok,
     )

@@ -25,6 +25,11 @@ async function main() {
     process.stdout.write(JSON.stringify({ public_key_pem: publicKey, private_key_pem: privateKey }));
     return;
   }
+  if (mode !== "sign" && mode !== "verify") {
+    process.stderr.write(`Unsupported mode: ${mode}\n`);
+    process.exitCode = 2;
+    return;
+  }
   const raw = await readStdin();
   const payload = JSON.parse(raw || "{}");
   if (mode === "sign") {
@@ -34,16 +39,11 @@ async function main() {
     process.stdout.write(JSON.stringify({ signature_b64: sig.toString("base64") }));
     return;
   }
-  if (mode === "verify") {
-    const data = Buffer.from(String(payload.data_b64 || ""), "base64");
-    const pubPem = String(payload.public_key_pem || "");
-    const sig = Buffer.from(String(payload.signature_b64 || ""), "base64");
-    const valid = crypto.verify(null, data, pubPem, sig);
-    process.stdout.write(JSON.stringify({ valid: Boolean(valid) }));
-    return;
-  }
-  process.stderr.write(`Unsupported mode: ${mode}\n`);
-  process.exitCode = 2;
+  const data = Buffer.from(String(payload.data_b64 || ""), "base64");
+  const pubPem = String(payload.public_key_pem || "");
+  const sig = Buffer.from(String(payload.signature_b64 || ""), "base64");
+  const valid = crypto.verify(null, data, pubPem, sig);
+  process.stdout.write(JSON.stringify({ valid: Boolean(valid) }));
 }
 
 main().catch((err) => {

@@ -76,6 +76,7 @@
     "tools/runtime",
     "tools/contrib",
     "tools/report",
+    "tools/harness",
     "tools/heal",
     "tools/perf",
     "tools/dashboard",

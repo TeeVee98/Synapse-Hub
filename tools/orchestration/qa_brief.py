@@ -213,6 +213,19 @@ def _count_missing_timing(results: list[dict[str, Any]]) -> int:
     return missing
 
 
+def _local_matches_env(path: Path, env: str) -> bool:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    if not isinstance(data, dict):
+        return True
+    raw_env = data.get("env")
+    if isinstance(raw_env, str):
+        return raw_env == env
+    return True
+
+
 def _collect_candidate_ids(
     root: Path,
     env: str,
@@ -225,7 +238,8 @@ def _collect_candidate_ids(
     local_ids = sorted((p.stem for p in store.glob("*.json") if _RUN_RE.fullmatch(p.stem)), reverse=True) if store.is_dir() else []
     db_exists = (store / "history.sqlite3").is_file()
     indexed_set = set(indexed_ids)
-    incomplete = db_exists and len(indexed_ids) <= max_runs and any(rid not in indexed_set for rid in local_ids)
+    same_env_local = [rid for rid in local_ids if _local_matches_env(store / f"{rid}.json", env)] if db_exists else []
+    incomplete = db_exists and len(indexed_ids) <= max_runs and any(rid not in indexed_set for rid in same_env_local)
     merged = sorted(set(indexed_ids) | set(local_ids), reverse=True)
     truncated = len(merged) > max_runs
     if truncated:
@@ -266,6 +280,7 @@ def _classify_report(
     record = {
         "sig": _suite_signature(results),
         "failed": report.get("status") == "failed",
+        "blocked": report.get("status") == "blocked",
         "failed_paths": failed_paths,
         "duration_ms": total_ms,
         "missing_timing": _count_missing_timing(results),
@@ -365,6 +380,10 @@ def compare_weeks(
     if (len(matched_0) != len(buckets[0])) or (len(matched_1) != len(buckets[1])):
         incomplete = True
     missing_timing = sum(r["missing_timing"] for r in (*matched_0, *matched_1))
+    prev_blocked = sum(1 for r in matched_0 if r.get("blocked"))
+    curr_blocked = sum(1 for r in matched_1 if r.get("blocked"))
+    if prev_blocked or curr_blocked:
+        incomplete = True
     support = (len(matched_0), len(matched_1))
     comparable_names = tuple(sorted({p for sig in shared_sigs for p, _eng in sig}))
     proposals: tuple[str, ...] = ()
@@ -373,6 +392,8 @@ def compare_weeks(
     metrics = {
         "prev_failed": sum(1 for r in matched_0 if r["failed"]),
         "curr_failed": sum(1 for r in matched_1 if r["failed"]),
+        "prev_blocked": prev_blocked,
+        "curr_blocked": curr_blocked,
         "prev_total": len(matched_0),
         "curr_total": len(matched_1),
         "prev_duration_ms": sum(r["duration_ms"] for r in matched_0),

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Callable
+from typing import Any, Callable
 
 from tools.orchestration.network_bundle import LessonCard, card_digest
 from tools.orchestration.network_inbox import QuarantineInbox
@@ -55,17 +55,29 @@ def admit_locally(
     inbox: QuarantineInbox,
     recipe_runner: Callable[[LessonCard], bool] | None,
     now_utc: str,
+    library: Any = None,
 ) -> LocalLessonStatus:
     """Verify one quarantined card locally against a trusted recipe before bounded admission."""
-    _ = cursor
     dig = card_digest(card)
     if not can_receive(policy):
         return LocalLessonStatus(dig, "unverified", False, "policy_receive_disabled", "", card.domain, proof_ref)
+    if (
+        cursor.audience != policy.mode
+        or (policy.audience_repo_id and cursor.repository_id != policy.audience_repo_id)
+        or cursor.domain != card.domain
+        or isinstance(cursor.sequence, bool)
+        or cursor.sequence < 1
+        or not str(cursor.checkpoint_digest or "").strip()
+    ):
+        return LocalLessonStatus(dig, "unverified", False, "cursor_mismatch", "", card.domain, proof_ref)
     if dig in inbox.revoked_digests():
         return LocalLessonStatus(dig, "revoked", False, "digest_revoked", "", card.domain, proof_ref)
     rows = [r for r in inbox.list_quarantined(card.domain) if r.get("digest") == dig]
     if not rows:
         return LocalLessonStatus(dig, "unverified", False, "not_in_quarantine", "", card.domain, proof_ref)
+    row_seq = rows[0].get("sequence", 0)
+    if isinstance(row_seq, bool) or not isinstance(row_seq, int) or row_seq < 1 or cursor.sequence > row_seq:
+        return LocalLessonStatus(dig, "unverified", False, "cursor_mismatch", "", card.domain, proof_ref)
     now_dt = _parse_utc(now_utc)
     man_exp = _parse_utc(str(rows[0].get("manifest_expires_utc", "")))
     if now_dt is None or man_exp is None or now_dt > man_exp:
@@ -79,7 +91,7 @@ def admit_locally(
     if not passed:
         return LocalLessonStatus(dig, "rejected", False, "local_fixture_failed", "", card.domain, proof_ref)
     lease_end = min(man_exp, now_dt + timedelta(hours=LOCAL_LEASE_HOURS))
-    return LocalLessonStatus(
+    status = LocalLessonStatus(
         lesson_digest=dig,
         local_verdict="verified",
         usable=True,
@@ -88,6 +100,14 @@ def admit_locally(
         domain=card.domain,
         proof_ref=proof_ref,
     )
+    if library is not None:
+        library.record_network_ref({
+            "lesson_digest": dig,
+            "domain": card.domain,
+            "proof_ref": proof_ref,
+            "lease_expires_utc": status.lease_expires_utc,
+        })
+    return status
 
 
 def is_network_lesson_usable(

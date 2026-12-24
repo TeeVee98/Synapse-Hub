@@ -149,3 +149,60 @@ def test_m82_tc52_ed25519_keygen_sign_verify_rotation_and_rejections(tmp_path: P
             man_bytes, sig, pinned_keys=pinned, expected_repo_id="repo-101",
             expected_audience="community", min_sequence=1, now_utc="  ", node_bin="node",
         )
+
+
+def test_w4_11a_positive_negative_boundary_cli_and_resilience_dup_keys_source_commit_rev_digest_and_js_mode() -> None:
+    """W4-11a (RC-077): Reject duplicate JSON keys, empty source_commit, missing revocation_digest, and bad JS mode pre-stdin."""
+    import subprocess
+    node_bin = shutil.which("node")
+    assert node_bin
+    k1 = nt.generate_ed25519_keypair(node_bin=node_bin)
+    pinned = {"k1": k1["public_key_pem"]}
+
+    # Duplicate JSON key rejected even with valid signature
+    dup_bytes = (
+        b'{"audience":"community","audience":"community","expires_utc":"2027-01-01T00:00:00Z",'
+        b'"key_id":"k1","repository_id":"repo-101","revocation_digest":"' + (b"a" * 64) +
+        b'","sequence":2,"source_commit":"abc123"}'
+    )
+    dup_sig = nt.sign_bytes_with_node(dup_bytes, k1["private_key_pem"], node_bin=node_bin)
+    with pytest.raises(ValueError, match="duplicate"):
+        nt.verify_signed_manifest(
+            dup_bytes, dup_sig, pinned_keys=pinned, expected_repo_id="repo-101",
+            expected_audience="community", min_sequence=1, now_utc="2026-12-23T04:00:00Z", node_bin=node_bin,
+        )
+
+    # Empty source_commit rejected
+    empty_sc = _manifest_dict()
+    empty_sc["source_commit"] = ""
+    sc_bytes = nt.canonical_manifest_bytes(empty_sc)
+    sc_sig = nt.sign_bytes_with_node(sc_bytes, k1["private_key_pem"], node_bin=node_bin)
+    with pytest.raises(ValueError, match="source_commit"):
+        nt.verify_signed_manifest(
+            sc_bytes, sc_sig, pinned_keys=pinned, expected_repo_id="repo-101",
+            expected_audience="community", min_sequence=1, now_utc="2026-12-23T04:00:00Z", node_bin=node_bin,
+        )
+
+    # Missing/non-hex revocation_digest rejected even when revoked_bytes=None
+    no_rev = _manifest_dict()
+    no_rev["revocation_digest"] = "not-a-sha256"
+    nr_bytes = nt.canonical_manifest_bytes(no_rev)
+    nr_sig = nt.sign_bytes_with_node(nr_bytes, k1["private_key_pem"], node_bin=node_bin)
+    with pytest.raises(ValueError, match="revocation_digest"):
+        nt.verify_signed_manifest(
+            nr_bytes, nr_sig, pinned_keys=pinned, expected_repo_id="repo-101",
+            expected_audience="community", min_sequence=1, now_utc="2026-12-23T04:00:00Z",
+            revoked_bytes=None, node_bin=node_bin,
+        )
+
+    # network_signature.js rejects unsupported mode immediately without parsing malformed stdin
+    proc = subprocess.run(
+        [node_bin, "tools/network_signature.js", "badmode"],
+        input="{not-json",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=5,
+    )
+    assert proc.returncode == 2
+    assert "Unsupported mode" in proc.stderr

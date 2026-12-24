@@ -233,3 +233,75 @@ def test_deterministic_20_seeded_qa_regressions_local_pilot(tmp_path: Path) -> N
             assert run.probes is not None and run.probes["dom-1"].passed is None
         if i % 4 == 0:
             assert run.probes is not None and run.probes["inv-1"].mutation_score == 70.0
+
+
+def test_w4_05_boundary_cli_and_resilience_three_way_merge_and_real_adapter_probe(tmp_path: Path) -> None:
+    """W4-05 (RC-057, RC-058): Three-way surface diff merge, default sandboxed adapter_qa runner, BudgetTracker stop, and hub runner."""
+    from tools.harness.adapter_qa import build_hub_probe_runner, default_qa_runner
+
+    # RC-057: compose-1 must preserve BOTH inv-1 helper edit AND dom-1 AGENTS.md edit
+    pack = build_evidence_tree(tmp_path / "m", "t-w405", sections={"task": {"t.md": "check\n"}})
+    res = propose_probe_compose(pack, BudgetTracker("agg", k=1), _spec(), base_tree=_base_tree(), mode="agg", k=1)
+    assert res.candidates is not None
+    comp = res.candidates["compose-1"]
+    assert "# inv invariant check r1" in comp["tools/harness/helper.py"]
+    assert "# dom guidance r1" in comp["AGENTS.md"]
+
+    # RC-058: default probe_fn=None runs real default_qa_runner (syntax error and safety firewall fail closed)
+    bad_syntax_tree = {**_base_tree(), "tools/harness/helper.py": "def broken(:\n    pass\n"}
+    bad_res = propose_probe_compose(
+        pack, BudgetTracker("agg", k=1), _spec(), base_tree=bad_syntax_tree, mode="agg", k=1,
+        proposer_fn=lambda *a: {},
+    )
+    assert bad_res.probes is not None
+    assert bad_res.probes["base-1"].passed is False
+    assert bad_res.probes["base-1"].pytest_ok is False
+    assert bad_res.probes["base-1"].error != ""
+
+    ok_outcome = default_qa_runner("base-1", _base_tree(), {}, {"root": tmp_path})
+    assert ok_outcome["passed"] is True and ok_outcome["verify_ok"] is True
+
+    # RC-058: BudgetTracker.record_outcome halts early when max_keep_base_streak is hit
+    early_tracker = BudgetTracker("agg", k=2, max_keep_base_streak=1)
+    early_res = propose_probe_compose(
+        pack, early_tracker, _spec(), base_tree=_base_tree(), mode="agg", k=2,
+        proposer_fn=lambda *a: {},
+    )
+    assert early_res.budget is not None
+    assert early_res.budget.stopped_early is True
+    assert early_res.budget.stop_reason == "repeated_keep_base"
+    assert len(early_res.finals) == 1
+
+    # RC-058: build_hub_probe_runner invokes verify_all, pytest, and micro_mutator via exec_fn and guards flags
+    invoked: list[list[str]] = []
+
+    def _fake_exec(argv: list[str], cwd: Path, env: dict[str, str], timeout_s: float) -> tuple[int, str, str]:
+        invoked.append(list(argv))
+        if "micro_mutator.py" in " ".join(argv):
+            return 0, '{"mutation_score": 87.5}', ""
+        return 0, "ok", ""
+
+    hub_runner = build_hub_probe_runner(
+        tmp_path,
+        test_targets=("tests/test_sample.py",),
+        target_file="tools/harness/helper.py",
+        exec_fn=_fake_exec,
+    )
+    hub_out = hub_runner("inv-1", _base_tree(), {"PATH": "/bin"}, {"root": tmp_path / "sb"})
+    assert hub_out["passed"] is True
+    assert hub_out["verify_ok"] is True
+    assert hub_out["pytest_ok"] is True
+    assert hub_out["mutation_score"] == 87.5
+    joined = [" ".join(cmd) for cmd in invoked]
+    assert any("verify_all.py" in c for c in joined)
+    assert any("pytest" in c for c in joined)
+    assert any("micro_mutator.py" in c for c in joined)
+
+    # Guard blocks dangerous flags inside build_hub_probe_runner
+    bad_runner = build_hub_probe_runner(
+        tmp_path,
+        test_targets=("--dangerously-skip-permissions",),
+        exec_fn=_fake_exec,
+    )
+    with pytest.raises(ValueError, match="flag|blocked"):
+        bad_runner("inv-1", _base_tree(), {"PATH": "/bin"}, {"root": tmp_path / "sb"})

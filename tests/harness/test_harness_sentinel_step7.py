@@ -132,3 +132,40 @@ def test_m73_tc41_idle_baseline_invalid_metrics_and_corrupt_file(tmp_path: Path)
     non_dict = sentinel.audit_step7_evolution_health()
     assert non_dict["passed"] is False
     assert "corrupt_telemetry_json" in non_dict["degraded_reasons"]
+
+
+def test_w4_08_boundary_cli_and_resilience_nan_inf_and_7_step_banner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """W4-08 (RC-069): Reject NaN/Inf Step 7 telemetry metrics and update CLI banner/description to 7-Step."""
+    import sys
+    from tools.hub import harness_sentinel
+
+    sentinel = HarnessSentinel(str(tmp_path))
+    bad = sentinel.audit_step7_evolution_health({
+        "keep_base_rate": float("nan"),
+        "usd_drift": float("inf"),
+        "token_drift": float("-inf"),
+    })
+    assert bad["passed"] is False
+    assert bad["status"] == "FAIL"
+    assert "invalid_keep_base_rate" in bad["degraded_reasons"]
+    assert "invalid_usd_drift" in bad["degraded_reasons"]
+    assert "invalid_token_drift" in bad["degraded_reasons"]
+    assert bad["metrics"]["keep_base_rate"] == 0.0
+    assert bad["metrics"]["usd_drift"] == 0.0
+    assert bad["metrics"]["token_drift"] == 0.0
+
+    monkeypatch.setattr(sys, "argv", ["harness_sentinel.py", "--help"])
+    with pytest.raises(SystemExit):
+        harness_sentinel.main()
+    help_txt = capsys.readouterr().out
+    assert "7-Step" in help_txt and "6-Step" not in help_txt
+
+    monkeypatch.setattr(sys, "argv", ["harness_sentinel.py"])
+    with pytest.raises(SystemExit):
+        harness_sentinel.main()
+    banner_txt = capsys.readouterr().out
+    assert "7-STEP" in banner_txt and "6-STEP" not in banner_txt

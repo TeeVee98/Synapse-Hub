@@ -20,6 +20,7 @@ _CORE_LOCKED_FILES: frozenset[str] = frozenset({
     "tools/core/verify_all.py",
     "tools/orchestration/qa_policy.py",
 })
+_CORE_LOCKED_FILES_LOWER: frozenset[str] = frozenset(p.lower() for p in _CORE_LOCKED_FILES)
 _PREFIX_BOUNDARY_RE = re.compile(r"^##\s+2\.\s+RECOMMENDED\b", re.MULTILINE)
 _WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _SCRIPT_REF_RE = re.compile(
@@ -74,13 +75,16 @@ def _agents_prefix(text: str) -> str:
 
 
 def _check_immutable_edit(norm_path: str, base_tree: Mapping[str, str], content: str, immutable: frozenset[str]) -> None:
-    if norm_path in _CORE_LOCKED_FILES:
+    norm_lower = norm_path.lower()
+    immutable_lower = frozenset(p.lower() for p in immutable)
+    if norm_lower in _CORE_LOCKED_FILES_LOWER:
         raise SurfaceViolationError(f"Cannot modify immutable core path: {norm_path}")
-    if norm_path == "AGENTS.md":
-        if norm_path in base_tree and _agents_prefix(content) != _agents_prefix(base_tree[norm_path]):
+    if norm_lower == "agents.md":
+        base_key = next((k for k in base_tree if k.lower() == "agents.md"), None)
+        if base_key is not None and _agents_prefix(content) != _agents_prefix(base_tree[base_key]):
             raise SurfaceViolationError("Cannot modify immutable AGENTS.md §0-§1.1 prefix")
         return
-    if norm_path in immutable:
+    if norm_lower in immutable_lower:
         raise SurfaceViolationError(f"Cannot modify immutable path: {norm_path}")
 
 
@@ -144,7 +148,8 @@ def _check_skill_and_script_closure(
         if path.endswith(".md") and _in_roots(path, skill_roots):
             fm = _parse_frontmatter(path, tree[path])
             skill_name = fm["name"]
-            if skill_name not in always_on_text:
+            pattern = rf"(?<![A-Za-z0-9_-]){re.escape(skill_name)}(?![A-Za-z0-9_-])"
+            if re.search(pattern, always_on_text) is None:
                 raise SurfaceViolationError(f"Skill missing verbatim trigger in always-on text: {skill_name}")
             skills_count += 1
         if path in always_on_paths or (path.endswith(".md") and _in_roots(path, skill_roots)):

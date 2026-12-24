@@ -161,10 +161,11 @@ def _run_rehearsal_order(tmp_path: Path, tag: str, reverse: bool) -> dict[str, i
     cross_reads = len(org_inbox.list_quarantined())
 
     # Local reproduction + refusal per domain (web_pom, api_contract, flaky_triage)
-    cursor = np_mod.FeedCursor("community", "9001", "web_pom", 1, hashlib.sha256(rel.manifest_bytes).hexdigest())
+    manifest_sha = hashlib.sha256(rel.manifest_bytes).hexdigest()
     verified_domains: set[str] = set()
     refused_domains: set[str] = set()
     for card in accepted_cards.values():
+        cursor = np_mod.FeedCursor("community", "9001", card.domain, 1, manifest_sha)
         if card.domain not in verified_domains:
             st = na.admit_locally(card, "proof-ok", cursor, policy=pol_comm, inbox=inbox, recipe_runner=lambda c: True, now_utc="2026-12-23T04:05:00Z")
             if st.usable:

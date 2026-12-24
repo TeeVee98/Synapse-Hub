@@ -126,3 +126,143 @@ def test_m86_tc54_rejects_expired_grant_receive_only_and_changed_visibility(tmp_
             now_utc="2026-12-23T04:01:00Z", branch="contrib/c1",
         )
     assert not (tmp_path / "l1").exists()
+
+
+def test_w4_10_positive_negative_boundary_cli_and_resilience_github_transport_and_fork_pr_flow(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """W4-10 (RC-074, RC-075): _NoRedirectHandler, token/clock//user helpers, real fork/branch/contents/PR flow, and grant checks."""
+    import base64
+    card, pol, grant = _fixture()
+
+    # _NoRedirectHandler disables urllib auto-redirect
+    handler = ng._NoRedirectHandler()
+    assert handler.redirect_request(None, None, 302, "Found", {}, "https://evil.example") is None  # type: ignore[arg-type]
+
+    # resolve_github_token honors env or injectable gh_runner
+    assert ng.resolve_github_token(env={"GH_TOKEN": "tok-env"}) == "tok-env"
+    assert ng.resolve_github_token(env={}, gh_runner=lambda: "tok-gh\n") == "tok-gh"
+    assert ng.resolve_github_token(env={}, gh_runner=lambda: "") == ""
+
+    # _clock enforces timeout budget
+    ticks = iter([0.0, 0.0, 15.0])
+    p_slow = ng.GitHubProvider(
+        approved_repo_id="9001",
+        expected_owner="TeeVee98",
+        expected_repo="Synapse-Knowledge",
+        expected_visibility="public",
+        token="tok",
+        timeout_s=5.0,
+        clock=lambda: next(ticks, 15.0),
+        transport=lambda *a: ng.HttpResponse(302, b"", {"Location": "https://api.github.com/next"}),
+    )
+    with pytest.raises(TimeoutError, match="budget|timeout"):
+        p_slow.request_bytes("https://api.github.com/repos/TeeVee98/Synapse-Knowledge")
+
+    # resolve_authenticated_account reads /user and rejects mismatch
+    p_user = ng.GitHubProvider(
+        approved_repo_id="9001",
+        expected_owner="TeeVee98",
+        expected_repo="Synapse-Knowledge",
+        expected_visibility="public",
+        account="alice",
+        token="tok",
+        transport=lambda url, *a: ng.HttpResponse(200, json.dumps({"login": "mallory"}).encode(), {}),
+    )
+    with pytest.raises(PermissionError, match="account"):
+        p_user.resolve_authenticated_account()
+
+    # Full fork -> ref -> branch -> contents PUT base64 -> POST /pulls without fictional card_path/card_content
+    calls: list[tuple[str, str, dict[str, object] | None]] = []
+
+    def full_transport(url: str, method: str, headers: dict[str, str], body: bytes | None, timeout: float) -> ng.HttpResponse:
+        parsed = json.loads(body.decode("utf-8")) if body else None
+        calls.append((method, url, parsed))
+        if method == "GET" and url.endswith("/user"):
+            return ng.HttpResponse(200, json.dumps({"login": "alice"}).encode(), {})
+        if method == "GET" and url.endswith("/repos/TeeVee98/Synapse-Knowledge"):
+            return ng.HttpResponse(200, json.dumps({"id": 9001, "owner": {"login": "TeeVee98"}, "name": "Synapse-Knowledge", "private": False}).encode(), {})
+        if method == "GET" and "/pulls" in url:
+            return ng.HttpResponse(200, b"[]", {})
+        if method == "POST" and url.endswith("/forks"):
+            return ng.HttpResponse(202, json.dumps({"owner": {"login": "alice"}, "name": "Synapse-Knowledge"}).encode(), {})
+        if method == "GET" and url.endswith("/git/ref/heads/main"):
+            return ng.HttpResponse(200, json.dumps({"object": {"sha": "base-sha-1"}}).encode(), {})
+        if method == "POST" and url.endswith("/git/refs"):
+            return ng.HttpResponse(201, json.dumps({"ref": "refs/heads/contrib/c1"}).encode(), {})
+        if method == "PUT" and "/contents/knowledge/web_pom/" in url:
+            assert parsed is not None
+            decoded = base64.b64decode(str(parsed["content"]))
+            assert decoded == nb.canonical_card_bytes(card)
+            return ng.HttpResponse(201, json.dumps({"commit": {"sha": "blob-sha"}}).encode(), {})
+        if method == "POST" and url.endswith("/pulls"):
+            assert parsed is not None
+            assert "card_path" not in parsed and "card_content" not in parsed
+            assert parsed["head"] == "alice:contrib/c1"
+            return ng.HttpResponse(201, json.dumps({"number": 12, "state": "open", "head": {"sha": "head-12"}}).encode(), {})
+        return ng.HttpResponse(200, b"{}", {})
+
+    prov_full = ng.GitHubProvider(
+        approved_repo_id="9001", expected_owner="TeeVee98", expected_repo="Synapse-Knowledge",
+        expected_visibility="public", account="alice", token="tok", transport=full_transport,
+    )
+    st = nc.submit_approved_contribution(
+        card, grant, policy=pol, provider=prov_full, receipt_dir=tmp_path / "full",
+        now_utc="2026-12-23T04:01:00Z", branch="contrib/c1",
+    )
+    assert st.pr_number == 12 and st.reconciled is False
+    methods_paths = [(m, u.split("api.github.com")[1]) for m, u, _ in calls]
+    assert ("POST", "/repos/TeeVee98/Synapse-Knowledge/forks") in methods_paths
+    assert ("POST", "/repos/alice/Synapse-Knowledge/git/refs") in methods_paths
+    assert any(m == "PUT" and "/repos/alice/Synapse-Knowledge/contents/knowledge/web_pom/" in p for m, p in methods_paths)
+
+    # Replay digest, wrong endpoint_id, and missing planned_writes rejected fail-closed
+    with pytest.raises(PermissionError, match="grant|digest|replay"):
+        nc.submit_approved_contribution(
+            card, grant, policy=pol, provider=prov_full, receipt_dir=tmp_path / "dup",
+            now_utc="2026-12-23T04:01:00Z", branch="contrib/c1", used_digests={nb.card_digest(card)},
+        )
+    bad_grant_ep = ncons.ContributionGrant(**{**grant.__dict__, "endpoint_id": "9999"})
+    with pytest.raises(PermissionError, match="endpoint|grant"):
+        nc.submit_approved_contribution(
+            card, bad_grant_ep, policy=pol, provider=prov_full, receipt_dir=tmp_path / "ep",
+            now_utc="2026-12-23T04:01:00Z", branch="contrib/c1",
+        )
+    bad_grant_pw = ncons.ContributionGrant(**{**grant.__dict__, "planned_writes": ("knowledge/other/x.json",)})
+    with pytest.raises(PermissionError, match="planned_writes"):
+        nc.submit_approved_contribution(
+            card, bad_grant_pw, policy=pol, provider=prov_full, receipt_dir=tmp_path / "pw",
+            now_utc="2026-12-23T04:01:00Z", branch="contrib/c1",
+        )
+
+    # Closed existing PR returns state='closed', reconciled=False
+    prov_closed = ng.GitHubProvider(
+        approved_repo_id="9001", expected_owner="TeeVee98", expected_repo="Synapse-Knowledge",
+        expected_visibility="public", account="alice", token="tok",
+        transport=lambda url, method, *a: (
+            ng.HttpResponse(200, json.dumps({"id": 9001, "owner": {"login": "TeeVee98"}, "name": "Synapse-Knowledge", "private": False}).encode(), {})
+            if url.endswith("/repos/TeeVee98/Synapse-Knowledge")
+            else ng.HttpResponse(200, json.dumps([{"number": 5, "state": "closed", "head": {"sha": "s5", "ref": "contrib/c1"}}]).encode(), {})
+            if "/pulls" in url
+            else ng.HttpResponse(200, json.dumps({"login": "alice"}).encode(), {})
+        ),
+    )
+    st_closed = nc.submit_approved_contribution(
+        card, grant, policy=pol, provider=prov_closed, receipt_dir=tmp_path / "closed",
+        now_utc="2026-12-23T04:01:00Z", branch="contrib/c1",
+    )
+    assert st_closed.state == "closed" and st_closed.reconciled is False
+
+    # GitHubProvider.pull fetches latest release metadata
+    prov_rel = ng.GitHubProvider(
+        approved_repo_id="9001", expected_owner="TeeVee98", expected_repo="Synapse-Knowledge",
+        expected_visibility="public",
+        transport=lambda url, *a: (
+            ng.HttpResponse(200, json.dumps({"tag_name": "knowledge-20261224.1", "assets": [{"name": "web_pom.json"}]}).encode(), {})
+            if url.endswith("/releases/latest")
+            else ng.HttpResponse(200, json.dumps({"id": 9001, "owner": {"login": "TeeVee98"}, "name": "Synapse-Knowledge", "private": False}).encode(), {})
+        ),
+    )
+    pulled = prov_rel.pull(np_mod.FeedCursor("community", "9001", "web_pom", 1, "chk"))
+    assert pulled["tag_name"] == "knowledge-20261224.1" and len(pulled["assets"]) == 1

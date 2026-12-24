@@ -55,8 +55,10 @@ class SentinelHealth:
 
 
 def _read_numeric_metric(data: Dict[str, Any], key: str, reasons: list[str]) -> float:
+    import math
+
     raw = data.get(key, 0.0)
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or float(raw) < 0.0:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(float(raw)) or float(raw) < 0.0:
         reasons.append(f"invalid_{key}")
         return 0.0
     return float(raw)
@@ -434,7 +436,7 @@ class HarnessSentinel:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="6-Step Autonomous Agent Harness Health & Readiness Sentinel")
+    parser = argparse.ArgumentParser(description="7-Step Autonomous Agent Harness Health & Readiness Sentinel")
     parser.add_argument("--json", action="store_true", help="Output diagnostic report in raw JSON format")
     args = parser.parse_args()
 
@@ -446,7 +448,7 @@ def main() -> None:
         sys.exit(0 if report["overall_status"] == "READY" else 1)
 
     print("======================================================================")
-    print("      SYNAPSE HUB — 6-STEP AGENT HARNESS READINESS AUDIT              ")
+    print("      SYNAPSE HUB — 7-STEP AGENT HARNESS READINESS AUDIT              ")
     print("======================================================================")
     for s in report["steps"]:
         badge = "✅ [PASS]" if s["passed"] else "❌ [FAIL]"

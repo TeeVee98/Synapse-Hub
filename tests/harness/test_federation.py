@@ -156,3 +156,108 @@ def test_m76_tc43_negative_opt_out_and_missing_fields_fail_closed() -> None:
     assert fed.is_executable_or_hook_entry({"component": "../escape.md"}) is True
     assert fed.is_executable_or_hook_entry({"component": ""}) is False
     assert fed.is_executable_or_hook_entry({"component": "AGENTS.md"}) is False
+
+
+def test_w4_08_positive_boundary_cli_and_resilience_federation_surface_leak_and_harness_routes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """W4-08 (RC-064, RC-068): Preserve clean QA tokens, reject leak/immutable federation imports, quarantine writes, report bool/NaN, evolve prefix, double replay."""
+    import json
+    from tools.orchestration import qa_platform
+
+    # RC-068 Positive: benign QA strings preserved uncorrupted through export & import
+    clean_text = "HTTP 404 KEEP_BASE ISO_29119_PART3"
+    bundle = fed.export_anonymized_bundle(
+        [_entry("el-benign", lesson=clean_text)],
+        project_scope="spoke-a",
+        opt_in=True,
+    )
+    assert bundle.lessons[0]["lesson"] == clean_text
+    assert bundle.scrubbed_count == 0
+
+    # RC-068 Negative: import rejects None surface, immutable paths, and banned measurement terms (leaks_rejected >= 1)
+    with pytest.raises(ValueError, match="surface"):
+        fed.import_anonymized_bundle(
+            {"bundle_id": "fed-x", "lessons": []},
+            surface=None,
+            target_project="spoke-b",
+            opt_in=True,
+            verify_digest=False,
+        )
+    bad_lessons = [
+        {"entry_id": "ok-1", "domain": "web_pom", "component": "AGENTS.md", "cue": "c", "lesson": clean_text, "evidence": "e"},
+        {"entry_id": "imm-1", "domain": "web_pom", "component": "tools/core/verify_all.py", "cue": "c", "lesson": "x", "evidence": "e"},
+        {"entry_id": "leak-1", "domain": "web_pom", "component": "AGENTS.md", "cue": "raise grader score", "lesson": "x", "evidence": "e"},
+        {"entry_id": "can-1", "domain": "web_pom", "component": "AGENTS.md", "cue": "c", "lesson": "CANARY_SECRET_42", "evidence": "e"},
+    ]
+    imp = fed.import_anonymized_bundle(
+        {"bundle_id": "fed-mix", "lessons": bad_lessons},
+        surface=_surface(),
+        target_project="spoke-b",
+        opt_in=True,
+        verify_digest=False,
+    )
+    assert imp.lesson_count == 1
+    assert imp.lessons[0]["lesson"] == clean_text
+    assert imp.executables_rejected == 1
+    assert imp.leaks_rejected == 2
+
+    # RC-064 & RC-068 CLI routes
+    monkeypatch.chdir(tmp_path)
+    runs_file = tmp_path / "runs.json"
+    runs_file.write_text(
+        json.dumps([
+            {"k": 1, "verify_ok": True, "pytest_ok": True, "mutation_score": 88.0, "delta_mutation": 2.0},
+            {"k": 1, "verify_ok": True, "pytest_ok": True, "mutation_score": 90.0, "delta_mutation": 4.0},
+            {"k": True, "verify_ok": True, "pytest_ok": True, "mutation_score": 90.0, "delta_mutation": float("nan")},
+            {"k": 1, "verify_ok": True, "pytest_ok": True, "mutation_score": float("inf"), "delta_mutation": 1.0},
+            {"k": 1, "verify_ok": True, "pytest_ok": True, "mutation_score": True, "delta_mutation": 1.0},
+        ]),
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert qa_platform.main(["harness", "report", "--runs-file", "runs.json", "--json"]) == 0
+    hr = json.loads(capsys.readouterr().out)["harness_report"]
+    assert hr["k1_scored_count"] == 2
+    assert hr["k1_noise_floor_pt"] == 2.0
+    assert hr["unscored_none_count"] == 3
+
+    # Non-empty federation import persists quarantine file; empty writes nothing
+    empty_b = tmp_path / "empty.json"
+    empty_b.write_text(
+        json.dumps({"bundle_id": "fed-empty", "digest_sha256": fed._bundle_digest([]), "lessons": []}),
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert qa_platform.main(["harness", "federate", "--bundle-file", "empty.json", "--opt-in", "--project", "p", "--json"]) == 0
+    capsys.readouterr()
+    assert not (tmp_path / ".synapse").exists()
+
+    nonempty_b = tmp_path / "nonempty.json"
+    nonempty_b.write_text(
+        json.dumps({"bundle_id": bundle.bundle_id, "digest_sha256": bundle.digest_sha256, "lessons": list(bundle.lessons)}),
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert qa_platform.main(["harness", "federate", "--bundle-file", "nonempty.json", "--opt-in", "--project", "p", "--json"]) == 0
+    capsys.readouterr()
+    q_file = tmp_path / ".synapse/runtime/harness_library/quarantine" / f"{bundle.bundle_id}.json"
+    assert q_file.is_file()
+
+    # Evolve dry-run builds real evidence tree in temp dir with verified prefix anchor and zero .synapse/ writes
+    ws_ev = tmp_path / "ev_ws"
+    ws_ev.mkdir()
+    monkeypatch.chdir(ws_ev)
+    assert qa_platform.main(["harness", "evolve", "--dry-run", "--json"]) == 0
+    ev_out = json.loads(capsys.readouterr().out)
+    assert ev_out["evolution_run"]["cache_prefix_verified"] is True
+    assert not (ws_ev / ".synapse").exists()
+
+    # Library replay runs forward + reverse double replay deterministically
+    assert qa_platform.main(["harness", "library", "--library-action", "replay", "--json"]) == 0
+    rep_out = json.loads(capsys.readouterr().out)
+    assert rep_out["replay_bound"]["deterministic"] is True
+    assert rep_out["replay_bound"]["leaked_future"] == 0
+    assert not (ws_ev / ".synapse").exists()

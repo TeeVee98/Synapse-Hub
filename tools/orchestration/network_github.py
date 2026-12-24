@@ -7,6 +7,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import os
+import shutil
+import subprocess
 from typing import Any, Callable, Mapping
 from urllib.parse import urlparse
 import urllib.request
@@ -48,6 +51,54 @@ TransportFn = Callable[[str, str, dict[str, str], bytes | None, float], HttpResp
 ClockFn = Callable[[], float]
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Disable urllib auto-redirects so Authorization headers never follow cross-host hops."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        _ = (req, fp, code, msg, headers, newurl)
+        return None
+
+
+def resolve_github_token(
+    *,
+    env: Mapping[str, str] | None = None,
+    gh_runner: Callable[[], str] | None = None,
+) -> str:
+    """Resolve GitHub token from environment variables or optional gh CLI helper."""
+    src = env if env is not None else os.environ
+    for key in ("GH_TOKEN", "GITHUB_TOKEN"):
+        val = str(src.get(key, "") or "").strip()
+        if val:
+            return val
+    if gh_runner is not None:
+        try:
+            return str(gh_runner() or "").strip()
+        except OSError:
+            return ""
+    gh_bin = shutil.which("gh")
+    if not gh_bin:
+        return ""
+    try:
+        proc = subprocess.run(
+            [gh_bin, "auth", "token"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (proc.stdout or "").strip() if proc.returncode == 0 else ""
+
+
 def _default_transport(
     url: str,
     method: str,
@@ -55,8 +106,9 @@ def _default_transport(
     body: bytes | None,
     timeout: float,
 ) -> HttpResponse:
+    opener = urllib.request.build_opener(_NoRedirectHandler())
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
+    with opener.open(req, timeout=timeout) as resp:  # nosec B310
         return HttpResponse(status=int(resp.status), body=resp.read(), headers=dict(resp.headers.items()))
 
 
@@ -128,10 +180,16 @@ class GitHubProvider:
         """Issue bounded HTTPS request following reviewed GitHub redirects without forwarding auth."""
         current_url = url
         origin_host = _validate_host(current_url)
+        start = self._clock() if self._clock is not None else None
         for _ in range(MAX_REDIRECTS + 1):
             host = _validate_host(current_url)
             allow_auth = send_auth and (host == origin_host) and (host == "api.github.com")
-            resp = self._transport(current_url, method, self._base_headers(host=host, send_auth=allow_auth), body, self.timeout_s)
+            remaining = self.timeout_s
+            if start is not None and self._clock is not None:
+                remaining = self.timeout_s - (self._clock() - start)
+                if remaining <= 0.0:
+                    raise TimeoutError("GitHub request timeout budget exceeded")
+            resp = self._transport(current_url, method, self._base_headers(host=host, send_auth=allow_auth), body, remaining)
             if resp.status in (301, 302, 303, 307, 308):
                 loc = resp.headers.get("Location") or resp.headers.get("location") or ""
                 if not loc:
@@ -146,6 +204,17 @@ class GitHubProvider:
                 raise RuntimeError(f"GitHub request failed with HTTP {resp.status}")
             return resp.body
         raise RuntimeError("Exceeded maximum allowed GitHub redirects")
+
+    def resolve_authenticated_account(self) -> str:
+        """Verify live /user login against pinned account when a token is configured."""
+        if not self._token:
+            return self.account
+        raw = self.request_bytes("https://api.github.com/user", send_auth=True)
+        data = json.loads(raw.decode("utf-8"))
+        login = str(data.get("login", "") or "") if isinstance(data, dict) else ""
+        if self.account and login and login != self.account:
+            raise PermissionError(f"GitHub authenticated account mismatch: expected {self.account}, got {login}")
+        return login or self.account
 
     def resolve_binding(self) -> GitHubBinding:
         """Validate live repository ID, owner, visibility, and fork parent against pinned config."""
@@ -177,14 +246,53 @@ class GitHubProvider:
     def preview(self, lesson_ref: str, audience: str) -> dict[str, str]:
         return {"lesson_ref": str(lesson_ref), "audience": str(audience), "provider": "github"}
 
-    def submit(self, card: Any, grant: Any) -> dict[str, Any]:
+    def submit(self, card: Any, grant: Any, **kwargs: Any) -> dict[str, Any]:
+        from dataclasses import asdict
+        from tools.orchestration import network_client
+
+        if all(k in kwargs for k in ("policy", "receipt_dir", "now_utc", "branch")):
+            status = network_client.submit_approved_contribution(
+                card,
+                grant,
+                policy=kwargs["policy"],
+                provider=self,
+                receipt_dir=kwargs["receipt_dir"],
+                now_utc=kwargs["now_utc"],
+                branch=kwargs["branch"],
+                used_digests=kwargs.get("used_digests"),
+            )
+            return asdict(status)
         binding = self.resolve_binding()
         return {"state": "pending_client_submit", "repository_id": binding.repository_id}
 
     def pull(self, cursor: FeedCursor) -> dict[str, Any]:
         binding = self.resolve_binding()
-        return {"repository_id": binding.repository_id, "sequence": cursor.sequence}
+        url = f"https://api.github.com/repos/{binding.owner}/{binding.repo}/releases/latest"
+        raw = self.request_bytes(url, send_auth=(binding.visibility == "private"))
+        data = json.loads(raw.decode("utf-8"))
+        assets = data.get("assets", []) if isinstance(data, dict) else []
+        tag_name = str(data.get("tag_name", "") or "") if isinstance(data, dict) else ""
+        return {
+            "repository_id": binding.repository_id,
+            "sequence": cursor.sequence,
+            "tag_name": tag_name,
+            "assets": list(assets) if isinstance(assets, list) else [],
+        }
 
-    def withdraw(self, receipt_id: str, grant: Any) -> dict[str, Any]:
+    def withdraw(self, receipt_id: str, grant: Any, **kwargs: Any) -> dict[str, Any]:
+        from dataclasses import asdict
+        from tools.orchestration import network_client
+
+        _ = grant
+        if "policy" in kwargs:
+            rcpt = network_client.request_withdrawal(
+                receipt_id,
+                policy=kwargs["policy"],
+                owner_authorized=bool(kwargs.get("owner_authorized", False)),
+                sequence=int(kwargs.get("sequence", 1)),
+                pr_number=int(kwargs.get("pr_number", 0)),
+                remote_pr_state=str(kwargs.get("remote_pr_state", "")),
+            )
+            return asdict(rcpt)
         binding = self.resolve_binding()
         return {"state": "requested", "receipt_id": str(receipt_id), "repository_id": binding.repository_id}

@@ -77,6 +77,15 @@ def check_proposer_prompt_terms(fields: Mapping[str, str]) -> LeakVerdict:
     return LeakVerdict(clean=not hits, hits=tuple(hits), mode="prompt")
 
 
+def is_clean_text(fields: Mapping[str, str], *, check_prompt_terms: bool = True) -> LeakVerdict:
+    """Validate text fields against body markers, secrets, canaries, and optional prompt terms."""
+    hits: list[str] = []
+    if check_prompt_terms:
+        hits.extend(check_proposer_prompt_terms(fields).hits)
+    hits.extend(scan_tree_for_leaks(fields, mode="full").hits)
+    return LeakVerdict(clean=not hits, hits=tuple(hits), mode="prompt" if check_prompt_terms else "full")
+
+
 def filter_deliverables_names_only(paths: Sequence[str]) -> tuple[tuple[str, ...], LeakVerdict]:
     """Return safe filenames while withholding bodies and failing closed on forbidden names."""
     kept: list[str] = []

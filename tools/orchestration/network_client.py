@@ -5,11 +5,12 @@
 """Contribution PR submission/reconciliation, withdrawal requests, and signed release pulls."""
 from __future__ import annotations
 
+import base64
 from dataclasses import asdict, dataclass
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import AbstractSet, Any, Mapping, Sequence
 
 from tools.orchestration.network_bundle import LessonCard, canonical_card_bytes, card_digest
 from tools.orchestration.network_consent import ContributionGrant, authorize_card
@@ -60,6 +61,49 @@ def _find_matching_pr(provider: GitHubProvider, branch: str) -> dict[str, Any] |
     return None
 
 
+def _push_card_to_fork_branch(
+    provider: GitHubProvider,
+    card: LessonCard,
+    *,
+    dig: str,
+    rel_path: str,
+    branch: str,
+) -> str:
+    """Create fork, branch from main, and commit canonical card blob via GitHub REST."""
+    fork_url = f"https://api.github.com/repos/{provider.expected_owner}/{provider.expected_repo}/forks"
+    fork_raw = provider.request_bytes(fork_url, method="POST", body=b"{}", send_auth=True)
+    fork_data = json.loads(fork_raw.decode("utf-8")) if fork_raw else {}
+    fork_owner = str(((fork_data.get("owner") or {}).get("login")) or "") if isinstance(fork_data, dict) else ""
+    target_owner = fork_owner or provider.expected_owner
+    pr_head = f"{fork_owner}:{branch}" if fork_owner and fork_owner != provider.expected_owner else branch
+
+    ref_url = f"https://api.github.com/repos/{target_owner}/{provider.expected_repo}/git/ref/heads/main"
+    ref_raw = provider.request_bytes(ref_url, send_auth=True)
+    ref_data = json.loads(ref_raw.decode("utf-8")) if ref_raw else {}
+    base_sha = str(((ref_data.get("object") or {}).get("sha")) or "") if isinstance(ref_data, dict) else ""
+
+    create_ref_url = f"https://api.github.com/repos/{target_owner}/{provider.expected_repo}/git/refs"
+    provider.request_bytes(
+        create_ref_url,
+        method="POST",
+        body=json.dumps({"ref": f"refs/heads/{branch}", "sha": base_sha}).encode("utf-8"),
+        send_auth=True,
+    )
+    content_b64 = base64.b64encode(canonical_card_bytes(card)).decode("ascii")
+    put_url = f"https://api.github.com/repos/{target_owner}/{provider.expected_repo}/contents/{rel_path}"
+    provider.request_bytes(
+        put_url,
+        method="PUT",
+        body=json.dumps({
+            "message": f"knowledge({card.domain}): add card {dig[:12]}",
+            "content": content_b64,
+            "branch": branch,
+        }).encode("utf-8"),
+        send_auth=True,
+    )
+    return pr_head
+
+
 def submit_approved_contribution(
     card: LessonCard,
     grant: ContributionGrant,
@@ -69,17 +113,29 @@ def submit_approved_contribution(
     receipt_dir: Path,
     now_utc: str,
     branch: str,
+    used_digests: AbstractSet[str] | None = None,
 ) -> DeliveryStatus:
     """Submit exactly one approved LessonCard PR with durable receipt and timeout reconciliation."""
     if not can_contribute(policy):
         raise PermissionError("Sharing policy forbids contribute operations")
-    if not authorize_card(card, grant, now_utc, policy=policy):
-        raise PermissionError("Contribution grant expired, mismatched, or unauthorized")
-
     binding = provider.resolve_binding()
-    if binding.visibility != grant.visibility:
-        raise PermissionError("Remote repository visibility changed after grant approval")
+    auth_account = provider.resolve_authenticated_account()
     dig = card_digest(card)
+    expected_path = f"knowledge/{card.domain}/{dig}.json"
+    if not authorize_card(
+        card,
+        grant,
+        now_utc,
+        used_digests=used_digests,
+        policy=policy,
+        current_account=auth_account or binding.account,
+        current_visibility=binding.visibility,
+    ):
+        raise PermissionError("Contribution grant expired, replayed, mismatched, or unauthorized")
+    if grant.endpoint_id and grant.endpoint_id != binding.repository_id:
+        raise PermissionError("Grant endpoint_id does not match resolved repository_id")
+    if grant.planned_writes and expected_path not in grant.planned_writes:
+        raise PermissionError("Card path is outside grant planned_writes")
     req_seed = f"{binding.repository_id}:{binding.account}:{dig}:{branch}"
     request_id = "sub-" + hashlib.sha256(req_seed.encode("utf-8")).hexdigest()[:16]
     rcpt_path = Path(receipt_dir) / f"submit-{request_id}.json"
@@ -89,28 +145,28 @@ def submit_approved_contribution(
 
     existing = _find_matching_pr(provider, branch)
     if existing is not None:
+        pr_state = str(existing.get("state", "open"))
         status = DeliveryStatus(
             request_id=request_id,
-            state=str(existing.get("state", "open")),
+            state=pr_state,
             pr_number=int(existing.get("number", 0)),
             head_sha=str((existing.get("head") or {}).get("sha", "")),
             branch=branch,
             card_digest=dig,
-            reconciled=True,
+            reconciled=(pr_state.lower() != "closed"),
         )
         _write_receipt(rcpt_path, asdict(status))
         return status
 
-    payload = {
-        "title": f"knowledge({card.domain}): add card {dig[:12]}",
-        "head": branch,
-        "base": "main",
-        "body": f"Bounded schema-v{card.schema} lesson card ({dig}).",
-        "card_path": f"knowledge/{card.domain}/{dig}.json",
-        "card_content": canonical_card_bytes(card).decode("utf-8"),
-    }
     url = f"https://api.github.com/repos/{provider.expected_owner}/{provider.expected_repo}/pulls"
     try:
+        pr_head = _push_card_to_fork_branch(provider, card, dig=dig, rel_path=expected_path, branch=branch)
+        payload = {
+            "title": f"knowledge({card.domain}): add card {dig[:12]}",
+            "head": pr_head,
+            "base": "main",
+            "body": f"Bounded schema-v{card.schema} lesson card ({dig}).",
+        }
         raw = provider.request_bytes(url, method="POST", body=json.dumps(payload).encode("utf-8"), send_auth=True)
         pr = json.loads(raw.decode("utf-8"))
         status = DeliveryStatus(
@@ -127,14 +183,15 @@ def submit_approved_contribution(
         if reconciled_pr is None:
             _write_receipt(rcpt_path, {"request_id": request_id, "state": "uncertain_timeout", "card_digest": dig, "branch": branch})
             raise
+        pr_state = str(reconciled_pr.get("state", "open"))
         status = DeliveryStatus(
             request_id=request_id,
-            state=str(reconciled_pr.get("state", "open")),
+            state=pr_state,
             pr_number=int(reconciled_pr.get("number", 0)),
             head_sha=str((reconciled_pr.get("head") or {}).get("sha", "")),
             branch=branch,
             card_digest=dig,
-            reconciled=True,
+            reconciled=(pr_state.lower() != "closed"),
         )
     _write_receipt(rcpt_path, asdict(status))
     return status

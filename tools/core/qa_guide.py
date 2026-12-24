@@ -18,6 +18,7 @@ from tools.core.onboarding_wizard import ROLES as ONBOARDING_ROLES
 
 ROLE_IDS: tuple[str, ...] = tuple(ONBOARDING_ROLES.keys())
 _VALID_LOCALES: frozenset[str] = frozenset({"en", "vi"})
+_ALLOWED_SCOPES: frozenset[str] = frozenset({"chat-only", "files-only", "execution-authorized"})
 _MAX_GOALS = 5
 _MAX_GOAL_CHARS = 512
 _MAX_ESTIMATE = 10000
@@ -111,6 +112,9 @@ def _validate_request(request: GuideRequest) -> None:
         raise ValueError("Unsupported locale: expected en or vi")
     if request.role is not None and request.role not in ROLE_IDS:
         raise ValueError(f"Unknown role: expected one of {', '.join(ROLE_IDS)}")
+    if request.scope is not None and request.scope.strip():
+        if request.scope.strip().lower() not in _ALLOWED_SCOPES:
+            raise ValueError(f"Unknown scope: expected one of {', '.join(sorted(_ALLOWED_SCOPES))}")
     if len(request.goals) > _MAX_GOALS:
         raise ValueError(f"Too many goals: maximum is {_MAX_GOALS}")
     for goal in request.goals:
@@ -412,12 +416,12 @@ def preview(request: GuideRequest) -> GuidePreview:
     cards, handoffs, graph = build_workflow_cards(request, idx)
     scope_low = request.scope.strip().lower() if request.scope else ""
     next_act = "synapse-hub qa plan tests"
-    if _is_manual_goal(chosen, request.role):
-        next_act = "synapse-hub manual"
-    elif scope_low == "chat-only":
+    if scope_low == "chat-only":
         next_act = "review_unverified_checklist"
     elif scope_low == "files-only":
         next_act = "synapse-hub qa review"
+    elif _is_manual_goal(chosen, request.role):
+        next_act = "synapse-hub manual"
     return GuidePreview(
         state="preview",
         questions=(),
