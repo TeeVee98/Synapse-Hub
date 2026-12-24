@@ -472,3 +472,270 @@ def test_tc27_m23k_dataset_helper_decomposition_and_limit() -> None:
     fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "build_chronological_dataset")
     span = (fn.end_lineno or fn.lineno) - fn.lineno + 1
     assert span <= 100, f"build_chronological_dataset still oversized: {span} lines"
+
+
+def test_w2_06_ledger_chronology_and_anti_lookahead_dataset_splits(tmp_path: Path) -> None:
+    """W2-06 (RC-020, RC-021): positive, negative, boundary, resilience checks for ledger precedence and split causality."""
+    from tools.orchestration import qa_dataset as ds, qa_diagnosis
+
+    proj = canonical_project_id(tmp_path)
+    # Positive: earlier cluster='product' (00:30Z) is overridden by later case='environment' (02:00Z)
+    entries = [
+        {
+            "triage_id": "t-case", "project": proj, "run_id": "r1",
+            "target_type": "case", "target_id": "c1", "label": "environment",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T02:00:00Z",
+        },
+        {
+            "triage_id": "t-clu", "project": proj, "run_id": "r1",
+            "target_type": "cluster", "target_id": "clu1", "label": "product",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T00:30:00Z",
+        },
+    ]
+    heads = qa_diagnosis.resolve_effective_ledger_heads(entries, project=proj)
+    assert [(h.target_type, h.label) for h in heads] == [("cluster", "product"), ("case", "environment")]
+
+    # Boundary: same timestamp prefers cluster -> file -> case (case applied last wins); later cluster overrides earlier case
+    same_ts = [
+        {
+            "triage_id": "s-case", "project": proj, "run_id": "r1",
+            "target_type": "case", "target_id": "c1", "label": "environment",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T01:00:00Z",
+        },
+        {
+            "triage_id": "s-file", "project": proj, "run_id": "r1",
+            "target_type": "file", "target_id": "tests/t.py", "label": "data",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T01:00:00Z",
+        },
+        {
+            "triage_id": "s-clu", "project": proj, "run_id": "r1",
+            "target_type": "cluster", "target_id": "clu1", "label": "product",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T01:00:00Z",
+        },
+    ]
+    assert [h.target_type for h in qa_diagnosis.resolve_effective_ledger_heads(same_ts, project=proj)] == ["cluster", "file", "case"]
+
+    later_clu = [
+        {
+            "triage_id": "l-case", "project": proj, "run_id": "r1",
+            "target_type": "case", "target_id": "c1", "label": "environment",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T01:00:00Z",
+        },
+        {
+            "triage_id": "l-clu", "project": proj, "run_id": "r1",
+            "target_type": "cluster", "target_id": "clu1", "label": "product",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T03:00:00Z",
+        },
+    ]
+    assert [h.target_type for h in qa_diagnosis.resolve_effective_ledger_heads(later_clu, project=proj)] == ["case", "cluster"]
+
+    # Negative: competing_heads uses latest trusted timestamp (ignoring untrusted & post-as_of_ns rows)
+    competing = [
+        {
+            "triage_id": "ch-1", "project": proj, "run_id": "r1",
+            "target_type": "case", "target_id": "c1", "label": "product",
+            "reviewer": "qa1", "trusted": True, "recorded_at": "2026-01-01T01:30:00Z",
+        },
+        {
+            "triage_id": "ch-2", "project": proj, "run_id": "r1",
+            "target_type": "case", "target_id": "c1", "label": "environment",
+            "reviewer": "qa2", "trusted": True, "recorded_at": "2026-01-01T02:00:00Z",
+        },
+        {
+            "triage_id": "ch-untrusted", "project": proj, "run_id": "r1",
+            "target_type": "case", "target_id": "c1", "label": "data",
+            "reviewer": "mallory", "trusted": False, "recorded_at": "2026-01-01T05:00:00Z",
+        },
+        {
+            "triage_id": "ch-clu", "project": proj, "run_id": "r1",
+            "target_type": "cluster", "target_id": "clu1", "label": "product",
+            "reviewer": "qa1", "trusted": True, "recorded_at": "2026-01-01T03:00:00Z",
+        },
+    ]
+    ch_heads = qa_diagnosis.resolve_effective_ledger_heads(competing, project=proj)
+    assert [(h.target_type, h.accepted, h.reason) for h in ch_heads] == [
+        ("case", False, "competing_heads"),
+        ("cluster", True, "resolved_effective_decision"),
+    ]
+    ch_asof = qa_diagnosis.resolve_effective_ledger_heads(
+        competing, project=proj, as_of_ns=ds.parse_utc_ns("2026-01-01T02:30:00Z"),
+    )
+    assert len(ch_asof) == 2 and ch_asof[0].reason == "no_trusted_decision" and ch_asof[1].target_type == "case"
+    assert ch_asof[1].reason == "competing_heads"
+    # Note: untrusted 05:00Z row must NOT push competing case after 03:00Z cluster
+    comp_after_clu = [
+        *competing,
+        {
+            "triage_id": "ch-3", "project": proj, "run_id": "r1",
+            "target_type": "case", "target_id": "c1", "label": "data",
+            "reviewer": "qa3", "trusted": True, "recorded_at": "2026-01-01T04:00:00Z",
+        },
+    ]
+    ch_after_heads = qa_diagnosis.resolve_effective_ledger_heads(comp_after_clu, project=proj)
+    assert [h.target_type for h in ch_after_heads] == ["cluster", "case"]
+    ch_after_asof = qa_diagnosis.resolve_effective_ledger_heads(
+        comp_after_clu, project=proj, as_of_ns=ds.parse_utc_ns("2026-01-01T03:30:00Z"),
+    )
+    assert [h.target_type for h in ch_after_asof] == ["case", "cluster"]
+    # Tie-break & missing-trusted checks: missing trusted defaults False; run_id & unknown target_type order stably
+    missing_trust = [
+        *competing,
+        {
+            "triage_id": "ch-no-trust", "project": proj, "run_id": "r1",
+            "target_type": "case", "target_id": "c1", "label": "data",
+            "reviewer": "anon", "recorded_at": "2026-01-01T06:00:00Z",
+        },
+    ]
+    assert [h.target_type for h in qa_diagnosis.resolve_effective_ledger_heads(missing_trust, project=proj)] == ["case", "cluster"]
+    tie_run = [
+        {
+            "triage_id": "tr-2", "project": proj, "run_id": "r2",
+            "target_type": "file", "target_id": "a.py", "label": "data",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T01:00:00Z",
+        },
+        {
+            "triage_id": "tr-1", "project": proj, "run_id": "r1",
+            "target_type": "file", "target_id": "z.py", "label": "data",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T01:00:00Z",
+        },
+    ]
+    assert [(h.run_id, h.target_id) for h in qa_diagnosis.resolve_effective_ledger_heads(tie_run, project=proj)] == [
+        ("r1", "z.py"),
+        ("r2", "a.py"),
+    ]
+    # Note: unknown target_type defaults to specificity 0 (before file=1)
+    unk_type = [
+        {
+            "triage_id": "u-1", "project": proj, "run_id": "r1",
+            "target_type": "z_custom", "target_id": "z1", "label": "data",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T01:00:00Z",
+        },
+        {
+            "triage_id": "u-2", "project": proj, "run_id": "r1",
+            "target_type": "file", "target_id": "a.py", "label": "data",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T01:00:00Z",
+        },
+    ]
+    assert [h.target_type for h in qa_diagnosis.resolve_effective_ledger_heads(unk_type, project=proj)] == ["z_custom", "file"]
+
+    # Positive & Negative: day-0 c0 labeled 'product' at day0+1h, then corrected to 'environment' at day3.
+    # Day-1 sample MUST still observe prior_defect_rate == 1.0 (no lookahead from day-3),
+    # and train split ending before day-3 MUST retain c0 with label=1!
+    base_ns = 1767225600_000_000_000  # 2026-01-01T00:00:00Z
+    day_ns = 86400 * 1_000_000_000
+    r0, _ = _write_report(
+        tmp_path, project=proj, started_ns=base_ns, started_utc="2026-01-01T00:00:00Z",
+        revision="rev-0", env="linux", trust="local",
+        attempts=[_attempt("c0", "failed", 40, ordinal=1)],
+    )
+    _write_report(
+        tmp_path, project=proj, started_ns=base_ns + day_ns, started_utc="2026-01-02T00:00:00Z",
+        revision="rev-1", env="linux", trust="local",
+        attempts=[_attempt("c0", "passed", 40, ordinal=1)],
+    )
+    _write_report(
+        tmp_path, project=proj, started_ns=base_ns + 2 * day_ns, started_utc="2026-01-03T00:00:00Z",
+        revision="rev-2", env="linux", trust="local",
+        attempts=[_attempt("c0", "passed", 40, ordinal=1)],
+    )
+    ledger_path = tmp_path / ".synapse/runtime/qa/triage_ledger.jsonl"
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    ledger_rows = [
+        {
+            "triage_id": "tri-d0", "project": proj, "run_id": r0,
+            "target_type": "case", "target_id": "c0", "label": "product",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-01T01:00:00Z",
+        },
+        {
+            "triage_id": "tri-d3", "project": proj, "run_id": r0,
+            "target_type": "case", "target_id": "c0", "label": "environment",
+            "supersedes": "tri-d0",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-04T00:00:00Z",
+        },
+        {
+            "triage_id": "tri-bad-ts", "project": proj, "run_id": r0,
+            "target_type": "case", "target_id": "c_bad", "label": "data",
+            "reviewer": "qa", "trusted": True, "recorded_at": "not-a-timestamp",
+        },
+        {
+            "triage_id": "tri-dup-ts", "project": proj, "run_id": r0,
+            "target_type": "case", "target_id": "c_other", "label": "data",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-05T00:00:00Z",
+        },
+        {
+            "triage_id": "tri-after-cutoff", "project": proj, "run_id": r0,
+            "target_type": "case", "target_id": "c0", "label": "product",
+            "supersedes": "tri-d3",
+            "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-20T00:00:00Z",
+        },
+    ]
+    ledger_path.write_text("\n".join(json.dumps(r) for r in ledger_rows) + "\n", encoding="utf-8")
+    snap = ds.build_chronological_dataset(tmp_path, cutoff_utc="2026-01-10T00:00:00Z")
+    day0_sample = next(s for s in snap.labeled if s.revision == "rev-0")
+    day1_sample = next(s for s in snap.labeled if s.revision == "rev-1")
+    assert day1_sample.features["prior_defect_rate"] == 1.0
+    assert day1_sample.label_history == ()
+    assert len(day0_sample.label_history) == 2
+    assert day0_sample.label_history[0][1] == 1 and day0_sample.label_history[1][1] == 0
+    # Verify _project_history_as_of respects file_labels and suppressed_files
+    sup_rec = ds.ReconciledLabels(
+        revision="", snapshot_id="s", accepted=True, case_labels={},
+        file_labels={("r1", "tests/f.py"): ("product", 100)},
+        suppressed_cases=frozenset(), suppressed_files=frozenset({("r1", "tests/f.py")}),
+        source_digest="0" * 64,
+    )
+    proj_sup = ds._project_history_as_of(
+        [{"run_id": "r1", "case_id": "c1", "file_path": "tests/f.py", "started_ns": 50, "outcome": "failed", "duration_ms": 10}],
+        sup_rec, 200,
+    )
+    assert proj_sup[0]["label"] == ""
+    ok_rec = ds.ReconciledLabels(
+        revision="", snapshot_id="s", accepted=True, case_labels={},
+        file_labels={("r1", "tests/f.py"): ("product", 100)},
+        suppressed_cases=frozenset(), suppressed_files=frozenset(),
+        source_digest="0" * 64,
+    )
+    proj_ok = ds._project_history_as_of(
+        [{"run_id": "r1", "case_id": "c1", "file_path": "tests/f.py", "started_ns": 50, "outcome": "failed", "duration_ms": 10}],
+        ok_rec, 200,
+    )
+    assert proj_ok[0]["label"] == "product"
+    splits = ds.split_forward_windows(snap, num_windows=2)
+    assert splits
+    c0_in_sp0 = [s for s in splits[0].train if s.run_id == r0 and s.case_id == "c0"]
+    assert len(c0_in_sp0) == 1 and c0_in_sp0[0].label == 1
+
+    # Negative: day-2 rerun of rev-shared must NOT appear in sp.train when min_val_started_ns is day-1
+    sh_root = tmp_path / "shared"
+    sh_proj = canonical_project_id(sh_root)
+    _write_report(
+        sh_root, project=sh_proj, started_ns=base_ns, started_utc="2026-01-01T00:00:00Z",
+        revision="rev-shared", env="linux", trust="local",
+        attempts=[_attempt("cs1", "passed", 20, ordinal=1)],
+    )
+    _write_report(
+        sh_root, project=sh_proj, started_ns=base_ns + 2 * day_ns, started_utc="2026-01-03T00:00:00Z",
+        revision="rev-shared", env="linux", trust="local",
+        attempts=[_attempt("cs2", "passed", 20, ordinal=1)],
+    )
+    _write_report(
+        sh_root, project=sh_proj, started_ns=base_ns + day_ns, started_utc="2026-01-02T00:00:00Z",
+        revision="rev-val", env="linux", trust="local",
+        attempts=[_attempt("cv1", "passed", 20, ordinal=1)],
+    )
+    sh_snap = ds.build_chronological_dataset(sh_root, cutoff_utc="2026-01-10T00:00:00Z")
+    sh_splits = ds.split_forward_windows(sh_snap, num_windows=1)
+    assert sh_splits
+    assert all(s.started_ns <= sh_splits[0].train_end_ns for s in sh_splits[0].train)
+
+    # Boundary & Resilience: untracked revision marks ForwardWindows unaccepted; empty ledger fast-path works
+    unk_root = tmp_path / "untracked"
+    for i, rev in enumerate(("untracked", "rev-1", "rev-2")):
+        _write_report(
+            unk_root, project=canonical_project_id(unk_root), started_ns=base_ns + i * day_ns,
+            started_utc=f"2026-01-0{i + 1}T00:00:00Z", revision=rev, env="linux", trust="local",
+            attempts=[_attempt(f"u_{i}", "passed", 10, ordinal=1)],
+        )
+    fw_u = ds.build_forward_windows(ds.build_chronological_dataset(unk_root, cutoff_utc="2026-02-01T00:00:00Z"), num_windows=1)
+    assert fw_u.accepted is False and fw_u.reason == "missing_revision_provenance"
+

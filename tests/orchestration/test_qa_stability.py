@@ -189,3 +189,82 @@ def test_resilience_reordered_wall_clocks_and_history_query_integration(tmp_path
     # query_stability_observations on empty project creates zero files
     assert qa_history.query_stability_observations(tmp_path) == []
     assert not (tmp_path / ".synapse").exists()
+
+
+def test_w2_05_untracked_revision_and_mixed_cohort_parity(tmp_path: Path) -> None:
+    """W2-05 (RC-022): positive, negative, boundary, resilience checks for untracked revision and plan/history parity."""
+    import hashlib
+    import json
+    from tools.orchestration import qa_history, qa_platform as qp
+    from tools.orchestration.qa_case import canonical_project_id
+
+    qs = _qa_stability()
+    # Negative & Boundary: untracked (and uppercase UNTRACKED) revisions are rejected
+    for rev in ("untracked", "UNTRACKED"):
+        coh = qs.select_comparable_cohort(
+            _obs("c_u", ["passed"] * 10, env="ci", revision=rev),
+            case_id="c_u",
+            env="ci",
+        )
+        assert coh.accepted is False and coh.reason == "unbound_or_dirty_revision"
+        summ = qs.summarize_stability(_obs("c_u", ["passed"] * 10, env="ci", revision=rev))
+        assert all(m.state == "insufficient" for m in summ.values())
+
+    # Positive & Negative: mixed cohorts (10 ci/rev2 + 1 dev/rev1) stay insufficient in BOTH default plan() and default history()
+    proj = canonical_project_id(tmp_path)
+    (tmp_path / "tests").mkdir(exist_ok=True)
+    (tmp_path / "tests" / "test_mix.py").write_text("def test_mix() -> None: assert True\n", encoding="utf-8")
+    base_ns = 1767225600_000_000_000
+
+    def _seed(idx: int, env: str, rev: str, outcome: str) -> None:
+        ts = base_ns + idx * 1000
+        rep = {
+            "schema": 2, "project": proj, "started_ns": ts, "started_utc": "2026-01-01T00:00:00Z",
+            "env": env, "revision": rev, "producer": "local", "trust": "local", "phase": "run",
+            "purpose": "verification", "receipt_ref": "", "binding_digest": "",
+            "exclude_from_product_stats": False,
+            "status": "failed" if outcome == "failed" else "passed",
+            "counts": {"passed": int(outcome == "passed"), "failed": int(outcome == "failed"), "skipped": 0},
+            "results": [{
+                "path": "tests/test_mix.py", "engine": "pytest", "sha256": "a" * 64,
+                "status": "failed" if outcome == "failed" else "passed",
+                "exit_code": 1 if outcome == "failed" else 0, "trend": "first_run",
+                "cases": [{"name": "test_mix", "status": outcome}],
+                "attempts": [{
+                    "case_id": "case_mix_1", "name": "test_mix", "suite": "S", "param_token": "",
+                    "attempt": 1, "outcome": outcome, "duration_ms": 50, "ordinal": 1,
+                    "error_kind": "AssertionError" if outcome == "failed" else "",
+                }],
+            }],
+        }
+        raw = json.dumps(rep).encode("utf-8")
+        rid = f"{ts}-{hashlib.sha256(raw).hexdigest()[:20]}"
+        store = tmp_path / ".synapse/runtime/qa"
+        store.mkdir(parents=True, exist_ok=True)
+        (store / f"{rid}.json").write_bytes(raw)
+        qa_history.record_run(tmp_path, rep, rid, hashlib.sha256(raw).hexdigest())
+
+    seq = ["passed", "failed", "passed", "failed", "passed", "passed", "passed", "passed", "passed", "passed"]
+    for i, out in enumerate(seq):
+        _seed(i, "ci", "rev2", out)
+    _seed(50, "dev", "rev1", "passed")
+
+    default_plan = qp.plan(tmp_path, ["tests/test_mix.py"], [])
+    default_hist = qp.history(tmp_path)
+    assert default_plan[0]["cases"][0]["stability"] == "insufficient"
+    assert all(c["state"] == "insufficient" for c in default_hist["cases"])
+
+    # Positive: scoped single cohort env='ci' reports suspected_flaky in both plan() and history()
+    ci_plan = qp.plan(tmp_path, ["tests/test_mix.py"], [], env="ci")
+    ci_hist = qp.history(tmp_path, env="ci")
+    assert ci_plan[0]["cases"][0]["stability"] == "suspected_flaky"
+    assert ci_hist["cases"][0]["state"] == "suspected_flaky"
+
+    # Resilience: summarize_platform_history on empty observations returns empty dict, and single-cohort env=None stays suspected_flaky
+    assert qs.summarize_platform_history([], project=proj, env=None) == {}
+    single_obs = _obs("c_single", seq, env="ci", revision="rev2")
+    for row in single_obs:
+        row["project"] = proj
+    single_hist = qs.summarize_platform_history(single_obs, project=proj, env=None)
+    assert len(single_hist) == 1 and next(iter(single_hist.values())).state == "suspected_flaky"
+

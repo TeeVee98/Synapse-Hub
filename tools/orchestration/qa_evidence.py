@@ -29,6 +29,7 @@ _RETRY_CHILD_TAGS = frozenset({"flakyFailure", "flakyError", "rerunFailure", "re
 _OUTCOME_TAGS = frozenset({"failure", "error", "skipped"})
 _CASE_META_TAGS = frozenset({"system-out", "system-err", "properties"})
 _RETRY_PROP_NAMES = frozenset({"retry", "attempt", "rerun"})
+_REPEAT_PROP_NAMES = frozenset({"repeat", "repeat_index", "repeat-index", "iteration"})
 
 ALLOWED_EXCEPTION_FAMILIES = frozenset({
     "AssertionError",
@@ -244,6 +245,24 @@ def _iter_suite_cases(root: Element) -> list[tuple[tuple[str, ...], Element]]:
     return collected
 
 
+def _parse_repeat_value(raw: str) -> int:
+    cleaned = raw.strip()
+    if not cleaned or not cleaned.isascii() or not cleaned.isdigit():
+        raise ValueError("Invalid repeat_index value")
+    return int(cleaned)
+
+
+def _extract_repeat_index(node: Element) -> int:
+    for attr in ("repeat", "repeat_index", "repeat-index", "iteration"):
+        if attr in node.attrib:
+            return _parse_repeat_value(node.attrib[attr])
+    for prop in node.findall("properties/property"):
+        prop_name = (prop.get("name") or "").strip().lower()
+        if prop_name in _REPEAT_PROP_NAMES:
+            return _parse_repeat_value(prop.get("value") or "")
+    return 0
+
+
 def _build_identity(
     *,
     project: str,
@@ -256,6 +275,7 @@ def _build_identity(
 ) -> Any:
     raw_name = node.get("name", "")
     classname = (node.get("classname") or "").strip()
+    repeat_index = _extract_repeat_index(node)
     if engine == "pytest":
         suite_label = classname or " > ".join(suite_chain)
         return parse_pytest_node_id(
@@ -263,6 +283,7 @@ def _build_identity(
             file_path=file_path,
             classname=suite_label,
             raw_name=raw_name,
+            repeat_index=repeat_index,
             secret=secret,
             aliases=aliases,
         )
@@ -276,6 +297,7 @@ def _build_identity(
         suite=" > ".join(parts),
         title=pw_title,
         raw_param=pw_param,
+        repeat_index=repeat_index,
         secret=secret,
         aliases=aliases,
     )

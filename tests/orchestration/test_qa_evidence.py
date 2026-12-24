@@ -3,6 +3,7 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 """Acceptance contract for normalized runner evidence."""
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -301,4 +302,99 @@ def test_tc28_m23l_extract_attempts_helper_decomposition_and_limit() -> None:
     fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "extract_attempts")
     span = (fn.end_lineno or fn.lineno) - fn.lineno + 1
     assert span <= 100, f"extract_attempts still oversized: {span} lines"
+
+
+def test_w2_01_identity_secret_parity_and_repeat_index(tmp_path: Path) -> None:
+    """W2-01 (RC-005, RC-006): positive, negative, boundary, resilience checks for secret parity and repeat_index."""
+    from tools.orchestration import qa_case, qa_evidence as ev, solo_phase_certifier as spc
+
+    # Positive: /solo ingestion creates .identity.key and matches qa_platform secret parity
+    proj = qa_case.canonical_project_id(tmp_path)
+    xml_param = b'<testsuite tests="1"><testcase classname="test_p" name="test_p[secret_val_1]" time="0.05"/></testsuite>'
+    obs, payload = spc.ingest_solo_observation(
+        str(tmp_path),
+        milestone="W2-01",
+        phase="green",
+        receipt_digest="d" * 64,
+        test_cmd="pytest tests/test_p.py",
+        junit_bytes=xml_param,
+        engine="pytest",
+        file_path="tests/test_p.py",
+        exit_code=0,
+        env="local",
+        revision="rev1",
+    )
+    assert obs.imported is True and payload["evidence_gap"] == ""
+    key_path = tmp_path / ".synapse/runtime/qa/.identity.key"
+    assert key_path.is_file()
+    shared_secret = qa_case.project_secret(tmp_path, create=True)
+    solo_parsed = ev.extract_attempts(xml_param, 0, project=proj, engine="pytest", file_path="tests/test_p.py", secret=shared_secret)
+    solo_run_id = obs.run_id
+    run_file = tmp_path / ".synapse/runtime/qa" / f"{solo_run_id}.json"
+    import json
+    stored = json.loads(run_file.read_text(encoding="utf-8"))
+    assert stored["results"][0]["attempts"][0]["case_id"] == solo_parsed["attempts"][0]["case_id"]
+
+    # Positive: Playwright repeated passing entries with repeat attr / repeat_index property produce distinct case_ids
+    pw_xml = (
+        b'<testsuite tests="3">'
+        b'<testcase classname="s" name="repeats" repeat="0" time="0.01"/>'
+        b'<testcase classname="s" name="repeats" repeat="1" time="0.01"/>'
+        b'<testcase classname="s" name="repeats" time="0.01"><properties><property name="repeat_index" value="2"/></properties></testcase>'
+        b'</testsuite>'
+    )
+    pw_res = ev.extract_attempts(pw_xml, 0, project="p", engine="playwright", file_path="tests/a.spec.ts", secret=b"k")
+    assert pw_res["status"] == "passed"
+    assert len({a["case_id"] for a in pw_res["attempts"]}) == 3
+
+    # Negative: indistinguishable duplicate passing entries still block; invalid repeat values fail closed
+    dup_xml = b'<testsuite tests="2"><testcase classname="s" name="repeats" time="0.01"/><testcase classname="s" name="repeats" time="0.01"/></testsuite>'
+    dup_res = ev.extract_attempts(dup_xml, 0, project="p", engine="playwright", file_path="tests/a.spec.ts", secret=b"k")
+    assert dup_res["status"] == "blocked" and dup_res["reason"] == "duplicate_case_identity"
+
+    bad_neg = b'<testsuite tests="1"><testcase classname="s" name="repeats" repeat="-1" time="0.01"/></testsuite>'
+    assert ev.extract_attempts(bad_neg, 0, project="p", engine="playwright", file_path="tests/a.spec.ts", secret=b"k")["status"] == "blocked"
+    bad_alpha = b'<testsuite tests="1"><testcase classname="s" name="repeats" repeat="abc" time="0.01"/></testsuite>'
+    assert ev.extract_attempts(bad_alpha, 0, project="p", engine="playwright", file_path="tests/a.spec.ts", secret=b"k")["status"] == "blocked"
+    bad_prop = b'<testsuite tests="1"><testcase classname="s" name="repeats" time="0.01"><properties><property name="repeat_index" value="1.5"/></properties></testcase></testsuite>'
+    assert ev.extract_attempts(bad_prop, 0, project="p", engine="playwright", file_path="tests/a.spec.ts", secret=b"k")["status"] == "blocked"
+
+    # Boundary: repeat="0" matches omitted repeat_index=0; pytest forwards repeat_index property
+    zero_vs_default = (
+        b'<testsuite tests="2">'
+        b'<testcase classname="s" name="repeats" time="0.01"/>'
+        b'<testcase classname="s" name="repeats" repeat="0" time="0.01"/>'
+        b'</testsuite>'
+    )
+    zd_res = ev.extract_attempts(zero_vs_default, 0, project="p", engine="playwright", file_path="tests/a.spec.ts", secret=b"k")
+    assert zd_res["status"] == "blocked" and zd_res["reason"] == "duplicate_case_identity"
+
+    py_rep = (
+        b'<testsuite tests="2">'
+        b'<testcase classname="test_p" name="test_r" time="0.01"><properties><property name="iteration" value="0"/></properties></testcase>'
+        b'<testcase classname="test_p" name="test_r" time="0.01"><properties><property name="iteration" value="1"/></properties></testcase>'
+        b'</testsuite>'
+    )
+    py_rep_res = ev.extract_attempts(py_rep, 0, project="p", engine="pytest", file_path="tests/test_p.py", secret=b"k")
+    assert py_rep_res["status"] == "passed"
+    assert len({a["case_id"] for a in py_rep_res["attempts"]}) == 2
+
+    # Resilience: repeated /solo ingest preserves exact same .identity.key bytes
+    key_before = key_path.read_bytes()
+    obs2, _ = spc.ingest_solo_observation(
+        str(tmp_path),
+        milestone="W2-01",
+        phase="green",
+        receipt_digest="e" * 64,
+        test_cmd="pytest tests/test_p.py",
+        junit_bytes=xml_param,
+        engine="pytest",
+        file_path="tests/test_p.py",
+        exit_code=0,
+        env="local",
+        revision="rev2",
+    )
+    assert obs2.imported is True
+    assert key_path.read_bytes() == key_before
+
 

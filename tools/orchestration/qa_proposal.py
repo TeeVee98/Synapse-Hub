@@ -5,7 +5,8 @@
 """Opt-in healing proposals, local patch persistence and draft PR publisher."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field
 import difflib
 import json
 from pathlib import Path
@@ -13,8 +14,14 @@ from typing import Any
 
 from tools.heal.heal_pr_automator import calculate_healing_confidence, generate_pr_draft
 from tools.orchestration.qa_case import canonical_project_id
-from tools.orchestration.qa_locator import LocatorCandidate, verify_bound_patch
-from tools.orchestration.qa_repair import RepairTrial
+from tools.orchestration.qa_locator import (
+    BrokenLocatorSpec,
+    DomNode,
+    LocatorCandidate,
+    select_locator_candidate,
+    verify_bound_patch,
+)
+from tools.orchestration.qa_repair import RepairTrial, TrialRunner, run_isolated_repair_trial
 
 HEAL_POLICIES: tuple[str, ...] = ("off", "local", "draft-pr")
 HEAL_AUTHORITIES: tuple[str, ...] = ("none", "local-only", "draft-pr")
@@ -165,8 +172,35 @@ def _compose_pr_content(
     return branch_name, draft["pr_title"], draft["pr_body"] + evidence_block
 
 
+def _count_run_drafts(
+    root: Path,
+    *,
+    project_id: str,
+    run_id: str,
+    exclude_key: tuple[str, str],
+) -> int:
+    ledger_path = root / _PROPOSALS_REL / "proposals.jsonl"
+    if not ledger_path.is_file():
+        return 0
+    counted: set[tuple[str, str]] = set()
+    for raw in ledger_path.read_text(encoding="utf-8").splitlines():
+        if not raw.strip():
+            continue
+        row = json.loads(raw)
+        if row.get("project") != project_id or row.get("run_id") != run_id:
+            continue
+        if row.get("state") != "draft_pr_created":
+            continue
+        key = (str(row.get("head_sha") or ""), str(row.get("patch_hash") or ""))
+        if key != exclude_key:
+            counted.add(key)
+    return len(counted)
+
+
 def _publish_if_authorized(
     *,
+    root: Path,
+    run_id: str,
     project_id: str,
     head_sha: str,
     patch_hash: str,
@@ -181,6 +215,10 @@ def _publish_if_authorized(
         return None, "local_patch_only", ("authority_denied",)
     if remote is None:
         return None, "local_patch_only", ("remote_unavailable",)
+    if type(authority.max_drafts_per_run) is not int or authority.max_drafts_per_run < 1:
+        return None, "local_patch_only", ("max_drafts_per_run_exceeded",)
+    if _count_run_drafts(root, project_id=project_id, run_id=run_id, exclude_key=(head_sha, patch_hash)) >= authority.max_drafts_per_run:
+        return None, "local_patch_only", ("max_drafts_per_run_exceeded",)
     try:
         remote.create_branch(branch_name, head_sha, patch_text)
         draft_url = remote.create_draft_pr(
@@ -257,6 +295,8 @@ def propose_repair(
     reasons: tuple[str, ...] = ("local_policy",)
     if policy == "draft-pr":
         draft_url, state, reasons = _publish_if_authorized(
+            root=root,
+            run_id=run_id,
             project_id=project_id,
             head_sha=head_sha,
             patch_hash=candidate.patch_hash,
@@ -306,6 +346,60 @@ def propose_repair(
     )
 
 
+def _run_single_healing_target(
+    root: Path,
+    entry: dict[str, Any],
+    *,
+    run_id: str,
+    head_sha: str,
+    policy: str,
+    authority: HealAuthority,
+    remote: FakeGitRemote | None,
+    trial_runner: TrialRunner,
+    timeout_s: int,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    raw_spec = entry["spec"]
+    spec = raw_spec if isinstance(raw_spec, BrokenLocatorSpec) else BrokenLocatorSpec(**raw_spec)
+    dom_nodes = tuple(n if isinstance(n, DomNode) else DomNode(**n) for n in entry.get("dom_nodes") or ())
+    candidate = select_locator_candidate(
+        root,
+        target=str(entry["target"]),
+        runner=str(entry["runner"]),
+        spec=spec,
+        dom_nodes=dom_nodes,
+        reviewed_page_objects=entry.get("reviewed_page_objects"),
+        base_revision=head_sha,
+    )
+    if not candidate.eligible:
+        return None, list(candidate.reasons or ("candidate_ineligible",))
+    trial = run_isolated_repair_trial(
+        root,
+        candidate,
+        expected_signature=str(entry["expected_signature"]),
+        trial_runner=trial_runner,
+        timeout_s=timeout_s,
+        expected_negative_signature=entry.get("expected_negative_signature"),
+        before_test_src=entry.get("before_test_src"),
+        after_test_src=entry.get("after_test_src"),
+    )
+    if not trial.verified:
+        return None, list(trial.reasons or ("trial_unverified",))
+    prop = propose_repair(
+        root,
+        run_id=run_id,
+        head_sha=head_sha,
+        candidate=candidate,
+        trial=trial,
+        policy=policy,
+        authority=authority,
+        remote=remote,
+        before_evidence={"run_id": run_id, "signature": trial.expected_signature},
+        after_evidence={"trial_id": trial.trial_id, "clean_runs": trial.clean_runs},
+    )
+    skipped = list(prop.reasons) if (policy == "draft-pr" and prop.state != "draft_pr_created") else []
+    return asdict(prop), skipped
+
+
 def evaluate_run_healing(
     root: Path,
     report: dict[str, Any],
@@ -313,6 +407,10 @@ def evaluate_run_healing(
     policy: str = "off",
     authority_mode: str = "none",
     remote: FakeGitRemote | None = None,
+    authority: HealAuthority | None = None,
+    trial_runner: TrialRunner | None = None,
+    healing_targets: Sequence[dict[str, Any]] | None = None,
+    timeout_s: int = 60,
 ) -> dict[str, Any]:
     """Evaluate opt-in healing eligibility for a completed run without mutating the report."""
     if policy not in HEAL_POLICIES:
@@ -347,12 +445,43 @@ def evaluate_run_healing(
             "proposals": [],
             "skipped_reasons": ["no_automation_diagnosis"],
         }
+    if trial_runner is None:
+        return {
+            "policy": policy,
+            "authority_mode": authority_mode,
+            "evaluated": len(auto_diags),
+            "proposals": [],
+            "skipped_reasons": ["isolated_runner_not_configured"],
+        }
+    targets = list(healing_targets if healing_targets is not None else (report.get("healing_targets") or ()))
+    if not targets:
+        return {
+            "policy": policy,
+            "authority_mode": authority_mode,
+            "evaluated": len(auto_diags),
+            "proposals": [],
+            "skipped_reasons": ["no_healing_targets"],
+        }
+    project_id = canonical_project_id(root)
+    eff_auth = authority if authority is not None else HealAuthority(project=project_id, allow_draft_pr=(authority_mode == "draft-pr"))
+    run_id = str(report.get("run_id") or "")
+    head_sha = str(report.get("revision") or "HEAD")
+    proposals: list[dict[str, Any]] = []
+    skipped: list[str] = []
+    for entry in targets:
+        prop_dict, reasons = _run_single_healing_target(
+            root, entry, run_id=run_id, head_sha=head_sha, policy=policy,
+            authority=eff_auth, remote=remote, trial_runner=trial_runner, timeout_s=timeout_s,
+        )
+        if prop_dict is not None:
+            proposals.append(prop_dict)
+        skipped.extend(reasons)
     return {
         "policy": policy,
         "authority_mode": authority_mode,
         "evaluated": len(auto_diags),
-        "proposals": [],
-        "skipped_reasons": ["isolated_runner_not_configured"],
+        "proposals": proposals,
+        "skipped_reasons": list(dict.fromkeys(skipped)),
     }
 
 
@@ -547,6 +676,8 @@ def propose_regression(
             "Auto-Merge: DISABLED (human review required)\n"
         )
         draft_url, pub_state, pub_reasons = _publish_if_authorized(
+            root=resolved,
+            run_id=incident.incident_id,
             project_id=incident.project,
             head_sha=proof.green_sha,
             patch_hash=proof.code_sha256[:16] or incident.incident_id,

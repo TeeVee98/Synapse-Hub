@@ -122,12 +122,11 @@ def recall_at_time_budget(
     positives = sum(1 for _, label, _, _ in scored if int(label) == 1)
     if positives == 0:
         return None
-    known_durs = sorted(int(d) for _, _, d, _ in scored if d is not None and _is_finite_num(d) and int(d) > 0)
-    fallback_dur = known_durs[len(known_durs) // 2] if known_durs else 1
-    normalized = [
-        (float(score), int(label), max(1, int(d)) if (d is not None and _is_finite_num(d) and int(d) > 0) else fallback_dur, str(cid))
-        for score, label, d, cid in scored
-    ]
+    normalized: list[tuple[float, int, int, str]] = []
+    for score, label, d, cid in scored:
+        if d is None or isinstance(d, bool) or not _is_finite_num(d) or int(d) <= 0:
+            return None
+        normalized.append((float(score), int(label), int(d), str(cid)))
     total_time = sum(item[2] for item in normalized)
     budget = total_time * float(budget_fraction)
     ordered = sorted(normalized, key=lambda x: (-x[0], x[3]))
@@ -337,6 +336,7 @@ def _evaluate_forward_windows(
     degraded = 0
     empty_denoms = 0
     unverifiable = 0
+    missing_timing = 0
     for sp in splits:
         if not sp.verifiable:
             unverifiable += 1
@@ -345,14 +345,28 @@ def _evaluate_forward_windows(
         m_probs = [_score_with_fit(fit, s.features)[0] for s in sp.val]
         r_probs = [round(_sigmoid(cal_a * (s.rules_score / 100.0) + cal_b), 6) for s in sp.val]
         labels = [int(s.label or 0) for s in sp.val]
-        m_scored = [(p, y, s.duration_ms, s.case_id) for p, y, s in zip(m_probs, labels, sp.val)]
-        r_scored = [(s.rules_score, y, s.duration_ms, s.case_id) for y, s in zip(labels, sp.val)]
-        m_rec = recall_at_time_budget(m_scored, budget_fraction=budget_fraction)
-        r_rec = recall_at_time_budget(r_scored, budget_fraction=budget_fraction)
+        win_rev = str(sp.val[0].revision) if sp.val else ""
+        m_fd = file_dispatch_recall_at_budget(sp.val, m_probs, budget_fraction=budget_fraction, revision=win_rev)
+        r_fd = file_dispatch_recall_at_budget(sp.val, [s.rules_score for s in sp.val], budget_fraction=budget_fraction, revision=win_rev)
+        has_missing_timing = m_fd.reason == "missing_timing" or r_fd.reason == "missing_timing"
+        if has_missing_timing:
+            missing_timing += 1
+            m_rec: float | None = None
+            r_rec: float | None = None
+            win_reason = "missing_timing"
+        elif not m_fd.accepted or not r_fd.accepted:
+            m_rec = None
+            r_rec = None
+            win_reason = m_fd.reason if not m_fd.accepted else r_fd.reason
+        else:
+            m_rec = m_fd.recall
+            r_rec = r_fd.recall
+            win_reason = m_fd.reason
         m_brier = brier_score(m_probs, labels)
         r_brier = brier_score(r_probs, labels)
         if m_rec is None or r_rec is None:
-            empty_denoms += 1
+            if not has_missing_timing:
+                empty_denoms += 1
             lift = None
         else:
             lift = round(m_rec - r_rec, 6)
@@ -370,14 +384,18 @@ def _evaluate_forward_windows(
             "verifiable": sp.verifiable,
             "model_recall_20": m_rec,
             "rules_recall_20": r_rec,
+            "model_order_digest": m_fd.order_digest,
+            "rules_order_digest": r_fd.order_digest,
             "lift": lift,
             "model_brier": m_brier,
             "rules_brier": r_brier,
+            "reason": win_reason,
         })
     return {
         "windows": window_reports,
         "valid_windows": len(lifts),
         "empty_denominators": empty_denoms,
+        "missing_timing_windows": missing_timing,
         "unverifiable_windows": unverifiable,
         "mean_lift": round(sum(lifts) / len(lifts), 6) if lifts else 0.0,
         "mean_model_brier": round(sum(model_briers) / len(model_briers), 6) if model_briers else 1.0,
@@ -400,6 +418,8 @@ def _check_promotion_eligibility(
         reasons.append(f"insufficient_samples:{snapshot.window.samples}<{min_samples}")
     if snapshot.window.positives < min_positives:
         reasons.append(f"insufficient_positives:{snapshot.window.positives}<{min_positives}")
+    if ev.get("missing_timing_windows", 0) > 0:
+        reasons.append(f"missing_timing:{ev['missing_timing_windows']}")
     if ev["empty_denominators"] > 0:
         reasons.append(f"empty_positive_denominator:{ev['empty_denominators']}")
     if ev.get("unverifiable_windows", 0) > 0:
@@ -427,6 +447,7 @@ def train_and_evaluate(
     min_window_positives: int = MIN_WINDOW_POSITIVES,
     min_lift_pp: float = MIN_RECALL_LIFT_PP,
     rollback_model_id: str | None = None,
+    source_digest: str | None = None,
 ) -> tuple[ModelArtifact, ModelCard]:
     """Train on snapshot, evaluate forward windows, and enforce shadow-before-promotion gates."""
     if mode not in VALID_MODES:
@@ -457,6 +478,9 @@ def train_and_evaluate(
     )
     model_id = f"lr-{hashlib.sha256(id_seed.encode('utf-8')).hexdigest()[:16]}"
     metrics = {**ev, "eligible": eligible, "ineligible_reasons": ineligible_reasons}
+    train_win = asdict(snapshot.window)
+    if source_digest:
+        train_win["source_digest"] = source_digest
     payload: dict[str, Any] = {
         "schema": MODEL_SCHEMA_VERSION,
         "model_id": model_id,
@@ -469,7 +493,7 @@ def train_and_evaluate(
         "feature_stds": fit["feature_stds"],
         "l2_penalty": float(l2_penalty),
         "mode": eff_mode,
-        "training_window": asdict(snapshot.window),
+        "training_window": train_win,
         "metrics": metrics,
         "rollback_model_id": rollback_model_id,
         "created_utc": snapshot.window.cutoff,
@@ -487,7 +511,7 @@ def train_and_evaluate(
         feature_stds=fit["feature_stds"],
         l2_penalty=float(l2_penalty),
         mode=eff_mode,
-        training_window=asdict(snapshot.window),
+        training_window=train_win,
         metrics=metrics,
         rollback_model_id=rollback_model_id,
         created_utc=snapshot.window.cutoff,
@@ -502,22 +526,54 @@ def train_and_evaluate(
     return artifact, card
 
 
+def is_model_stale_for_labels(root: Path, artifact: ModelArtifact) -> bool:
+    """Return True when a model's training window digest or label source_digest is missing or stale."""
+    bound_digest = str(artifact.training_window.get("digest") or "").strip()
+    if not bound_digest:
+        return True
+    bound_src = str(artifact.training_window.get("source_digest") or "").strip()
+    try:
+        reconciled = qa_dataset.reconcile_effective_labels(root)
+        if bound_src:
+            return bound_src != reconciled.source_digest
+        from tools.orchestration import qa_diagnosis
+
+        return bool(qa_diagnosis.load_triage_ledger(root))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return True
+
+
 def _models_dir(root: Path) -> Path:
     return Path(root).resolve() / _MODELS_REL
 
 
-def _default_registry() -> dict[str, Any]:
+def _default_registry_slot() -> dict[str, Any]:
     return {
-        "schema": MODEL_SCHEMA_VERSION,
         "mode": "disabled",
         "active_model_id": None,
         "previous_model_id": None,
+        "shadow_model_id": None,
         "updated_utc": "",
     }
 
 
-def load_model_registry(root: Path) -> dict[str, Any]:
-    """Read model registry read-only; default to disabled rules baseline if absent or corrupt."""
+def _default_registry() -> dict[str, Any]:
+    return {"schema": MODEL_SCHEMA_VERSION, **_default_registry_slot(), "envs": {}}
+
+
+def _normalize_slot(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict) or raw.get("mode") not in VALID_MODES:
+        return _default_registry_slot()
+    return {
+        "mode": str(raw["mode"]),
+        "active_model_id": raw.get("active_model_id"),
+        "previous_model_id": raw.get("previous_model_id"),
+        "shadow_model_id": raw.get("shadow_model_id"),
+        "updated_utc": str(raw.get("updated_utc") or ""),
+    }
+
+
+def _load_raw_registry(root: Path) -> dict[str, Any]:
     reg_path = _models_dir(root) / "registry.json"
     if not reg_path.is_file():
         return _default_registry()
@@ -527,13 +583,21 @@ def load_model_registry(root: Path) -> dict[str, Any]:
         return _default_registry()
     if not isinstance(data, dict) or data.get("mode") not in VALID_MODES:
         return _default_registry()
-    return {
-        "schema": MODEL_SCHEMA_VERSION,
-        "mode": str(data["mode"]),
-        "active_model_id": data.get("active_model_id"),
-        "previous_model_id": data.get("previous_model_id"),
-        "updated_utc": str(data.get("updated_utc") or ""),
-    }
+    raw_envs = data.get("envs")
+    envs: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_envs, dict):
+        for k, v in raw_envs.items():
+            if isinstance(k, str) and k and isinstance(v, dict) and v.get("mode") in VALID_MODES:
+                envs[k] = _normalize_slot(v)
+    return {"schema": MODEL_SCHEMA_VERSION, **_normalize_slot(data), "envs": envs}
+
+
+def load_model_registry(root: Path, *, env: str | None = None) -> dict[str, Any]:
+    """Read model registry read-only; default to disabled rules baseline if absent or corrupt."""
+    raw = _load_raw_registry(root)
+    if isinstance(env, str) and env and env in raw["envs"]:
+        return {"schema": MODEL_SCHEMA_VERSION, **raw["envs"][env], "envs": raw["envs"]}
+    return raw
 
 
 def _validate_artifact_dict(data: Any, expected_project: str) -> ModelArtifact | None:
@@ -580,7 +644,43 @@ def _validate_artifact_dict(data: Any, expected_project: str) -> ModelArtifact |
     )
 
 
-def save_model_artifact(root: Path, artifact: ModelArtifact, *, persist_mode: str | None = None) -> Path:
+def _update_slot_for_save(
+    slot: dict[str, Any],
+    artifact: ModelArtifact,
+    *,
+    target_mode: str,
+    persist_mode: str | None,
+    now_utc: str,
+) -> dict[str, Any]:
+    current_id = slot.get("active_model_id")
+    if target_mode == "shadow":
+        explicit_demote = persist_mode == "shadow" and current_id == artifact.model_id
+        if slot.get("mode") == "active" and current_id and not explicit_demote:
+            return {**slot, "shadow_model_id": artifact.model_id, "updated_utc": now_utc}
+        return {
+            "mode": "shadow",
+            "active_model_id": artifact.model_id,
+            "previous_model_id": current_id if (current_id and current_id != artifact.model_id) else slot.get("previous_model_id"),
+            "shadow_model_id": artifact.model_id,
+            "updated_utc": now_utc,
+        }
+    prev_id = current_id if (current_id and current_id != artifact.model_id) else artifact.rollback_model_id or slot.get("previous_model_id")
+    return {
+        "mode": target_mode,
+        "active_model_id": artifact.model_id,
+        "previous_model_id": prev_id,
+        "shadow_model_id": slot.get("shadow_model_id"),
+        "updated_utc": now_utc,
+    }
+
+
+def save_model_artifact(
+    root: Path,
+    artifact: ModelArtifact,
+    *,
+    persist_mode: str | None = None,
+    env: str | None = None,
+) -> Path:
     """Atomically write data-only JSON model artifact and update registry metadata."""
     if not _SAFE_MODEL_ID_RE.fullmatch(artifact.model_id):
         raise ValueError(f"Invalid model_id: {artifact.model_id!r}")
@@ -596,26 +696,25 @@ def save_model_artifact(root: Path, artifact: ModelArtifact, *, persist_mode: st
     payload["artifact_digest"] = _compute_artifact_digest(payload)
     _atomic_write_json(art_path, payload)
 
-    reg = load_model_registry(resolved)
-    current_id = reg.get("active_model_id")
-    prev_id = current_id if (current_id and current_id != artifact.model_id) else artifact.rollback_model_id or reg.get("previous_model_id")
-    new_reg = {
-        "schema": MODEL_SCHEMA_VERSION,
-        "mode": target_mode,
-        "active_model_id": artifact.model_id,
-        "previous_model_id": prev_id,
-        "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
+    raw_reg = _load_raw_registry(resolved)
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(env, str) and env:
+        existing_slot = raw_reg["envs"].get(env) or _default_registry_slot()
+        raw_reg["envs"][env] = _update_slot_for_save(existing_slot, artifact, target_mode=target_mode, persist_mode=persist_mode, now_utc=now_utc)
+        new_reg = raw_reg
+    else:
+        updated_slot = _update_slot_for_save(raw_reg, artifact, target_mode=target_mode, persist_mode=persist_mode, now_utc=now_utc)
+        new_reg = {"schema": MODEL_SCHEMA_VERSION, **updated_slot, "envs": raw_reg["envs"]}
     _atomic_write_json(models_dir / "registry.json", new_reg)
     return art_path
 
 
-def load_model_artifact(root: Path, model_id: str | None = None) -> ModelArtifact | None:
+def load_model_artifact(root: Path, model_id: str | None = None, *, env: str | None = None) -> ModelArtifact | None:
     """Load and cryptographically verify a project-scoped model artifact read-only."""
     resolved = Path(root).resolve()
     eff_id = model_id
     if eff_id is None:
-        eff_id = load_model_registry(resolved).get("active_model_id")
+        eff_id = load_model_registry(resolved, env=env).get("active_model_id")
     if not isinstance(eff_id, str) or not _SAFE_MODEL_ID_RE.fullmatch(eff_id):
         return None
     art_path = _models_dir(resolved) / f"{eff_id}.json"
@@ -628,29 +727,22 @@ def load_model_artifact(root: Path, model_id: str | None = None) -> ModelArtifac
     return _validate_artifact_dict(raw, canonical_project_id(resolved))
 
 
-def rollback_model(root: Path) -> dict[str, Any]:
+def rollback_model(root: Path, *, env: str | None = None) -> dict[str, Any]:
     """Roll back to the previous verified valid model, or disable ranking to rules baseline."""
     resolved = Path(root).resolve()
-    reg = load_model_registry(resolved)
-    prev_id = reg.get("previous_model_id")
+    raw_reg = _load_raw_registry(resolved)
+    target_slot = raw_reg["envs"].get(env, _default_registry_slot()) if (isinstance(env, str) and env and env in raw_reg["envs"]) else raw_reg
+    prev_id = target_slot.get("previous_model_id")
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if isinstance(prev_id, str) and load_model_artifact(resolved, prev_id) is not None:
-        new_reg = {
-            "schema": MODEL_SCHEMA_VERSION,
-            "mode": "active",
-            "active_model_id": prev_id,
-            "previous_model_id": None,
-            "updated_utc": now_utc,
-        }
-        _atomic_write_json(_models_dir(resolved) / "registry.json", new_reg)
-        return {"rolled_back": True, **new_reg}
-    new_reg = {
-        "schema": MODEL_SCHEMA_VERSION,
-        "mode": "disabled",
-        "active_model_id": None,
-        "previous_model_id": None,
-        "updated_utc": now_utc,
-    }
+        new_slot = {"mode": "active", "active_model_id": prev_id, "previous_model_id": None, "shadow_model_id": None, "updated_utc": now_utc}
+    else:
+        new_slot = {"mode": "disabled", "active_model_id": None, "previous_model_id": None, "shadow_model_id": None, "updated_utc": now_utc}
+    if isinstance(env, str) and env:
+        raw_reg["envs"][env] = new_slot
+        _atomic_write_json(_models_dir(resolved) / "registry.json", raw_reg)
+        return {"rolled_back": True, "schema": MODEL_SCHEMA_VERSION, **new_slot, "envs": raw_reg["envs"]}
+    new_reg = {"schema": MODEL_SCHEMA_VERSION, **new_slot, "envs": raw_reg["envs"]}
     _atomic_write_json(_models_dir(resolved) / "registry.json", new_reg)
     return {"rolled_back": True, **new_reg}
 

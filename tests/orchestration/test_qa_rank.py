@@ -557,3 +557,183 @@ def test_tc21_m23e_budget_recall_strict_completion_boundaries() -> None:
     res_empty = rk.file_dispatch_recall_at_budget([_s("tests/test_a.py", "c1", 10, 0)], [0.9])
     assert res_empty.accepted is False and res_empty.recall is None and res_empty.reason == "empty_denominator"
 
+
+def test_w2_02_missing_timing_rejected_and_shadow_env_registry_slots(tmp_path: Path) -> None:
+    """W2-02 (RC-008, RC-009): positive, negative, boundary, resilience checks for missing timing and registry slots."""
+    rk = _require_m10()
+    qp, _ = _require_m11()
+
+    # Negative: recall_at_time_budget rejects None, 0, negative, bool, and NaN durations
+    assert rk.recall_at_time_budget([(0.9, 1, None, "c1"), (0.1, 0, 10, "c2")], budget_fraction=0.20) is None
+    assert rk.recall_at_time_budget([(0.9, 1, 0, "c1"), (0.1, 0, 10, "c2")], budget_fraction=0.20) is None
+    assert rk.recall_at_time_budget([(0.9, 1, -5, "c1"), (0.1, 0, 10, "c2")], budget_fraction=0.20) is None
+    assert rk.recall_at_time_budget([(0.9, 1, True, "c1"), (0.1, 0, 10, "c2")], budget_fraction=0.20) is None  # type: ignore[list-item]
+    assert rk.recall_at_time_budget([(0.9, 1, float("nan"), "c1"), (0.1, 0, 10, "c2")], budget_fraction=0.20) is None  # type: ignore[list-item]
+    # Boundary: duration_ms=1 is valid positive timing
+    assert rk.recall_at_time_budget([(0.9, 1, 1, "c1"), (0.1, 0, 9, "c2")], budget_fraction=0.20) == 1.0
+
+    # Negative: train_and_evaluate with missing duration_ms stays shadow and reports missing_timing
+    snap = _make_snapshot(tmp_path, num_builds=20, cases_per_build=30, mode="model_wins")
+    no_dur_samples = tuple(
+        ds.DatasetSample(**{**s.__dict__, "duration_ms": None}) for s in snap.labeled
+    )
+    snap_nodur = ds.DatasetSnapshot(**{**snap.__dict__, "labeled": no_dur_samples})
+    art_nd, card_nd = rk.train_and_evaluate(tmp_path, snap_nodur, mode="active")
+    assert card_nd.eligible is False
+    assert art_nd.mode == "shadow"
+    assert any(r.startswith("missing_timing:") for r in art_nd.metrics["ineligible_reasons"])
+
+    # Positive: saving an active model then saving a separate ineligible shadow model preserves active slot
+    art_ok, card_ok = rk.train_and_evaluate(tmp_path, snap, mode="active")
+    assert card_ok.eligible is True and art_ok.mode == "active"
+    assert art_ok.metrics["missing_timing_windows"] == 0
+    assert art_ok.metrics["empty_denominators"] == 0
+    assert not any(r.startswith("missing_timing:") for r in art_ok.metrics["ineligible_reasons"])
+    # Boundary: duration_ms=1 in forward windows is accepted (not flagged missing_timing)
+    one_ms_samples = tuple(ds.DatasetSample(**{**s.__dict__, "duration_ms": 1}) for s in snap.labeled)
+    snap_one_ms = ds.DatasetSnapshot(**{**snap.__dict__, "labeled": one_ms_samples})
+    ev_one_ms = rk._evaluate_forward_windows(snap_one_ms, l2_penalty=1.0, required_windows=3, min_window_positives=1)
+    assert ev_one_ms["missing_timing_windows"] == 0
+    assert all(w["reason"] == "verified_file_dispatch_recall" for w in ev_one_ms["windows"])
+    # Boundary: all-negative validation window reports empty_denominator (distinct from missing_timing)
+    zero_pos_samples = tuple(ds.DatasetSample(**{**s.__dict__, "label": 0}) for s in snap.labeled)
+    snap_zero_pos = ds.DatasetSnapshot(**{**snap.__dict__, "labeled": zero_pos_samples})
+    ev_zero_pos = rk._evaluate_forward_windows(snap_zero_pos, l2_penalty=1.0, required_windows=3, min_window_positives=1)
+    assert ev_zero_pos["missing_timing_windows"] == 0
+    assert ev_zero_pos["empty_denominators"] == len(ev_zero_pos["windows"])
+    assert all(w["reason"] == "empty_denominator" for w in ev_zero_pos["windows"])
+    assert rk._normalize_slot({"mode": "invalid_mode"})["mode"] == "disabled"
+    rk.save_model_artifact(tmp_path, art_ok)
+    rk.save_model_artifact(tmp_path, art_nd)
+    reg_after = rk.load_model_registry(tmp_path)
+    assert reg_after["mode"] == "active"
+    assert reg_after["active_model_id"] == art_ok.model_id
+    assert reg_after["shadow_model_id"] == art_nd.model_id
+
+    # Positive & Boundary: per-env staging shadow slot does not clobber active linux slot
+    rk.save_model_artifact(tmp_path, art_ok, env="linux")
+    rk.save_model_artifact(tmp_path, art_nd, env="staging")
+    assert rk.load_model_registry(tmp_path, env="linux")["mode"] == "active"
+    assert rk.load_model_registry(tmp_path, env="linux")["active_model_id"] == art_ok.model_id
+    assert rk.load_model_registry(tmp_path, env="staging")["mode"] == "shadow"
+    assert rk.load_model_registry(tmp_path, env="staging")["shadow_model_id"] == art_nd.model_id
+    assert rk.load_model_registry(tmp_path, env="unregistered")["active_model_id"] == art_ok.model_id
+
+    # Positive: explicit persist_mode="shadow" on the SAME active model still demotes it
+    rk.save_model_artifact(tmp_path, art_ok, persist_mode="shadow")
+    assert rk.load_model_registry(tmp_path)["mode"] == "shadow"
+
+    # Boundary: rollback on staging slot leaves linux slot active
+    rk.rollback_model(tmp_path, env="staging")
+    assert rk.load_model_registry(tmp_path, env="linux")["mode"] == "active"
+    assert rk.load_model_registry(tmp_path, env="staging")["mode"] == "disabled"
+
+    # Positive: qa_platform.learn(env="staging", promote=True) with empty staging history persists staging shadow and preserves linux active
+    res_stg = qp.learn(tmp_path, env="staging", promote=True)
+    assert res_stg["mode"] == "shadow" and res_stg["promoted"] is False
+    stg_reg = rk.load_model_registry(tmp_path, env="staging")
+    assert stg_reg["mode"] == "shadow" and stg_reg["shadow_model_id"] == res_stg["model_card"]["model_id"]
+    assert rk.load_model_registry(tmp_path, env="linux")["mode"] == "active"
+    assert rk.load_model_registry(tmp_path, env="linux")["active_model_id"] == art_ok.model_id
+
+    # Resilience: corrupt envs field in registry.json falls back cleanly to top-level default slot (shadow)
+    reg_file = tmp_path / ".synapse/runtime/qa/models/registry.json"
+    reg_corrupt = json.loads(reg_file.read_text(encoding="utf-8"))
+    reg_corrupt["envs"] = "not-a-dict"
+    reg_file.write_text(json.dumps(reg_corrupt), encoding="utf-8")
+    assert rk.load_model_registry(tmp_path, env="linux")["envs"] == {}
+    reg_corrupt["envs"] = {"linux": "bad-slot"}
+    reg_file.write_text(json.dumps(reg_corrupt), encoding="utf-8")
+    assert rk.load_model_registry(tmp_path, env="linux")["mode"] == "shadow"
+
+
+def test_w2_05_file_dispatch_recall_and_stale_label_digest_downgrade(tmp_path: Path) -> None:
+    """W2-05 (RC-017, RC-019): positive, negative, boundary, resilience checks for file-dispatch recall and stale models."""
+    rk = _require_m10()
+    qp, _ = _require_m11()
+
+    # Positive & Negative: _evaluate_forward_windows uses file-dispatch recall (not optimistic case-level recall)
+    def _mk_sample(rev: str, ts: int, fp: str, cid: str, dur: int | None, label: int, pfr: float) -> ds.DatasetSample:
+        feats = {k: 0.0 for k in ds.FEATURE_NAMES}
+        feats["prior_fail_rate"] = pfr
+        return ds.DatasetSample(
+            project=canonical_project_id(tmp_path), run_id=f"{ts}-{rev}", revision=rev, env="linux",
+            case_id=cid, file_path=fp, started_ns=ts, started_utc="2026-01-01T00:00:00Z", trust="local",
+            features=feats, label=label, label_source="confirmed_defect" if label else "verified_pass",
+            adjudicated_at_ns=None, duration_ms=dur, rules_score=0.0,
+        )
+
+    base = 1767225600_000_000_000
+    day = 86400 * 1_000_000_000
+    samples = []
+    # Train: high prior_fail_rate => defect
+    for idx in range(2):
+        ts = base + idx * day
+        samples.append(_mk_sample(f"tr{idx}", ts, "tests/test_hi.py", "c_hi", 50, 1, 0.9))
+        samples.append(_mk_sample(f"tr{idx}", ts, "tests/test_lo.py", "c_lo", 50, 0, 0.1))
+    # Val: single file tests/test_mix.py has fast pass (85ms, pfr=0.0) + high-score defect (15ms, pfr=0.95)
+    # Case-level recall@20% would put c_fail first (15ms <= 20ms -> 1.0),
+    # while achievable file-dispatch runs c_aaa_pass (85ms) before c_zzz_fail (15ms) -> total 100ms > 20ms -> 0.0!
+    val_ts = base + 3 * day
+    samples.append(_mk_sample("val1", val_ts, "tests/test_mix.py", "c_aaa_pass", 85, 0, 0.0))
+    samples.append(_mk_sample("val1", val_ts, "tests/test_mix.py", "c_zzz_fail", 15, 1, 0.95))
+    snap_fd = ds.DatasetSnapshot(
+        window=ds.TrainingWindow(cutoff="2026-02-01T00:00:00Z", samples=len(samples), positives=3, digest="f" * 64),
+        project=canonical_project_id(tmp_path), feature_schema=ds.FEATURE_SCHEMA_VERSION,
+        labeled=tuple(samples), unlabeled=(), rejected_untrusted=0, excluded_future_labels=0, builds=(),
+    )
+    ev_fd = rk._evaluate_forward_windows(snap_fd, l2_penalty=1.0, required_windows=1, min_window_positives=1)
+    assert ev_fd["windows"][0]["model_recall_20"] == 0.0
+    assert len(ev_fd["windows"][0]["model_order_digest"]) == 24
+    assert ev_fd["windows"][0]["reason"] == "verified_file_dispatch_recall"
+
+    # Boundary: missing duration_ms reports missing_timing (not empty_denominator=0 with fake recall)
+    snap_fd_miss = ds.DatasetSnapshot(**{
+        **snap_fd.__dict__,
+        "labeled": tuple(ds.DatasetSample(**{**s.__dict__, "duration_ms": None}) for s in samples),
+    })
+    ev_miss = rk._evaluate_forward_windows(snap_fd_miss, l2_penalty=1.0, required_windows=1, min_window_positives=1)
+    assert ev_miss["missing_timing_windows"] == 1
+    assert ev_miss["windows"][0]["model_recall_20"] is None
+    assert ev_miss["windows"][0]["reason"] == "missing_timing"
+    reasons_one_miss = rk._check_promotion_eligibility(
+        snap_fd,
+        {"missing_timing_windows": 1, "empty_denominators": 0, "valid_windows": 3, "mean_lift": 0.1, "mean_model_brier": 0.1, "mean_rules_brier": 0.2, "degraded_windows": 0},
+        min_samples=1, min_positives=1, required_windows=1, min_lift_pp=0.05,
+    )
+    assert "missing_timing:1" in reasons_one_miss
+    reasons_no_key = rk._check_promotion_eligibility(
+        snap_fd,
+        {"empty_denominators": 0, "valid_windows": 3, "mean_lift": 0.1, "mean_model_brier": 0.1, "mean_rules_brier": 0.2, "degraded_windows": 0},
+        min_samples=1, min_positives=1, required_windows=1, min_lift_pp=0.05,
+    )
+    assert not any(r.startswith("missing_timing:") for r in reasons_no_key)
+
+    # Positive & Negative: active model bound to source_digest stays active when labels match, downgrades to shadow on change
+    snap_ok = _make_snapshot(tmp_path, num_builds=20, cases_per_build=30, mode="model_wins")
+    cur_src_digest = ds.reconcile_effective_labels(tmp_path).source_digest
+    art_bound, card_bound = rk.train_and_evaluate(tmp_path, snap_ok, mode="active", source_digest=cur_src_digest)
+    assert card_bound.eligible is True and art_bound.training_window["source_digest"] == cur_src_digest
+    rk.save_model_artifact(tmp_path, art_bound)
+    assert qp._load_active_or_shadow_model(tmp_path)[0] == "active"
+
+    # Mutate triage ledger -> source_digest changes -> active model MUST downgrade to shadow
+    ledger_path = tmp_path / ".synapse/runtime/qa/triage_ledger.jsonl"
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    ledger_path.write_text(json.dumps({
+        "triage_id": "tri-1", "project": canonical_project_id(tmp_path), "run_id": "r-1",
+        "target_type": "case", "target_id": "c-1", "label": "environment",
+        "reviewer": "qa", "trusted": True, "recorded_at": "2026-01-10T00:00:00Z",
+    }) + "\n", encoding="utf-8")
+    assert qp._load_active_or_shadow_model(tmp_path)[0] == "shadow"
+
+    # Boundary: active model missing training_window.digest also downgrades to shadow
+    art_empty_win = rk.ModelArtifact(**{**art_bound.__dict__, "training_window": {"cutoff": "2026-02-01T00:00:00Z", "samples": 600, "positives": 100, "digest": ""}})
+    assert rk.is_model_stale_for_labels(tmp_path, art_empty_win) is True
+
+    # Resilience: corrupt triage ledger does not crash is_model_stale_for_labels
+    ledger_path.write_text("{not-json\n", encoding="utf-8")
+    assert rk.is_model_stale_for_labels(tmp_path, art_bound) is True
+
+
+

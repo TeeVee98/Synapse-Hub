@@ -92,10 +92,13 @@ def _evaluate_runner(runner: str, entry: Any, reasons: list[str]) -> dict[str, A
     neg_cases = _dedupe_cases(entry.get("negatives"))
     verified_count = 0
     missing_receipt_count = 0
+    verdict_mutated_count = 0
     for item in rec_cases:
         has_rcpt = _has_all_receipts(item)
         if not has_rcpt:
             missing_receipt_count += 1
+        if item.get("original_failed_preserved") is not True:
+            verdict_mutated_count += 1
         if item.get("verified") is True and item.get("original_failed_preserved") is True and has_rcpt:
             verified_count += 1
 
@@ -113,6 +116,8 @@ def _evaluate_runner(runner: str, entry: Any, reasons: list[str]) -> dict[str, A
         runner_reasons.append(f"insufficient_recoverable_cases:{runner}")
     if verified_count < MIN_RECOVERABLE_VERIFIED:
         runner_reasons.append(f"verified_count_below_target:{runner}")
+    if verdict_mutated_count > 0:
+        runner_reasons.append(f"original_verdicts_mutated:{runner}")
     if len(neg_cases) < MIN_NEGATIVE_TOTAL:
         runner_reasons.append(f"insufficient_negative_cases:{runner}")
     if false_approvals > 0:
@@ -128,6 +133,7 @@ def _evaluate_runner(runner: str, entry: Any, reasons: list[str]) -> dict[str, A
         "recoverable_total": len(rec_cases),
         "verified_count": verified_count,
         "missing_receipt_count": missing_receipt_count,
+        "verdict_mutated_count": verdict_mutated_count,
         "negative_total": len(neg_cases),
         "false_approvals": false_approvals,
         "categories_covered": sorted(categories),

@@ -177,3 +177,45 @@ def test_cli_flags_and_corrupt_manifest(tmp_path: Path, capsys: pytest.CaptureFi
     hold_file.write_text(json.dumps(hold_manifest), encoding="utf-8")
     assert qdp.main(["--manifest", str(hold_file), "--require-accepted"]) == 1
     assert "HOLD" in capsys.readouterr().out
+
+
+def test_w2_07a_invalid_predicted_label_excluded_from_coverage() -> None:
+    """W2-07a (RC-026): positive, negative, boundary, resilience checks for invalid pred_label."""
+    # Positive: valid manifest reports zero invalid predictions and stays ALLOW
+    ok_res = qdp.evaluate_diagnosis_pilot(_valid_manifest())
+    assert ok_res.accepted is True and ok_res.decision == "ALLOW"
+    assert ok_res.metrics is not None and ok_res.metrics["invalid_predictions"] == 0
+
+    # Negative: 30/200 bogus non-abstained predictions excluded from covered and fail closed
+    bad = _valid_manifest(abstain_every=0)
+    for i in range(30):
+        bad["incidents"][i]["abstained"] = False
+        bad["incidents"][i]["pred_label"] = "bogus_unknown_str"
+    bad_res = qdp.evaluate_diagnosis_pilot(bad)
+    assert bad_res.accepted is False and bad_res.decision == "HOLD"
+    assert "invalid_predicted_label" in bad_res.reasons
+    assert bad_res.metrics is not None
+    assert bad_res.metrics["invalid_predictions"] == 30
+    assert bad_res.metrics["combined_coverage"] == pytest.approx(170 / 200)
+
+    # Boundary: single invalid prediction (1/200) still fails closed
+    one = _valid_manifest()
+    one["incidents"][0]["abstained"] = False
+    one["incidents"][0]["pred_label"] = "mystery"
+    one_res = qdp.evaluate_diagnosis_pilot(one)
+    assert one_res.accepted is False and "invalid_predicted_label" in one_res.reasons
+    assert one_res.metrics is not None and one_res.metrics["invalid_predictions"] == 1
+
+    # Resilience: explicit abstentions with blank/unknown/abstain remain valid abstentions
+    abst = _valid_manifest(abstain_every=0)
+    abst["incidents"][0]["abstained"] = True
+    abst["incidents"][0]["pred_label"] = ""
+    abst["incidents"][1]["abstained"] = True
+    abst["incidents"][1]["pred_label"] = "unknown"
+    abst["incidents"][2]["abstained"] = True
+    abst["incidents"][2]["pred_label"] = "abstain"
+    abst_res = qdp.evaluate_diagnosis_pilot(abst)
+    assert abst_res.accepted is True and abst_res.metrics is not None
+    assert abst_res.metrics["invalid_predictions"] == 0
+    assert abst_res.metrics["abstention_rate"] == pytest.approx(3 / 200)
+

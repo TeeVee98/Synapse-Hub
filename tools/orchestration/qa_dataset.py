@@ -34,7 +34,7 @@ _DAY_NS = 86400 * 1_000_000_000
 _VALID_LABELS = frozenset({"defect", "flaky", "environment", "product", "automation", "data", "unknown"})
 _DEFECT_LABELS = frozenset({"defect", "product"})
 _NON_DEFECT_LABELS = frozenset({"flaky", "environment", "automation", "data"})
-_UNBOUND_REVISIONS = frozenset({"", "unknown", "unbound"})
+_UNBOUND_REVISIONS = frozenset({"", "unknown", "unbound", "untracked"})
 _LABEL_WEIGHT = {"defect": 100.0, "product": 100.0, "flaky": 20.0, "environment": 10.0}
 _STATE_WEIGHT = {"failed": 40.0, "blocked": 15.0}
 
@@ -68,6 +68,7 @@ class DatasetSample:
     adjudicated_at_ns: int | None
     duration_ms: int | None
     rules_score: float
+    label_history: tuple[tuple[int, int, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -251,23 +252,19 @@ def _apply_ledger_decision(
         suppressed_files.add((eff.run_id, eff.target_id))
 
 
-def reconcile_effective_labels(
-    root: Path,
+def _reconcile_from_loaded(
+    base_records: list[dict[str, Any]],
+    ledger: list[dict[str, Any]],
+    cluster_cases: dict[tuple[str, str], list[str]],
     *,
+    project: str,
     cutoff_ns: int | None = None,
     revision: str = "",
 ) -> ReconciledLabels:
-    """Reconcile SQLite/sidecar labels with effective triage ledger decisions."""
-    resolved = Path(root).resolve()
-    project = canonical_project_id(resolved)
-    base_records = load_feedback_records(resolved)
     case_labels, file_labels = _index_feedback(base_records)
     suppressed_cases: set[tuple[str, str]] = set()
     suppressed_files: set[tuple[str, str]] = set()
-
-    ledger = qa_diagnosis.load_triage_ledger(resolved)
     if ledger:
-        cluster_cases = _load_cluster_cases_for_runs(resolved)
         heads = qa_diagnosis.resolve_effective_ledger_heads(
             ledger,
             project=project,
@@ -299,6 +296,98 @@ def reconcile_effective_labels(
         suppressed_files=frozenset(suppressed_files),
         source_digest=source_digest,
     )
+
+
+def reconcile_effective_labels(
+    root: Path,
+    *,
+    cutoff_ns: int | None = None,
+    revision: str = "",
+) -> ReconciledLabels:
+    """Reconcile SQLite/sidecar labels with effective triage ledger decisions."""
+    resolved = Path(root).resolve()
+    project = canonical_project_id(resolved)
+    base_records = load_feedback_records(resolved)
+    ledger = qa_diagnosis.load_triage_ledger(resolved)
+    cluster_cases = _load_cluster_cases_for_runs(resolved) if ledger else {}
+    return _reconcile_from_loaded(
+        base_records, ledger, cluster_cases, project=project, cutoff_ns=cutoff_ns, revision=revision
+    )
+
+
+def _build_ledger_checkpoints(
+    base_records: list[dict[str, Any]],
+    ledger: list[dict[str, Any]],
+    cluster_cases: dict[tuple[str, str], list[str]],
+    *,
+    project: str,
+    eff_cutoff_ns: int,
+) -> tuple[list[int], dict[int, ReconciledLabels]]:
+    if not ledger:
+        return [], {}
+    ts_set: set[int] = set()
+    for item in ledger:
+        parsed = qa_diagnosis._parse_iso_ns(item.get("recorded_at"))
+        if parsed is not None and parsed <= eff_cutoff_ns:
+            ts_set.add(parsed)
+    ts_list = sorted(ts_set)
+    by_ts = {
+        ts: _reconcile_from_loaded(base_records, ledger, cluster_cases, project=project, cutoff_ns=ts)
+        for ts in ts_list
+    }
+    return ts_list, by_ts
+
+
+def _sample_label_history(
+    outcome: str,
+    run_id: str,
+    case_id: str,
+    file_path: str,
+    ts_list: list[int],
+    by_ts: dict[int, ReconciledLabels],
+) -> tuple[tuple[int, int, str], ...]:
+    if outcome == "passed" or not ts_list:
+        return ()
+    checkpoints: list[tuple[int, int, str]] = []
+    for ts in ts_list:
+        rec = by_ts[ts]
+        lbl, src, adj_ns, _ = _resolve_attempt_label(
+            outcome, run_id, case_id, file_path,
+            rec.case_labels, rec.file_labels, ts,
+            suppressed_cases=rec.suppressed_cases,
+            suppressed_files=rec.suppressed_files,
+        )
+        if lbl is not None and adj_ns is not None:
+            item = (adj_ns, lbl, src)
+            if not checkpoints or checkpoints[-1] != item:
+                checkpoints.append(item)
+    return tuple(checkpoints)
+
+
+def _project_history_as_of(
+    entries: list[dict[str, Any]],
+    as_of_rec: ReconciledLabels | None,
+    as_of_ns: int,
+) -> list[dict[str, Any]]:
+    if as_of_rec is None:
+        return entries
+    projected: list[dict[str, Any]] = []
+    for item in entries:
+        rid = str(item.get("run_id") or "")
+        cid = str(item.get("case_id") or "")
+        fp = str(item.get("file_path") or "")
+        sup_case = (rid, cid) in as_of_rec.suppressed_cases
+        fb_pair = None if sup_case else (
+            as_of_rec.case_labels.get((rid, cid))
+            or (None if (rid, fp) in as_of_rec.suppressed_files else as_of_rec.file_labels.get((rid, fp)))
+        )
+        fb_valid = fb_pair is not None and fb_pair[1] <= as_of_ns
+        projected.append({
+            **item,
+            "label": fb_pair[0] if (fb_valid and fb_pair is not None) else "",
+            "adj_ns": fb_pair[1] if (fb_valid and fb_pair is not None) else None,
+        })
+    return projected
 
 
 def _index_feedback(
@@ -470,11 +559,19 @@ def _build_batch_samples(
     case_hist: dict[tuple[str, str], list[dict[str, Any]]],
     reconciled: ReconciledLabels,
     eff_cutoff_ns: int,
+    checkpoints: tuple[list[int], dict[int, ReconciledLabels]] = ([], {}),
+    base_only_rec: ReconciledLabels | None = None,
 ) -> tuple[list[DatasetSample], list[DatasetSample], int]:
     labeled_out: list[DatasetSample] = []
     unlabeled_out: list[DatasetSample] = []
     fut_excl_total = 0
     pending: list[tuple[tuple[str, str], dict[str, Any]]] = []
+    ts_list, by_ts = checkpoints
+    batch_ns = min(int(r["started_ns"]) for r in batch) if batch else eff_cutoff_ns
+    prior_rec: ReconciledLabels | None = None
+    if ts_list:
+        eligible_ts = [ts for ts in ts_list if ts < batch_ns]
+        prior_rec = by_ts[eligible_ts[-1]] if eligible_ts else base_only_rec
     for row in batch:
         run_id = str(row["run_id"])
         case_id = str(row["case_id"])
@@ -485,13 +582,15 @@ def _build_batch_samples(
         dur_raw = row.get("duration_ms")
         duration_ms = int(dur_raw) if isinstance(dur_raw, (int, float)) and not isinstance(dur_raw, bool) and dur_raw >= 0 else None
         hkey = (case_id, row_env)
-        features, rules_score = _compute_causal_features(case_hist.get(hkey, []), cur_ns=started_ns)
+        hist_view = _project_history_as_of(case_hist.get(hkey, []), prior_rec, started_ns - 1)
+        features, rules_score = _compute_causal_features(hist_view, cur_ns=started_ns)
         label, label_source, adj_ns, fut_excl = _resolve_attempt_label(
             outcome, run_id, case_id, file_path,
             reconciled.case_labels, reconciled.file_labels, eff_cutoff_ns,
             suppressed_cases=reconciled.suppressed_cases,
             suppressed_files=reconciled.suppressed_files,
         )
+        l_hist = _sample_label_history(outcome, run_id, case_id, file_path, ts_list, by_ts)
         fut_excl_total += fut_excl
         sample = DatasetSample(
             project=project, run_id=run_id, revision=str(row["revision"]), env=row_env,
@@ -499,7 +598,7 @@ def _build_batch_samples(
             started_utc=str(row.get("started_utc") or _ns_to_utc(started_ns)),
             trust=str(row.get("trust") or "local"), features=features,
             label=label, label_source=label_source, adjudicated_at_ns=adj_ns,
-            duration_ms=duration_ms, rules_score=rules_score,
+            duration_ms=duration_ms, rules_score=rules_score, label_history=l_hist,
         )
         (unlabeled_out if label is None else labeled_out).append(sample)
         sup_case = (run_id, case_id) in reconciled.suppressed_cases
@@ -509,6 +608,7 @@ def _build_batch_samples(
         )
         fb_valid = fb_pair is not None and fb_pair[1] <= eff_cutoff_ns
         pending.append((hkey, {
+            "run_id": run_id, "case_id": case_id, "file_path": file_path,
             "started_ns": started_ns, "outcome": outcome, "duration_ms": duration_ms,
             "label": fb_pair[0] if (fb_valid and fb_pair is not None) else "",
             "adj_ns": fb_pair[1] if (fb_valid and fb_pair is not None) else None,
@@ -531,7 +631,12 @@ def build_chronological_dataset(
     project = canonical_project_id(resolved)
     eff_cutoff_ns, eff_cutoff_utc = _resolve_cutoff(cutoff_utc, cutoff_ns)
     rows = qa_history.load_attempts(resolved, env=env, include_excluded=False)
-    reconciled = reconcile_effective_labels(resolved, cutoff_ns=eff_cutoff_ns)
+    base_records = load_feedback_records(resolved)
+    ledger = qa_diagnosis.load_triage_ledger(resolved)
+    cluster_cases = _load_cluster_cases_for_runs(resolved) if ledger else {}
+    reconciled = _reconcile_from_loaded(base_records, ledger, cluster_cases, project=project, cutoff_ns=eff_cutoff_ns)
+    checkpoints = _build_ledger_checkpoints(base_records, ledger, cluster_cases, project=project, eff_cutoff_ns=eff_cutoff_ns)
+    base_only_rec = _reconcile_from_loaded(base_records, [], {}, project=project, cutoff_ns=eff_cutoff_ns) if ledger else None
     eligible_rows, rejected_untrusted = _filter_eligible_rows(
         rows, project=project, eff_cutoff_ns=eff_cutoff_ns, allowed_trusts=allowed_trusts
     )
@@ -552,8 +657,8 @@ def build_chronological_dataset(
             batch.append(eligible_rows[idx])
             idx += 1
         b_lab, b_unlab, fut_excl = _build_batch_samples(
-            batch, project=project, case_hist=case_hist,
-            reconciled=reconciled, eff_cutoff_ns=eff_cutoff_ns,
+            batch, project=project, case_hist=case_hist, reconciled=reconciled,
+            eff_cutoff_ns=eff_cutoff_ns, checkpoints=checkpoints, base_only_rec=base_only_rec,
         )
         excluded_future_labels += fut_excl
         unlabeled.extend(b_unlab)
@@ -626,11 +731,24 @@ def split_forward_windows(snapshot: DatasetSnapshot, *, num_windows: int = 3) ->
         raw_train = [s for r in train_revs for s in by_rev[r]]
         val_samples = tuple(sorted((s for r in val_revs for s in by_rev[r]), key=lambda s: (s.started_ns, s.run_id, s.case_id)))
         train_end_ns = min(s.started_ns for s in val_samples) - 1
-        # Mask out future adjudications recorded at or after validation window start
-        causal_train = tuple(
-            s for s in sorted(raw_train, key=lambda s: (s.started_ns, s.run_id, s.case_id))
-            if s.adjudicated_at_ns is None or s.adjudicated_at_ns <= train_end_ns
-        )
+        # Enforce both temporal sample start and causal label state at train_end_ns
+        causal_items: list[DatasetSample] = []
+        for s in sorted(raw_train, key=lambda s: (s.started_ns, s.run_id, s.case_id)):
+            if s.started_ns > train_end_ns:
+                continue
+            if s.adjudicated_at_ns is None or s.adjudicated_at_ns <= train_end_ns:
+                causal_items.append(s)
+                continue
+            prior_cps = [cp for cp in s.label_history if cp[0] <= train_end_ns]
+            if prior_cps:
+                cp_ns, cp_lbl, cp_src = prior_cps[-1]
+                causal_items.append(DatasetSample(**{
+                    **s.__dict__,
+                    "label": cp_lbl,
+                    "label_source": cp_src,
+                    "adjudicated_at_ns": cp_ns,
+                }))
+        causal_train = tuple(causal_items)
         train_builds = tuple(sorted({f"{s.run_id}:{s.revision}" for s in causal_train}))
         val_builds = tuple(sorted({f"{s.run_id}:{s.revision}" for s in val_samples}))
         verifiable = all(str(r).strip().lower() not in _UNBOUND_REVISIONS for r in (*train_revs, *val_revs))

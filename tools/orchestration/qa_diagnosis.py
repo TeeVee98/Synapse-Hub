@@ -580,6 +580,9 @@ def resolve_effective_triage(
     )
 
 
+_TARGET_SPECIFICITY: dict[str, int] = {"cluster": 0, "file": 1, "case": 2}
+
+
 def resolve_effective_ledger_heads(
     entries: Sequence[dict[str, Any]],
     *,
@@ -587,7 +590,7 @@ def resolve_effective_ledger_heads(
     as_of_ns: int | None = None,
     revision: str = "",
 ) -> list[EffectiveTriage]:
-    """Group ledger entries by (run_id, target_type, target_id) and resolve each target."""
+    """Group ledger entries by target and return effective heads in chronological override order."""
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for item in entries:
         key = (
@@ -596,8 +599,9 @@ def resolve_effective_ledger_heads(
             str(item.get("target_id") or ""),
         )
         groups.setdefault(key, []).append(item)
-    return [
-        resolve_effective_triage(
+    resolved: list[tuple[tuple[int, int, str, str, str], EffectiveTriage]] = []
+    for key, rows in groups.items():
+        eff = resolve_effective_triage(
             rows,
             project=project,
             run_id=key[0] or None,
@@ -606,8 +610,19 @@ def resolve_effective_ledger_heads(
             as_of_ns=as_of_ns,
             revision=revision,
         )
-        for key, rows in sorted(groups.items())
-    ]
+        eff_ts = _parse_iso_ns(eff.entry.get("recorded_at")) if eff.entry is not None else None
+        if eff_ts is None:
+            valid_ts = [
+                ts for row in rows
+                if bool(row.get("trusted", False))
+                and (ts := _parse_iso_ns(row.get("recorded_at"))) is not None
+                and (as_of_ns is None or ts <= as_of_ns)
+            ]
+            eff_ts = max(valid_ts) if valid_ts else 0
+        sort_key = (eff_ts, _TARGET_SPECIFICITY.get(key[1], 0), key[0], key[1], key[2])
+        resolved.append((sort_key, eff))
+    resolved.sort(key=lambda pair: pair[0])
+    return [eff for _, eff in resolved]
 
 
 def _triage_ledger_path(root: Path) -> Path:

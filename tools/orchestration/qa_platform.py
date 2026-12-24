@@ -467,15 +467,15 @@ def _build_case_risk_entries(
     return entries
 
 
-def _load_active_or_shadow_model(root: Path) -> tuple[str, qa_rank.ModelArtifact | None]:
-    reg = qa_rank.load_model_registry(root)
+def _load_active_or_shadow_model(root: Path, *, env: str | None = None) -> tuple[str, qa_rank.ModelArtifact | None]:
+    reg = qa_rank.load_model_registry(root, env=env)
     mode = str(reg.get("mode") or "disabled")
     if mode not in ("shadow", "active"):
         return "rules", None
-    artifact = qa_rank.load_model_artifact(root)
+    artifact = qa_rank.load_model_artifact(root, model_id=reg.get("active_model_id"), env=env)
     if artifact is None:
         return "rules", None
-    if mode == "active" and not bool(artifact.metrics.get("eligible")):
+    if mode == "active" and (not bool(artifact.metrics.get("eligible")) or qa_rank.is_model_stale_for_labels(root, artifact)):
         return "shadow", artifact
     return mode, artifact
 
@@ -516,7 +516,7 @@ def _score_plan_with_model(
     *,
     env: str | None,
 ) -> list[Record]:
-    ranking_mode, artifact = _load_active_or_shadow_model(root)
+    ranking_mode, artifact = _load_active_or_shadow_model(root, env=env)
     feat_map = _latest_feature_map(root, env=env) if artifact is not None else {}
     for rules_rank, item in enumerate(items, start=1):
         item["rules_priority"] = item["priority"]
@@ -626,10 +626,10 @@ def learn(
     if type(min_positives) is not int or min_positives <= 0:
         raise ValueError("min_positives must be a positive integer")
     if rollback:
-        return qa_rank.rollback_model(root)
+        return qa_rank.rollback_model(root, env=eff_env)
     snapshot = qa_dataset.build_chronological_dataset(root, env=eff_env)
     requested_mode = "active" if promote else mode
-    prev_reg = qa_rank.load_model_registry(root)
+    prev_reg = qa_rank.load_model_registry(root, env=eff_env)
     artifact, card = qa_rank.train_and_evaluate(
         root,
         snapshot,
@@ -637,9 +637,10 @@ def learn(
         min_samples=min_samples,
         min_positives=min_positives,
         rollback_model_id=prev_reg.get("active_model_id"),
+        source_digest=qa_dataset.reconcile_effective_labels(root).source_digest,
     )
     promoted = bool(promote and card.eligible and artifact.mode == "active")
-    qa_rank.save_model_artifact(root, artifact)
+    qa_rank.save_model_artifact(root, artifact, env=eff_env)
     return {
         "model_card": asdict(card),
         "training_window": asdict(snapshot.window),
@@ -671,7 +672,7 @@ def history(
     obs = qa_history.query_stability_observations(root, case_id=case_id, env=eff_env)
     if allowed_paths is not None:
         obs = [row for row in obs if row.get("file_path") in allowed_paths]
-    metrics = qa_stability.summarize_stability(obs)
+    metrics = qa_stability.summarize_platform_history(obs, project=canonical_project_id(root), env=eff_env)
     cases = [
         {**m.to_dict(), "trust": key[3]}
         for key, m in metrics.items()

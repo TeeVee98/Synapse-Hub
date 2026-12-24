@@ -10,6 +10,7 @@ import argparse
 from dataclasses import dataclass
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 from typing import Any
@@ -66,6 +67,8 @@ def _load_manifest(manifest: str | Path | dict[str, Any]) -> dict[str, Any]:
 def _as_non_neg_int(value: Any, default: int = 0) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
+    if not math.isfinite(float(value)):
+        return -1
     return int(value) if value >= 0 else -1
 
 
@@ -73,7 +76,7 @@ def _as_unit_float(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     fval = float(value)
-    if 0.0 <= fval <= 1.0:
+    if math.isfinite(fval) and 0.0 <= fval <= 1.0:
         return fval
     return None
 
@@ -94,6 +97,8 @@ def _check_origin_and_splits(data: dict[str, Any], reasons: list[str]) -> None:
     val_builds = {str(b) for b in (data.get("val_builds") or []) if str(b)}
     train_revs = {str(r) for r in (data.get("train_revisions") or []) if str(r)}
     val_revs = {str(r) for r in (data.get("val_revisions") or []) if str(r)}
+    if not train_builds or not val_builds or not train_revs or not val_revs:
+        reasons.append("empty_split_provenance")
     if (train_builds & val_builds) or (train_revs & val_revs):
         reasons.append("split_overlap_detected")
     comparator_digest = str(data.get("rules_comparator_digest") or "").strip()
@@ -185,8 +190,15 @@ def evaluate_learning_pilot(manifest: str | Path | dict[str, Any]) -> LearningPi
         reasons.append("insufficient_future_windows")
     summaries = tuple(_evaluate_window(win, idx, reasons) for idx, win in enumerate(windows))
     raw_excl_val = data.get("exclusions")
-    raw_excl = raw_excl_val if isinstance(raw_excl_val, dict) else {}
-    exclusions = {str(k): _as_non_neg_int(v, 0) for k, v in raw_excl.items()}
+    exclusions: dict[str, int] = {}
+    if raw_excl_val is not None and not isinstance(raw_excl_val, dict):
+        reasons.append("invalid_exclusions")
+    elif isinstance(raw_excl_val, dict):
+        for k, v in raw_excl_val.items():
+            parsed = _as_non_neg_int(v, -1)
+            exclusions[str(k)] = parsed
+            if parsed < 0:
+                reasons.append(f"invalid_exclusion_count:{k}")
     accepted = not reasons
     return LearningPilot(
         revision=revision,

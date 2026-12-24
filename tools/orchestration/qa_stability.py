@@ -14,7 +14,7 @@ MIN_FLAKY_FAILURES = 2
 MIN_FLAKY_FLIPS = 2
 WILSON_Z_95 = 1.959963984540054
 _COMPARABLE_OUTCOMES = frozenset({"passed", "failed"})
-_UNBOUND_REVISIONS = frozenset({"", "unknown", "unbound"})
+_UNBOUND_REVISIONS = frozenset({"", "unknown", "unbound", "untracked"})
 
 
 @dataclass(frozen=True)
@@ -253,3 +253,26 @@ def summarize_stability(
             metrics = StabilityMetrics(**{**metrics.to_dict(), "state": "insufficient"})
         result[key] = metrics
     return result
+
+
+def summarize_platform_history(
+    observations: Sequence[dict[str, Any]],
+    *,
+    project: str,
+    env: str | None = None,
+) -> dict[tuple[str, str, str, str], StabilityMetrics]:
+    """Summarize history while marking mixed-cohort cases insufficient to match plan()."""
+    metrics = summarize_stability(observations, project=project, env=env)
+    if env is not None:
+        return metrics
+    cohorts_by_case: dict[str, int] = {}
+    for key in metrics:
+        cohorts_by_case[key[0]] = cohorts_by_case.get(key[0], 0) + 1
+    return {
+        key: (
+            StabilityMetrics(**{**val.to_dict(), "state": "insufficient"})
+            if cohorts_by_case.get(key[0], 0) > 1
+            else val
+        )
+        for key, val in metrics.items()
+    }

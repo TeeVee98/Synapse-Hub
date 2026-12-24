@@ -56,6 +56,8 @@ _FIELD_WEIGHTS: tuple[tuple[str, float], ...] = (
     ("testid", 0.35),
     ("placeholder", 0.20),
     ("context", 0.15),
+    ("frame", 0.25),
+    ("component", 0.25),
 )
 
 
@@ -169,7 +171,7 @@ def _is_test_file(path: Path) -> bool:
 
 def _has_unmasked_dom(nodes: Sequence[DomNode]) -> bool:
     for node in nodes:
-        for val in (node.node_id, node.role, node.label, node.name, node.testid, node.placeholder, node.context):
+        for val in (node.node_id, node.role, node.label, node.name, node.testid, node.placeholder, node.context, node.frame, node.component):
             if val and (_UNMASKED_HTML_RE.search(val) or _SENSITIVE_DOM_RE.search(val)):
                 return True
     return False
@@ -177,6 +179,12 @@ def _has_unmasked_dom(nodes: Sequence[DomNode]) -> bool:
 
 def _score_node(spec: BrokenLocatorSpec, node: DomNode) -> float:
     if not node.visible or not node.enabled:
+        return 0.0
+    want_frame = spec.frame.strip().lower()
+    if want_frame and want_frame != node.frame.strip().lower():
+        return 0.0
+    want_comp = spec.component.strip().lower()
+    if want_comp and want_comp != node.component.strip().lower():
         return 0.0
     total_weight = 0.0
     matched_weight = 0.0
@@ -213,6 +221,12 @@ def _quote_py(value: str) -> str:
 def _synthesize_locator(node: DomNode, runner: str, old_locator: str) -> tuple[str, str]:
     prefix = _extract_receiver_prefix(old_locator)
     is_py = runner == "pytest-playwright"
+    frame_val = node.frame.strip()
+    comp_val = node.component.strip()
+    if frame_val and frame_val.lower() != "main":
+        prefix += f"frame_locator({_quote_py(frame_val)})." if is_py else f"frameLocator({_quote_ts(frame_val)})."
+    if comp_val:
+        prefix += f"locator({_quote_py(comp_val)})." if is_py else f"locator({_quote_ts(comp_val)})."
     if node.role and node.name:
         if is_py:
             return "role", f"{prefix}get_by_role({_quote_py(node.role)}, name={_quote_py(node.name)}, exact=True)"
@@ -232,6 +246,19 @@ def _synthesize_locator(node: DomNode, runner: str, old_locator: str) -> tuple[s
     return "", ""
 
 
+def _is_expect_root(node: ast.AST) -> bool:
+    cur: ast.AST = node
+    while True:
+        if isinstance(cur, ast.Name):
+            return cur.id == "expect"
+        if isinstance(cur, ast.Call):
+            cur = cur.func
+        elif isinstance(cur, ast.Attribute):
+            cur = cur.value
+        else:
+            return False
+
+
 def _extract_assertions(src: str) -> list[str]:
     try:
         tree = ast.parse(src)
@@ -241,7 +268,16 @@ def _extract_assertions(src: str) -> list[str]:
             for line in src.splitlines()
             if _ASSERT_LINE_RE.match(line)
         ]
-    out = [ast.dump(node) for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    nested_calls: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call):
+            nested_calls.add(id(node.func.value))
+    out = [
+        ast.dump(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assert)
+        or (isinstance(node, ast.Call) and id(node) not in nested_calls and _is_expect_root(node))
+    ]
     return sorted(out)
 
 

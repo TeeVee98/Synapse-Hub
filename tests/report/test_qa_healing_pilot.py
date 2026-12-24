@@ -162,3 +162,42 @@ def test_cli_flags_invalid_manifest_and_real_chromium_probe(tmp_path: Path, caps
     else:
         assert probe["passed"] is False
         assert probe["reason"] == "playwright_unavailable"
+
+
+def test_w2_07c_unverified_item_verdict_mutation_rejected() -> None:
+    """W2-07c (RC-027 healing): positive, negative, boundary, resilience checks for per-item original_failed_preserved."""
+    # Positive: valid manifest reports zero verdict mutations and stays ALLOW
+    ok_res = qhp.evaluate_healing_pilot(_valid_manifest())
+    assert ok_res.accepted is True and ok_res.runners is not None
+    assert ok_res.runners["playwright"]["verdict_mutated_count"] == 0
+    assert ok_res.runners["pytest-playwright"]["verdict_mutated_count"] == 0
+
+    # Negative: top-level flag True, 18 verified OK, but 1 unverified item has original_failed_preserved=False
+    bad = _valid_manifest()
+    bad["runners"]["playwright"]["recoverable"][19]["original_failed_preserved"] = False
+    bad_res = qhp.evaluate_healing_pilot(bad)
+    assert bad_res.accepted is False and bad_res.decision == "HOLD"
+    assert "original_verdicts_mutated:playwright" in bad_res.reasons
+    assert bad_res.runners is not None
+    assert bad_res.runners["playwright"]["accepted"] is False
+    assert bad_res.runners["playwright"]["verdict_mutated_count"] == 1
+    assert bad_res.runners["pytest-playwright"]["accepted"] is True
+
+    # Boundary: missing key or string "true" on an unverified item also triggers mutation rejection
+    miss = _valid_manifest()
+    del miss["runners"]["pytest-playwright"]["recoverable"][18]["original_failed_preserved"]
+    miss["runners"]["pytest-playwright"]["recoverable"][19]["original_failed_preserved"] = "true"
+    miss_res = qhp.evaluate_healing_pilot(miss)
+    assert miss_res.accepted is False
+    assert "original_verdicts_mutated:pytest-playwright" in miss_res.reasons
+    assert miss_res.runners is not None
+    assert miss_res.runners["pytest-playwright"]["verdict_mutated_count"] == 2
+
+    # Resilience: both runners checked independently
+    both = _valid_manifest()
+    both["runners"]["playwright"]["recoverable"][19]["original_failed_preserved"] = False
+    both["runners"]["pytest-playwright"]["recoverable"][19]["original_failed_preserved"] = False
+    both_res = qhp.evaluate_healing_pilot(both)
+    assert "original_verdicts_mutated:playwright" in both_res.reasons
+    assert "original_verdicts_mutated:pytest-playwright" in both_res.reasons
+

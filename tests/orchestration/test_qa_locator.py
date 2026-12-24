@@ -344,3 +344,95 @@ def test_resilience_frozen_candidate_and_sandbox_apply(tmp_path: Path) -> None:
     ineligible = LocatorCandidate(target=rel, old_hash="0", patch_hash="0", eligible=False, patched_source="bad")
     with pytest.raises(ValueError, match="ineligible"):
         apply_candidate_to_sandbox(sandbox, ineligible)
+
+
+def test_w2_03_expect_ast_extraction_and_frame_component_scoping(tmp_path: Path) -> None:
+    """W2-03 (RC-012, RC-013): positive, negative, boundary, resilience checks for expect AST and frame/component scope."""
+    # Positive: unchanged Python expect-only test passes; matching frame/component synthesizes scoped locator
+    exp_src = "from playwright.sync_api import expect\ndef test_ok(page):\n    expect(page.get_by_text('Saved')).to_be_visible()\n"
+    assert verify_unchanged_assertions(exp_src, exp_src) is True
+    exp_soft = "def test_soft(page):\n    expect.soft(page.get_by_role('status')).to_have_text('OK')\n"
+    assert verify_unchanged_assertions(exp_soft, exp_soft) is True
+
+    py_rel = "pages/checkout.py"
+    py_file = tmp_path / py_rel
+    py_file.parent.mkdir(parents=True, exist_ok=True)
+    py_file.write_text("def pay(self):\n    return self.page.locator('#old-pay')\n", encoding="utf-8")
+    ts_rel = "pages/checkout.page.ts"
+    _write_ts_page(tmp_path, ts_rel, "this.page.locator('#old-pay')")
+
+    scoped_spec = BrokenLocatorSpec(
+        old_locator="self.page.locator('#old-pay')",
+        role="button",
+        name="Pay now",
+        frame="iframe[name='checkout']",
+        component="#checkout",
+    )
+    scoped_node = DomNode(
+        "n_ok",
+        role="button",
+        name="Pay now",
+        frame="iframe[name='checkout']",
+        component="#checkout",
+    )
+    cand_py = select_locator_candidate(
+        tmp_path, target=py_rel, runner="pytest-playwright", spec=scoped_spec, dom_nodes=(scoped_node,),
+    )
+    assert cand_py.eligible is True
+    assert "frame_locator(\"iframe[name='checkout']\").locator(\"#checkout\").get_by_role(" in cand_py.new_locator
+
+    ts_spec = BrokenLocatorSpec(
+        old_locator="this.page.locator('#old-pay')",
+        role="button",
+        name="Pay now",
+        frame="iframe[name='checkout']",
+        component="#checkout",
+    )
+    cand_ts = select_locator_candidate(
+        tmp_path, target=ts_rel, runner="playwright", spec=ts_spec, dom_nodes=(scoped_node,),
+    )
+    assert cand_ts.eligible is True
+    assert "frameLocator(\"iframe[name='checkout']\")" not in cand_ts.new_locator
+    assert "frameLocator('iframe[name=\\'checkout\\']').locator('#checkout').getByRole(" in cand_ts.new_locator
+
+    # Negative: mixed assert + mutated expect or deleted expect rejected; wrong frame/component rejected
+    mixed_before = "def test_m(page):\n    assert 1 == 1\n    expect(page.get_by_text('Saved')).to_be_visible()\n"
+    mixed_after_matcher = "def test_m(page):\n    assert 1 == 1\n    expect(page.get_by_text('Saved')).to_be_attached()\n"
+    mixed_after_arg = "def test_m(page):\n    assert 1 == 1\n    expect(page.get_by_text('Other')).to_be_visible()\n"
+    mixed_after_deleted = "def test_m(page):\n    assert 1 == 1\n"
+    assert verify_unchanged_assertions(mixed_before, mixed_after_matcher) is False
+    assert verify_unchanged_assertions(mixed_before, mixed_after_arg) is False
+    assert verify_unchanged_assertions(mixed_before, mixed_after_deleted) is False
+    assert verify_unchanged_assertions(exp_soft, "def test_soft(page):\n    expect.soft(page.get_by_role('status')).to_have_text('BAD')\n") is False
+
+    wrong_frame_node = DomNode("n_bad_frame", role="button", name="Pay now", frame="main", component="#checkout")
+    wrong_comp_node = DomNode("n_bad_comp", role="button", name="Pay now", frame="iframe[name='checkout']", component="#header")
+    assert select_locator_candidate(
+        tmp_path, target=py_rel, runner="pytest-playwright", spec=scoped_spec, dom_nodes=(wrong_frame_node,),
+    ).eligible is False
+    assert select_locator_candidate(
+        tmp_path, target=py_rel, runner="pytest-playwright", spec=scoped_spec, dom_nodes=(wrong_comp_node,),
+    ).eligible is False
+
+    # Boundary: default frame='main' and component='' does not add redundant wrappers; secrets in frame/component rejected
+    plain_spec = BrokenLocatorSpec(old_locator="this.page.locator('#old-pay')", role="button", name="Pay now")
+    plain_node = DomNode("n_plain", role="button", name="Pay now")
+    plain_cand = select_locator_candidate(
+        tmp_path, target=ts_rel, runner="playwright", spec=plain_spec, dom_nodes=(plain_node,),
+    )
+    assert plain_cand.eligible is True
+    assert "frameLocator" not in plain_cand.new_locator and ".locator(" not in plain_cand.new_locator
+
+    dirty_frame = DomNode("n_dirty", role="button", name="Pay now", frame="user@example.com")
+    assert "unmasked_dom_data" in select_locator_candidate(
+        tmp_path, target=ts_rel, runner="playwright", spec=plain_spec, dom_nodes=(dirty_frame,),
+    ).reasons
+    dirty_comp = DomNode("n_dirty2", role="button", name="Pay now", component="<div id='x'>")
+    assert "unmasked_dom_data" in select_locator_candidate(
+        tmp_path, target=ts_rel, runner="playwright", spec=plain_spec, dom_nodes=(dirty_comp,),
+    ).reasons
+
+    # Resilience: non-expect calls do not spoof assertions
+    non_expect = "def test_helper(page):\n    helper(page).run()\n"
+    assert verify_unchanged_assertions(non_expect, non_expect) is False
+

@@ -478,3 +478,113 @@ def test_w1_04_merged_preserved_quarantine_blocks_merge_and_trace_synced(tmp_pat
             reviewer="qa-lead",
             merge_sha="e" * 40,
         )
+
+
+def test_w2_04_evaluate_run_healing_pipeline_and_max_drafts(tmp_path: Path) -> None:
+    """W2-04 (RC-014, RC-015): positive, negative, boundary, resilience checks for healing pipeline and max_drafts_per_run."""
+    from tools.orchestration.qa_repair import TrialExecutionResult, TrialOutcome
+
+    project_id = canonical_project_id(tmp_path)
+    cand0, trial0 = _make_verified(tmp_path, idx=0)
+    cand1, trial1 = _make_verified(tmp_path, idx=1)
+
+    # Negative: max_drafts_per_run=1 blocks a 2nd distinct draft PR in the same run_id
+    auth_cap1 = HealAuthority(project=project_id, allow_draft_pr=True, max_drafts_per_run=1)
+    remote = FakeGitRemote()
+    p0 = propose_repair(tmp_path, run_id="run-cap", head_sha="aaaa1111bbbb2222", candidate=cand0, trial=trial0, policy="draft-pr", authority=auth_cap1, remote=remote)
+    assert p0.state == "draft_pr_created" and len(remote.draft_prs) == 1
+    p1 = propose_repair(tmp_path, run_id="run-cap", head_sha="aaaa1111bbbb2222", candidate=cand1, trial=trial1, policy="draft-pr", authority=auth_cap1, remote=remote)
+    assert p1.state == "local_patch_only" and "max_drafts_per_run_exceeded" in p1.reasons
+    assert len(remote.draft_prs) == 1
+
+    # Boundary: idempotent retry of the SAME (head_sha, patch_hash) still succeeds at cap=1
+    p0_dup = propose_repair(tmp_path, run_id="run-cap", head_sha="aaaa1111bbbb2222", candidate=cand0, trial=trial0, policy="draft-pr", authority=auth_cap1, remote=remote)
+    assert p0_dup.state == "draft_pr_created" and p0_dup.draft_url == p0.draft_url
+
+    # Boundary: max_drafts_per_run=0 denies even the first draft PR
+    auth_zero = HealAuthority(project=project_id, allow_draft_pr=True, max_drafts_per_run=0)
+    p_zero = propose_repair(tmp_path, run_id="run-zero", head_sha="aaaa1111bbbb2222", candidate=cand1, trial=trial1, policy="draft-pr", authority=auth_zero, remote=remote)
+    assert p_zero.state == "local_patch_only" and "max_drafts_per_run_exceeded" in p_zero.reasons
+
+    # Resilience: different run_id gets a fresh budget
+    p_other_run = propose_repair(tmp_path, run_id="run-other", head_sha="aaaa1111bbbb2222", candidate=cand1, trial=trial1, policy="draft-pr", authority=auth_cap1, remote=remote)
+    assert p_other_run.state == "draft_pr_created" and len(remote.draft_prs) == 2
+
+    # Positive: evaluate_run_healing wires select_locator_candidate -> run_isolated_repair_trial -> propose_repair
+    page2 = tmp_path / "pages/item_2.page.ts"
+    old_loc2 = "this.page.locator('#old-2')"
+    original_src = (
+        "export class ItemPage2 {\n"
+        "  constructor(private readonly page: any) {}\n"
+        f"  buy() {{ return {old_loc2}; }}\n"
+        "}\n"
+    )
+    page2.write_text(original_src, encoding="utf-8", newline="\n")
+
+    def _ok_runner(phase: str, _ws: Path, _data: Path, _timeout: int) -> TrialExecutionResult:
+        if phase == "reproduce":
+            return TrialExecutionResult(outcome=TrialOutcome.FAIL, failure_signature="LocatorError:buy2", evidence_digest="d-repro")
+        if phase == "negative_control":
+            return TrialExecutionResult(outcome=TrialOutcome.FAIL, failure_signature="AssertionError:wrong", evidence_digest="d-neg")
+        return TrialExecutionResult(outcome=TrialOutcome.PASS, evidence_digest=f"d-{phase}")
+
+    report = {
+        "run_id": "run-pipe",
+        "revision": "cccc3333dddd4444",
+        "status": "failed",
+        "diagnoses": [{"category": "automation", "cluster_id": "clu-2"}],
+    }
+    target_spec = {
+        "target": "pages/item_2.page.ts",
+        "runner": "playwright",
+        "spec": {"old_locator": old_loc2, "role": "button", "name": "Buy 2", "context": "card"},
+        "dom_nodes": [{"node_id": "n-2", "role": "button", "name": "Buy 2", "context": "card"}],
+        "expected_signature": "LocatorError:buy2",
+    }
+    remote_pipe = FakeGitRemote()
+    auth_pipe = HealAuthority(project=project_id, allow_draft_pr=True, max_drafts_per_run=2)
+    res = evaluate_run_healing(
+        tmp_path,
+        report,
+        policy="draft-pr",
+        authority_mode="draft-pr",
+        authority=auth_pipe,
+        remote=remote_pipe,
+        trial_runner=_ok_runner,
+        healing_targets=[target_spec],
+    )
+    assert res["evaluated"] == 1
+    assert len(res["proposals"]) == 1
+    assert res["proposals"][0]["state"] == "draft_pr_created"
+    assert res["proposals"][0]["draft_url"]
+    assert res["skipped_reasons"] == []
+    assert "healing_targets" not in report
+    assert page2.read_text(encoding="utf-8") == original_src
+
+    # Boundary: empty healing_targets reports no_healing_targets
+    res_empty = evaluate_run_healing(
+        tmp_path, report, policy="local", authority_mode="local-only", trial_runner=_ok_runner, healing_targets=[],
+    )
+    assert res_empty["proposals"] == [] and "no_healing_targets" in res_empty["skipped_reasons"]
+
+    # Negative: ineligible candidate and failing trial are skipped with explicit reasons
+    bad_cand_target = {
+        "target": "pages/item_2.page.ts",
+        "runner": "playwright",
+        "spec": {"old_locator": "this.page.locator('#missing')", "role": "button", "name": "Buy 2"},
+        "dom_nodes": [{"node_id": "n-2", "role": "button", "name": "Buy 2"}],
+        "expected_signature": "LocatorError:buy2",
+    }
+    res_bad = evaluate_run_healing(
+        tmp_path, report, policy="local", authority_mode="local-only", trial_runner=_ok_runner, healing_targets=[bad_cand_target],
+    )
+    assert res_bad["proposals"] == [] and "old_locator_not_found" in res_bad["skipped_reasons"]
+
+    def _fail_runner(phase: str, _ws: Path, _data: Path, _timeout: int) -> TrialExecutionResult:
+        return TrialExecutionResult(outcome=TrialOutcome.PASS, evidence_digest=f"d-{phase}")
+
+    res_unrepro = evaluate_run_healing(
+        tmp_path, report, policy="local", authority_mode="local-only", trial_runner=_fail_runner, healing_targets=[target_spec],
+    )
+    assert res_unrepro["proposals"] == [] and "failure_not_reproduced" in res_unrepro["skipped_reasons"]
+

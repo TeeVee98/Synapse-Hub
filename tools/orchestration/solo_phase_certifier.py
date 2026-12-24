@@ -814,7 +814,7 @@ def ingest_solo_observation(
 
     root = Path(working_dir).resolve()
     project_id = canonical_project_id(root)
-    secret = project_secret(root, create=False)
+    secret = project_secret(root, create=True)
     target_rel = file_path or _infer_solo_test_file(test_cmd, engine)
     parsed = qa_evidence.extract_attempts(
         raw_xml, exit_code, project=project_id, engine=engine, file_path=target_rel, secret=secret,

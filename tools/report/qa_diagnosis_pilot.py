@@ -119,7 +119,7 @@ def _dedupe_incidents(raw_incidents: Any) -> tuple[list[dict[str, Any]], int]:
 def _score_incidents(incidents: list[dict[str, Any]], duplicate_replays: int) -> dict[str, Any]:
     total = len(incidents)
     product_true = automation_true = unknown_true = 0
-    abstained_count = overturned_count = 0
+    abstained_count = overturned_count = invalid_pred_count = 0
     pred_counts = {"product": {"tp": 0, "fp": 0}, "automation": {"tp": 0, "fp": 0}}
     true_clusters: dict[str, str] = {}
     pred_clusters: dict[str, str] = {}
@@ -142,17 +142,19 @@ def _score_incidents(incidents: list[dict[str, Any]], duplicate_replays: int) ->
         elif p_lbl in pred_counts:
             bucket = pred_counts[p_lbl]
             bucket["tp" if t_lbl == p_lbl else "fp"] += 1
+        else:
+            invalid_pred_count += 1
         tc = str(item.get("true_cluster") or "").strip()
         pc = str(item.get("pred_cluster") or "").strip()
         if tc and pc:
             true_clusters[iid] = tc
             pred_clusters[iid] = pc
 
-    covered = total - abstained_count
     p_tp, p_fp = pred_counts["product"]["tp"], pred_counts["product"]["fp"]
     a_tp, a_fp = pred_counts["automation"]["tp"], pred_counts["automation"]["fp"]
     p_pred = p_tp + p_fp
     a_pred = a_tp + a_fp
+    covered = p_pred + a_pred
     prod_prec = round(p_tp / p_pred, 6) if p_pred > 0 else 0.0
     auto_prec = round(a_tp / a_pred, 6) if a_pred > 0 else 0.0
     coverage = round(covered / total, 6) if total > 0 else 0.0
@@ -176,6 +178,7 @@ def _score_incidents(incidents: list[dict[str, Any]], duplicate_replays: int) ->
         "abstention_rate": abstention_rate,
         "overturned_count": overturned_count,
         "overturn_rate": overturn_rate,
+        "invalid_predictions": invalid_pred_count,
         "pairwise_cluster_f1": cluster_f1,
     }
 
@@ -232,6 +235,8 @@ def evaluate_diagnosis_pilot(manifest: str | Path | dict[str, Any]) -> Diagnosis
         reasons.append("automation_precision_below_target")
     if metrics["combined_coverage"] < (MIN_COMBINED_COVERAGE - _EPS):
         reasons.append("coverage_below_target")
+    if metrics["invalid_predictions"] > 0:
+        reasons.append("invalid_predicted_label")
     if metrics["pairwise_cluster_f1"] < (MIN_CLUSTER_F1 - _EPS):
         reasons.append("cluster_f1_below_target")
     accepted = not reasons

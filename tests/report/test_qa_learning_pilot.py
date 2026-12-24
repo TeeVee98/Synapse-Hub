@@ -187,3 +187,52 @@ def test_cli_flags_and_invalid_manifest(tmp_path: Path, capsys: pytest.CaptureFi
     err_payload = json.loads(capsys.readouterr().out)
     assert err_payload["accepted"] is False
     assert any(r.startswith("invalid_manifest:") for r in err_payload["reasons"])
+
+
+def test_w2_07b_empty_splits_and_negative_or_invalid_exclusions() -> None:
+    """W2-07b (RC-027 learning): positive, negative, boundary, resilience checks for empty splits and exclusions."""
+    # Positive: valid manifest with non-empty splits and non-negative exclusions stays ALLOW
+    ok_res = qlp.evaluate_learning_pilot(_valid_manifest())
+    assert ok_res.accepted is True and ok_res.mode == "active_eligible"
+
+    # Negative: empty train/val builds or revisions with splits_disjoint=True fail closed
+    for field in ("train_builds", "val_builds", "train_revisions", "val_revisions"):
+        empty_sp = _valid_manifest()
+        empty_sp[field] = []
+        res_sp = qlp.evaluate_learning_pilot(empty_sp)
+        assert res_sp.accepted is False and res_sp.decision == "HOLD"
+        assert "empty_split_provenance" in res_sp.reasons
+
+    # Negative: negative exclusion count fails closed
+    neg_excl = _valid_manifest()
+    neg_excl["exclusions"] = {"negative_hack": -5}
+    res_neg = qlp.evaluate_learning_pilot(neg_excl)
+    assert res_neg.accepted is False and res_neg.decision == "HOLD"
+    assert "invalid_exclusion_count:negative_hack" in res_neg.reasons
+
+    # Boundary: zero exclusion allowed; bool, non-dict, NaN/Inf fail closed
+    zero_excl = _valid_manifest()
+    zero_excl["exclusions"] = {"retries": 0}
+    assert qlp.evaluate_learning_pilot(zero_excl).accepted is True
+
+    bool_excl = _valid_manifest()
+    bool_excl["exclusions"] = {"bad_bool": True}
+    assert "invalid_exclusion_count:bad_bool" in qlp.evaluate_learning_pilot(bool_excl).reasons
+
+    bad_type = _valid_manifest()
+    bad_type["exclusions"] = "not-a-dict"
+    assert "invalid_exclusions" in qlp.evaluate_learning_pilot(bad_type).reasons
+
+    nan_win = _valid_manifest()
+    nan_win["windows"][0]["model_recall_at_20"] = float("nan")
+    assert "missing_recall_metrics:w1" in qlp.evaluate_learning_pilot(nan_win).reasons
+    nan_excl = _valid_manifest()
+    nan_excl["exclusions"] = {"nan_val": float("nan")}
+    assert "invalid_exclusion_count:nan_val" in qlp.evaluate_learning_pilot(nan_excl).reasons
+
+    # Resilience: omitted exclusions (None) defaults cleanly to empty dict
+    no_excl = _valid_manifest()
+    no_excl.pop("exclusions", None)
+    res_none = qlp.evaluate_learning_pilot(no_excl)
+    assert res_none.accepted is True and res_none.exclusions == {}
+
