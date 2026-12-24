@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -229,6 +230,125 @@ SITE_ALIASES: Dict[str, _SiteSpec] = {
 }
 
 _ALLOWED_PLATFORM_ORDER: Tuple[str, ...] = ("darwin", "win32", "linux")
+_DESKTOP_ONLY_RE = re.compile(
+    r"\b(?:chup\s+man\s+hinh|screenshot|capture\s+screen|danh\s+sach\s+ung\s+dung|list\s+apps|"
+    r"open\s+apps|running\s+apps|cmd\+|command\+|ctrl\+|alt\+|opt\+|hotkey|shortcut|phim\s+tat)\b",
+    re.IGNORECASE,
+)
+_APP_CACHE_TTL_S = 60.0
+_APP_CACHE: Optional[Tuple[float, str, Tuple[Path, ...], Dict[str, Tuple[str, str]]]] = None
+
+
+def _macos_app_roots() -> Tuple[Path, ...]:
+    return (
+        Path("/Applications"),
+        Path("/System/Applications"),
+        Path("/System/Applications/Utilities"),
+        Path.home() / "Applications",
+    )
+
+
+def _register_bundle_aliases(out: Dict[str, Tuple[str, str]], stem: str, bundle_path: str) -> None:
+    norm = _clean_text(stem)
+    if not norm:
+        return
+    entry = (stem, bundle_path)
+    out.setdefault(norm, entry)
+    compact = norm.replace(" ", "")
+    if compact and compact != norm:
+        out.setdefault(compact, entry)
+    for prefix in ("microsoft ", "google ", "adobe "):
+        if norm.startswith(prefix) and len(norm) > len(prefix) + 2:
+            short = norm[len(prefix):].strip()
+            out.setdefault(short, entry)
+
+
+def discover_installed_apps(
+    platform: Optional[str] = None,
+    *,
+    roots: Optional[Tuple[Path, ...]] = None,
+    force: bool = False,
+) -> Dict[str, Tuple[str, str]]:
+    """Discover installed desktop apps dynamically (60s TTL cache, zero shell calls)."""
+    global _APP_CACHE
+    plat = platform or sys.platform
+    if plat != "darwin":
+        out: Dict[str, Tuple[str, str]] = {}
+        for alias, spec in APP_ALIASES.items():
+            candidates = spec.win32 if plat == "win32" else spec.linux
+            for exe in candidates:
+                if plat == "win32" or shutil.which(exe):
+                    out.setdefault(alias, (spec.display_name, exe))
+                    break
+        return out
+
+    scan_roots = roots if roots is not None else _macos_app_roots()
+    now = time.monotonic()
+    if (
+        not force
+        and roots is None
+        and _APP_CACHE is not None
+        and _APP_CACHE[1] == plat
+        and _APP_CACHE[2] == scan_roots
+        and now - _APP_CACHE[0] < _APP_CACHE_TTL_S
+    ):
+        return _APP_CACHE[3]
+
+    discovered: Dict[str, Tuple[str, str]] = {}
+    for root in scan_roots:
+        if root.is_symlink() or not root.is_dir():
+            continue
+        try:
+            items = sorted(root.iterdir(), key=lambda p: p.name.lower())
+        except OSError:
+            continue
+        for item in items:
+            if item.is_symlink() or not item.is_dir():
+                continue
+            if item.suffix == ".app":
+                _register_bundle_aliases(discovered, item.stem, str(item.resolve()))
+                continue
+            try:
+                sub_items = sorted(item.iterdir(), key=lambda p: p.name.lower())
+            except OSError:
+                continue
+            for sub in sub_items:
+                if sub.is_symlink() or not sub.is_dir() or sub.suffix != ".app":
+                    continue
+                _register_bundle_aliases(discovered, sub.stem, str(sub.resolve()))
+    if roots is None:
+        _APP_CACHE = (now, plat, scan_roots, discovered)
+    return discovered
+
+
+def is_allowed_app_target(
+    target: str,
+    *,
+    platform: Optional[str] = None,
+    roots: Optional[Tuple[Path, ...]] = None,
+) -> bool:
+    """Allow curated app targets or verified non-symlink .app bundles in trusted roots."""
+    if not target or _SHELL_META_RE.search(target):
+        return False
+    if target in _ALLOWED_APP_TARGETS:
+        return True
+    plat = platform or sys.platform
+    if plat != "darwin" or not target.endswith(".app"):
+        return False
+    cand = Path(target)
+    if cand.is_symlink() or not cand.is_dir():
+        return False
+    resolved = cand.resolve()
+    allowed_roots = roots if roots is not None else _macos_app_roots()
+    for root in allowed_roots:
+        if root.is_symlink() or not root.is_dir():
+            continue
+        try:
+            resolved.relative_to(root.resolve())
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 def _clean_text(text: str) -> str:
@@ -322,9 +442,27 @@ def _pick_app_target(spec: _AppSpec, platform: str) -> str:
     return spec.linux[0] if spec.linux else spec.display_name
 
 
-def _resolve_target(target_phrase: str, raw_after_prefix: str, platform: str) -> Optional[InstantCommand]:
+def _resolve_target(
+    target_phrase: str,
+    raw_after_prefix: str,
+    platform: str,
+    *,
+    installed_apps: Optional[Dict[str, Tuple[str, str]]] = None,
+) -> Optional[InstantCommand]:
     if not target_phrase or _SHELL_META_RE.search(target_phrase):
         return None
+    # Priority 1: dynamically discovered installed desktop app (matches Discord, ChatGPT, Antigravity, etc.).
+    discovered = installed_apps if installed_apps is not None else discover_installed_apps(platform)
+    found_app = discovered.get(target_phrase)
+    if found_app is not None:
+        display_name, bundle_target = found_app
+        return InstantCommand(
+            kind="open_app",
+            target=bundle_target,
+            display_name=display_name,
+            summary=f"Open {display_name}",
+        )
+    # Priority 2: curated cross-platform app aliases.
     app = APP_ALIASES.get(target_phrase)
     if app is not None:
         return InstantCommand(
@@ -333,6 +471,22 @@ def _resolve_target(target_phrase: str, raw_after_prefix: str, platform: str) ->
             display_name=app.display_name,
             summary=f"Open {app.display_name}",
         )
+    # Priority 3: explicit HTTP(S) URL.
+    m_url = _EXPLICIT_URL_RE.fullmatch(raw_after_prefix.strip())
+    if m_url is not None:
+        valid = _validate_http_url(m_url.group(0))
+        if valid is not None:
+            host = urlsplit(valid).hostname or valid
+            return InstantCommand("open_url_system", valid, host, f"Open {valid}")
+    # Priority 4: bare domain.
+    token = raw_after_prefix.strip().rstrip(".,;")
+    if token and _BARE_DOMAIN_RE.fullmatch(token) and not _SHELL_META_RE.search(token):
+        scheme = "http://" if token.lower().startswith("localhost") else "https://"
+        valid = _validate_http_url(scheme + token)
+        if valid is not None:
+            host = urlsplit(valid).hostname or valid
+            return InstantCommand("open_url_system", valid, host, f"Open {valid}")
+    # Priority 5: curated web site aliases.
     site = SITE_ALIASES.get(target_phrase)
     if site is not None:
         return InstantCommand(
@@ -341,20 +495,18 @@ def _resolve_target(target_phrase: str, raw_after_prefix: str, platform: str) ->
             display_name=site.display_name,
             summary=f"Open {site.display_name}",
         )
-    m_url = _EXPLICIT_URL_RE.fullmatch(raw_after_prefix.strip())
-    if m_url is not None:
-        valid = _validate_http_url(m_url.group(0))
-        if valid is not None:
-            host = urlsplit(valid).hostname or valid
-            return InstantCommand("open_url_system", valid, host, f"Open {valid}")
-    token = raw_after_prefix.strip().rstrip(".,;")
-    if token and _BARE_DOMAIN_RE.fullmatch(token) and not _SHELL_META_RE.search(token):
-        scheme = "http://" if token.lower().startswith("localhost") else "https://"
-        valid = _validate_http_url(scheme + token)
-        if valid is not None:
-            host = urlsplit(valid).hostname or valid
-            return InstantCommand("open_url_system", valid, host, f"Open {valid}")
     return None
+
+
+def _strip_open_verb_raw(raw_norm: str) -> str:
+    return re.sub(
+        r"^(?:hãy\s+|hay\s+|vui\s+lòng\s+|vui\s+long\s+|please\s+|làm\s+ơn\s+|lam\s+on\s+)?"
+        r"(?:mở|mo|vào|vao|chạy|chay|bật|bat|khởi\s+chạy|khoi\s+chay|khởi\s+động|khoi\s+dong|"
+        r"truy\s+cập|truy\s+cap|open|launch|start|go\s+to|navigate\s+to|visit)\s+",
+        "",
+        raw_norm,
+        flags=re.IGNORECASE,
+    ).strip()
 
 
 def resolve_instant_command(
@@ -363,8 +515,9 @@ def resolve_instant_command(
     has_testcase: bool = False,
     has_url: bool = False,
     platform: Optional[str] = None,
+    installed_apps: Optional[Dict[str, Tuple[str, str]]] = None,
 ) -> Optional[InstantCommand]:
-    """Resolve a simple single-step VI/EN open/launch/search request in <1ms with zero LLM tokens."""
+    """Resolve a simple single-step VI/EN open/launch/search request in <2ms with zero LLM tokens."""
     if has_testcase or has_url:
         return None
     raw = (goal or "").strip()
@@ -375,33 +528,82 @@ def resolve_instant_command(
     if not folded or _has_multi_step_marker(folded):
         return None
 
-    # First check explicit search intents (YouTube / Google).
     search_cmd = _match_search(folded, raw)
     if search_cmd is not None:
         return search_cmd
 
-    # Check open/launch prefix forms (e.g. "mở youtube", "mở excel giúp tôi", "open github.com").
+    discovered = installed_apps if installed_apps is not None else discover_installed_apps(plat)
     match = _OPEN_PREFIX_RE.match(folded)
     if match is not None:
         after_folded = _normalize_target_phrase(match.group(1))
-        raw_norm = _WS_RE.sub(" ", raw).strip()
-        # Preserve original URL path case while retaining any stray extra tokens.
-        raw_after_match = re.sub(
-            r"^(?:hãy\s+|hay\s+|vui\s+lòng\s+|vui\s+long\s+|please\s+|làm\s+ơn\s+|lam\s+on\s+)?"
-            r"(?:mở|mo|vào|vao|chạy|chay|bật|bat|khởi\s+chạy|khoi\s+chay|khởi\s+động|khoi\s+dong|"
-            r"truy\s+cập|truy\s+cap|open|launch|start|go\s+to|navigate\s+to|visit)\s+",
-            "",
-            raw_norm,
-            flags=re.IGNORECASE,
-        ).strip()
-        return _resolve_target(after_folded, raw_after_match, plat)
+        raw_after = _strip_open_verb_raw(_WS_RE.sub(" ", raw).strip())
+        return _resolve_target(after_folded, raw_after, plat, installed_apps=discovered)
 
-    # Check bare single site/app alias or explicit URL/domain (e.g. "youtube", "excel", "github.com").
     bare = _normalize_target_phrase(folded)
-    if bare in APP_ALIASES or bare in SITE_ALIASES:
-        return _resolve_target(bare, bare, plat)
+    if bare in discovered or bare in APP_ALIASES or bare in SITE_ALIASES:
+        return _resolve_target(bare, bare, plat, installed_apps=discovered)
     if _EXPLICIT_URL_RE.fullmatch(raw) or _BARE_DOMAIN_RE.fullmatch(raw):
-        return _resolve_target(bare, raw, plat)
+        return _resolve_target(bare, raw, plat, installed_apps=discovered)
+    return None
+
+
+def is_unresolved_open_request(
+    goal: str,
+    *,
+    has_testcase: bool = False,
+    has_url: bool = False,
+    platform: Optional[str] = None,
+    installed_apps: Optional[Dict[str, Tuple[str, str]]] = None,
+) -> Optional[str]:
+    """Return requested target name when an explicit single-step open command cannot be matched."""
+    if has_testcase or has_url:
+        return None
+    raw = (goal or "").strip()
+    if not raw or raw.startswith(("[", "{")):
+        return None
+    folded = _clean_text(raw)
+    if not folded or _has_multi_step_marker(folded):
+        return None
+    if resolve_instant_command(goal, has_testcase=False, has_url=False, platform=platform, installed_apps=installed_apps) is not None:
+        return None
+    match = _OPEN_PREFIX_RE.match(folded)
+    if match is None:
+        return None
+    name = _normalize_target_phrase(match.group(1))
+    if not name or _EXPLICIT_URL_RE.search(name) or _BARE_DOMAIN_RE.fullmatch(name):
+        return None
+    return name
+
+
+def detect_desktop_app_intent(
+    goal: str,
+    *,
+    platform: Optional[str] = None,
+    installed_apps: Optional[Dict[str, Tuple[str, str]]] = None,
+) -> Optional[Tuple[str, str]]:
+    """Return (display_name, target) when a multi-step goal targets a desktop app instead of a URL."""
+    raw = (goal or "").strip()
+    if not raw or raw.startswith(("[", "{")):
+        return None
+    if _EXPLICIT_URL_RE.search(raw) or _DOMAIN_IN_TEXT_RE.search(raw):
+        return None
+    plat = platform or sys.platform
+    folded = _clean_text(raw)
+    if _DESKTOP_ONLY_RE.search(folded):
+        return ("Desktop", "")
+    discovered = installed_apps if installed_apps is not None else discover_installed_apps(plat)
+    browser_names = {"chrome", "google chrome", "safari", "firefox", "edge", "microsoft edge", "arc", "brave"}
+    for alias in sorted(discovered.keys(), key=len, reverse=True):
+        if len(alias) < 3 or alias in browser_names:
+            continue
+        if re.search(rf"\b{re.escape(alias)}\b", folded):
+            return discovered[alias]
+    for alias in sorted(APP_ALIASES.keys(), key=len, reverse=True):
+        if len(alias) < 3 or alias in browser_names:
+            continue
+        if re.search(rf"\b{re.escape(alias)}\b", folded):
+            spec = APP_ALIASES[alias]
+            return (spec.display_name, _pick_app_target(spec, plat))
     return None
 
 
@@ -446,6 +648,23 @@ def _default_runner(argv: list[str]) -> tuple[int, str]:
     return proc.returncode, (proc.stderr or proc.stdout or "").strip()
 
 
+def _dispatch_url_opener(valid_url: str, plat: str, runner: Optional[CommandRunner]) -> tuple[int, str]:
+    exec_fn = runner or _default_runner
+    if plat == "darwin":
+        return exec_fn(["/usr/bin/open", valid_url])
+    if plat == "win32":
+        if runner is not None:
+            return exec_fn(["cmd", "/c", "start", "", valid_url])
+        os.startfile(valid_url)  # type: ignore[attr-defined]
+        return 0, ""
+    opener = shutil.which("xdg-open")
+    if opener:
+        return exec_fn([opener, valid_url])
+    if runner is None and webbrowser.open(valid_url):
+        return 0, ""
+    return 1, "No URL opener available on this system."
+
+
 def _exec_open_url(cmd: InstantCommand, plat: str, runner: Optional[CommandRunner], t0: float) -> dict[str, object]:
     valid_url = _validate_http_url(cmd.target)
     if valid_url is None:
@@ -456,24 +675,8 @@ def _exec_open_url(cmd: InstantCommand, plat: str, runner: Optional[CommandRunne
             "error": "Blocked unsafe URL scheme or format.",
             "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
-    exec_fn = runner or _default_runner
     try:
-        if plat == "darwin":
-            rc, err = exec_fn(["/usr/bin/open", valid_url])
-        elif plat == "win32":
-            if runner is not None:
-                rc, err = exec_fn(["cmd", "/c", "start", "", valid_url])
-            else:
-                os.startfile(valid_url)  # type: ignore[attr-defined]
-                rc, err = 0, ""
-        else:
-            opener = shutil.which("xdg-open")
-            if opener:
-                rc, err = exec_fn([opener, valid_url])
-            elif runner is None and webbrowser.open(valid_url):
-                rc, err = 0, ""
-            else:
-                rc, err = 1, "No URL opener available on this system."
+        rc, err = _dispatch_url_opener(valid_url, plat, runner)
     except (OSError, subprocess.SubprocessError) as exc:
         return {
             "ok": False,
@@ -501,7 +704,7 @@ def _exec_open_url(cmd: InstantCommand, plat: str, runner: Optional[CommandRunne
 
 
 def _exec_open_app(cmd: InstantCommand, plat: str, runner: Optional[CommandRunner], t0: float) -> dict[str, object]:
-    if cmd.target not in _ALLOWED_APP_TARGETS:
+    if not is_allowed_app_target(cmd.target, platform=plat):
         return {
             "ok": False,
             "action": cmd.kind,

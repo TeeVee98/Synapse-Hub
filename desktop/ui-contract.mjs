@@ -184,6 +184,8 @@ try {
  await click("#tab-computer");
  await page.locator("#computer textarea").fill("Check title");
  assert.equal(await page.locator("#computer input[type=url]").count(),0);
+ assert.equal(await page.locator("#computer select[aria-label='Mode']").count(),0);
+ assert.doesNotMatch(await page.locator("#computer").innerText(),/youtube|live control|thao tác thật/i);
  await capture("computer");
  await page.getByRole("button",{name:"Run",exact:true}).click();
  await page.getByRole("button",{name:"Cancel",exact:true}).click();

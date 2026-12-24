@@ -1,0 +1,225 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+"""Unit, security, dual-surface, and ChatState tests for NativeDesktopDriver."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+from tools.computer_use import chat_ui, instant_launcher as il
+from tools.computer_use.drivers import native_desktop_driver as nd
+from tools.computer_use.live_operator import run_autonomous_qa_session
+from tools.computer_use.planner_cli import _build_fenced_prompt, _compact_observation
+
+
+def test_parse_shortcut_and_compiler(monkeypatch):
+    # Verify _default_runner strictly enforces shell=False and check=False and preserves stdout/stderr.
+    seen_kw = {}
+
+    class _FakeProc:
+        returncode = 1
+        stdout = "out"
+        stderr = "err"
+
+    def _fake_subproc_run(argv, **kwargs):
+        seen_kw["argv"] = argv
+        seen_kw.update(kwargs)
+        return _FakeProc()
+
+    monkeypatch.setattr(nd.subprocess, "run", _fake_subproc_run)
+    rc, out, err = nd._default_runner(["/usr/bin/true"])
+    assert (rc, out, err) == (1, "out", "err")
+    assert seen_kw["shell"] is False and seen_kw["check"] is False
+
+    assert nd._parse_shortcut("cmd+n") == ("char", "n", ["command down"])
+    assert nd._parse_shortcut("command+shift+s") == ("char", "s", ["command down", "shift down"])
+    assert nd._parse_shortcut("ctrl+return") == ("code", "36", ["control down"])
+    assert nd._parse_shortcut("enter") == ("code", "36", [])
+    assert nd._parse_shortcut("cmd+cmd+a") == ("char", "a", ["command down"])
+    assert nd._parse_shortcut("") is None
+    assert nd._parse_shortcut("   ") is None
+    assert nd._parse_shortcut("badmod+a") is None
+    assert nd._parse_shortcut("cmd+f99") is None
+    assert nd._parse_shortcut("cmd+é") is None
+    assert nd._parse_shortcut("cmd+!") is None
+    assert nd._parse_shortcut("cmd+ab") is None
+
+    shot = nd.try_compile_desktop_command("chụp màn hình", platform="darwin")
+    assert shot is not None and shot.done is True and shot.steps[0].action == "screenshot"
+
+    apps = nd.try_compile_desktop_command("danh sách ứng dụng", platform="darwin")
+    assert apps is not None and apps.done is True and apps.steps[0].action == "list_apps"
+
+    fake_apps = {"notes": ("Notes", "/System/Applications/Notes.app")}
+    ot = nd.try_compile_desktop_command("mở Notes rồi gõ xin chào", platform="darwin", installed_apps=fake_apps)
+    assert ot is not None and ot.done is True and [s.action for s in ot.steps] == ["open_app", "wait", "type"]
+    assert ot.steps[2].value == "xin chào"
+
+    ok_key = nd.try_compile_desktop_command("open Notes and press cmd+n", platform="darwin", installed_apps=fake_apps)
+    assert ok_key is not None and ok_key.done is True and [s.action for s in ok_key.steps] == ["open_app", "wait", "shortcut"]
+    assert ok_key.steps[2].target == "cmd+n"
+
+    assert nd.try_compile_desktop_command("open Notes and press badmod+n", platform="darwin", installed_apps=fake_apps) is None
+    assert nd.try_compile_desktop_command("", platform="darwin") is None
+    assert nd.try_compile_desktop_command("[]", platform="darwin") is None
+    assert nd.try_compile_desktop_command("open unknown_xyz", platform="darwin", installed_apps=fake_apps) is None
+    assert nd.try_compile_desktop_command("open github.com and type hi", platform="darwin", installed_apps=fake_apps) is None
+    assert nd.try_compile_desktop_command("mở github.com rồi gõ hi", platform="darwin", installed_apps=fake_apps) is None
+
+
+def test_observe_masking_accessibility_denied_and_dispatch(tmp_path):
+    calls = []
+
+    def observe_runner(argv):
+        calls.append(argv)
+        if "-e" in argv:
+            payload = {
+                "app": "Notes",
+                "title": "New Note",
+                "running_apps": ["Notes", "Finder"],
+                "elements": [
+                    {"ref": "@ax1", "role": "AXButton", "label": "Save", "sensitive": False},
+                    {"ref": "@ax2", "role": "AXSecureTextField", "label": "MySecret", "sensitive": False},
+                    {"ref": "@ax3", "role": "AXTextField", "label": "Password input", "sensitive": False},
+                    "skip-non-dict",
+                ],
+                "error": "",
+            }
+            return 0, json.dumps(payload), ""
+        if argv[0] == "/usr/sbin/screencapture":
+            Path(argv[-1]).write_bytes(b"\x89PNG\r\n\x1a\nshot")
+            return 0, "", ""
+        return 0, "ok", ""
+
+    drv = nd.NativeDesktopDriver(screenshot_dir=tmp_path / "shots", platform="darwin", runner=observe_runner)
+    caps = drv.capabilities()
+    assert caps.os_name == "macos" and caps.display_server == "quartz" and caps.supports_password_mask is True
+
+    obs = asyncio.run(drv.observe_masked("Notes.app", max_nodes=20))
+    assert obs["ok"] is True and obs["surface"] == "desktop_ax" and obs["app"] == "Notes"
+    els = obs["elements"]
+    assert isinstance(els, list) and len(els) == 3
+    assert els[0]["label"] == "Save"
+    assert els[1]["sensitive"] is True and els[1]["label"] == "[REDACTED_PASSWORD_FIELD]"
+    assert els[2]["sensitive"] is True and els[2]["label"] == "[REDACTED_PASSWORD_FIELD]"
+
+    # Sensitive fields blocked from typing (CU_E004_PASSWORD_MASK_HOLD)
+    r_pw = asyncio.run(drv.dispatch("type", "@ax2", mode="drive", value="hunter2"))
+    assert r_pw.ok is False and r_pw.error_code == "CU_E004_PASSWORD_MASK_HOLD"
+
+    # Dry-run simulates without executing OS commands
+    before = len(calls)
+    r_sim = asyncio.run(drv.dispatch("click", "@ax1", mode="dry-run"))
+    assert r_sim.ok is True and r_sim.mode == "dry-run" and len(calls) == before
+
+    # Live allowlisted actions
+    assert asyncio.run(drv.dispatch("list_apps", "system", mode="drive")).ok is True
+    assert asyncio.run(drv.dispatch("wait", "0.01", mode="drive")).ok is True
+    assert asyncio.run(drv.dispatch("wait", "not-a-num", mode="drive")).ok is True
+    assert asyncio.run(drv.dispatch("click", "@ax1", mode="drive")).ok is True
+    assert asyncio.run(drv.dispatch("type", "focused", mode="drive", value="hello")).ok is True
+    assert asyncio.run(drv.dispatch("shortcut", "cmd+n", mode="drive")).ok is True
+    assert asyncio.run(drv.dispatch("scroll", "up", mode="drive")).ok is True
+    assert asyncio.run(drv.dispatch("screenshot", "screen", mode="drive")).ok is True
+    assert asyncio.run(drv.dispatch("open_app", "Calculator", mode="drive", capture_screenshot=True)).ok is True
+
+    # Negative: arbitrary binary, unknown verb, invalid shortcut, killswitch
+    assert asyncio.run(drv.dispatch("open_app", "/bin/sh", mode="drive")).error_code == "CU_E005_POLICY_BLOCKED"
+    assert asyncio.run(drv.dispatch("shortcut", "bad+key", mode="drive")).error_code == "CU_E005_POLICY_BLOCKED"
+    assert asyncio.run(drv.dispatch("rm_rf_all", "x", mode="drive")).error_code == "CU_E005_POLICY_BLOCKED"
+    drv.interrupt()
+    assert asyncio.run(drv.dispatch("click", "@ax1", mode="drive")).error_code == "CU_E007_KILLSWITCH_TRIPPED"
+
+    # Accessibility permission denied surfaces needs_human cleanly
+    def denied_runner(argv):
+        return 1, "", "osascript is not allowed assistive access (-25211)"
+
+    drv_denied = nd.NativeDesktopDriver(platform="darwin", runner=denied_runner)
+    obs_denied = asyncio.run(drv_denied.observe_masked("Notes"))
+    assert obs_denied["status"] == "needs_human" and obs_denied["needs_permission"] == "accessibility"
+
+    # Invalid JSON / non-darwin handling
+    drv_bad_json = nd.NativeDesktopDriver(platform="darwin", runner=lambda argv: (0, "not-json", ""))
+    assert drv_bad_json.capabilities().os_name == "macos"
+    assert asyncio.run(drv_bad_json.observe_masked("Notes"))["ok"] is False
+
+    drv_win = nd.NativeDesktopDriver(platform="win32", runner=lambda argv: (0, "", ""))
+    assert drv_win.capabilities().os_name == "windows"
+    assert asyncio.run(drv_win.observe_masked("Notepad"))["ok"] is True
+    assert asyncio.run(drv_win.dispatch("click", "Save", mode="drive")).error_code == "CU_E001_SIDECAR_UNAVAILABLE"
+
+    # Inline error field inside valid JSON also maps to accessibility needs_human
+    drv_inner_err = nd.NativeDesktopDriver(
+        platform="darwin",
+        runner=lambda argv: (0, json.dumps({"app": "Notes", "elements": [], "error": "not allowed assistive access"}), ""),
+    )
+    assert asyncio.run(drv_inner_err.observe_masked("Notes"))["needs_permission"] == "accessibility"
+
+
+def test_dual_surface_planner_prompt_live_operator_and_chat_state(tmp_path, monkeypatch):
+    # Planner prompt switches to desktop_ax instructions when observing desktop apps
+    obs_desk = {
+        "surface": "desktop_ax",
+        "app": "Notes",
+        "installed_apps": ["Notes", "Discord"],
+        "running_apps": ["Notes"],
+        "elements": [{"ref": "@ax1", "role": "AXButton", "label": "New"}],
+    }
+    compact = _compact_observation(obs_desk)
+    assert compact["app"] == "Notes" and "Discord" in compact["installed_apps"]
+    prompt = _build_fenced_prompt("Create note", obs_desk, ())
+    assert "desktop_ax" in prompt and "open_app" in prompt and "installed_apps" in prompt
+
+    # Autonomous loop runs multi-step desktop actions without Playwright
+    def ok_runner(argv):
+        if "-e" in argv and "running_apps" in argv[argv.index("-e") + 1]:
+            return 0, json.dumps({"app": "Notes", "title": "Main", "running_apps": ["Notes"], "elements": [], "error": ""}), ""
+        return 0, "ok", ""
+
+    drv = nd.NativeDesktopDriver(screenshot_dir=tmp_path / "shots", platform="darwin", runner=ok_runner)
+    events = []
+    res = run_autonomous_qa_session(
+        "Open Notes and type hi",
+        mode="drive",
+        backend="codex_cli",
+        max_turns=2,
+        browser_driver=None,
+        desktop_driver=drv,
+        evidence_dir=tmp_path / "ev",
+        on_event=events.append,
+        planner_runner=lambda argv, p, env, t: json.dumps({
+            "steps": [{"surface": "desktop_ax", "action": "type", "target": "focused", "value": "hi"}],
+            "done": True,
+            "summary": "typed hi",
+        }),
+    )
+    assert res.status == "done" and res.passed_steps == 1
+    assert any(e["event"] == "session_start" and e["surface"] == "desktop_ax" for e in events)
+
+    # ChatState never spawns Chrome for missing apps or multi-step desktop tasks
+    spawned = []
+    def fail_browser(profile, headless, shots):
+        spawned.append(1)
+        raise AssertionError("Chrome must not spawn for desktop app requests")
+
+    monkeypatch.setattr(il, "discover_installed_apps", lambda plat=None, **kw: {"discord": ("Discord", "/Applications/Discord.app")})
+    state = chat_ui.ChatState(tmp_path / "ws", driver_factory=fail_browser, planner_runner=None)
+    state.start_run({"goal": "mở app_khong_co_that_123", "backend": "deterministic_only", "mode": "drive"})
+    assert state.worker is not None
+    state.worker.join(timeout=5)
+    assert spawned == []
+    ev_list = [e for _, e in state.events]
+    assert ev_list[-1]["event"] == "error" and "app_khong_co_that_123" in ev_list[-1]["reason"]
+
+    # Deterministic multi-step desktop command uses NativeDesktopDriver, not Chrome
+    orig_driver_cls = nd.NativeDesktopDriver
+    monkeypatch.setattr(nd, "NativeDesktopDriver", lambda **kw: orig_driver_cls(**{**kw, "runner": ok_runner}))
+    state.start_run({"goal": "mở Discord rồi gõ hello", "backend": "deterministic_only", "mode": "drive"})
+    assert state.worker is not None
+    state.worker.join(timeout=5)
+    assert spawned == []
+    state.close_workspace()

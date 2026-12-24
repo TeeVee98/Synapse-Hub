@@ -115,6 +115,7 @@ def package(cli, work):
         "tools.mcp.mcp_docx_server", "tools.orchestration.goldfish_review",
         "tools.contrib.openxml_guard",
         "tools.computer_use.instant_launcher",
+        "tools.computer_use.drivers.native_desktop_driver",
         "desktop.qc_reports",
     ]
     hidden_args = [arg for mod in hidden for arg in ("--hidden-import", mod)]
