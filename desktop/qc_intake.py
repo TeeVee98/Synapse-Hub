@@ -109,6 +109,8 @@ def _resolve_staged_file(source_handle: str, staging_root: Path, allowed_ext: tu
         raise ValidationError(f"Forbidden symlink input: {handle}")
     if not candidate.exists():
         raise ValidationError(f"Staged file not found: {handle}")
+    if not candidate.is_file() or candidate.stat().st_nlink != 1:
+        raise ValidationError("Forbidden symlink or shared input")
     if candidate.suffix.lower() not in allowed_ext:
         raise ValidationError(f"Unsupported file extension: {candidate.suffix}")
     if candidate.stat().st_size == 0 and candidate.suffix.lower() in (".md", ".txt"):
@@ -260,7 +262,13 @@ def _read_xlsx_strict(
 
 def _infer_mapping(headers: Sequence[str], explicit: Mapping[str, str] | None) -> tuple[dict[str, str], list[str]]:
     norm = {h.strip().lower(): h for h in headers if h.strip()}
+    if len(norm) != sum(bool(h.strip()) for h in headers):
+        return {}, ["Duplicate columns must be renamed before import"]
     if explicit:
+        if not isinstance(explicit, Mapping) or not all(isinstance(v, str) for v in explicit.values()):
+            return {}, ["Column mapping must contain header names"]
+        if len(set(explicit.values())) != len(explicit):
+            return {}, ["Each source column can be mapped only once"]
         missing = [f"{k}->{v}" for k, v in explicit.items() if v not in headers]
         if missing:
             return {}, [f"Mapped column not found: {', '.join(missing)}"]

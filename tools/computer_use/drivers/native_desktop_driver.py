@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 # Author: Thế Vị (@TeeVee98) | MIT License
-"""Pure-stdlib multi-app native desktop driver (macOS AX/JXA, zero shell interpolation)."""
+"""Native desktop driver for macOS AX/JXA and the Windows UI Automation bridge."""
 
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 from pathlib import Path
 import re
@@ -25,7 +26,7 @@ from tools.computer_use.contracts import (
     SidecarOsName,
 )
 from tools.computer_use.grounding.ax_matcher import fold_diacritics
-from tools.computer_use import instant_launcher
+import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.policy_guard import evaluate_cu_policy, redact_sensitive_summary
 
 DesktopRunner = Callable[[List[str]], Tuple[int, str, str]]
@@ -126,7 +127,8 @@ function run(argv) {
   var label = argv[1];
   var se = Application("System Events");
   var proc = se.processes.byName(appName);
-  proc.frontmost = true;
+  if (!proc.frontmost()) throw new Error("Target application changed");
+  var matches = [];
   var wins = proc.windows();
   if (wins.length === 0) { throw new Error("No active window"); }
   var queue = [wins[0]];
@@ -137,14 +139,15 @@ function run(argv) {
     try {
       var name = String(el.name() || el.title() || el.description() || "");
       if (name && name.toLowerCase() === label.toLowerCase()) {
-        el.click();
-        return "ok";
+        if (el.role() !== "AXSecureTextField" && el.enabled()) matches.push(el);
       }
       var kids = el.uiElements();
       for (var i = 0; i < kids.length; i++) { queue.push(kids[i]); }
     } catch (e) {}
   }
-  throw new Error("Element not found");
+  if (queue.length || matches.length !== 1 || !proc.frontmost()) throw new Error("Ambiguous target");
+  matches[0].click();
+  return "ok";
 }
 """
 
@@ -152,7 +155,15 @@ _JXA_TYPE = r"""
 function run(argv) {
   var text = argv[0];
   var se = Application("System Events");
+  var proc = se.processes.byName(argv[argv.length - 1]);
+  if (!proc.frontmost()) throw new Error("Target application changed");
+  var field = proc.attributes.byName("AXFocusedUIElement").value();
+  if (!field || field.role() === "AXSecureTextField" || field.subrole() === "AXSecureTextField")
+    throw new Error("Protected or missing focus");
+  if (["AXTextField", "AXTextArea", "AXComboBox"].indexOf(field.role()) < 0 ||
+      String(field.value() || "") !== "" || !proc.frontmost()) throw new Error("A blank editor is required");
   se.keystroke(text);
+  if (String(field.value()) !== text) throw new Error("Text did not match");
   return "ok";
 }
 """
@@ -161,8 +172,13 @@ _JXA_KEY = r"""
 function run(argv) {
   var kind = argv[0];
   var keyVal = argv[1];
-  var mods = argv.slice(2);
+  var mods = argv.slice(2, -1);
   var se = Application("System Events");
+  var proc = se.processes.byName(argv[argv.length - 1]);
+  if (!proc.frontmost()) throw new Error("Target application changed");
+  var field = proc.attributes.byName("AXFocusedUIElement").value();
+  if (!field || field.role() === "AXSecureTextField" || field.subrole() === "AXSecureTextField")
+    throw new Error("Protected or missing focus");
   if (kind === "code") {
     var code = parseInt(keyVal, 10);
     if (mods.length > 0) { se.keyCode(code, {using: mods}); }
@@ -179,6 +195,11 @@ _JXA_SCROLL = r"""
 function run(argv) {
   var direction = argv[0];
   var se = Application("System Events");
+  var proc = se.processes.byName(argv[argv.length - 1]);
+  if (!proc.frontmost()) throw new Error("Target application changed");
+  var field = proc.attributes.byName("AXFocusedUIElement").value();
+  if (!field || field.role() === "AXSecureTextField" || field.subrole() === "AXSecureTextField")
+    throw new Error("Protected or missing focus");
   var code = direction === "up" ? 116 : 121;
   se.keyCode(code);
   return "ok";
@@ -257,6 +278,15 @@ def try_compile_desktop_command(
         return None
     plat = platform or sys.platform
     folded = fold_diacritics(raw).strip()
+    if plat == "win32":
+        from tools.computer_use.drivers.windows_plan import drawing, office_or_calculator
+        shape = drawing(raw)
+        task = ("mspaint.exe", "draw:" + shape) if shape else office_or_calculator(raw)
+        if task:
+            return LiveTurnPlanDTO(
+                steps=(LiveActionStepDTO(surface="desktop_ax", action="open_app", target=task[0], value=task[1]),),
+                done=True, summary="Run and verify Windows task",
+            )
     if _STEP_SCREENSHOT_RE.fullmatch(folded):
         return LiveTurnPlanDTO(
             steps=(LiveActionStepDTO(surface="desktop_ax", action="screenshot", target="screen"),),
@@ -270,49 +300,58 @@ def try_compile_desktop_command(
             summary="List installed desktop apps",
         )
     discovered = installed_apps if installed_apps is not None else instant_launcher.discover_installed_apps(plat)
-    m_type = _OPEN_THEN_TYPE_RE.match(folded)
-    if m_type is not None:
-        app_cmd = instant_launcher.resolve_instant_command(
-            f"open {m_type.group(1)}", platform=plat, installed_apps=discovered
-        )
-        if app_cmd is not None and app_cmd.kind == "open_app":
-            raw_match = _OPEN_THEN_TYPE_RE.match(raw)
-            folded_text = m_type.group(2).strip()
-            text_val = (
-                raw_match.group(2).strip()
-                if raw_match is not None
-                else instant_launcher._extract_raw_query(raw.strip(), _OPEN_THEN_TYPE_RE, folded_text)
-            )
-            if text_val:
-                return LiveTurnPlanDTO(
-                    steps=(
-                        LiveActionStepDTO(surface="desktop_ax", action="open_app", target=app_cmd.target),
-                        LiveActionStepDTO(surface="desktop_ax", action="wait", target="0.4"),
-                        LiveActionStepDTO(surface="desktop_ax", action="type", target="focused", value=text_val),
-                    ),
-                    done=True,
-                    summary=f"Open {app_cmd.display_name} and type text",
-                )
-    m_key = _OPEN_THEN_KEY_RE.match(folded)
-    if m_key is not None:
-        app_cmd = instant_launcher.resolve_instant_command(
-            f"open {m_key.group(1)}", platform=plat, installed_apps=discovered
-        )
-        if app_cmd is not None and app_cmd.kind == "open_app" and _parse_shortcut(m_key.group(2)) is not None:
+    if plat == "win32":
+        # A comma can replace "then". Normalize only this separator, never commas in the text.
+        raw = re.sub(r"^((?:mo|mở|open|launch|start|vao|vào)\s+[^,]{1,48}),\s*(?=nhập |nhap |type |gõ |go |press |nhấn |nhan )",
+                     r"\1 then ", raw, count=1, flags=re.IGNORECASE)
+        folded = fold_diacritics(raw)
+    if "+" not in folded:
+        from tools.computer_use.drivers.windows_plan import ui_request
+        ui_steps = ui_request(raw, discovered)
+        if ui_steps:
             return LiveTurnPlanDTO(
-                steps=(
-                    LiveActionStepDTO(surface="desktop_ax", action="open_app", target=app_cmd.target),
-                    LiveActionStepDTO(surface="desktop_ax", action="wait", target="0.4"),
-                    LiveActionStepDTO(surface="desktop_ax", action="shortcut", target=m_key.group(2).lower()),
-                ),
-                done=True,
-                summary=f"Open {app_cmd.display_name} and press {m_key.group(2).lower()}",
+                steps=tuple(LiveActionStepDTO(surface="desktop_ax", action=a, target=t, value=v)
+                            for a, t, v in ui_steps), done=True, summary="Observe and act on desktop controls",
             )
-    return None
+    m_type = _OPEN_THEN_TYPE_RE.match(folded)
+    m_key = _OPEN_THEN_KEY_RE.match(folded)
+    match = m_type or m_key
+    if not match:
+        return None
+    cmd = instant_launcher.resolve_instant_command(
+        f"open {match.group(1)}", platform=plat, installed_apps=discovered
+    )
+    if not cmd or cmd.kind != "open_app":
+        return None
+    steps = [LiveActionStepDTO(surface="desktop_ax", action="open_app", target=cmd.target)]
+    if plat != "win32":
+        steps.append(LiveActionStepDTO(surface="desktop_ax", action="wait", target="0.4"))
+    key = m_key[2].lower() if m_key and not m_type else ""
+    if m_type:
+        prefix_words = len(folded[:m_type.start(2)].rstrip("'\"").split())
+        text = raw.split(None, prefix_words)[-1].strip()
+        if plat == "win32":
+            tail = re.search(r"(?:,| then| and| và| va| rồi| roi)\s+(?:press|nhấn|nhan|bấm|bam)\s+(\S+)$",
+                             text, re.IGNORECASE)
+            if tail:
+                key = tail[1].lower()
+                text = text[:tail.start()].rstrip()
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+            text = text[1:-1]
+        if not text:
+            return None
+        steps.append(LiveActionStepDTO(surface="desktop_ax", action="type", target="focused", value=text))
+    if key:
+        if plat != "win32" and _parse_shortcut(key) is None:
+            return None
+        if plat == "win32" and key not in ("ctrl+a", "control+a", "ctrl+home", "ctrl+end"):
+            return None
+        steps.append(LiveActionStepDTO(surface="desktop_ax", action="shortcut", target=key))
+    return LiveTurnPlanDTO(steps=tuple(steps), done=True, summary=f"Open {cmd.display_name} and execute editor commands")
 
 
 class NativeDesktopDriver:
-    """Controls any installed macOS desktop app safely via AX/JXA without shell injection."""
+    """Route desktop actions to a native backend without shell interpolation."""
 
     def __init__(
         self,
@@ -329,10 +368,23 @@ class NativeDesktopDriver:
         self.stopped = False
         self._last_elements: Dict[str, Dict[str, object]] = {}
         self._shot_counter = 0
+        self._binding: Dict[str, int] = {}
+        self.last_detail = ""
+        self.approve_control = None
+        self.requested_target = None
+        self.allow_drawing = False
+        self._linux_pid = None
+        self._linux_names = []
+        self._native_runner = runner is None
+        self.channel = None
+        self._use_windows = self.platform == "win32" and runner is None
 
     def capabilities(self) -> CuSidecarCapabilitiesDTO:
         os_name: SidecarOsName = "macos" if self.platform == "darwin" else ("windows" if self.platform == "win32" else "linux")
         display: DisplayServer = "quartz" if os_name == "macos" else ("wgc" if os_name == "windows" else "x11")
+        if os_name == "linux" and (os.getenv("XDG_SESSION_TYPE") == "wayland" or (
+                os.getenv("WAYLAND_DISPLAY") and os.getenv("GDK_BACKEND") != "x11")):
+            display = "wayland"
         return CuSidecarCapabilitiesDTO(
             os_name=os_name,
             display_server=display,
@@ -340,11 +392,96 @@ class NativeDesktopDriver:
             supports_background_ax=(os_name == "macos"),
             supports_password_mask=True,
             supports_killswitch=True,
-            supports_draw=False,
+            supports_draw=self._use_windows,
         )
 
     def interrupt(self) -> None:
         self.stopped = True
+        if self.channel:
+            self.channel.close()
+
+    def _linux_call(self, action, target="", value=""):
+        path = Path(__file__).with_name("linux_access.py")
+        request = dict(action=action, target=target, value=value, names=self._linux_names or [self.active_app],
+                       pid=self._linux_pid)
+        if self.stopped or sys.platform != "linux":
+            return {"error": "Linux desktop unavailable."}
+        try:
+            result = subprocess.run(["/usr/bin/python3", "-I", str(path)], input=json.dumps(request).encode(),
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True)
+            reply = json.loads(result.stdout)
+            if isinstance(reply, dict) and (not self._linux_pid or not reply.get("ok") or reply.get("pid") == self._linux_pid):
+                return reply
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            return {"error": "AT-SPI failed (" + type(exc).__name__ + ")."}
+        return {"error": "Unexpected Linux application identity."}
+
+    def _windows_call(self, payload: dict) -> dict:
+        helper = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "studio-uia.exe"
+        if self.stopped or sys.platform != "win32" or not helper.is_file():
+            return {"error": "Windows UI Automation bridge is unavailable."}
+        if payload["action"] in ("open_app", "focus_app"):
+            path = instant_launcher.windows_executable(payload["target"])
+            if not path:
+                return {"error": "Application was not found in a trusted installation folder."}
+            payload["path"] = str(path)
+        if self.channel is None:
+            from tools.computer_use.drivers.windows_channel import WindowsChannel
+            self.channel = WindowsChannel(lambda: subprocess.Popen(
+                [str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW))
+        return self.channel.request(payload)
+
+    def _windows_action(self, verb: str, target: str, value: str) -> dict:
+        opening = verb in ("open_app", "focus_app")
+        self.last_detail = ""
+        if opening:
+            self._binding.clear()
+            self._last_elements.clear()
+            target = self._resolve_open_target(target) or ""
+            if not target:
+                return {}
+        elif not self._binding or self._is_sensitive_target(target):
+            return {}
+        label = ""
+        if verb in ("type", "fill") and target == "focused" and self.active_app != "notepad":
+            if not self.approve_control or not self.approve_control(f"{self.active_app} · {verb} · focused"):
+                self.last_detail = "Action not approved."
+                return {}
+        elif verb in ("click", "fill") or (verb == "type" and target != "focused"):
+            from tools.computer_use.drivers.windows_plan import match_control
+            observation = self._windows_action("observe", "" if target.startswith("@win") else target, "180")
+            controls = observation.get("elements", [])
+            ref = match_control(controls, target)
+            if not ref:
+                self.last_detail = "A unique, enabled control was not found. Inspect the window again."
+                return {}
+            control = next(item for item in controls if item.get("ref") == ref)
+            label = control.get("label", "")
+            if self._is_sensitive_target(label):
+                return {}
+            if not control.get("navigation") and not str(control.get("role", "")).endswith(".TabItem"):
+                if not self.approve_control or not self.approve_control(
+                    f"{self.active_app} · {verb} · {label or control.get('role', '')}"
+                ):
+                    self.last_detail = "Action not approved."
+                    return {}
+            target = ref
+        payload = dict(self._binding, action=verb, target=target, value=value)
+        if label:
+            payload["label"] = label
+        reply = self._windows_call(payload)
+        binding = {k: reply.get(k) for k in ("hwnd", "pid")}
+        if (self.stopped or reply.get("ok") is not True or reply.get("verified") is not True
+                or any(type(n) is not int or n <= 0 for n in binding.values())
+                or (not opening and self._binding != binding)):
+            self.last_detail = str(reply.get("error") or "Windows could not verify the target window.")
+            return {}
+        self._binding = binding
+        if opening:
+            self.active_app = Path(target).stem
+        self.last_detail = str(reply.get("detail") or "")
+        return reply
 
     def _run_jxa(self, script: str, args: List[str]) -> Tuple[int, str, str]:
         return self._runner(["/usr/bin/osascript", "-l", "JavaScript", "-e", script, "--", *args])
@@ -385,9 +522,23 @@ class NativeDesktopDriver:
     async def observe_masked(self, app_name: str = "", *, max_nodes: int = 80) -> Dict[str, object]:
         installed = instant_launcher.discover_installed_apps(self.platform)
         installed_names = sorted({display for display, _ in installed.values()})[:80]
-        requested = (app_name or self.active_app).strip()
+        if self._use_windows:
+            installed_names = instant_launcher.windows_inventory()
+            if self._binding:
+                parsed = self._windows_action("observe", "", str(min(max(max_nodes, 1), 200)))
+                if not parsed:
+                    return {"ok": False, "surface": "desktop_ax", "error": self.last_detail, "elements": []}
+                return self._format_observation(parsed, self.active_app, installed_names)
+        requested = (self.active_app if app_name == "DesktopApp" else app_name or self.active_app).strip()
         if requested.endswith(".app"):
             requested = Path(requested).stem
+        if self.platform == "linux" and requested and not (self.requested_target and not self._linux_pid):
+            parsed = self._linux_call("observe")
+            if parsed.get("ok") and parsed.get("pid"):
+                self._linux_pid = parsed["pid"]
+                return self._format_observation(parsed, requested, installed_names)
+            if self._linux_pid:
+                return dict(ok=False, error=parsed.get("error"), elements=[], surface="desktop_ax")
         if self.platform != "darwin":
             return {
                 "ok": True,
@@ -442,6 +593,9 @@ class NativeDesktopDriver:
                 "running_apps": list(parsed.get("running_apps") or []),
                 "installed_apps": installed_names,
             }
+        return self._format_observation(parsed, requested, installed_names)
+
+    def _format_observation(self, parsed: dict, requested: str, installed_names: list[str]) -> Dict[str, object]:
         elements: List[Dict[str, object]] = []
         self._last_elements.clear()
         for item in parsed.get("elements") or []:
@@ -454,6 +608,12 @@ class NativeDesktopDriver:
                 label = "[REDACTED_PASSWORD_FIELD]"
             ref = str(item.get("ref") or "")
             entry: Dict[str, object] = {"ref": ref, "role": role, "label": label, "sensitive": sensitive}
+            if self.platform == "linux":
+                entry["editable"] = item.get("editable") is True
+            if isinstance(item.get("selected"), bool):
+                entry["selected"] = item["selected"]
+            if item.get("enabled") is False:
+                entry["enabled"] = False
             elements.append(entry)
             if ref:
                 self._last_elements[ref] = entry
@@ -495,6 +655,7 @@ class NativeDesktopDriver:
     ) -> CuActionReceiptDTO:
         t0 = time.perf_counter()
         verb = (action or "").strip().lower()
+        self.last_detail = ""
         if self.stopped:
             return self._receipt(verb, target, value, mode, False, t0, "CU_E007_KILLSWITCH_TRIPPED")
         policy = evaluate_cu_policy(
@@ -508,16 +669,26 @@ class NativeDesktopDriver:
             capabilities=self.capabilities(),
         )
         if not policy.allowed:
+            self.last_detail = str(policy.reason)
             return self._receipt(verb, target, value, mode, False, t0, policy.error_code or "CU_E005_POLICY_BLOCKED")
         if policy.effective_mode != "drive":
             return self._receipt(verb, target, value, policy.effective_mode, True, t0)
 
+        if self.requested_target is not None and (verb == "open_url" or (
+                verb in ("open_app", "focus_app") and value) or (
+                verb in ("open_app", "focus_app") and self._resolve_open_target(target) != self.requested_target)):
+            self.last_detail = "The planner requested a different application or URL."
+            return self._receipt(verb, target, value, mode, False, t0, "CU_E005_POLICY_BLOCKED")
         if verb in ("type", "fill") and self._is_sensitive_target(target):
             return self._receipt(verb, target, value, mode, False, t0, "CU_E004_PASSWORD_MASK_HOLD")
 
         ok = False
         err_code: Optional[str] = None
         if verb == "list_apps":
+            if self._use_windows:
+                self.last_detail = ", ".join(instant_launcher.windows_inventory())
+            else:
+                self.last_detail = ", ".join(sorted({v[0] for v in instant_launcher.discover_installed_apps(self.platform).values()}))
             ok = True
         elif verb == "wait":
             try:
@@ -530,6 +701,21 @@ class NativeDesktopDriver:
             url_cmd = instant_launcher.InstantCommand("open_url_system", target, target, f"Open {target}")
             res = instant_launcher.execute_instant_command(url_cmd, mode="drive", platform=self.platform)
             ok = bool(res.get("ok"))
+        elif verb == "draw":
+            from tools.computer_use.drivers import paint_plan
+            if self._use_windows and self.allow_drawing and self.requested_target == "mspaint.exe" and target == "canvas":
+                try:
+                    scene = paint_plan.validate(value)
+                except ValueError as exc:
+                    self.last_detail = str(exc)
+                else:
+                    ok = bool(self._windows_action("open_app", "mspaint.exe", "draw:scene:" + scene))
+            if not ok:
+                err_code = "CU_E005_POLICY_BLOCKED"
+        elif self._use_windows and verb in ("observe", "open_app", "focus_app", "type", "fill", "click", "scroll", "press", "shortcut"):
+            ok = bool(self._windows_action(verb, target, value))
+            if not ok:
+                err_code = "CU_E001_SIDECAR_UNAVAILABLE"
         elif verb in ("open_app", "focus_app"):
             resolved = self._resolve_open_target(target)
             if resolved is None:
@@ -539,22 +725,67 @@ class NativeDesktopDriver:
                 def _wrap(argv: List[str]) -> Tuple[int, str]:
                     rc, out, err = self._runner(argv)
                     return rc, (err or out).strip()
-                res = instant_launcher.execute_instant_command(cmd, mode="drive", platform=self.platform, runner=_wrap)
+                if self.platform == "linux" and verb == "focus_app":
+                    res = {"ok": True}
+                else:
+                    res = instant_launcher.execute_instant_command(
+                        cmd, mode="drive", platform=self.platform,
+                        runner=None if self.platform == "linux" and self._native_runner else _wrap)
                 ok = bool(res.get("ok"))
+                if not ok:
+                    self.last_detail = str(res.get("error") or "Launch failed.")
                 if ok:
                     self.active_app = Path(resolved).stem
+                    self._last_elements.clear()
+                    if self.platform == "linux" and self._native_runner:
+                        from tools.computer_use.desktop_catalog import linux_entry
+                        self._linux_pid = None
+                        entry = linux_entry(Path(resolved))
+                        self._linux_names = [self.active_app, *(entry or ())]
+                        reply = self._linux_call("bind")
+                        ok = bool(reply.get("ok") and reply.get("pid"))
+                        self._linux_pid = reply.get("pid")
+                        self.active_app = reply.get("app") or self._linux_names[0]
+                        self.last_detail = reply.get("error", "")
+        elif verb == "observe":
+            observed = await self.observe_masked("DesktopApp", max_nodes=180)
+            ok = bool(observed.get("ok") and observed.get("elements"))
+            self.last_detail = ", ".join(str(e["label"]) for e in observed.get("elements", []) if e.get("label"))[:640]
+            if not ok:
+                self.last_detail = observed.get("error") or "No accessible controls found."
         elif verb == "screenshot":
             ok = self._capture_shot() is not None
+        elif self.platform == "linux" and self._linux_pid and verb in ("click", "type", "fill"):
+            from tools.computer_use.drivers.windows_plan import match_control
+            observed = await self.observe_masked("DesktopApp")
+            ref = "focused" if verb != "click" and target == "focused" else match_control(observed.get("elements", []), target)
+            if ref == "focused":
+                editors = [e["ref"] for e in observed.get("elements", []) if e.get("editable") and not e["sensitive"]]
+                if len(editors) == 1:
+                    ref = editors[0]
+            if ref and not self._is_sensitive_target(ref):
+                label = self._last_elements.get(ref, {}).get("label") or target
+                if self.approve_control and not self.approve_control(f"{self.active_app} · {verb} · {label}"):
+                    return self._receipt(verb, target, value, mode, False, t0, "CU_E005_POLICY_BLOCKED")
+                reply = self._linux_call(verb, ref, value)
+                self.last_detail = reply.get("detail") or reply.get("error", "")
+                ok = reply.get("ok") is True
         elif self.platform != "darwin":
             err_code = "CU_E001_SIDECAR_UNAVAILABLE"
         elif verb == "click":
             cached = self._last_elements.get(target)
             label = str(cached["label"]) if cached is not None else target
+            if self._is_sensitive_target(label) or (self.approve_control and not self.approve_control(
+                    f"{self.active_app} · click · {label}")):
+                return self._receipt(verb, target, value, mode, False, t0, "CU_E005_POLICY_BLOCKED")
             app_name = self.active_app or "Finder"
             rc, _, _ = self._run_jxa(_JXA_CLICK, [app_name, label])
             ok = (rc == 0)
         elif verb in ("type", "fill"):
-            rc, _, _ = self._run_jxa(_JXA_TYPE, [value or target])
+            if target != "focused" and self._native_runner:
+                self.last_detail = "Select the empty editor first."
+                return self._receipt(verb, target, value, mode, False, t0, "CU_E005_POLICY_BLOCKED")
+            rc, _, _ = self._run_jxa(_JXA_TYPE, [value or target, self.active_app])
             ok = (rc == 0)
         elif verb in ("press", "shortcut"):
             parsed = _parse_shortcut(value or target)
@@ -562,11 +793,11 @@ class NativeDesktopDriver:
                 err_code = "CU_E005_POLICY_BLOCKED"
             else:
                 kind, key_val, mods = parsed
-                rc, _, _ = self._run_jxa(_JXA_KEY, [kind, key_val, *mods])
+                rc, _, _ = self._run_jxa(_JXA_KEY, [kind, key_val, *mods, self.active_app])
                 ok = (rc == 0)
         elif verb == "scroll":
             direction = "up" if (value or target).strip().lower() == "up" else "down"
-            rc, _, _ = self._run_jxa(_JXA_SCROLL, [direction])
+            rc, _, _ = self._run_jxa(_JXA_SCROLL, [direction, self.active_app])
             ok = (rc == 0)
         else:
             err_code = "CU_E005_POLICY_BLOCKED"

@@ -14,11 +14,11 @@
     selectedAttemptId: "",
     selectedOrdinal: 1,
     draftActual: "",
-    draftVerdict: "passed",
+    draftVerdict: "pending",
     draftReason: "",
     regRoot: "",
     regPlan: null,
-    regPaths: "test_checkout.py",
+    regPaths: "",
     regBusy: false,
     regResult: null,
     seq: 1,
@@ -40,42 +40,69 @@
 
   function syncDraftFromStep(att) {
     if (!att) return;
+    runUI.dirty = false;
     const step = (att.steps || []).find((s) => s.ordinal === runUI.selectedOrdinal) || (att.steps || [])[0];
     if (!step) return;
     runUI.selectedOrdinal = step.ordinal;
     runUI.draftActual = step.actual || "";
-    runUI.draftVerdict = step.verdict && step.verdict !== "pending" ? step.verdict : "passed";
+    runUI.draftVerdict = step.verdict || "pending";
     runUI.draftReason = step.reason || "";
   }
 
+  let runSequence = 0;
+  window.qcRunDirty = () => !!runUI.dirty;
+  function leaveStep() {
+    if (runUI.dirty && !confirm(t("discardEdits"))) return false;
+    runUI.dirty = false;
+    return true;
+  }
+
   async function refreshRunsData(preferredProjectId) {
+    const ticket = ++runSequence;
+    const before = qcScope.epoch;
+    if (runUI.projectId !== qcScope.projectId) $("runs").replaceChildren();
     const pRes = await invoke({ op: "qc_project_list" });
+    if (ticket !== runSequence || before !== qcScope.epoch) return;
     runUI.projects = pRes.projects || [];
-    const fallback = window.qcCasesState?.projectId || runUI.projects[0]?.project_id || "";
-    runUI.projectId = preferredProjectId && runUI.projects.some((p) => p.project_id === preferredProjectId)
-      ? preferredProjectId
-      : runUI.projects.some((p) => p.project_id === runUI.projectId)
-      ? runUI.projectId
-      : fallback;
+    const preferred = preferredProjectId || qcScope.projectId;
+    const pid = runUI.projects.some(p => p.project_id === preferred)
+      ? preferred : runUI.projects[0]?.project_id || "";
+    if (!selectQCProject(pid)) return renderRunsView();
+    const epoch = qcScope.epoch;
+    if (pid !== runUI.projectId) {
+      Object.assign(runUI, {projectId:pid, runs:[], selectedRunId:"", selectedAttemptId:"", selectedOrdinal:1});
+      $("runs").replaceChildren();
+    }
     if (!runUI.projectId) {
       runUI.approvedCases = [];
       runUI.runs = [];
       renderRunsView();
       return;
     }
-    const [cRes, rRes] = await Promise.all([
+    const [cRes, rRes, suites] = await Promise.all([
       invoke({ op: "qc_case_list", project_id: runUI.projectId }),
       invoke({ op: "qc_run_list", project_id: runUI.projectId }),
+      invoke({ op: "qc_suite_list", project_id: runUI.projectId }),
     ]);
+    if (ticket !== runSequence || epoch !== qcScope.epoch) return;
+    runUI.suites = suites.suites || [];
     runUI.approvedCases = (cRes.cases || []).filter((c) => c.status === "approved");
     runUI.runs = rRes.runs || [];
+    if (!runUI.dirty && qcScope.build && currentAttempt(currentRun())?.build_id !== qcScope.build) {
+      const match = runUI.runs.find(r => r.attempts.some(a => a.build_id === qcScope.build));
+      if (match) {
+        runUI.selectedRunId = match.run_id;
+        runUI.selectedAttemptId = match.attempts.find(a => a.build_id === qcScope.build).attempt_id;
+        runUI.selectedOrdinal = 1;
+      }
+    }
     const r = currentRun();
     if (r) {
       runUI.selectedRunId = r.run_id;
       const a = currentAttempt(r);
       if (a) {
         runUI.selectedAttemptId = a.attempt_id;
-        syncDraftFromStep(a);
+        if (!runUI.dirty) syncDraftFromStep(a);
       }
     }
     renderRunsView();
@@ -87,11 +114,24 @@
       toast(t("stateEmpty"), true);
       return;
     }
-    const buildField = input("text", { value: "B1", maxLength: 40 });
+    if (!leaveStep()) return;
+    const buildField = input("text", { value: qcScope.build || "B1", maxLength: 40 });
     const envField = input("text", { value: "staging", maxLength: 40 });
-    dialog(
+    const target = el("select");
+    target.id = "qcRunTarget";
+    const approved = runUI.approvedCases;
+    const available = runUI.suites.filter(s => s.cases?.length && s.cases.every(m =>
+      approved.some(c => c.case_id === m.case_id && c.revision === m.case_revision)));
+    options(target, [
+      ["",t("chooseRunCases")],
+      ...available.map(s => ["suite:"+s.suite_id,s.name+" ("+s.cases.length+")"]),
+      ...approved.map((c,i) => ["case:"+i,c.case_id+" · v"+c.revision+" · "+c.title]),
+      ["all",t("allApproved")+" ("+approved.length+")"],
+    ],"");
+    const confirmRun = dialog(
       t("manualTesting"),
       [
+        label("chooseRunCases", target),
         label("activeBuild", buildField),
         label("environment", envField),
         hint(`${format(runUI.approvedCases.length)} ${t("caseApproved").toLowerCase()}`),
@@ -99,19 +139,25 @@
       "actionRun",
       async () => {
         try {
-          const pairs = runUI.approvedCases.map((c) => [c.case_id, c.revision]);
+          if (!target.value || runUI.projectId !== qcScope.projectId) return;
+          const selection = target.value.startsWith("suite:")
+            ? {suite_id:target.value.slice(6)}
+            : {cases:(target.value === "all" ? approved : [approved[Number(target.value.slice(5))]])
+                .map(c => [c.case_id,c.revision])};
           const created = await invoke({
             op: "qc_run_start",
             project_id: runUI.projectId,
-            cases: pairs,
-            build_id: buildField.value.trim() || "B1",
+            ...selection,
+            build_id: buildField.value.trim(),
             environment: envField.value.trim() || "staging",
             request_id: `rstart_${Date.now()}_${runUI.seq++}`,
           });
           $("modal").close();
+          selectQCBuild(created.build_id);
           runUI.selectedRunId = created.run_id;
           runUI.selectedAttemptId = created.attempts?.[0]?.attempt_id || "";
           runUI.selectedOrdinal = 1;
+          runUI.dirty = false;
           await refreshRunsData(runUI.projectId);
           toast(t("saved"));
         } catch (err) {
@@ -120,6 +166,8 @@
         }
       }
     );
+    confirmRun.disabled = true;
+    target.onchange = () => { confirmRun.disabled = !target.value; };
   }
 
   function openRetestModal(run, att) {
@@ -130,10 +178,11 @@
           op: "qc_run_retest",
           run_id: run.run_id,
           failed_attempt_id: att.attempt_id,
-          build_id: buildField.value.trim() || "B2",
+          build_id: buildField.value.trim(),
           request_id: `retest_${Date.now()}_${runUI.seq++}`,
         });
         $("modal").close();
+        selectQCBuild(buildField.value.trim());
         runUI.selectedAttemptId = res.attempt_id;
         runUI.selectedOrdinal = 1;
         await refreshRunsData(runUI.projectId);
@@ -150,7 +199,7 @@
       const res = await invoke({
         op: "qc_run_summary",
         project_id: runUI.projectId,
-        build_id: run.build_id,
+        build_id: currentAttempt(run)?.build_id || null,
         run_id: run.run_id,
       });
       const text = res.markdown || JSON.stringify(res, null, 2);
@@ -201,28 +250,33 @@
       }
     }, "", "projects");
     bindBtn.id = "qcBindProjectBtn";
-    const pathsInput = input("text", {
-      value: runUI.regPaths,
-      maxLength: 500,
-      required: false,
-      placeholder: "test_checkout.py",
+    bindBtn.disabled = runUI.regBusy;
+    const pathsInput = Object.assign(el("textarea"), {
+      id: "qcRegressionPaths", rows: 4, value: runUI.regPaths, maxLength: 8000,
+      disabled: runUI.regBusy, placeholder: t("regressionPaths"),
     });
-    pathsInput.oninput = () => (runUI.regPaths = pathsInput.value);
+    const selection = () => pathsInput.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    pathsInput.oninput = () => {
+      runUI.regPaths = pathsInput.value;
+      runUI.regPlan = runUI.regResult = null;
+      execBtn.disabled = true;
+      previewBtn.disabled = !runUI.regRoot || !selection().length;
+      $("qcRegressionPreview")?.remove();
+    };
 
     const previewBtn = button("runPreview", async () => {
       if (!runUI.regRoot) return toast(t("permissionRequired"), true);
       runUI.regBusy = true;
       renderRunsView();
       try {
-        const list = runUI.regPaths
-          .split(/[,\s]+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
+        const list = selection();
+        if (!list.length) return;
+        runUI.regPlan = runUI.regResult = null;
         runUI.regPlan = await window.__TAURI__.core.invoke("project_run", {
           input: {
             op: "project-plan",
             project_root: runUI.regRoot,
-            paths: list.length ? list : ["test_checkout.py"],
+            paths: list,
             changed: [],
           },
         });
@@ -234,10 +288,11 @@
       }
     }, "primary", "search");
     previewBtn.id = "qcPreviewRegBtn";
-    previewBtn.disabled = !runUI.regRoot || runUI.regBusy;
+    previewBtn.disabled = !runUI.regRoot || runUI.regBusy || !selection().length;
 
     const execBtn = button("actionRun", async () => {
-      if (!runUI.regPlan || !runUI.regPlan.runtime_ready) return;
+      if (!runUI.regPlan?.runtime_ready || runUI.regBusy) return;
+      if (!confirm([t("projectGrantHint"),runUI.regRoot,...runUI.regPlan.paths].join("\n"))) return;
       runUI.regBusy = true;
       renderRunsView();
       try {
@@ -253,6 +308,7 @@
         toast(t(typeof VI !== "undefined" && VI[err] ? err : "unavailable"), true);
       } finally {
         runUI.regBusy = false;
+        runUI.regPlan = null;
         renderRunsView();
       }
     }, "", "runs");
@@ -260,10 +316,13 @@
     execBtn.disabled = !runUI.regPlan || !runUI.regPlan.runtime_ready || runUI.regBusy;
 
     const stopBtn = button("stop", async () => {
-      await window.__TAURI__.core.invoke("project_run", { input: { op: "project-stop" } });
-      toast(t("stopped"));
+      try {
+        const status = await window.__TAURI__.core.invoke("project_run", {input:{op:"project-stop"}});
+        toast(t(status.stopped ? "stopped" : "stateEmpty"));
+      } catch (error) { toast(t("unavailable"),true); }
     }, "quiet", "stop");
 
+    stopBtn.disabled = !runUI.regBusy;
     const card = el(
       "div",
       "card panel",
@@ -272,9 +331,13 @@
       label("testCases", pathsInput),
       el("div", "line", previewBtn, execBtn, stopBtn)
     );
+    const preview = el("div","");
+    preview.id = "qcRegressionPreview";
+    card.append(preview);
     if (runUI.regPlan) {
       const files = runUI.regPlan.paths || [];
-      card.append(
+      preview.append(
+        runUI.regPlan.runtime_ready ? "" : hint(t(runUI.regPlan.error ? "invalid" : "missingRuntime")),
         el("div", "scopeNote",
           chip(runUI.regPlan.runtime_ready ? t("offlineReady") : t("stateError")),
           chip(`digest: ${String(runUI.regPlan.selection_digest || "").slice(0, 12)}`, "badgeMuted"),
@@ -284,7 +347,9 @@
       );
     }
     if (runUI.regResult) {
-      card.append(chip(runUI.regResult.ok ? t("pass") : t("fail"), runUI.regResult.ok ? "" : "fail"));
+      const outcome = runUI.regResult;
+      preview.append(chip(outcome.ok ? t("pass") : outcome.error || t("fail"), outcome.ok ? "" : "fail"));
+      if (Number.isInteger(outcome.exit_code)) preview.append(chip("exit " + outcome.exit_code));
     }
     return card;
   }
@@ -301,7 +366,10 @@
       runUI.projects.length ? runUI.projects.map((p) => [p.project_id, p.name]) : [["", t("stateEmpty")]],
       runUI.projectId
     );
-    projSelect.onchange = () => refreshRunsData(projSelect.value);
+    projSelect.onchange = () => {
+      if (selectQCProject(projSelect.value)) refreshRunsData(projSelect.value);
+      else projSelect.value = runUI.projectId;
+    };
 
     const subnav = el("div", "subnav");
     const manualSub = button("manualTesting", () => {
@@ -346,6 +414,8 @@
     const leftList = el("div", "scroll");
     for (const item of run.attempts) {
       const b = button("", () => {
+        if (!leaveStep()) return;
+        selectQCBuild(item.build_id || undefined);
         runUI.selectedAttemptId = item.attempt_id;
         runUI.selectedOrdinal = item.steps?.[0]?.ordinal || 1;
         syncDraftFromStep(item);
@@ -358,16 +428,31 @@
           "span",
           "line",
           chip(verdictLabel(item.result), item.result === "failed" ? "fail" : item.result === "passed" ? "" : "badgeMuted"),
+          chip(item.parent_id ? "retest:" + (item.build_id || "?") : item.build_id || run.build_id, "badgeMuted"),
           item.reason ? el("span", "muted", item.reason) : null
         )
       );
       leftList.append(b);
     }
 
+    const runSelect = el("select");
+    runSelect.id = "qcRunSelect";
+    runSelect.setAttribute("aria-label", t("manualTesting"));
+    options(runSelect, runUI.runs.map(r => [r.run_id, [r.build_id,r.environment,r.run_id.slice(-5)].join(" · ")]), run.run_id);
+    runSelect.onchange = () => {
+      if (!leaveStep()) { runSelect.value = run.run_id; return; }
+      runUI.selectedRunId = runSelect.value;
+      const next = currentRun().attempts[0];
+      runUI.selectedAttemptId = next.attempt_id;
+      runUI.selectedOrdinal = next.steps[0]?.ordinal || 1;
+      selectQCBuild(next.build_id || currentRun().build_id);
+      syncDraftFromStep(next);
+      renderRunsView();
+    };
     const left = el(
       "aside",
       "card",
-      el("div", "line listhead", el("b", "", `${run.build_id} · ${run.environment}`), chip(run.status, "badgeMuted")),
+      el("div", "line listhead", runSelect, chip(t(({active:"runActive",paused:"paused",finished:"runFinished"})[run.status]||"unavailable"), "badgeMuted")),
       leftList
     );
 
@@ -380,6 +465,7 @@
       const stepTabs = el("div", "subnav");
       for (const s of steps) {
         const sb = button("", () => {
+          if (!leaveStep()) return;
           runUI.selectedOrdinal = s.ordinal;
           syncDraftFromStep(att);
           renderRunsView();
@@ -396,15 +482,16 @@
         placeholder: t("actualResult"),
       });
       actualInput.id = "qcActualInput";
-      actualInput.oninput = () => (runUI.draftActual = actualInput.value);
+      actualInput.oninput = () => { runUI.draftActual = actualInput.value; updateActions(); };
 
       const reasonInput = input("text", {
         value: runUI.draftReason,
         maxLength: 300,
         required: false,
-        placeholder: t("question"),
+        placeholder: t("stepReason"),
       });
-      reasonInput.oninput = () => (runUI.draftReason = reasonInput.value);
+      reasonInput.classList.add("qcReason");
+      reasonInput.oninput = () => { runUI.draftReason = reasonInput.value; updateActions(); };
 
       const verdictRow = el("div", "line");
       for (const [v, key, elId] of [
@@ -437,6 +524,7 @@
             request_id: `step_${Date.now()}_${runUI.seq++}`,
             reason: runUI.draftReason,
           });
+          runUI.dirty = false;
           await refreshRunsData(runUI.projectId);
           toast(t("saved"));
         } catch (err) {
@@ -444,7 +532,6 @@
         }
       }, "primary", "save");
       saveStepBtn.id = "qcSaveStepBtn";
-      saveStepBtn.disabled = finalized;
 
       const hasPending = steps.some((s) => s.verdict === "pending");
       const finishBtn = button("apply", async () => {
@@ -464,18 +551,71 @@
         }
       }, "", "save");
       finishBtn.id = "qcFinishAttemptBtn";
-      finishBtn.disabled = finalized || hasPending;
+      const locked = finalized || run.status !== "active" || !activeStep;
+      actualInput.disabled = reasonInput.disabled = locked;
+      for (const choice of verdictRow.children) choice.disabled = locked;
+      function updateActions() {
+        const observed = !!runUI.draftActual.trim();
+        const selected = runUI.draftVerdict !== "pending";
+        const valid = observed || (runUI.draftVerdict !== "passed" && !!runUI.draftReason.trim());
+        saveStepBtn.disabled = locked || !selected || !valid;
+        runUI.dirty = !locked && (
+          activeStep.verdict !== runUI.draftVerdict ||
+          (activeStep.actual || "") !== runUI.draftActual ||
+          (activeStep.reason || "") !== runUI.draftReason);
+        finishBtn.disabled = locked || hasPending || !valid || runUI.dirty;
+      }
+      updateActions();
 
       const pauseBtn = button(run.status === "paused" ? "resume" : "pause", async () => {
+        if (!leaveStep()) return;
         await invoke({ op: run.status === "paused" ? "qc_run_resume" : "qc_run_pause", run_id: run.run_id });
         await refreshRunsData(runUI.projectId);
       }, "quiet");
       pauseBtn.id = run.status === "paused" ? "qcResumeRunBtn" : "qcPauseRunBtn";
 
+      pauseBtn.disabled = run.status === "finished";
       const summaryBtn = button("exportSummary", () => openSummaryModal(run), "quiet");
       summaryBtn.id = "qcRunSummaryBtn";
 
       const controls = el("div", "controls", pauseBtn, summaryBtn);
+      const files = el("div","scopeNote");
+      for (const item of att.evidence || []) {
+        files.append(chip(item.origin + " · " + item.digest.slice(0,12), "badgeMuted"));
+      }
+      if (runUI.ops.includes("qc_run_attach")) {
+        const attach = button("manualEvidence", async () => {
+          const pid = run.project_id;
+          if (pid !== qcScope.projectId || currentAttempt(currentRun())?.attempt_id !== att.attempt_id) return;
+          attach.disabled = true;
+          try {
+            const picked = await window.__TAURI__.core.invoke("pick_qc_file", {
+              projectId:pid, purpose:"attachment:" + att.attempt_id,
+            });
+            if (!picked) return;
+            const ref = await invoke({op:"qc_run_attach", project_id:pid, attempt_id:att.attempt_id,
+              source_handle:picked.source_handle, expected_digest:picked.grant.digest, grant:picked.grant});
+            if (ref.digest !== picked.grant.digest) throw Error("digest");
+            if (pid === qcScope.projectId) await refreshRunsData(pid);
+          } catch (error) { toast(t("unavailable"),true); }
+          finally { attach.disabled = false; }
+        },"quiet");
+        attach.id = "qcAttachEvidence";
+        files.append(attach);
+      }
+      if (runUI.ops.includes("qc_finding_list")) {
+        const list = button("bugReports", async () => {
+          try {
+            const {findings} = await invoke({op:"qc_finding_list",project_id:run.project_id});
+            if (qcScope.projectId !== run.project_id) return;
+            const items = findings.map(f => el("details","",el("summary","",f.case_id+" · "+f.title),
+              el("pre","",f.preview_markdown)));
+            dialog(t("bugReports"),[hint(t("noAutoPublish")),...(items.length?items:[hint(t("stateEmpty"))])],null,null,true);
+          } catch (error) { toast(t("unavailable"),true); }
+        }, "quiet");
+        list.id = "qcFindings";
+        controls.append(list);
+      }
       if (att.result === "failed" || att.result === "blocked") {
         const bugBtn = button("bugDraft", async () => {
           try {
@@ -515,6 +655,7 @@
         controls.append(bugBtn);
         const retestBtn = button("retestCase", () => openRetestModal(run, att), "");
         retestBtn.id = "qcRetestBtn";
+        retestBtn.disabled = run.status === "paused";
         controls.append(retestBtn);
       }
       if (window.qcCasesState?.enabled) {
@@ -534,20 +675,22 @@
             "scopeNote",
             chip(`${t("firstAttempt")}: ${verdictLabel(caseAttempts[0].result)}`, "badgeMuted"),
             chip(`${t("latestOutcome")}: ${verdictLabel(caseAttempts[caseAttempts.length - 1].result)}`),
-            chip("origin=manual", "badgeMuted")
+            chip(t("manualTesting"), "badgeMuted")
           )
-        : el("div", "scopeNote", chip("origin=manual", "badgeMuted"));
+        : el("div", "scopeNote", chip(t("manualTesting"), "badgeMuted"));
 
       right.append(
         el("div", "between", el("h2", "", `${att.case_id} · ${att.title}`), chip(verdictLabel(att.result), att.result === "failed" ? "fail" : "")),
         lineage,
+        files,
         stepTabs,
         activeStep
           ? el("div", "info", el("p", "", activeStep.action), hint(`${t("expectedResult")}: ${activeStep.expected}`))
           : null,
+        hint(t("resultGuidance")),
         label("actualResult", actualInput),
         verdictRow,
-        label("question", reasonInput),
+        label("stepReason", reasonInput),
         controls
       );
     }
@@ -584,6 +727,7 @@
     try {
       const caps = window.qcCasesState?.caps || (await invoke({ op: "qc_capabilities" }));
       if (caps && caps.offline_only === true && Array.isArray(caps.enabled_ops) && caps.enabled_ops.includes("qc_run_start")) {
+        runUI.ops = caps.enabled_ops;
         runUI.enabled = true;
         window.qcReportSummaryEnabled = caps.enabled_ops.includes("qc_report_summary");
         if (!tabs.includes("runs")) {

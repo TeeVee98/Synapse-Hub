@@ -4,6 +4,8 @@
 import base64
 import json
 import os
+import secrets
+from urllib.parse import urlsplit
 from pathlib import Path
 import sys
 
@@ -11,6 +13,26 @@ from tools.computer_use import chat_workspace
 from tools.computer_use.chat_ui import ChatState, MAX_UPLOAD, Rejected, _backend_status
 
 LIMIT = 8 * 1024 * 1024
+
+
+def _reviewed_replay(state, body):
+    """Dispatch only the captured steps, never renderer-supplied selectors."""
+    draft = getattr(state, "_draft_replay", None)
+    if not draft or set(body) != {"replay_id", "reviewed", "assertion", "backend", "mode"}:
+        raise ValueError("Missing or modified recording")
+    token, driver, url, steps = draft
+    assertion = body["assertion"]
+    if (body["replay_id"] != token or body["reviewed"] is not True
+            or body["backend"] != "deterministic_only" or body["mode"] != "drive" or state.mode != "drive"
+            or not isinstance(assertion, str) or not 1 <= len(assertion.strip()) <= 300
+            or driver is not getattr(state.browser, "driver", None) or driver.stopped
+            or url != getattr(state.browser, "current_url", None)):
+        raise ValueError("Review the original recording and provide an assertion")
+    commands = [*steps, {"action": "assert_text", "target": "body", "value": assertion.strip()}]
+    state._draft_replay = None
+    state.manage(False)
+    return state.start_run({"backend": "deterministic_only", "mode": "drive", "url": url,
+                            "goal": json.dumps(commands, ensure_ascii=False)})
 
 
 def dispatch(state, request):
@@ -25,6 +47,9 @@ def dispatch(state, request):
     if op == "chat" or (op in ("models", "run") and body.get("backend") != "deterministic_only"):
         if request.get("allow_ai") is not True:
             raise PermissionError("ai")
+    recording = getattr(state, "_recording", None)
+    if recording and op in ("run", "export", "new-chat"):
+        raise ValueError("Stop recording before starting another action")
     if op == "catalog":
         sources = state.backend_status(force=True) if hasattr(state, "backend_status") else _backend_status()
         return {"skills": chat_workspace.directory(), "sources": sources}
@@ -75,6 +100,10 @@ def dispatch(state, request):
             except Exception:
                 state._chat = orig_chat
                 raise
+        if op == "run" and "replay_id" in body:
+            return _reviewed_replay(state, body)
+        if op == "run":
+            state._draft_replay = None
         if op == "run" and "qc_case_plan" in body:
             from desktop import qc_browser
             qc_browser.validate_case_plan_payload(body["qc_case_plan"])
@@ -95,20 +124,55 @@ def dispatch(state, request):
     if op == "new-chat":
         return state.new_chat()
     if op in ("export", "close-browser"):
+        if op == "close-browser":
+            state._draft_replay = None
+        if recording and op == "close-browser":
+            recording.discard_recording()
+            state._recording = None
         return state.manage(op == "export")
     if op == "record-start":
         if body.get("opt_in") is not True:
             raise ValueError("Recording requires explicit opt_in=True")
-        state._recording = {"active": True, "verified": False, "steps": []}
+        if recording or state.worker or state.busy:
+            raise ValueError("An operation is already active")
+        driver = getattr(state.browser, "driver", None)
+        if not driver:
+            raise ValueError("Open a browser session before recording")
+        reply = driver.start_recording(opt_in=True)
+        if reply.get("recording") is not True:
+            raise ValueError("The browser did not start recording")
+        state._draft_replay = None
+        state._record_url = getattr(state.browser, "current_url", "")
+        state._recording = driver
+        state.exportable = False
         return {"ok": True, "recording": True, "verified": False, "exportable": False}
     if op == "record-stop":
-        from tools.computer_use.drivers.live_browser_driver import sanitize_recorded_steps
-        raw_steps = body.get("steps")
-        steps = list(sanitize_recorded_steps(raw_steps if isinstance(raw_steps, list) else []))
-        state._recording = {"active": False, "verified": False, "steps": steps}
-        return {"ok": True, "recording": False, "verified": False, "exportable": False, "steps": steps}
+        if not recording or recording is not getattr(state.browser, "driver", None):
+            raise ValueError("No active recording in this browser")
+        draft = recording.stop_recording()
+        state._recording = None
+        url = state._record_url
+        parts = urlsplit(url or "")
+        # A direct batch supports eight actions including the final assertion.
+        # Placeholder values require manual mapping and must never be submitted.
+        preview = {}
+        if (not draft.paused_reason and 1 <= len(draft.steps) <= 7
+                and parts.scheme in ("http", "https") and parts.hostname
+                and not (parts.username or parts.password or parts.query or parts.fragment)
+                and url == getattr(state.browser, "current_url", None)
+                and all(row.get("action") == "click" and row.get("target") for row in draft.steps)):
+            token = secrets.token_hex(16)
+            steps = tuple({"action": "click", "target": row["target"]} for row in draft.steps)
+            state._draft_replay = (token, recording, url, steps)
+            preview = {"replay_id": token, "replay_url": url}
+        return {"ok": True, "recording": False, "verified": False, "exportable": False, **preview,
+                "steps": list(draft.steps), "paused_reason": draft.paused_reason}
     if op == "record-discard":
-        state._recording = {"active": False, "verified": False, "steps": []}
+        state._draft_replay = None
+        driver = recording or getattr(state.browser, "driver", None)
+        if driver and not state.worker:
+            driver.discard_recording()
+        state._recording = None
         return {"ok": True, "discarded": True, "verified": False, "exportable": False}
     raise ValueError("Invalid operation")
 

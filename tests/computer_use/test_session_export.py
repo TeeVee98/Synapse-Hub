@@ -83,13 +83,13 @@ def test_boundary_unverified_or_tampered_events(audit):
         export_session(collector, {"out": "bad"}, None)
 
 
-def test_cli_resilience_output_guards_and_refs(audit, tmp_path):
+def test_cli_resilience_output_guards_and_refs(audit, tmp_path, filesystem_alias):
     from tools.computer_use.session_export import export_session
 
     collector, add = audit
     add("click", "@f1:e2", locator={"frames": ["#child"], "selector": "[data-testid=save]"})
     add("assert_text", "body", "Saved")
-    Path("outside").symlink_to(tmp_path.parent, target_is_directory=True)
+    filesystem_alias(Path("outside"), tmp_path.parent)
     for out in ("", None, "../bad", "outside/bad", ".", 1):
         with pytest.raises(ValueError):
             export_session(collector, {"out": out}, None)

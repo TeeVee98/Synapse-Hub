@@ -225,7 +225,7 @@ def test_intake_markdown_and_docx_conflict_and_truncation(tmp_path):
         assert committed["requirements_saved"] == 2
 
 
-def test_intake_rejects_formula_macro_unknown_sheet_ambiguous_symlink_and_truncation(tmp_path):
+def test_intake_rejects_formula_macro_unknown_sheet_ambiguous_symlink_and_truncation(tmp_path, filesystem_alias):
     from desktop import qc_intake, qc_store
 
     vault = tmp_path / "vault"
@@ -296,7 +296,7 @@ def test_intake_rejects_formula_macro_unknown_sheet_ambiguous_symlink_and_trunca
         secret = tmp_path / "secret.md"
         secret.write_text("SECRET", encoding="utf-8")
         sym = staging / "link.md"
-        sym.symlink_to(secret)
+        filesystem_alias(sym, secret)
         with pytest.raises(qc_store.ValidationError, match="symlink|outside|invalid"):
             qc_intake.preview_import(scope, sym.name, staging_root=staging)
 
@@ -371,3 +371,12 @@ def test_intake_unit_boundaries_and_immutability(tmp_path):
     with pytest.raises(FrozenInstanceError):
         sample.truncated = True  # type: ignore[misc]
 
+
+
+def test_bilingual_explicit_column_selection_rejects_duplicate_sources():
+    from desktop.qc_intake import _infer_mapping
+    custom = {"case_id": "Ma", "action": "Buoc", "expected": "Ket qua"}
+    assert _infer_mapping(list(custom.values()), custom) == (custom, [])
+    duplicate = dict(custom, expected="Buoc")
+    assert _infer_mapping(list(custom.values()), duplicate)[1]
+    assert _infer_mapping(["ID", "Action", "Action", "Expected"], None)[1]

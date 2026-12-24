@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
 
@@ -124,6 +125,8 @@ def _run_session_sync_step(
     failed_steps = 0
     turns = 0
     max_t = max(1, max_turns)
+    autonomous_desktop = browser_driver is None and isinstance(desktop_driver, NativeDesktopDriver) and host_response is None
+    previous_action = None
 
     while turns < max_t:
         ks_err = killswitch.check_state()
@@ -144,6 +147,16 @@ def _run_session_sync_step(
             obs = asyncio.run(browser_driver.observe_masked("Google Chrome", max_nodes=500))
         elif desktop_driver is not None:
             obs = asyncio.run(desktop_driver.observe_masked("DesktopApp", max_nodes=500))
+        if autonomous_desktop and desktop_driver.requested_target:
+            obs["installed_apps"] = [desktop_driver.requested_target]
+            if desktop_driver.platform == "win32" and not desktop_driver._binding:
+                obs["app"] = ""
+                obs["window_bound"] = False
+            obs["running_apps"] = []
+            if desktop_driver.allow_drawing:
+                obs["can_draw"] = True
+        if autonomous_desktop and obs.get("ok") is not True:
+            return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
         if warm_session is not None and obs.get("ok") is not True:
             raise RuntimeError("Browser observation failed")
         raw_els_obs = obs.get("elements")
@@ -196,6 +209,8 @@ def _run_session_sync_step(
                 compiler="deterministic_0tok",
             )
         else:
+            if autonomous_desktop:
+                _emit(on_event, "planned", turn=turns, stage="desktopPlanning")
             plan = plan_next_live_turn(
                 effective_goal,
                 obs,
@@ -203,6 +218,7 @@ def _run_session_sync_step(
                 history=tuple(history),
                 host_response=host_response,
                 runner=planner_runner,
+                timeout_s=120.0 if autonomous_desktop else 45.0,
             )
             _emit(
                 on_event,
@@ -230,6 +246,43 @@ def _run_session_sync_step(
         ran_browser_step = False
         turn_failed = 0
         batch_len = len(plan.steps)
+        if autonomous_desktop and plan.steps:
+            if len(plan.steps) > 1:
+                plan = replace(plan, steps=plan.steps[:1], done=False)
+            step = plan.steps[0]
+            issue = ""
+            if step.action == "draw":
+                from tools.computer_use.drivers import paint_plan
+                _emit(on_event, "planned", turn=turns, stage="paintChecking")
+                if not desktop_driver.allow_drawing or step.target != "canvas":
+                    issue = "Invalid drawing target"
+                else:
+                    try:
+                        paint_plan.validate(step.value)
+                    except ValueError as exc:
+                        issue = str(exc)
+            elif step.action in ("click", "fill", "type") and step.target.startswith(("@win", "@ax")):
+                seen = [e for e in obs.get("elements", []) if isinstance(e, dict) and e.get("ref") == step.target
+                        and not e.get("sensitive") and e.get("enabled", True)]
+                if len(seen) != 1:
+                    issue = "Invalid control reference. Inspect the available controls again."
+            elif step.action not in ("open_app", "focus_app", "observe", "list_apps", "type", "fill",
+                                     "press", "shortcut", "scroll", "click", "wait", "screenshot"):
+                issue = "Invalid action. Use only the supported desktop actions."
+            if issue:
+                if turns < max_t and not any(issue in previous for previous in history):
+                    history.append("Rejected before input. " + issue)
+                    _emit(on_event, "planned", turn=turns, stage="desktopRetry")
+                    continue
+                desktop_driver.last_detail = issue
+                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps+1, str(collector.output_dir))
+            signature = (plan.steps, obs.get("app"), obs.get("elements"))
+            if signature == previous_action or any(step.surface != "desktop_ax" for step in plan.steps):
+                desktop_driver.last_detail = "Repeated action without a UI change or invalid desktop target."
+                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
+            previous_action = signature
+            _emit(on_event, "planned", turn=turns, action=step.action,
+                  stage="paintRendering" if step.action == "draw" else "desktopActing")
         for idx, step in enumerate(plan.steps):
             ks_err = killswitch.check_state()
             if ks_err is not None:
@@ -426,7 +479,7 @@ def _run_session_sync_step(
                 ok=receipt.ok,
             )
             history.append(f"t{turns}.{idx}:{step.surface}:{step.action}:{receipt.ok}")
-            if warm_session is not None and not receipt.ok:
+            if not receipt.ok and (warm_session is not None or isinstance(desktop_driver, NativeDesktopDriver)):
                 return LiveSessionResultDTO("error", turns, passed_steps, failed_steps, str(collector.output_dir),
                                             error_code=receipt.error_code)
 
@@ -447,6 +500,15 @@ def _run_session_sync_step(
             _emit(on_event, "verified", turn=turns, console_errors=c_count, network_errors=n_count)
             history.append(f"verify.t{turns}:console={c_count},net={n_count}")
 
+        if autonomous_desktop and plan.done and plan.steps and mode == "drive" and not turn_failed:
+            _emit(on_event, "planned", turn=turns, stage="desktopVerifying")
+            detail = desktop_driver.last_detail
+            checked = asyncio.run(desktop_driver.observe_masked("DesktopApp", max_nodes=48))
+            if checked.get("ok") and detail:
+                desktop_driver.last_detail = detail
+            if checked.get("ok") is not True or checked.get("needs_permission"):
+                return LiveSessionResultDTO("error", turns, passed_steps, failed_steps + 1, str(collector.output_dir))
+            _emit(on_event, "verified", turn=turns, elements=len(checked.get("elements") or []))
         if plan.done and turn_failed == 0:
             _emit(on_event, "done", turns=turns, passed_steps=passed_steps, failed_steps=failed_steps)
             return LiveSessionResultDTO(

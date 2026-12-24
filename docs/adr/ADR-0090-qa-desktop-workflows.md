@@ -46,3 +46,14 @@ Adopt **Branch B: Thin Desktop Workflow Adapters** inside the existing native Ta
 - **Positive:** Manual QC users gain immediate offline value without AI keys or terminal usage; existing 324k+ vault records stay untouched and isolated; automation engineers share the same reviewed cases and verified Playwright export pipeline.
 - **Negative / Trade-offs:** Maintaining separate offline, workspace, and project workers adds cross-boundary contract tests and packaging checks across macOS, Windows, and Linux.
 - **Rollback:** Apply reverse milestone patches (`git apply --reverse .synapse/runtime/qc-rollback/M<n>.patch`), disable additive manual/project/recording entries, and reopen the prior installed bundle with the untouched M23S vault.
+
+
+## Studio repair addendum (Windows candidate under evaluation)
+
+- Manual step writes require an active run and an explicit observation or explanation. A pass requires an observation. Retrying an identical request is safe. The finalized result is immutable.
+- Add nullable build identity and origin to the separate QC attempt journal. Original attempts can inherit their run identity. Retests with missing provenance remain unresolved even when notes resemble a build marker. Aggregate history and per-build denominators have distinct scopes.
+- A selected project and build have one UI owner. Report previews and exports share an opaque snapshot ID. A native save only succeeds after a user-selected new file is written and synchronized. Projecting a report grants no execution capability.
+- New evidence uses per-attempt authenticated storage. Legacy bytes need a separately approved conversion with a verified backup. A regression plan is pinned in native state, expires in five minutes and is consumed on execution. Draft recordings use a live browser driver and convey no verification authority.
+- Adoption decision remains pending. Require native installation and recovery receipts for each target and paired, anonymized manual QA pilot observations before recommending rollout. Never infer a successful pilot from fixture timings or test counts.
+
+Windows validation uses a disposable profile and synthetic projects. A single worker slot serializes local vault access without granting access to project execution. The renderer compares the prepared digest with the native save receipt. Recording replay is limited to a reviewed, unchanged, click-only session with a separate text assertion. A fresh browser and verified evidence are required for export. Deployment remains on hold pending cross-platform evidence and a paired pilot.

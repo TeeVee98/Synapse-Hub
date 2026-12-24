@@ -172,7 +172,7 @@ def test_qc_api_full_offline_lifecycle_and_capabilities(tmp_path):
     assert qc_api.QC_ENABLED_OPS
 
 
-def test_qc_api_rejects_unknown_ops_fields_expired_and_mismatched_grants(tmp_path):
+def test_qc_api_rejects_unknown_ops_fields_expired_and_mismatched_grants(tmp_path, filesystem_alias):
     from desktop import qc_store, service
 
     vault = tmp_path.resolve() / "qa"
@@ -270,7 +270,7 @@ def test_qc_api_rejects_unknown_ops_fields_expired_and_mismatched_grants(tmp_pat
         outside = tmp_path / "ext.md"
         outside.write_text("secret", encoding="utf-8")
         sym = store.staging_dir / "sym.md"
-        sym.symlink_to(outside)
+        filesystem_alias(sym, outside)
     with pytest.raises((qc_store.ValidationError, ValueError), match="symlink"):
         service.request(
             vault,
@@ -325,3 +325,55 @@ def test_service_main_offline_audit_and_conflict_exit_codes(tmp_path, monkeypatc
     # Offline audit hook blocks socket.connect
     with pytest.raises(PermissionError):
         service.offline("socket.connect", ())
+
+
+def test_positive_attachment_grant_is_attempt_bound_and_one_use(tmp_path):
+    from desktop import qc_runs, qc_store, service
+    vault = tmp_path / "vault"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("Evidence")
+        case = store.save_case_draft(pid, "T", "Sale", (qc_store.StepDraft(1, "Buy", "Saved"),))
+        qc_store.approve_case(store, case, expected_revision=1, request_id="approve")
+        run = qc_runs.start_manual(store, pid, [("T", 1)], "B1", "qa", request_id="start")
+        aid = run["attempts"][0]["attempt_id"]
+    name, digest = _stage_file(vault, "sample.png", b"synthetic")
+    cmd = dict(op="qc_run_attach", project_id=pid, attempt_id=aid, source_handle=name, expected_digest=digest)
+    with pytest.raises(qc_store.ValidationError, match="grant"):
+        service.request(vault, cmd)
+    for purpose in ("import", "attachment:wrong"):
+        with pytest.raises(qc_store.ValidationError, match="purpose"):
+            service.request(vault, {**cmd, "grant": _make_grant(purpose, pid, digest, "e1")})
+    cmd["grant"] = _make_grant("attachment:" + aid, pid, digest, "e1")
+    result = service.request(vault, cmd)
+    assert result["digest"] == digest
+    with pytest.raises(qc_store.ValidationError, match="replay"):
+        service.request(vault, cmd)
+
+
+@pytest.mark.parametrize("field,value", [("ordinal", True), ("expected_revision", 1.5),
+                                          ("request_id", None), ("attempt_id", [])])
+def test_step_identity_is_not_coerced(tmp_path, field, value):
+    from desktop import qc_api, qc_store
+    command = dict(op="qc_run_step", run_id="run", attempt_id="attempt", ordinal=1,
+                   verdict="passed", actual="visible", expected_revision=1, request_id="request")
+    command[field] = value
+    with pytest.raises(qc_store.ValidationError, match=field):
+        qc_api.handle(tmp_path / "qa", command)
+
+
+def test_snapshot_and_export_match_the_selected_bytes(tmp_path):
+    import base64
+    import hashlib
+    from desktop import qc_api, qc_store
+    vault = tmp_path / "qa"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("Selected report")
+    scope = dict(project_id=pid, build_id="B1")
+    summary = qc_api.handle(vault, dict(op="qc_report_summary", **scope))
+    for fmt in ("markdown", "xlsx"):
+        reply = qc_api.handle(vault, dict(op="qc_report_export", format=fmt,
+                                         snapshot_id=summary["snapshot_id"], **scope))
+        raw = base64.b64decode(reply["xlsx_base64"]) if fmt == "xlsx" else reply["markdown"].encode()
+        assert reply["receipt"] == {"saved": False, "digest": hashlib.sha256(raw).hexdigest(), "size": len(raw)}
+    with pytest.raises(qc_store.ValidationError, match="build_id"):
+        qc_api.handle(vault, dict(op="qc_report_summary", project_id=pid, build_id=[]))

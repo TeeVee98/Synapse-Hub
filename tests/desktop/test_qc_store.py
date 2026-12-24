@@ -248,7 +248,7 @@ def test_store_backup_restore_and_tamper_rejection(tmp_path):
     assert hashlib.sha256(sentinel_db.read_bytes()).hexdigest().encode() == sentinel_sha
 
 
-def test_store_lock_and_symlink_protection(tmp_path):
+def test_store_lock_and_symlink_protection(tmp_path, filesystem_alias):
     from desktop import qc_store
 
     vault = tmp_path / "vault"
@@ -263,7 +263,7 @@ def test_store_lock_and_symlink_protection(tmp_path):
     _seed_vault_sentinel(evil_vault)
     real_dir = tmp_path / "real-target"
     real_dir.mkdir(mode=0o700)
-    (tmp_path / "evil-qc").symlink_to(real_dir)
+    filesystem_alias((tmp_path / "evil-qc"), real_dir)
     with pytest.raises(Exception):
         with qc_store.QCStore(evil_vault):
             pass
@@ -277,3 +277,41 @@ def test_store_lock_and_symlink_protection(tmp_path):
         assert estore.list_requirements("none") == []
         assert estore.list_suites("none") == []
         assert estore.list_links("none") == []
+
+
+def test_boundary_legacy_attempt_build_migration(tmp_path):
+    from desktop import qc_store
+    vault = tmp_path / "legacy"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("Legacy")
+        db = store._require_conn()
+        # Simulate an older writer that only knows the original attempt fields.
+        db.execute("INSERT INTO runs VALUES ('r', ?, NULL, 'B1', 'qa', 'finished', 1, 't', 't')", (pid,))
+        for aid, parent, note in [("a", None, "retest:B9"), ("b", "a", "Fixed in B2")]:
+            db.execute("INSERT INTO attempts(attempt_id,run_id,project_id,case_id,case_revision,"
+                       "parent_id,result,reason,created_at,updated_at) VALUES (?, 'r', ?, 'tc', 1, ?, 'failed', ?, 't','t')",
+                       (aid, pid, parent, note))
+    for _iteration in range(2):
+        with qc_store.QCStore(vault) as store:
+            rows = store._require_conn().execute(
+                "SELECT build_id, build_origin, reason FROM attempts ORDER BY attempt_id")
+            assert [tuple(row) for row in rows] == [
+                ("B1", "run", "retest:B9"), (None, "unresolved", "Fixed in B2")]
+
+
+def test_positive_existing_legacy_attempt_columns_added_atomically(tmp_path):
+    import sqlite3
+    from desktop import qc_store
+    vault = tmp_path / "old"
+    with qc_store.QCStore(vault) as store:
+        path = store.db_path
+    db = sqlite3.connect(path)
+    try:
+        db.execute("ALTER TABLE attempts RENAME TO archived_empty_attempts")
+        db.execute("CREATE TABLE attempts AS SELECT attempt_id, run_id, parent_id, reason FROM archived_empty_attempts")
+        db.commit()
+    finally:
+        db.close()
+    with qc_store.QCStore(vault) as store:
+        names = {row["name"] for row in store._require_conn().execute("PRAGMA table_info(attempts)")}
+        assert {"build_id", "build_origin"} <= names

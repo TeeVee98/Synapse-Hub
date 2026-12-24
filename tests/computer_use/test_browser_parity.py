@@ -119,10 +119,10 @@ def test_positive_dialog_upload_download_drag_tabs_scroll(browser):
     assert len(call("observe")["tabs"]) == 1
 
 
-def test_negative_boundary_actions_and_human_pause(browser):
+def test_negative_boundary_actions_and_human_pause(browser, filesystem_alias):
     call, act, url = browser
     Path("uploads").mkdir()
-    Path("uploads/leak").symlink_to(Path("site/sample.txt").resolve())
+    filesystem_alias(Path("uploads/leak"), Path("site/sample.txt").resolve())
     for args in [("upload_file", "#upload", p) for p in ("../site/sample.txt", "uploads/leak", "missing", "")] + [
         ("mock_route", "**", "{}"), ("mock_route", "", "null"), ("assert_network", "POST /missing", "500"),
         ("assert_network", "GET /", "999"), ("click", "@f20:e1", ""), ("drag_drop", "@e1", ""),

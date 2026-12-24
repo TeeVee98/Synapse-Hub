@@ -19,14 +19,67 @@ pub const MAX_PROJECT_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
 pub struct ProjectGrants(pub Mutex<Option<PathBuf>>);
 
 #[derive(Default)]
-pub struct ProjectRunner(pub Mutex<Option<Child>>);
+pub struct ProjectRunner(pub Mutex<Option<Child>>, Mutex<Option<Value>>);
+
+fn stop_owned(child: &mut Child) -> Result<bool, String> {
+    if child.try_wait().map_err(|_| "unavailable")?.is_some() {
+        return Ok(false);
+    }
+    #[cfg(windows)]
+    let status = {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").ok_or("unavailable")?);
+        Command::new(system.join("System32").join("taskkill.exe"))
+            .args(["/PID", &child.id().to_string(), "/T", "/F"]).output()
+    };
+    #[cfg(unix)]
+    let status = Command::new("/bin/kill")
+        .args(["-KILL", "--", &format!("-{}", child.id())]).output();
+    if !status.map_err(|_| "unavailable")?.status.success() {
+        return Err("unavailable".into());
+    }
+    child.wait().map_err(|_| "unavailable")?;
+    Ok(true)
+}
+
+fn worker_command(root: &Path, project: &Path) -> Result<Command, String> {
+    // The renderer never chooses an executable or a module search path.
+    if let (Some(py), Some(hub)) = (std::env::var_os("SYNAPSE_HUB_PYTHON"), std::env::var_os("SYNAPSE_HUB_ROOT")) {
+        let py = PathBuf::from(py);
+        let hub = PathBuf::from(hub);
+        if !py.is_absolute() || !hub.is_absolute() { return Err("denied".into()); }
+        let project = project.canonicalize().map_err(|_| "denied")?;
+        let hub = hub.canonicalize().map_err(|_| "denied")?;
+        if py.canonicalize().map_err(|_| "denied")?.starts_with(&project)
+            || hub.starts_with(&project) || !hub.join("desktop/service.py").is_file() {
+            return Err("denied".into());
+        }
+        let mut cmd = Command::new(py);
+        cmd.current_dir(&hub).arg("-I").arg("-c")
+            .arg("import os,sys,runpy;sys.path.insert(0,os.getcwd());runpy.run_module('desktop.service',run_name='__main__')");
+        return Ok(cmd);
+    }
+    let mut command = Command::new(root.join("engine").join(if cfg!(windows) { "qa-engine.exe" } else { "qa-engine" }));
+    command.current_dir(root);
+    Ok(command)
+}
+
+fn bind_execution(input: &mut Value, plan: &Value) -> Result<(), String> {
+    if !plan["runtime_ready"].as_bool().unwrap_or(false)
+        || plan["project_root"] != input["project_root"]
+        || plan["selection_digest"] != input["selection_digest"] {
+        return Err("stale".into());
+    }
+    for key in ["paths", "expires_at", "runtime_id"] {
+        input[key] = plan[key].clone();
+    }
+    Ok(())
+}
 
 impl Drop for ProjectRunner {
     fn drop(&mut self) {
         if let Ok(mut guard) = self.0.lock() {
             if let Some(mut child) = guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+                if stop_owned(&mut child).is_err() { eprintln!("Project cleanup failed"); }
             }
         }
     }
@@ -79,84 +132,87 @@ pub async fn pick_project_root(app: tauri::AppHandle) -> Result<Option<String>, 
         return Err("denied".into());
     }
     let label = path.to_string_lossy().into_owned();
+    *app.state::<ProjectRunner>().1.lock().map_err(|_| "busy")? = None;
     *app.state::<ProjectGrants>().0.lock().map_err(|_| "busy")? = Some(path);
     Ok(Some(label))
 }
 
 #[tauri::command]
 pub async fn project_run(app: tauri::AppHandle, input: Value) -> Result<Value, String> {
-    let op = input["op"].as_str().ok_or("denied")?;
+    let mut input = input;
+    let op = input["op"].as_str().ok_or("denied")?.to_owned();
     if op == "project-stop" {
         let state = app.state::<ProjectRunner>();
         let mut guard = state.0.lock().map_err(|_| "busy")?;
-        if let Some(mut child) = guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        return Ok(serde_json::json!({"ok": true, "stopped": true}));
-    }
-    {
-        let grant_state = app.state::<ProjectGrants>();
-        let guard = grant_state.0.lock().map_err(|_| "busy")?;
-        if !authorize_project(&input, guard.as_deref()) {
-            return Err("denied".into());
-        }
-    }
-    let payload = serde_json::to_vec(&input).map_err(|_| "invalid")?;
-    if payload.len() > 65536 {
-        return Err("invalid".into());
+        let stopped = match guard.as_mut() {
+            Some(child) => stop_owned(child)?,
+            None => false,
+        };
+        // Leave the reservation in place until the original reader reaps its own job.
+        return Ok(serde_json::json!({"ok": true, "stopped": stopped}));
     }
     let root = app.path().resource_dir().map_err(|_| "unavailable")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let engine = root.join("engine").join(if cfg!(windows) {
-            "qa-engine.exe"
-        } else {
-            "qa-engine"
-        });
-        let runner_state = app.state::<ProjectRunner>();
+        let runner = app.state::<ProjectRunner>();
+        let mut slot = runner.0.lock().map_err(|_| "busy")?;
+        if slot.is_some() { return Err("busy".to_string()); }
+        let granted = app.state::<ProjectGrants>().0.lock().map_err(|_| "busy")?.clone();
+        if !authorize_project(&input, granted.as_deref()) { return Err("denied".into()); }
+        let project = granted.ok_or("denied")?;
+        if op == "project-execute" {
+            let plan = runner.1.lock().map_err(|_| "busy")?.take().ok_or("stale")?;
+            bind_execution(&mut input, &plan)?;
+        } else if op == "project-plan" {
+            *runner.1.lock().map_err(|_| "busy")? = None;
+        }
+        let payload = serde_json::to_vec(&input).map_err(|_| "invalid")?;
+        if payload.len() > 65536 { return Err("invalid".into()); }
+        let mut command = worker_command(&root, &project)?;
+        #[cfg(unix)]
         {
-            let guard = runner_state.0.lock().map_err(|_| "busy")?;
-            if guard.is_some() {
-                return Err("busy".into());
-            }
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
         }
-        let mut child = Command::new(engine)
-            .arg("--project-worker")
-            .current_dir(&root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| "unavailable")?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(&payload).map_err(|_| "unavailable")?;
+        let mut child = command.arg("--project-worker").stdin(Stdio::piped())
+            .stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| "unavailable")?;
+        let stdout = child.stdout.take();
+        if stdout.is_none() || !child.stdin.take().is_some_and(|mut fp| fp.write_all(&payload).is_ok()) {
+            stop_owned(&mut child)?;
+            return Err("unavailable".into());
         }
-        let stdout = child.stdout.take().ok_or("unavailable")?;
-        *runner_state.0.lock().map_err(|_| "busy")? = Some(child);
+        *slot = Some(child);
+        drop(slot);
         let mut buf = Vec::new();
-        let read_res = stdout.take(MAX_PROJECT_OUTPUT_BYTES).read_to_end(&mut buf);
-        let status = runner_state
-            .0
-            .lock()
-            .map_err(|_| "busy")?
-            .take()
-            .ok_or("unavailable")?
-            .wait()
-            .map_err(|_| "unavailable")?;
-        read_res.map_err(|_| "unavailable")?;
-        if !status.success() {
-            return Err("invalid".into());
+        let read = stdout.ok_or("unavailable")?.take(MAX_PROJECT_OUTPUT_BYTES + 1).read_to_end(&mut buf);
+        let mut slot = runner.0.lock().map_err(|_| "busy")?;
+        let mut child = slot.take().ok_or("unavailable")?;
+        if read.is_err() || buf.len() > MAX_PROJECT_OUTPUT_BYTES as usize {
+            stop_owned(&mut child)?;
+            return Err("unavailable".into());
         }
-        serde_json::from_slice(&buf).map_err(|_| "unavailable".into())
-    })
-    .await
-    .map_err(|_| "unavailable")?
+        if !child.wait().map_err(|_| "unavailable")?.success() { return Err("unavailable".into()); }
+        let reply: Value = serde_json::from_slice(&buf).map_err(|_| "invalid")?;
+        if op == "project-plan" && reply["runtime_ready"] == true {
+            *runner.1.lock().map_err(|_| "busy")? = Some(reply.clone());
+        }
+        Ok(reply)
+    }).await.map_err(|_| "unavailable")?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_native_plan_can_select_paths() {
+        let mut cmd = json!({"project_root":"root","selection_digest":"a","paths":["other.py"]});
+        let plan = json!({"project_root":"root","selection_digest":"a","paths":["chosen.py"],"runtime_ready":true});
+        bind_execution(&mut cmd, &plan).unwrap();
+        assert_eq!(cmd["paths"], plan["paths"]);
+        cmd["project_root"] = json!("changed");
+        assert!(bind_execution(&mut cmd, &plan).is_err());
+    }
 
     #[test]
     fn independent_grant_enforces_consent_digest_and_root() {

@@ -110,3 +110,45 @@ def test_compose_reports_separates_sources_discloses_zero_denom_and_neutralizes_
     assert base64.b64decode(res_xl["xlsx_base64"]).startswith(b"PK\x03\x04")
     with pytest.raises(Exception):
         service.request(vault, {"op": "qc_report_export", "project_id": pid, "build_id": "B1", "format": "pdf"})
+
+
+@pytest.mark.parametrize("note", ["", "Fixed in B2", "retest:B1"])
+def test_positive_resilience_export_real_ledger_and_reject_stale_snapshot(tmp_path, note):
+    import base64
+    import io
+    import zipfile
+    from xml.etree import ElementTree
+    from desktop import qc_runs, qc_store, service
+
+    vault = tmp_path / "vault"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("Test")
+        case = store.save_case_draft(pid, "TC", "Tax", (qc_store.StepDraft(1, "Buy", "Tax applied"),))
+        qc_store.approve_case(store, case, expected_revision=1, request_id="approve")
+        run = qc_runs.start_manual(store, pid, [("TC", 1)], "B1", "qa", request_id="start")
+        rid, aid = run["run_id"], run["attempts"][0]["attempt_id"]
+        qc_runs.append_step(store, rid, aid, 1, "No tax", "failed", expected_revision=1, request_id="fail")
+        qc_runs.finish_attempt(store, rid, aid, 2, "first")
+    scope = {"project_id": pid, "build_id": "B2"}
+    preview = service.request(vault, {"op": "qc_report_summary", **scope})
+    assert preview["manual"]["pass_ratio"] == "unknown"
+    with qc_store.QCStore(vault) as store:
+        retry = qc_runs.retest_attempt(store, rid, aid, "B2", request_id="retry").attempt_id
+        qc_runs.append_step(store, rid, retry, 1, "10%", "passed", expected_revision=1, request_id="pass")
+        qc_runs.finish_attempt(store, rid, retry, 2, "last", reason=note)
+    with pytest.raises(qc_store.ValidationError, match="stale"):
+        service.request(vault, {"op": "qc_report_export", **scope, "snapshot_id": preview["snapshot_id"]})
+    for build, ratio in (("B1", "0/1"), ("B2", "1/1")):
+        scope["build_id"] = build
+        current = service.request(vault, {"op": "qc_report_summary", **scope})
+        exp = service.request(vault, {"op": "qc_report_export", **scope, "format": "xlsx",
+                                      "snapshot_id": current["snapshot_id"]})
+        assert current["manual"]["pass_ratio"] == ratio and ratio in exp["markdown"]
+        assert exp["snapshot_id"] == current["snapshot_id"]
+        assert build in exp["filename"] and exp["release_authorization"] is False
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(exp["xlsx_base64"]))) as book:
+            root = ElementTree.fromstring(book.read("xl/worksheets/sheet1.xml"))
+            rows = [["".join(cell.itertext()) for cell in row] for row in root.findall(".//{*}row")]
+            data = {row[1]: row[2] for row in rows}
+            assert data["Build"] == build and data["Pass Ratio"] == ratio
+            assert data["Denominator"] == "1" and data["Unresolved builds"] == "0"

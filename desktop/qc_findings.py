@@ -142,7 +142,8 @@ def create_finding_draft(
         if att["evidence"]
         else "Evidence status: missing evidence (no attachment recorded)"
     )
-    env_label = f"Build {sanitize_text(run['build_id'])} / {sanitize_text(run['environment'])}"
+    build = att.get("build_id") or "unknown"
+    env_label = f"Build {sanitize_text(build)} / {sanitize_text(run['environment'])}"
     report = BugReporter.generate_report(
         test_id=att["case_id"],
         test_title=safe_title,
@@ -154,7 +155,7 @@ def create_finding_draft(
         format_type="markdown",
     )
     full_preview = sanitize_text(
-        f"{report}\n\n- Origin: manual\n- Run: {run['run_id']}\n- Attempt: {attempt_id}\n- Build: {run['build_id']}\n- Environment: {run['environment']}\n- {evidence_note}\n- Local draft only (never auto-published).\n"
+        f"{report}\n\n- Origin: manual\n- Run: {run['run_id']}\n- Attempt: {attempt_id}\n- Build: {build}\n- Environment: {run['environment']}\n- {evidence_note}\n- Local draft only (never auto-published).\n"
     )
     draft_id = "bug_" + secrets.token_hex(6)
     aad = f"{project_id}:defect_drafts:{draft_id}:body"

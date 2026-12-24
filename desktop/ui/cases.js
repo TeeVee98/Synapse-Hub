@@ -68,8 +68,18 @@
     return matches.length > 1 ? `${p.name} #${p.project_id.slice(-4)}` : p.name;
   }
 
+  let caseSequence = 0;
   async function loadProjectData(projectId) {
+    if (!selectQCProject(projectId || "")) return;
+    const ticket = ++caseSequence;
+    const epoch = qcScope.epoch;
+    if (qcState.projectId !== projectId) {
+      qcState.selectedCaseId = "";
+      qcState.editor = null;
+      $("cases").replaceChildren();
+    }
     qcState.projectId = projectId || "";
+    if (qcScope.build) qcState.buildId = qcScope.build;
     if (!qcState.projectId) {
       qcState.requirements = [];
       qcState.cases = [];
@@ -87,6 +97,7 @@
       invoke({ op: "qc_suite_list", project_id: qcState.projectId }),
       invoke({ op: "qc_coverage_view", project_id: qcState.projectId, candidate_build: qcState.buildId }),
     ]);
+    if (ticket !== caseSequence || epoch !== qcScope.epoch) return;
     qcState.requirements = reqRes.requirements || [];
     qcState.cases = caseRes.cases || [];
     qcState.suites = suiteRes.suites || [];
@@ -104,7 +115,9 @@
   }
 
   async function loadProjects(preferredId) {
+    const epoch = qcScope.epoch;
     const res = await invoke({ op: "qc_project_list" });
+    if (epoch !== qcScope.epoch) return;
     qcState.projects = res.projects || [];
     const target = preferredId && qcState.projects.some((p) => p.project_id === preferredId)
       ? preferredId
@@ -193,7 +206,16 @@
     }
   }
 
-  function openNewProjectModal() {
+  window.qcStartDesign = (importing) => confirmLeaveDirty(async () => {
+    switchTab("cases");
+    if (!importing) return openNewProjectModal();
+    await loadProjects(qcScope.projectId);
+    qcState.subview = "cases";
+    if (qcState.projectId) return openImportFlow();
+    openNewProjectModal(true);
+  });
+
+  function openNewProjectModal(importAfter = false) {
     const field = input("text", { maxLength: 80, placeholder: t("project") });
     dialog(t("createLocalProject"), [label("project", field)], "apply", async () => {
       const name = field.value.trim();
@@ -202,6 +224,7 @@
         const created = await invoke({ op: "qc_project_save", name });
         $("modal").close();
         await loadProjects(created.project_id);
+        if (importAfter === true) await openImportFlow();
         toast(t("saved"));
       } catch (err) {
         const errBox = $("formError");
@@ -242,25 +265,39 @@
     );
   }
 
-  async function openImportFlow() {
+  async function openImportFlow(retry = null) {
     if (!qcState.projectId) return openNewProjectModal();
     try {
-      const picked = await window.__TAURI__.core.invoke("pick_qc_file", {
-        project_id: qcState.projectId,
-        purpose: "import",
+      const pid = qcState.projectId;
+      const picked = retry?.picked || await window.__TAURI__.core.invoke("pick_qc_file", {
+        projectId: pid, purpose: "import",
       });
-      if (!picked) return;
-      const preview = await invoke({
-        op: "qc_import_preview",
-        project_id: qcState.projectId,
-        source_handle: picked.source_handle,
+      if (!picked || pid !== qcScope.projectId) return;
+      const selection = {
+        project_id: pid, source_handle: picked.source_handle, grant: picked.grant,
         kind: qcState.subview === "requirements" ? "requirements" : "cases",
-        grant: picked.grant,
+        sheet_name: retry?.sheet || null, column_mapping: retry?.mapping || null,
+      };
+      const preview = await invoke({op:"qc_import_preview", ...selection});
+      if (pid !== qcScope.projectId) return;
+      const body = [hint([preview.filename, preview.sheet, format(preview.row_count)].filter(Boolean).join(" · "))];
+      const sheet = input("text", {required:false, value:preview.sheet || ""});
+      const fields = new Map();
+      if (preview.sheet) body.push(label("sheetName", sheet));
+      if (preview.kind === "cases") {
+        for (const key of new Set(["case_id","action","expected","title","test_data","priority","requirement_refs",
+                                   ...Object.keys(preview.column_mapping || {})])) {
+          const column = input("text", {required:false, value:preview.column_mapping?.[key] || ""});
+          column.id = "qcMap-" + key;
+          fields.set(key, column);
+          body.push(el("label", "", key, column));
+        }
+      }
+      const recheck = button("runPreview", () => {
+        const mapping = Object.fromEntries(Array.from(fields, ([key, field])=>[key,field.value.trim()]).filter(([,v])=>v));
+        openImportFlow({picked, sheet:sheet.value.trim(), mapping: Object.keys(mapping).length ? mapping : null});
       });
-      const body = [
-        hint(`${preview.filename}${preview.sheet ? " · " + preview.sheet : ""} · ${format(preview.row_count)} rows`),
-        el("pre", "", JSON.stringify(preview.column_mapping || {}, null, 2)),
-      ];
+      body.push(recheck);
       if ((preview.conflicts || []).length) {
         body.push(el("div", "stateBanner warning", el("span", "", preview.conflicts.join(" | "))));
       }
@@ -275,22 +312,28 @@
         blocked
           ? null
           : async () => {
-              await invoke({
-                op: "qc_import_commit",
-                project_id: qcState.projectId,
-                source_handle: picked.source_handle,
-                kind: preview.kind,
-                confirmed: true,
-                request_id: "imp_" + Date.now(),
-                grant: picked.grant,
-              });
+              if (pid !== qcScope.projectId || confirmBtn.disabled) return;
+              confirmBtn.disabled = true;
+              try {
+                await invoke({
+                  ...selection,
+                  op: "qc_import_commit",
+                  confirmed: true,
+                  request_id: "imp_" + Date.now(),
+                });
+              } catch (error) {
+                $("formError").textContent = t("invalid");
+                return;
+              }
               $("modal").close();
               await loadProjectData(qcState.projectId);
               toast(t("saved"));
             },
         true
       );
-      if (confirmBtn && blocked) confirmBtn.disabled = true;
+      for (const field of [sheet,...fields.values()]) {
+        field.oninput = () => { if (confirmBtn) confirmBtn.disabled = true; };
+      }
     } catch (err) {
       toast(t(typeof VI !== "undefined" && VI[err] ? err : "unavailable"), true);
     }
@@ -609,7 +652,9 @@
     importBtn.id = "qcImportCases";
     const checklistBtn = button("assistantDeterministic", async () => {
       try {
-        const res = await invoke({ op: "qc_checklist_query", fields: ["email", "password", "text"] });
+        const context = JSON.stringify(qcState.editor || {}).toLowerCase();
+        const fields = ["email","password","number","date","phone","url"].filter(key => context.includes(key));
+        const res = await invoke({ op: "qc_checklist_query", fields: fields.length ? fields : ["text"] });
         dialog(
           t("assistantDeterministic"),
           [chip(t("offlineReady")), el("pre", "", JSON.stringify(res.result || {}, null, 2))],
@@ -694,7 +739,7 @@
     origSwitchTab(tab);
     if (tab === "cases" && qcState.enabled) {
       $("heading").textContent = t("testManagement");
-      if (!qcState.projects.length) loadProjects();
+      if (!qcState.projects.length || qcState.projectId !== qcScope.projectId || (!qcState.dirty && qcScope.build && qcScope.build !== qcState.buildId)) loadProjects(qcScope.projectId);
       else renderCasesView();
     }
   };

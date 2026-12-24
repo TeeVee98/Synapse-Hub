@@ -82,3 +82,13 @@ def test_backup_restore_preserves_upgrade_store_digest(tmp_path):
         assert rstore.list_projects()[0]["name"] == "UpgradeCheck"
         db_sha = hashlib.sha256((qc_store.qc_root(v2) / "qc.sqlite3").read_bytes()).hexdigest()
         assert db_sha == manifest["files"]["qc.sqlite3"]
+
+
+def test_release_smoke_roundtrip_validates_real_cells(tmp_path):
+    from desktop import package, service
+    vault = tmp_path / "QA profile"
+    def call(payload):
+        return service.request(vault, payload)
+
+    pid = call({"op": "qc_project_save", "name": "QA"})["project_id"]
+    assert package.check_retest_export(call, pid) == {"B1": "0/1", "B2": "1/1"}

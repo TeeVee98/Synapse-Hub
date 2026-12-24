@@ -60,7 +60,7 @@ try {
         sources:[{id:"codex_cli",installed:true},{id:"deterministic_only",installed:true}]};
       if(input.op==="models")return {resolved:"codex_cli",models:[{id:"sample",label:"Sample",fast:true,efforts:["high"]}]};
       if(input.op==="events")return {events:[{event:"chat_done",chat:true,text:"**Answer** <img src=x>"}],cursor:1,running:false};
-      if(input.op==="chat")return {ok:true};
+      if(input.op==="chat"||input.op==="run")return {ok:true};
       if(input.op==="stop")return {ok:true};
       if(input.op==="record-start")return {ok:true,recording:true,verified:false,exportable:false};
       if(input.op==="record-stop")return {ok:true,recording:false,verified:false,exportable:false,steps:[{action:"click",target:"#btn",verified:false},{action:"fill",target:"#user",value:"{{INPUT_1}}",verified:false}]};
@@ -153,6 +153,7 @@ try {
  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
  await click("#tab-review");
  await capture("dark");
+ assert.equal(await page.evaluate(()=>message({event:"step_done",ok:false,live:true,evidence_chain_valid:true}).textContent.includes(t("verified"))),false);
  await click("#vi");
  assert.equal(await page.locator("html").getAttribute("lang"),"vi");
  assert.equal(await page.locator("#tab-chat").innerText(),await page.evaluate(()=>VI.chat));
@@ -190,6 +191,37 @@ try {
  await page.getByRole("button",{name:"Run",exact:true}).click();
  await page.getByRole("button",{name:"Cancel",exact:true}).click();
  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.op==="run")),false);
+ // Computer Use consent is opt-in, persistent within this profile and revocable.
+ const sendComputer=()=>page.locator("#computer").getByRole("button",{name:"Run",exact:true}).click();
+ const runsSent=()=>page.evaluate(()=>window.commands.filter(c=>c.op==="run"));
+ await sendComputer();
+ assert.doesNotMatch(await page.locator("#modal").innerText(),/\bnull\b/);
+ await page.keyboard.press("Escape");
+ assert.equal((await runsSent()).length,0);
+ await sendComputer();
+ await page.locator("#modal .primary").click();
+ await page.waitForFunction(()=>window.commands.filter(c=>c.op==="run").length===1);
+ await page.locator("#computer textarea").fill("Second command");
+ await sendComputer();
+ await page.waitForFunction(()=>window.commands.filter(c=>c.op==="run").length===2);
+ assert.equal(await page.locator("#modal").isVisible(),false);
+ assert.ok((await runsSent()).every(c=>c.allow_browser===true&&!c.allow_ai));
+ await page.reload();
+ await page.locator("#dashboard").waitFor();
+ await click("#tab-computer");
+ await page.locator("#computer textarea").fill("After restart");
+ await sendComputer();
+ await page.waitForFunction(()=>window.commands.some(c=>c.op==="run"));
+ assert.equal((await runsSent())[0].body.goal,"After restart");
+ assert.equal(await page.locator("#modal").isVisible(),false);
+ await click("#settings");
+ await click("#forgetComputerUse");
+ await page.keyboard.press("Escape");
+ await page.locator("#computer textarea").fill("After revocation");
+ await sendComputer();
+ await page.locator("#modal").waitFor();
+ await page.locator("#modal .icon").click();
+ assert.equal((await runsSent()).length,1);
  // M22: Opt-in Record & Replay controls (placeholder-only, export blocked until verified replay).
  await click("#recordToggleBtn");
  await page.locator("#recordingBanner").waitFor({state:"visible"});
@@ -197,6 +229,8 @@ try {
  await click("#recordStopBtn");
  await page.locator("#recordAssertionInput").waitFor({state:"visible"});
  assert.match(await page.locator("#computer").innerText(),/\{\{INPUT_1\}\}/);
+ assert.equal(await page.locator("#recordAssertionInput").isDisabled(),true);
+ assert.equal(await page.locator("#reviewRecordingBtn").count(),0);
  await click("#recordDiscardBtn");
  assert.equal(await page.locator("#recordAssertionInput").count(),0);
  await click("#tab-performance");
@@ -383,8 +417,9 @@ try {
  });
  await qcPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
  await qcPage.locator("#tab-cases").waitFor({state:"visible"});
- await qcPage.locator("#tab-cases").click();
- await qcPage.locator("#qcNewProject").click();
+ await qcPage.locator("#tab-dashboard").click();
+ await qcPage.locator("#qcHomeCreate").click();
+ assert.equal(await qcPage.locator("#modal").isVisible(),true);
  await qcPage.locator("#modal input").fill("Alpha");
  await qcPage.locator("#modal button[type=submit]").click();
  await qcPage.locator("#qcNewProject").click();
@@ -417,6 +452,8 @@ try {
  await qcPage.locator("#qcImportCases").click();
  await qcPage.locator("#modal").waitFor({state:"visible"});
  assert.match(await qcPage.locator("#modal").innerText(),/Conflicting AC-01/);
+ assert.equal(await qcPage.locator("#qcMap-expected").inputValue(),"Expected");
+ assert.equal(await qcPage.locator("#modal button[type=submit]").count(),0);
  await qcPage.keyboard.press("Escape");
  // M17: Offline deterministic checklist + contextual AI outbound preview (cancel sends nothing).
  await qcPage.locator("#qcChecklistBtn").click();
@@ -440,12 +477,17 @@ try {
  const runErrors=[];
  runPage.on("pageerror",e=>runErrors.push(e.message));
  await runPage.addInitScript(()=>{
-   const projects=[{project_id:"prj_r1",name:"Checkout",revision:1}];
+   const projects=[{project_id:"prj_r1",name:"Checkout",revision:1},{project_id:"prj_r2",name:"Checkout B",revision:1}];
    const cases=[{project_id:"prj_r1",case_id:"TC-10",revision:1,row_version:2,status:"approved",title:"Apply coupon",priority:"P0",preconditions:"Cart ready",test_data:"SAVE10",requirement_refs:["AC-01"],steps:[{ordinal:1,action:"Enter SAVE10",expected:"10% discount"}]}];
    const runs=[];
    let seq=1;
    window.__TAURI__={core:{invoke:async(action,{input}={})=>{
      if(action==="studio")return {skills:[],sources:[]};
+     if(action==="save_qc_report"){
+       window.savedNames??=[];
+       window.savedNames.push(input.name);
+       return window.savedNames.length===1 ? null : {saved:true,size:input.bytes.length,digest:input.digest};
+     }
      if(action==="pick_project_root")return "/sample/trusted-proj";
      if(action==="project_run"){
        window.projCalls??=[];window.projCalls.push(input);
@@ -455,15 +497,15 @@ try {
      }
      const op=input?.op;
      if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
-     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_requirement_list","qc_case_list","qc_case_save","qc_suite_list","qc_coverage_view","qc_run_start","qc_run_list","qc_run_get","qc_run_step","qc_run_pause","qc_run_resume","qc_run_finish","qc_run_retest","qc_run_summary","qc_report_summary","qc_report_export"],reserved_ops:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_requirement_list","qc_case_list","qc_case_save","qc_suite_list","qc_coverage_view","qc_run_start","qc_run_list","qc_run_get","qc_run_step","qc_run_pause","qc_run_resume","qc_run_finish","qc_run_retest","qc_run_summary","qc_finding_list","qc_run_attach","qc_report_summary","qc_report_export"],reserved_ops:[]};
      if(op==="qc_project_list")return {projects};
      if(op==="qc_requirement_list")return {requirements:[]};
      if(op==="qc_case_list")return {cases};
      if(op==="qc_suite_list")return {suites:[]};
      if(op==="qc_coverage_view")return {designed:0,total:0,verified_passed:0,design_ratio:"unknown",verified_ratio:"unknown",candidate_build:"B1",rows:[]};
-     if(op==="qc_run_list")return {runs:structuredClone(runs)};
+     if(op==="qc_run_list")return {runs:structuredClone(runs.filter(r=>r.project_id===input.project_id))};
      if(op==="qc_run_start"){
-       const r={run_id:"run_"+seq++,project_id:input.project_id,suite_id:null,build_id:input.build_id,environment:input.environment,status:"active",attempts:[{attempt_id:"att_"+seq++,case_id:"TC-10",case_revision:1,title:"Apply coupon",parent_id:null,result:"pending",reason:"",row_version:1,evidence:[],steps:[{ordinal:1,action:"Enter SAVE10",expected:"10% discount",actual:"",verdict:"pending",reason:""}]}]};
+       const r={run_id:"run_"+seq++,project_id:input.project_id,suite_id:null,build_id:input.build_id,environment:input.environment,status:"active",attempts:[{attempt_id:"att_"+seq++,case_id:"TC-10",case_revision:1,title:"Apply coupon",parent_id:null,build_id:input.build_id,result:"pending",reason:"",row_version:1,evidence:[],steps:[{ordinal:1,action:"Enter SAVE10",expected:"10% discount",actual:"",verdict:"pending",reason:""}]}]};
        runs.push(r);return structuredClone(r);
      }
      if(op==="qc_run_get")return structuredClone(runs.find(r=>r.run_id===input.run_id));
@@ -486,17 +528,27 @@ try {
      if(op==="qc_run_retest"){
        const r=runs.find(x=>x.run_id===input.run_id);
        const orig=r.attempts.find(x=>x.attempt_id===input.failed_attempt_id);
-       const rt={attempt_id:"att_"+seq++,case_id:orig.case_id,case_revision:orig.case_revision,title:orig.title,parent_id:orig.attempt_id,result:"pending",reason:"retest:"+input.build_id,row_version:1,evidence:[],steps:[{ordinal:1,action:"Enter SAVE10",expected:"10% discount",actual:"",verdict:"pending",reason:""}]};
+       const rt={attempt_id:"att_"+seq++,case_id:orig.case_id,case_revision:orig.case_revision,title:orig.title,parent_id:orig.attempt_id,result:"pending",reason:"",build_id:input.build_id,row_version:1,evidence:[],steps:[{ordinal:1,action:"Enter SAVE10",expected:"10% discount",actual:"",verdict:"pending",reason:""}]};
        r.attempts.push(rt);r.status="active";
        return {attempt_id:rt.attempt_id,parent_id:rt.parent_id,result:rt.result,run_id:r.run_id};
      }
      if(op==="qc_run_summary")return {passed:0,failed:1,blocked:0,skipped:0,pending:0,running:0,denominator:1,pass_ratio:"0/1",markdown:"# Manual Run\nTC-10 failed"};
      if(op==="qc_finding_save")return {draft_id:"bug_1",project_id:input.project_id,case_id:"TC-10",case_revision:1,attempt_id:input.attempt_id,origin:"manual",status:"draft",title:"Defect in TC-10 (v1)",preview_markdown:"# Defect in TC-10 (v1)\n- Origin: manual\n- Build: B1\n- Local draft only (never auto-published).\n- Evidence status: missing evidence"};
      if(op==="qc_finding_list")return {findings:[]};
-     if(op==="qc_report_summary")return {project_id:input.project_id,build_id:"B1",time_window:"selected_build",release_authorization:false,stale_gaps:["No trusted Hub project projection attached"],manual:{passed:0,failed:1,blocked:0,skipped:0,pending:0,denominator:1,pass_ratio:"0/1",source:"manual"},vault:{source:"vault",attached:true,observations:0,pending:0,sample_limit:100},hub:{source:"hub",attached:false,runner_invoked:false},performance:{source:"performance",samples:0,rows:[]}};
+     if(op==="qc_report_summary"||op==="qc_report_export"){
+       (window.reportCalls??=[]).push(input);
+     }
+     if(op==="qc_report_summary")return {snapshot_id:"snapshot",project_id:input.project_id,build_id:input.build_id,time_window:"selected_build",release_authorization:false,stale_gaps:["No trusted Hub project projection attached"],manual:{passed:0,failed:1,blocked:0,skipped:0,pending:0,denominator:1,pass_ratio:"0/1",source:"manual"},vault:{source:"vault",attached:true,observations:0,pending:0,sample_limit:100},hub:{source:"hub",attached:false,runner_invoked:false},performance:{source:"performance",samples:0,rows:[]}};
      if(op==="qc_report_export"){
-       if(input.format==="xlsx")return {markdown:"# Synapse QA Report",filename:"synapse-qa-report.xlsx",xlsx_base64:"UEsDBAoAAAAAAA==",excel_capability:{supported:true,engine:"stdlib_openxml",reason:"Offline Excel (.xlsx) export ready (stdlib OpenXML, no openpyxl required)."},release_authorization:false};
-       return {markdown:"# Synapse QA Report\n- Disclaimer: Informational summary only; never implies release authorization.\n| Pass Ratio | 0/1 |",excel_capability:{supported:true,engine:"stdlib_openxml",reason:"Offline Excel (.xlsx) export ready (stdlib OpenXML, no openpyxl required)."},release_authorization:false};
+       const markdown="# Synapse QA Report\n- Disclaimer: Informational summary only; never implies release authorization.\n| Pass Ratio | 0/1 |";
+       const xlsx_base64="UEsDBAoAAAAAAA==";
+       const xlsx=input.format==="xlsx";
+       const bytes=xlsx?Uint8Array.from(atob(xlsx_base64),c=>c.charCodeAt(0)):new TextEncoder().encode(markdown);
+       const signature=await crypto.subtle.digest("SHA-256",bytes);
+       const digest=Array.from(new Uint8Array(signature),n=>n.toString(16).padStart(2,"0")).join("");
+       return {snapshot_id:"snapshot",markdown,...(xlsx?{filename:"synapse-qa-report.xlsx",xlsx_base64}:{}),
+         receipt:{saved:false,size:bytes.length,digest},excel_capability:{supported:true,engine:"stdlib_openxml",
+         reason:"Offline Excel (.xlsx) export ready (stdlib OpenXML, no openpyxl required)."},release_authorization:false};
      }
      throw Error("Unexpected op "+op);
    }}};
@@ -505,15 +557,28 @@ try {
  await runPage.locator("#tab-runs").waitFor({state:"visible"});
  await runPage.locator("#tab-runs").click();
  await runPage.locator("#qcStartRun").click();
+ assert.equal(await runPage.locator("#modal button[type=submit]").isDisabled(),true);
+ await runPage.locator("#qcRunTarget").selectOption("all");
+ assert.equal(await runPage.locator("#modal button[type=submit]").isEnabled(),true);
  await runPage.locator("#modal button[type=submit]").click();
  await runPage.locator("#qcFinishAttemptBtn").waitFor({state:"visible"});
  assert.equal(await runPage.locator("#qcFinishAttemptBtn").isDisabled(),true);
+ assert.equal(await runPage.locator("#qcVerdictPassed").getAttribute("aria-pressed"),"false");
+ assert.equal(await runPage.locator("#qcSaveStepBtn").isDisabled(),true);
+ await runPage.locator("#qcVerdictPassed").click();
+ await runPage.locator("#qcActualInput").fill("   ");
+ assert.equal(await runPage.locator("#qcSaveStepBtn").isDisabled(),true);
+ assert.match(await runPage.locator("#runs").innerText(),/observed result/i);
  await runPage.locator("#qcActualInput").fill("500 error");
  await runPage.locator("#qcVerdictFailed").click();
  await runPage.locator("#qcSaveStepBtn").click();
  await runPage.waitForFunction(()=>document.querySelector("#qcFinishAttemptBtn")?.disabled===false);
  await runPage.locator("#qcFinishAttemptBtn").click();
  await runPage.locator("#qcRetestBtn").waitFor({state:"visible"});
+ assert.equal(await runPage.locator("#qcAttachEvidence").isEnabled(),true);
+ await runPage.locator("#qcFindings").click();
+ await runPage.locator("#modal").waitFor({state:"visible"});
+ await runPage.keyboard.press("Escape");
  await runPage.locator("#qcBugDraftBtn").click();
  assert.match(await runPage.locator("#modal pre").innerText(),/Defect in TC-10/);
  assert.match(await runPage.locator("#modal pre").innerText(),/Origin: manual/);
@@ -531,21 +596,68 @@ try {
  await runPage.locator("#qcSubRegression").click();
  assert.match(await runPage.locator("#runs").innerText(),/separate explicit grant/i);
  await runPage.locator("#qcBindProjectBtn").click();
+ assert.equal(await runPage.locator("#qcPreviewRegBtn").isDisabled(),true);
+ await runPage.locator("#qcRegressionPaths").fill("folder with spaces/test_checkout.py");
  await runPage.locator("#qcPreviewRegBtn").click();
+ await runPage.waitForFunction(()=>window.projCalls?.some(c=>c.op==="project-plan"));
+ assert.deepEqual(await runPage.evaluate(()=>window.projCalls.find(c=>c.op==="project-plan").paths),["folder with spaces/test_checkout.py"]);
  await runPage.waitForFunction(()=>document.querySelector("#runs")?.innerText.includes("test_checkout.py"));
  assert.equal(await runPage.evaluate(()=>window.projCalls.some(c=>c.op==="project-execute")),false);
+ await runPage.locator("#qcRegressionPaths").fill("other.py");
+ assert.equal(await runPage.locator("#qcExecRegBtn").isDisabled(),true);
  await runPage.locator("#tab-review").click();
  await runPage.locator("#reviewOriginStrip").waitFor({state:"visible"});
  assert.match(await runPage.locator("#reviewOriginStrip").innerText(),/vault/i);
  // M27: Evidence-backed Reports KPIs, denominator disclosure, drill-down, and export modal.
  await runPage.locator("#tab-reports").click();
  await runPage.locator("#qcReportsBar").waitFor({state:"visible"});
+ assert.equal(await runPage.evaluate(()=>window.reportCalls?.at(-1)?.build_id),"B2");
+ assert.equal(await runPage.locator("#qcReportBuild").inputValue(),"B2");
+ await runPage.locator("#qcReportBuild").selectOption("B1");
+ await runPage.locator("#qcExportReportBtn").waitFor();
  assert.match(await runPage.locator("#reports").innerText(),/0\/1/);
- await runPage.locator("#qcExportReportBtn").click();
+ const exportControl=runPage.locator("#qcExportReportBtn");
+ for(const colorScheme of ["light","dark"]){
+   await runPage.emulateMedia({colorScheme});
+   await runPage.waitForFunction(()=>{
+     const button=document.getElementById("qcExportReportBtn");
+     const css=getComputedStyle(button);
+     return css.color!==css.backgroundColor && button.getAnimations().every(a=>a.playState==="finished");
+   },null,{timeout:2500});
+   const contrast=await exportControl.evaluate(button=>{
+     const luminance=value=>{
+       const rgb=value.match(/[\d.]+/g).slice(0,3).map(n=>Number(n)/255)
+         .map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4);
+       return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+     };
+     const css=getComputedStyle(button);
+     const a=luminance(css.color),b=luminance(css.backgroundColor);
+     return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+   });
+   assert.ok(contrast>=4.5,"Insufficient export label contrast in "+colorScheme+": "+contrast);
+ }
+ await exportControl.click();
  assert.match(await runPage.locator("#modal pre").innerText(),/never implies release authorization/i);
  await runPage.locator("#qcExportXlsxBtn").waitFor({state:"visible"});
  assert.match(await runPage.locator("#modal").innerText(),/\.xlsx/i);
+ await runPage.locator("#qcExportXlsxBtn").click();
+ await runPage.waitForFunction(()=>window.savedNames?.length===1);
+ assert.match(await runPage.evaluate(()=>window.savedNames[0]),/prj_r1-B1\.xlsx$/);
+ assert.equal(await runPage.locator("#qcSaveMarkdownBtn").isEnabled(),true);
+ await runPage.locator("#qcSaveMarkdownBtn").click();
+ await runPage.waitForFunction(()=>window.savedNames?.length===2);
+ assert.match(await runPage.evaluate(()=>window.savedNames[1]),/prj_r1-B1\.md$/);
  await runPage.keyboard.press("Escape");
+ assert.equal(await runPage.evaluate(()=>window.reportCalls.at(-1).snapshot_id),"snapshot");
+ await runPage.locator("#tab-cases").click();
+ await runPage.locator("#qcProjectSelect").selectOption("prj_r2");
+ await runPage.locator("#tab-reports").click();
+ await runPage.locator("#qcReportProject").waitFor();
+ assert.equal(await runPage.locator("#qcReportProject").inputValue(),"prj_r2");
+ assert.equal(await runPage.locator("#qcExportReportBtn").count(),0);
+ await runPage.locator("#qcReportBuild").selectOption("__all__");
+ await runPage.locator("#qcExportReportBtn").waitFor();
+ assert.deepEqual(await runPage.evaluate(()=>window.reportCalls.at(-1)),{op:"qc_report_summary",project_id:"prj_r2",build_id:null});
  await runPage.setViewportSize({width:840,height:610});
  const runSize=await runPage.evaluate(()=>({width:document.body.scrollWidth,height:document.body.scrollHeight}));
  assert.ok(runSize.width<=840&&runSize.height<=610,JSON.stringify(runSize));

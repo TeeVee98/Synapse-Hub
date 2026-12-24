@@ -15,7 +15,7 @@ import json
 import os
 from pathlib import Path
 import secrets
-import shutil
+import base64
 from typing import Any, Literal, Sequence
 
 from desktop.qc_store import (
@@ -70,14 +70,6 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fp:
-        for chunk in iter(lambda: fp.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _attempt_evidence(store: QCStore, project_id: str, attempt_id: str) -> tuple[EvidenceRef, ...]:
     rows = store._require_conn().execute(
         "SELECT origin, producer_id, attempt_id, digest, access_ref FROM evidence_refs "
@@ -121,8 +113,12 @@ def start_manual(
 ) -> dict[str, Any]:
     """Snapshot approved case revisions into a new resumable manual run."""
     store._require_project(project_id)
+    identity = json.dumps(["start_manual", project_id, suite_or_cases, build_id, environment]).encode()
+    fingerprint = hashlib.sha256(identity).hexdigest()
     cached = store.check_idempotency(request_id)
     if cached is not None:
+        if cached.get("fingerprint") != fingerprint:
+            raise ConflictError("Request ID already used with different data")
         return get_run(store, cached["run_id"])
     clean_build = (build_id or "").strip()
     clean_env = (environment or "").strip()
@@ -142,6 +138,8 @@ def start_manual(
     if not pairs:
         raise ValidationError("Run must include at least one approved case")
 
+    if len({cid for cid, _ in pairs}) != len(pairs):
+        raise ValidationError("Duplicate case in selection")
     snapshots = []
     for pos, (cid, rev) in enumerate(pairs):
         meta = store.get_case_metadata(project_id, cid, rev)
@@ -172,9 +170,9 @@ def start_manual(
             )
             att_id = "att_" + secrets.token_hex(6)
             conn.execute(
-                "INSERT INTO attempts(attempt_id, run_id, project_id, case_id, case_revision, parent_id, result, reason, row_version, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, NULL, 'pending', '', 1, ?, ?)",
-                (att_id, run_id, project_id, cid, rev, now, now),
+                "INSERT INTO attempts(attempt_id, run_id, project_id, case_id, case_revision, parent_id, result, reason, row_version, created_at, updated_at, build_id, build_origin) "
+                "VALUES (?, ?, ?, ?, ?, NULL, 'pending', '', 1, ?, ?, ?, 'run')",
+                (att_id, run_id, project_id, cid, rev, now, now, clean_build),
             )
             for step in meta["steps"]:
                 act_aad = f"{project_id}:step_results:{att_id}:{step['ordinal']}:actual"
@@ -183,13 +181,64 @@ def start_manual(
                     "VALUES (?, ?, ?, 'pending', '', ?)",
                     (att_id, int(step["ordinal"]), store._seal_json_str(act_aad, ""), now),
                 )
-        store.record_idempotency(request_id, "start_manual", {"run_id": run_id})
+        store.record_idempotency(request_id, "start_manual", {"run_id": run_id, "fingerprint": fingerprint})
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
     return get_run(store, run_id)
+
+
+def _replay_attempt(store: QCStore, run_id: str, request_id: str, fingerprint: str) -> ManualAttempt | None:
+    cached = store.check_idempotency(request_id)
+    if cached is None:
+        return None
+    if cached.get("fingerprint") != fingerprint:
+        raise ConflictError("Request ID already used with different data")
+    row = store._require_conn().execute(
+        "SELECT * FROM attempts WHERE run_id=? AND attempt_id=?", (run_id, cached["attempt_id"])
+    ).fetchone()
+    if row is None:
+        raise ConflictError("Attempt no longer available")
+    return _hydrate_attempt(store, row)
+
+
+def _guard_transition(conn, run_id: str, *, retest: bool = False) -> None:
+    run = conn.execute("SELECT status FROM runs WHERE run_id=?", (run_id,)).fetchone()
+    if run is None:
+        raise ValidationError("Run not found")
+    if run["status"] != "active" and not (retest and run["status"] == "finished"):
+        raise ConflictError("Run must be active")
+
+
+@dataclass(frozen=True)
+class StepDecision:
+    attempt_id: str
+    ordinal: int
+    verdict: str
+    actual: str
+    reason: str
+    expected_revision: int
+    request_id: str
+
+
+def validate_step(decision: StepDecision) -> None:
+    """Validate raw input before any lossy conversion or journal write."""
+    for field in ("attempt_id", "request_id"):
+        value = getattr(decision, field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValidationError(f"Invalid {field}")
+    for field in ("ordinal", "expected_revision"):
+        value = getattr(decision, field)
+        if type(value) is not int or not 1 <= value <= 2**63 - 1:
+            raise ValidationError(f"Invalid {field}")
+    if decision.verdict not in VALID_STEP_VERDICTS:
+        raise ValidationError(f"Invalid step verdict: {decision.verdict}")
+    if not isinstance(decision.actual, str) or not isinstance(decision.reason, str):
+        raise ValidationError("Step observation and reason must be text")
+    if not decision.actual.strip() and (decision.verdict == "passed" or not decision.reason.strip()):
+        raise ValidationError("Enter an observation for a pass or explain the non-pass outcome")
 
 
 def append_step(
@@ -205,18 +254,17 @@ def append_step(
     reason: str = "",
 ) -> ManualAttempt:
     """Persist one step outcome atomically with optimistic concurrency control."""
-    if verdict not in VALID_STEP_VERDICTS:
-        raise ValidationError(f"Invalid step verdict: {verdict}")
-    cached = store.check_idempotency(request_id)
-    if cached is not None:
-        row = store._require_conn().execute(
-            "SELECT * FROM attempts WHERE attempt_id = ?", (cached["attempt_id"],)
-        ).fetchone()
-        return _hydrate_attempt(store, row)
-
+    validate_step(StepDecision(attempt_id, ordinal, verdict, actual, reason, expected_revision, request_id))
+    identity = json.dumps(["append_step", run_id, attempt_id, ordinal, actual, verdict, reason, expected_revision]).encode()
+    fingerprint = hashlib.sha256(identity).hexdigest()
     conn = store._require_conn()
     conn.execute("BEGIN IMMEDIATE")
     try:
+        replay = _replay_attempt(store, run_id, request_id, fingerprint)
+        if replay is not None:
+            conn.execute("COMMIT")
+            return replay
+        _guard_transition(conn, run_id)
         att = conn.execute(
             "SELECT * FROM attempts WHERE run_id = ? AND attempt_id = ?",
             (run_id, attempt_id),
@@ -245,7 +293,7 @@ def append_step(
             (int(att["row_version"]) + 1, now, attempt_id),
         )
         conn.execute("UPDATE runs SET updated_at=? WHERE run_id=?", (now, run_id))
-        store.record_idempotency(request_id, "append_step", {"attempt_id": attempt_id})
+        store.record_idempotency(request_id, "append_step", {"fingerprint": fingerprint, "attempt_id": attempt_id})
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
@@ -265,16 +313,16 @@ def finish_attempt(
     reason: str = "",
 ) -> ManualAttempt:
     """Finalize an attempt enforcing `failed > blocked > skipped > passed`."""
-    cached = store.check_idempotency(request_id)
-    if cached is not None:
-        row = store._require_conn().execute(
-            "SELECT * FROM attempts WHERE attempt_id = ?", (cached["attempt_id"],)
-        ).fetchone()
-        return _hydrate_attempt(store, row)
-
+    identity = json.dumps(["finish_attempt", run_id, attempt_id, reason, expected_revision]).encode()
+    fingerprint = hashlib.sha256(identity).hexdigest()
     conn = store._require_conn()
     conn.execute("BEGIN IMMEDIATE")
     try:
+        replay = _replay_attempt(store, run_id, request_id, fingerprint)
+        if replay is not None:
+            conn.execute("COMMIT")
+            return replay
+        _guard_transition(conn, run_id)
         att = conn.execute(
             "SELECT * FROM attempts WHERE run_id = ? AND attempt_id = ?",
             (run_id, attempt_id),
@@ -283,6 +331,8 @@ def finish_attempt(
             raise ValidationError(f"Attempt not found: {attempt_id}")
         if int(att["row_version"]) != expected_revision:
             raise ConflictError("Attempt changed concurrently")
+        if att["result"] not in ("pending", "running"):
+            raise ConflictError("Finalized attempt is immutable")
         step_rows = conn.execute(
             "SELECT verdict FROM step_results WHERE attempt_id = ?", (attempt_id,)
         ).fetchall()
@@ -312,7 +362,7 @@ def finish_attempt(
             conn.execute("UPDATE runs SET status='finished', updated_at=? WHERE run_id=?", (now, run_id))
         else:
             conn.execute("UPDATE runs SET updated_at=? WHERE run_id=?", (now, run_id))
-        store.record_idempotency(request_id, "finish_attempt", {"attempt_id": attempt_id})
+        store.record_idempotency(request_id, "finish_attempt", {"fingerprint": fingerprint, "attempt_id": attempt_id})
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
@@ -353,16 +403,19 @@ def retest_attempt(
     request_id: str,
 ) -> ManualAttempt:
     """Create a NEW linked retest attempt while preserving the prior verdict immutably."""
-    cached = store.check_idempotency(request_id)
-    if cached is not None:
-        row = store._require_conn().execute(
-            "SELECT * FROM attempts WHERE attempt_id = ?", (cached["attempt_id"],)
-        ).fetchone()
-        return _hydrate_attempt(store, row)
-
+    build_id = (build_id or "").strip()
+    if not build_id:
+        raise ValidationError("Retest build_id is required")
+    identity = json.dumps(["retest_attempt", run_id, failed_attempt_id, build_id]).encode()
+    fingerprint = hashlib.sha256(identity).hexdigest()
     conn = store._require_conn()
     conn.execute("BEGIN IMMEDIATE")
     try:
+        replay = _replay_attempt(store, run_id, request_id, fingerprint)
+        if replay is not None:
+            conn.execute("COMMIT")
+            return replay
+        _guard_transition(conn, run_id, retest=True)
         prev = conn.execute(
             "SELECT * FROM attempts WHERE run_id = ? AND attempt_id = ?",
             (run_id, failed_attempt_id),
@@ -381,10 +434,10 @@ def retest_attempt(
         att_id = "att_" + secrets.token_hex(6)
         now = _now_iso()
         conn.execute(
-            "INSERT INTO attempts(attempt_id, run_id, project_id, case_id, case_revision, parent_id, result, reason, row_version, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, 1, ?, ?)",
+            "INSERT INTO attempts(attempt_id, run_id, project_id, case_id, case_revision, parent_id, result, reason, row_version, created_at, updated_at, build_id, build_origin) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'pending', '', 1, ?, ?, ?, 'retest')",
             (att_id, run_id, prev["project_id"], prev["case_id"], int(prev["case_revision"]),
-             failed_attempt_id, f"retest:{build_id}", now, now),
+             failed_attempt_id, now, now, build_id),
         )
         for ordinal in step_ordinals:
             act_aad = f"{prev['project_id']}:step_results:{att_id}:{ordinal}:actual"
@@ -394,7 +447,7 @@ def retest_attempt(
                 (att_id, ordinal, store._seal_json_str(act_aad, ""), now),
             )
         conn.execute("UPDATE runs SET status='active', updated_at=? WHERE run_id=?", (now, run_id))
-        store.record_idempotency(request_id, "retest_attempt", {"attempt_id": att_id})
+        store.record_idempotency(request_id, "retest_attempt", {"fingerprint": fingerprint, "attempt_id": att_id})
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
@@ -413,7 +466,7 @@ def attach_evidence(
     *,
     producer_id: str = "manual-tester",
 ) -> EvidenceRef:
-    """Copy a privately staged attachment into `<vault>-qc/attachments/` scoped to project."""
+    """Seal a privately staged attachment into `<vault>-qc/attachments/` scoped to project."""
     if not source_handle or Path(source_handle).name != source_handle or ".." in source_handle:
         raise ValidationError("Invalid attachment handle")
     att = store._require_conn().execute(
@@ -422,26 +475,38 @@ def attach_evidence(
     if att is None or att["project_id"] != project_id:
         raise ValidationError("Attempt does not belong to project")
     src = store.staging_dir / source_handle
-    if src.is_symlink() or not src.is_file():
-        raise ValidationError("Attachment source missing or symlink")
+    if src.is_symlink() or not src.is_file() or src.stat().st_nlink != 1:
+        raise ValidationError("Attachment source missing, symlink or shared link")
     if src.stat().st_size > MAX_ATTACHMENT_BYTES:
         raise ValidationError("Attachment exceeds 5 MiB limit")
-    digest = _sha256_file(src)
+    with src.open("rb") as fp:
+        data = fp.read(MAX_ATTACHMENT_BYTES + 1)
+    if not data or len(data) > MAX_ATTACHMENT_BYTES:
+        raise ValidationError("Invalid evidence size")
+    digest = hashlib.sha256(data).hexdigest()
     if digest != expected_digest:
         raise ValidationError("Attachment digest mismatch")
     ev_id = "ev_" + secrets.token_hex(6)
-    ext = src.suffix.lower() or ".bin"
-    stored_name = f"{ev_id}{ext}"
+    stored_name = ev_id + ".sealed"
     dst = store.attachments_dir / stored_name
-    shutil.copyfile(src, dst)
-    os.chmod(dst, 0o600)
+    aad = f"{project_id}:evidence_refs:{ev_id}:content:{attempt_id}:{digest}"
+    sealed = store._seal_json_str(aad, base64.b64encode(data).decode("ascii"))
     meta_aad = f"{project_id}:evidence_refs:{ev_id}:meta"
-    meta_enc = store._seal_json_str(meta_aad, json.dumps({"original_name": source_handle, "size": dst.stat().st_size}))
-    store._require_conn().execute(
-        "INSERT INTO evidence_refs(evidence_id, project_id, origin, producer_id, attempt_id, digest, access_ref, meta_enc, created_at) "
-        "VALUES (?, ?, 'manual', ?, ?, ?, ?, ?, ?)",
-        (ev_id, project_id, producer_id, attempt_id, digest, stored_name, meta_enc, _now_iso()),
-    )
+    meta_enc = store._seal_json_str(meta_aad, json.dumps({"original_name": source_handle, "size": len(data)}))
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fp:
+            fp.write(sealed.encode("ascii"))
+            fp.flush()
+            os.fsync(fp.fileno())
+        store._require_conn().execute(
+            "INSERT INTO evidence_refs(evidence_id, project_id, origin, producer_id, attempt_id, digest, access_ref, meta_enc, created_at) "
+            "VALUES (?, ?, 'manual', ?, ?, ?, ?, ?, ?)",
+            (ev_id, project_id, producer_id, attempt_id, digest, stored_name, meta_enc, _now_iso()),
+        )
+    except Exception:
+        dst.unlink(missing_ok=True)
+        raise
     return EvidenceRef(
         scope=WorkScope(project_id=project_id, build_id=None, environment="local", revision=1),
         origin="manual",
@@ -450,6 +515,29 @@ def attach_evidence(
         digest=digest,
         access_ref=stored_name,
     )
+
+
+def read_evidence(store: QCStore, project_id: str, attempt_id: str, access_ref: str) -> bytes:
+    """Verify a scoped, sealed manual attachment. Legacy files require explicit recovery."""
+    row = store._require_conn().execute(
+        "SELECT evidence_id, digest FROM evidence_refs WHERE project_id=? AND attempt_id=? "
+        "AND access_ref=? AND origin='manual'", (project_id, attempt_id, access_ref)
+    ).fetchone()
+    if not row or access_ref != row["evidence_id"] + ".sealed" or Path(access_ref).name != access_ref:
+        raise ValidationError("Missing or legacy evidence")
+    path = store.attachments_dir / access_ref
+    if (path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1
+            or path.stat().st_size > MAX_ATTACHMENT_BYTES * 2):
+        raise ValidationError("Invalid evidence file")
+    aad = f"{project_id}:evidence_refs:{row['evidence_id']}:content:{attempt_id}:{row['digest']}"
+    try:
+        token = path.read_text(encoding="ascii")
+        data = base64.b64decode(store._open_json_str(aad, token), validate=True)
+    except (OSError, ValueError) as exc:
+        raise ValidationError("Failed to authenticate evidence") from exc
+    if hashlib.sha256(data).hexdigest() != row["digest"]:
+        raise ValidationError("Evidence digest mismatch")
+    return data
 
 
 def get_run(store: QCStore, run_id: str) -> dict[str, Any]:
@@ -499,6 +587,8 @@ def get_run(store: QCStore, run_id: str) -> dict[str, Any]:
             "case_revision": int(ar["case_revision"]),
             "title": snapshots.get(ar["case_id"], {}).get("title", ar["case_id"]),
             "parent_id": ar["parent_id"],
+            "build_id": ar["build_id"],
+            "build_origin": ar["build_origin"],
             "result": ar["result"],
             "reason": ar["reason"],
             "row_version": int(ar["row_version"]),
@@ -536,26 +626,27 @@ def manual_progress_summary(
     build_id: str | None = None,
 ) -> dict[str, Any]:
     """Compute manual execution summary with explicit numerator/denominator."""
-    runs = list_runs(store, project_id)
-    counts = {"passed": 0, "failed": 0, "blocked": 0, "skipped": 0, "pending": 0, "running": 0}
-    for run in runs:
-        if build_id is not None and run["build_id"] != build_id:
-            # Include retest attempts explicitly tagged for this build_id
-            for att in run["attempts"]:
-                if att["reason"] == f"retest:{build_id}":
-                    counts[att["result"]] = counts.get(att["result"], 0) + 1
-            continue
-        for att in run["attempts"]:
-            # Exclude retests targeting a different build
-            if build_id is not None and att["reason"].startswith("retest:") and att["reason"] != f"retest:{build_id}":
-                continue
-            counts[att["result"]] = counts.get(att["result"], 0) + 1
+    store._require_project(project_id)
+    if build_id is not None and (not isinstance(build_id, str) or not build_id.strip()):
+        raise ValidationError("Invalid build_id")
+    counts = dict.fromkeys(("passed", "failed", "blocked", "skipped", "pending", "running"), 0)
+    unresolved = 0
+    rows = store._require_conn().execute(
+        "SELECT build_id, result, COUNT(*) AS total FROM attempts WHERE project_id=? GROUP BY build_id, result",
+        (project_id,),
+    )
+    for row in rows:
+        if row["build_id"] is None:
+            unresolved += row["total"]
+        if build_id is None or row["build_id"] == build_id:
+            counts[row["result"]] += row["total"]
     denom = counts["passed"] + counts["failed"]
     pass_ratio = f"{counts['passed']}/{denom}" if denom > 0 else "unknown"
     return {
         "project_id": project_id,
         "build_id": build_id,
         **counts,
+        "unresolved": unresolved,
         "denominator": denom,
         "pass_ratio": pass_ratio,
         "source": "manual",
@@ -569,12 +660,12 @@ def render_manual_markdown(store: QCStore, run_id: str) -> str:
         f"# Manual Run {run['run_id']} ({run['build_id']} / {run['environment']})",
         f"- Status: {run['status']}",
         "",
-        "| Case | Rev | Result | Retest Of | Reason |",
-        "| --- | --- | --- | --- | --- |",
+        "| Case | Rev | Build | Result | Retest Of | Reason |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     for att in run["attempts"]:
         lines.append(
-            f"| {att['case_id']} | v{att['case_revision']} | {att['result']} | "
+            f"| {att['case_id']} | v{att['case_revision']} | {att['build_id'] or 'unknown'} | {att['result']} | "
             f"{att['parent_id'] or '-'} | {att['reason'] or '-'} |"
         )
     return "\n".join(lines) + "\n"

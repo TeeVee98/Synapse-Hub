@@ -9,6 +9,7 @@ network sockets, or project code runners.
 from __future__ import annotations
 
 import base64
+from dataclasses import asdict
 import hashlib
 from pathlib import Path
 import re
@@ -69,13 +70,13 @@ QC_ENABLED_OPS: dict[str, frozenset[str]] = {
     "qc_run_resume": frozenset({"run_id"}),
     "qc_run_finish": frozenset({"run_id", "attempt_id", "expected_revision", "request_id", "reason"}),
     "qc_run_retest": frozenset({"run_id", "failed_attempt_id", "build_id", "request_id"}),
-    "qc_run_attach": frozenset({"project_id", "attempt_id", "source_handle", "expected_digest"}),
+    "qc_run_attach": frozenset({"project_id", "attempt_id", "source_handle", "expected_digest", "grant"}),
     "qc_run_summary": frozenset({"project_id", "build_id", "run_id"}),
     "qc_finding_list": frozenset({"project_id"}),
     "qc_finding_save": frozenset({"project_id", "run_id", "attempt_id", "request_id", "include_private_title"}),
     "qc_finding_preview": frozenset({"project_id", "draft_id"}),
     "qc_report_summary": frozenset({"project_id", "build_id"}),
-    "qc_report_export": frozenset({"project_id", "build_id", "format"}),
+    "qc_report_export": frozenset({"project_id", "build_id", "format", "snapshot_id"}),
 }
 
 QC_RESERVED_OPS: frozenset[str] = frozenset()
@@ -122,8 +123,8 @@ def _verify_grant(
     if store.check_idempotency(f"grant:{nonce}") is not None:
         raise ValidationError("Grant nonce already used (replay rejected)")
     if target_path is not None:
-        if target_path.is_symlink() or not target_path.is_file():
-            raise ValidationError("Grant target file missing or symlink")
+        if target_path.is_symlink() or not target_path.is_file() or target_path.stat().st_nlink != 1:
+            raise ValidationError("Grant target file missing, symlink or shared link")
         actual = _sha256_file(target_path)
         if actual != grant.get("digest"):
             raise ValidationError("Grant digest mismatch")
@@ -186,6 +187,10 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
     if op not in QC_ENABLED_OPS:
         raise ValidationError(f"Unknown QC operation: {op}")
     _validate_keys(cmd, op)
+    if op in ("qc_run_step", "qc_run_finish", "qc_run_retest", "qc_run_start"):
+        for key in ("actual", "reason", "build_id", "environment", "verdict"):
+            if key in cmd and not isinstance(cmd[key], str):
+                raise ValidationError(f"{key} must be text")
 
     if op == "qc_capabilities":
         return {
@@ -380,7 +385,7 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
                 store,
                 str(cmd.get("project_id", "")),
                 target,
-                str(cmd.get("build_id", "")),
+                str(cmd.get("build_id") or ""),
                 str(cmd.get("environment", "")),
                 request_id=str(cmd.get("request_id", "")),
             )
@@ -392,12 +397,12 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
             att = qc_runs.append_step(
                 store,
                 str(cmd.get("run_id", "")),
-                str(cmd.get("attempt_id", "")),
-                int(cmd.get("ordinal", 0)),
+                cmd.get("attempt_id", ""),
+                cmd.get("ordinal", 0),
                 str(cmd.get("actual") or ""),
                 str(cmd.get("verdict", "")),
-                int(cmd.get("expected_revision", -1)),
-                str(cmd.get("request_id", "")),
+                cmd.get("expected_revision", -1),
+                cmd.get("request_id", ""),
                 reason=str(cmd.get("reason") or ""),
             )
             return {"attempt_id": att.attempt_id, "result": att.result, "run_id": att.run_id}
@@ -420,11 +425,21 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
                 store,
                 str(cmd.get("run_id", "")),
                 str(cmd.get("failed_attempt_id", "")),
-                str(cmd.get("build_id", "")),
+                str(cmd.get("build_id") or ""),
                 request_id=str(cmd.get("request_id", "")),
             )
             return {"attempt_id": att.attempt_id, "parent_id": att.parent_id, "result": att.result, "run_id": att.run_id}
         if op == "qc_run_attach":
+            handle_name = _validate_single_name(cmd.get("source_handle"), "source_handle")
+            project = str(cmd.get("project_id") or "")
+            attempt = str(cmd.get("attempt_id") or "")
+            grant = _verify_grant(
+                store, cmd.get("grant"), expected_purpose="attachment:" + attempt,
+                expected_project_id=project, target_path=store.staging_dir / handle_name, consume=False,
+            )
+            if grant["digest"] != cmd.get("expected_digest"):
+                raise ValidationError("Grant digest mismatch")
+            store.record_idempotency("grant:" + grant["nonce"], "grant", {"project_id": project})
             ref = qc_runs.attach_evidence(
                 store,
                 str(cmd.get("project_id", "")),
@@ -465,27 +480,30 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
                 "case_revision": d.case_revision, "attempt_id": d.attempt_id, "origin": d.origin,
                 "status": d.status, "title": d.title, "preview_markdown": d.preview_markdown,
             }
-        if op == "qc_report_summary":
-            return qc_reports.compose_report_summary(
-                store, str(cmd.get("project_id", "")), build_id=cmd.get("build_id")
-            )
-        if op == "qc_report_export":
+        if op in ("qc_report_summary", "qc_report_export"):
+            scope = qc_reports.StudioScope(cmd.get("project_id", ""), cmd.get("build_id"))
+            snapshot = qc_reports.report_snapshot(store, scope)
+            summary = snapshot.summary
+            if op == "qc_report_summary":
+                return dict(summary)
             fmt = str(cmd.get("format", "markdown")).lower()
             if fmt not in ("markdown", "xlsx"):
                 raise ValidationError(f"Unsupported report format: {fmt}")
-            project_id = str(cmd.get("project_id", ""))
-            summary = qc_reports.compose_report_summary(
-                store, project_id, build_id=cmd.get("build_id")
-            )
+            project_id = scope.project_id
+            if "snapshot_id" in cmd and cmd["snapshot_id"] != summary["snapshot_id"]:
+                raise ValidationError("Report snapshot is stale")
+            raw, receipt = qc_reports.save_selected_report(snapshot, fmt)
             payload: dict[str, Any] = {
-                "markdown": qc_reports.export_report_markdown(summary),
+                "snapshot_id": snapshot.snapshot_id,
+                "receipt": asdict(receipt),
+                "markdown": raw.decode() if fmt == "markdown" else qc_reports.export_report_markdown(summary),
                 "excel_capability": qc_reports.excel_export_capability(),
                 "release_authorization": False,
             }
             if fmt == "xlsx":
-                raw_xlsx = qc_reports.export_report_xlsx(summary)
                 safe_pid = re.sub(r"[^A-Za-z0-9_-]", "_", project_id)[:40] or "report"
-                payload["filename"] = f"synapse-qa-{safe_pid}.xlsx"
-                payload["xlsx_base64"] = base64.b64encode(raw_xlsx).decode("ascii")
+                safe_build = re.sub(r"[^A-Za-z0-9_-]", "_", summary["build_id"] or "all")[:40]
+                payload["filename"] = f"synapse-qa-{safe_pid}-{safe_build}.xlsx"
+                payload["xlsx_base64"] = base64.b64encode(raw).decode("ascii")
             return payload
     raise ValidationError(f"Unhandled QC operation: {op}")

@@ -180,6 +180,10 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | closeBrowser | Đóng trình duyệt |
 | allowAI | Kết nối nhà cung cấp |
 | aiNote | Cho phép lấy danh sách mô hình trong cửa sổ này. Chỉ khi bạn gửi, tin nhắn và kỹ năng đã chọn mới được chuyển đi. Khi điều khiển web bằng AI, nội dung trang và bước kiểm thử cũng có thể được gửi. |
+| rememberComputerUse | Studio sẽ ghi nhớ quyền này trong hồ sơ hiện tại. Bạn có thể thu hồi trong Cài đặt. |
+| forgetComputerUse | Thu hồi quyền điều khiển máy tính |
+| permissionRemoved | Đã thu hồi quyền. Studio sẽ hỏi lại vào lần sau. |
+| permissionSessionOnly | Không thể lưu quyền. Quyền chỉ có hiệu lực trong cửa sổ này. |
 | browserConsent | Cho phép điều khiển máy tính? |
 | browserNote | Synapse có thể mở và thao tác với ứng dụng hoặc trình duyệt trên máy này. Ảnh chụp và nhật ký lưu cục bộ. |
 | noProvider | Chưa tìm thấy CLI phù hợp. Hãy cài và đăng nhập nhà cung cấp để trò chuyện. |
@@ -191,7 +195,15 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | chat_error | Lỗi nhà cung cấp |
 | session_start | Bắt đầu phiên |
 | step_done | Bước |
-| observed | Đã đọc trang |
+| desktopActing | Đang thao tác trên ứng dụng đã chọn |
+| desktopVerifying | Đang kiểm tra kết quả trong ứng dụng |
+| desktopPlanning | Đang chọn bước tiếp theo từ giao diện hiện tại |
+| paintChecking | Đang kiểm tra bố cục trước khi vẽ |
+| desktopRetry | Đang điều chỉnh thao tác theo giao diện mới nhất. |
+| providerSignIn | Cần đăng nhập lại nhà cung cấp |
+| providerUnavailable | Nhà cung cấp không phản hồi hoặc đã hết thời gian chờ |
+| paintRendering | Đang vẽ và kiểm tra kết quả trong Paint |
+| observed | Đã đọc giao diện |
 | planned | Kế hoạch |
 | verified | Đã xác minh |
 | stopped | Đã dừng |
@@ -202,7 +214,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | noPerf | Chưa có dữ liệu tải trong 100 báo cáo gần nhất. |
 | localQA | Kho QA ngoại tuyến |
 | reviewProgress | Tiến độ đánh giá |
-| shareBrowser | Nhà cung cấp AI đã chọn có thể nhận nội dung trang, chỉ dẫn và bước kiểm thử. |
+| shareBrowser | Nhà cung cấp AI có thể nhận tên ứng dụng, nhãn điều khiển đang hiển thị, nội dung trang, chỉ dẫn và bước kiểm thử. |
 | failedRun | Chạy thất bại. Kiểm tra đầu vào và nhà cung cấp. |
 | unverified | Chưa xác minh |
 | fileRemove | Gỡ tệp |
@@ -390,6 +402,19 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | preconditions | Tiền điều kiện |
 | testData | Dữ liệu kiểm thử |
 | expectedResult | Kết quả mong đợi |
+| sheetName | Trang tính |
+| resultGuidance | Chọn kết quả. Khi chọn Đạt, hãy nhập kết quả thực tế. Với lựa chọn khác, hãy nhập quan sát hoặc lý do. |
+| chooseReportScope | Chọn dự án và bản dựng |
+| staleReport | Báo cáo đã thay đổi. Hãy tải lại trước khi xuất. |
+| allApproved | Toàn bộ ca đã duyệt |
+| chooseRunCases | Chọn bộ hoặc ca kiểm thử |
+| manualEvidence | Minh chứng |
+| stepReason | Lý do |
+| regressionPaths | Mỗi dòng một tệp kiểm thử |
+| missingRuntime | Chưa cấu hình Python đáng tin cậy. |
+| unresolvedBuilds | Bản dựng chưa xác định |
+| discardEdits | Bỏ thay đổi chưa lưu? |
+| saveReportHint | Chọn nơi lưu báo cáo. |
 | actualResult | Kết quả thực tế |
 | stepOrdinal | Bước |
 | attachEvidence | Đính kèm bằng chứng |
@@ -404,6 +429,14 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | confirmImport | Xác nhận nhập |
 | runPreview | Xem trước lượt chạy |
 | projectGrantHint | Chạy mã dự án cần quyền riêng biệt được xác nhận rõ ràng. |
+| recordMappingHint | Chỉ phát lại trực tiếp 1–7 lần nhấp trong phiên chưa liên kết với ca kiểm thử, tại cùng địa chỉ web không có truy vấn hoặc dấu thăng. Hãy đối chiếu thủ công các bước khác. |
+| runActive | Đang chạy |
+| runFinished | Đã kết thúc |
+| recentLimit | Số bản ghi gần nhất |
+| vaultGap | Chưa đính kèm dữ liệu từ kho QA |
+| projectGap | Chưa đính kèm dữ liệu dự án đã xác thực từ Hub |
+| outcomeGap | Chưa có kết quả đạt hoặc không đạt đã chốt trong phạm vi này |
+| legacyGap | Lượt chạy cũ chưa xác minh được bản dựng |
 | recordDraft | Bản nháp ghi thao tác |
 | independentAssertion | Kiểm chứng độc lập |
 | replayFresh | Phát lại trong phiên sạch |

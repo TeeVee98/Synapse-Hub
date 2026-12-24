@@ -156,3 +156,5 @@ dialog input[type=checkbox]{accent-color:var(--brand)}
  .controls{padding-top:8px}.errorbox .between{padding:0 9px}pre{padding:9px}.title{min-height:66px}
 }
 @media(max-height:650px){.choice small,.keys{display:none}.choice{min-height:38px}.meta{font-size:11px}.options{margin-top:4px}}
+
+#globalStopBar { position:fixed;bottom:40px;right:18px;z-index:18;border:1px solid var(--bad);border-radius:10px;box-shadow:0 6px 18px #0002 }

@@ -77,7 +77,7 @@ pub fn is_allowed_qc_op(op: &str) -> bool {
 pub fn requires_grant(op: &str) -> bool {
     matches!(
         op,
-        "qc_import_preview" | "qc_import_commit" | "qc_backup" | "qc_restore"
+        "qc_import_preview" | "qc_import_commit" | "qc_backup" | "qc_restore" | "qc_run_attach"
     )
 }
 
@@ -241,7 +241,10 @@ pub fn stage_picked_file(
     purpose: &str,
     project_id: &str,
 ) -> Result<(String, StagedGrant), String> {
-    if project_id.trim().is_empty() || !matches!(purpose, "import" | "export") {
+    let attachment = purpose.strip_prefix("attachment:att_").is_some_and(|s| {
+        s.len() == 12 && s.chars().all(|c| c.is_ascii_hexdigit())
+    });
+    if project_id.trim().is_empty() || !(attachment || matches!(purpose, "import" | "export")) {
         return Err("invalid".into());
     }
     let ext = source
@@ -306,11 +309,16 @@ pub fn check_grant_at(grants: &QcGrants, input: &Value, current_ms: u64) -> Resu
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty())
         .ok_or("denied")?;
+    let attachment;
     let expected_purpose = match op {
+        "qc_run_attach" => {
+            attachment = format!("attachment:{}", input["attempt_id"].as_str().ok_or("denied")?);
+            attachment.as_str()
+        }
         "qc_backup" => "export",
         _ => "import",
     };
-    let consume = matches!(op, "qc_import_commit" | "qc_backup" | "qc_restore");
+    let consume = matches!(op, "qc_run_attach" | "qc_import_commit" | "qc_backup" | "qc_restore");
     let mut map = grants.0.lock().map_err(|_| "busy")?;
     let entry = map.get_mut(nonce).ok_or("denied")?;
     if entry.consumed || entry.expires_at_ms <= current_ms {
@@ -324,12 +332,15 @@ pub fn check_grant_at(grants: &QcGrants, input: &Value, current_ms: u64) -> Resu
     {
         return Err("denied".into());
     }
-    if matches!(op, "qc_import_preview" | "qc_import_commit") {
+    if matches!(op, "qc_import_preview" | "qc_import_commit" | "qc_run_attach") {
         let req_project = input["project_id"].as_str().ok_or("denied")?;
         let req_handle = input["source_handle"].as_str().ok_or("denied")?;
         if req_project != entry.project_id || req_handle != entry.staged_name {
             return Err("denied".into());
         }
+    }
+    if op == "qc_run_attach" && input["expected_digest"].as_str() != Some(entry.digest.as_str()) {
+        return Err("denied".into());
     }
     if consume {
         entry.consumed = true;
@@ -399,11 +410,78 @@ pub async fn pick_qc_export(default_name: String) -> Result<Option<String>, Stri
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+fn write_report(path: &Path, bytes: &[u8], digest: &str) -> Result<Value, String> {
+    if bytes.is_empty() || bytes.len() > 524_288 || sha256_hex(bytes) != digest {
+        return Err("invalid".into());
+    }
+    match path.extension().and_then(|v| v.to_str()) {
+        Some("xlsx") if bytes.starts_with(b"PK") => (),
+        Some("md") if std::str::from_utf8(bytes).is_ok() => (),
+        _ => return Err("invalid".into()),
+    }
+    let mut options = fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(|_| "denied")?;
+    if file.write_all(bytes).and_then(|_| file.sync_all()).is_err() {
+        drop(file);
+        fs::remove_file(path).map_err(|_| "incomplete")?;
+        return Err("unavailable".into());
+    }
+    Ok(json!({"saved": true, "size": bytes.len(), "digest": digest}))
+}
+
+#[tauri::command]
+pub async fn save_qc_report(input: Value) -> Result<Option<Value>, String> {
+    let name = input["name"].as_str().ok_or("invalid")?;
+    if !name.starts_with("synapse-qa-") || name.len() > 128 ||
+        !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
+        return Err("invalid".into());
+    }
+    let values = input["bytes"].as_array().ok_or("invalid")?;
+    if values.is_empty() || values.len() > 524_288 {
+        return Err("invalid".into());
+    }
+    let bytes: Vec<u8> = values.iter().map(|v| {
+        v.as_u64().and_then(|i| u8::try_from(i).ok()).ok_or("invalid")
+    }).collect::<Result<_, _>>()?;
+    let digest = input["digest"].as_str().ok_or("invalid")?.to_owned();
+    let Some(handle) = rfd::AsyncFileDialog::new().set_file_name(name).save_file().await else {
+        return Ok(None);
+    };
+    let path = handle.path().to_owned();
+    if path.extension() != Path::new(name).extension() {
+        return Err("invalid".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || write_report(&path, &bytes, &digest))
+        .await.map_err(|_| "unavailable")?.map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
     use std::thread;
+
+    #[test]
+    fn save_receipt_requires_new_file_and_matching_digest() {
+        let path = std::env::temp_dir().join(format!("{}.md", next_nonce()));
+        let bytes = b"# QA report";
+        let digest = sha256_hex(bytes);
+        assert!(write_report(&path, bytes, "wrong").is_err());
+        assert!(!path.exists());
+        assert!(write_report(&path, &[], &sha256_hex(&[])).is_err());
+        let receipt = write_report(&path, bytes, &digest).unwrap();
+        assert_eq!(receipt["digest"], digest);
+        assert_eq!(receipt["size"], bytes.len());
+        assert!(write_report(&path, bytes, &digest).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn sha256_matches_nist_vector() {

@@ -91,7 +91,7 @@ def test_findings_redaction_provenance_and_retest_resolution(tmp_path):
         r_pass = qc_runs.start_manual(store, pid, [("TC-PASS-ERR", 1)], "B1", "staging", request_id="fp-run")
         ap = r_pass["attempts"][0]
         qc_runs.append_step(store, r_pass["run_id"], ap["attempt_id"], 1, "PASSED_NOTE_SHOULD_HIDE", "passed", expected_revision=1, request_id="fp-s1")
-        qc_runs.append_step(store, r_pass["run_id"], ap["attempt_id"], 2, "", "failed", expected_revision=2, request_id="fp-s2")
+        qc_runs.append_step(store, r_pass["run_id"], ap["attempt_id"], 2, "", "failed", expected_revision=2, request_id="fp-s2", reason="Expected dialog absent")
         qc_runs.finish_attempt(store, r_pass["run_id"], ap["attempt_id"], expected_revision=3, request_id="fp-fin")
         empty_err_draft = qc_findings.create_finding_draft(store, pid, r_pass["run_id"], ap["attempt_id"], request_id="fp-draft")
         assert "PASSED_NOTE_SHOULD_HIDE" not in empty_err_draft.preview_markdown.split("Error", 1)[-1].split("Steps", 1)[0]

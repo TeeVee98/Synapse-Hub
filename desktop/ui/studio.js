@@ -12,20 +12,63 @@ function queueCard(titleKey,value,descKey,actionKey,action,supported=true){
   card.append(head,el("strong","",value),el("p","",t(descKey)),btn);
   return card;
 }
+async function populateManualQueue(host){
+  if(!window.qcRunsUI?.enabled){
+    if(data.entries.length)for(const key of ["queueResumeRun","queueBlockedRetest"]){
+      host.append(queueCard(key,"—","phaseNotReady","noSupportedAction",()=>{},false));
+    }
+    return;
+  }
+  const epoch=qcScope.epoch;
+  try{
+    const {projects}=await invoke({op:"qc_project_list"});
+    if(!host.isConnected||epoch!==qcScope.epoch||!projects.length)return;
+    const project=projects.find(p=>p.project_id===qcScope.projectId)||projects[0];
+    const {runs}=await invoke({op:"qc_run_list",project_id:project.project_id});
+    if(!host.isConnected||epoch!==qcScope.epoch)return;
+    const open=[],retest=[];
+    for(const run of runs){
+      const superseded=new Set(run.attempts.map(a=>a.parent_id));
+      for(const attempt of run.attempts){
+        if(["pending","running"].includes(attempt.result))open.push({run,attempt});
+        if(!superseded.has(attempt.attempt_id)&&["blocked","failed"].includes(attempt.result))retest.push({run,attempt});
+      }
+    }
+    for(const [key,list] of [["queueResumeRun",open],["queueBlockedRetest",retest]]){
+      const first=list[0];
+      const card=el("div","queueCard",el("b","",t(key)),el("strong","",format(list.length)),hint(project.name));
+      if(first)card.append(button("open",()=>{
+        if(window.qcRunDirty?.()||!selectQCProject(project.project_id))return toast(t("discardEdits"),true);
+        const {run,attempt}=first;
+        Object.assign(window.qcRunsUI,{subview:"manual",projectId:project.project_id,selectedRunId:run.run_id,
+          selectedAttemptId:attempt.attempt_id,selectedOrdinal:attempt.steps.find(s=>s.verdict==="pending")?.ordinal||1});
+        selectQCBuild(attempt.build_id||undefined);
+        switchTab("runs");
+      },"quiet","right"));
+      host.append(card);
+    }
+  }catch(error){if(host.isConnected)host.append(hint(t("unavailable")))}
+}
+
 function renderDashboard(){
   if(!data.entries.length){
     const connectBtn=button("connectReports",addDialog,"primary","add");
-    const createBtn=button("createLocalProject",()=>{},"","projects");
-    createBtn.disabled=true;createBtn.title=t("phaseNotReady");
-    const importBtn=button("importCases",()=>{},"","sources");
-    importBtn.disabled=true;importBtn.title=t("phaseNotReady");
+    const caps=window.qcCasesState?.caps?.enabled_ops||[];
+    const createBtn=button("createLocalProject",()=>window.qcStartDesign(false),"","projects");
+    createBtn.id="qcHomeCreate";
+    createBtn.disabled=!caps.includes("qc_project_save");
+    const importBtn=button("importCases",()=>window.qcStartDesign(true),"","sources");
+    importBtn.id="qcHomeImport";
+    importBtn.disabled=!caps.includes("qc_import_preview");
     const cta=el("div","card firstLaunch",
       el("h2","",t("firstLaunchTitle")),
       hint(t("firstLaunchHint")),
       el("div","actionsRow",connectBtn,createBtn,importBtn),
-      hint(t("phaseNotReady")),
+      createBtn.disabled?hint(t("phaseNotReady")):null,
       el("div","line",...["chat","computer","skills"].map(tab=>button(tab,()=>switchTab(tab),"quiet",tab))));
-    $("dashboard").replaceChildren(el("div","title",el("h1","",t("workQueue")),button("add",addDialog,"","add")),cta);
+    const local=el("div","queueGrid");
+    $("dashboard").replaceChildren(el("div","title",el("h1","",t("workQueue")),button("add",addDialog,"","add")),cta,local);
+    populateManualQueue(local);
     return;
   }
   const ids=[...new Set(data.entries.map(e=>e.scope))];
@@ -37,20 +80,16 @@ function renderDashboard(){
     scopeSelect.value=resultScope;
     selectScope(next,"dashboard");
   };
-  const buildSelect=el("select");buildSelect.id="globalBuildSelect";
-  buildSelect.setAttribute("aria-label",t("activeBuild"));
-  options(buildSelect,[["",t("allBuilds")]],activeBuild);
-  buildSelect.onchange=()=>activeBuild=buildSelect.value;
-  const scopeBar=el("div","",scopeSelect,buildSelect);scopeBar.id="globalScope";
+  const scopeBar=el("div","",scopeSelect);scopeBar.id="globalScope";
   const subsetPending=resultScope?(filter==="pending"&&scope===resultScope?page.matches:data.recent.filter(r=>r.source===resultScope&&r.label==="pending").length):page.pending;
   const scopeNote=el("div","scopeNote",
     resultScope?chip(t("selectedSubset")+": "+project(resultScope)+" · "+format(subsetPending)+" "+t("pending").toLowerCase()):null,
     chip(t("globalTotal")+": "+format(data.observations)+" · "+format(page.pending)+" "+t("pending").toLowerCase(),"badgeMuted"));
   const queueGrid=el("div","queueGrid",
     queueCard("queuePendingReview",format(subsetPending),"reviewProgress","startReview",()=>switchTab("review"),true),
-    queueCard("queueResumeRun","—","phaseNotReady","noSupportedAction",()=>{},false),
-    queueCard("queueBlockedRetest","—","phaseNotReady","noSupportedAction",()=>{},false),
+
     queueCard("queueOpenStudio",t("automationStudio"),"browserHint","open",()=>switchTab("computer"),true));
+  populateManualQueue(queueGrid);
   const recent=data.recent.slice(0,8);
   const progress=Object.assign(el("progress"),{max:page.total||1,value:page.classified});
   progress.setAttribute("aria-label",t("reviewProgress"));
@@ -155,7 +194,27 @@ document.addEventListener("keydown",event=>{
   if(now-escapeTime<600){studio("stop").catch(reportError);escapeTime=-1000}
   else{escapeTime=now;toast(t("stopHint"))}
 },true);
-let catalog, loading, running="", cursor=0, pending, exportable=false, skillFilter="", attaching=false, browserApproved=false, emptyPolls=0;
+let catalogReadAt=0;
+let catalog, loading, running="", cursor=0, pending, exportable=false, skillFilter="", attaching=false, emptyPolls=0;
+const computerUseKey="studio.computerUse.v1";
+let computerUseThisWindow=false;
+function computerUseAllowed(){
+  return computerUseThisWindow||localStorage.getItem(computerUseKey)==="allowed";
+}
+function rememberComputerUse(){
+  try{
+    localStorage.setItem(computerUseKey,"allowed");
+    computerUseThisWindow=false;
+  }catch(error){
+    if(!(error instanceof DOMException))throw error;
+    computerUseThisWindow=true;
+    toast(t("permissionSessionOnly"),true);
+  }
+}
+function forgetComputerUse(){
+  localStorage.removeItem(computerUseKey);
+  computerUseThisWindow=false;
+}
 const names={agy_cli:"Antigravity",codex_cli:"Codex",claude_cli:"Claude Code",ollama_local:"Ollama"};
 const providerName=id=>names[id]||t(id==="auto"?"automatic":"direct");
 const modeName=mode=>t({"dry-run":"dryRun","read-only":"inspect",drive:"drive"}[mode]);
@@ -168,11 +227,15 @@ async function studio(op,body={},flags={}){
 }
 
 async function showStudio(tab){
+  if(catalog&&!running&&Date.now()-catalogReadAt>30000){
+    providers.clear();catalog=null;loading=null;
+  }
   if(!catalog){
     $(tab).replaceChildren(el("div","empty",el("span","spinner"),t("updating")));
     try{
       loading??=studio("catalog");
       catalog=await loading;
+      catalogReadAt=Date.now();
       if(!catalog.sources.some(s=>s.installed&&s.id===runState.source))runState.source="deterministic_only";
       if(!catalog.sources.some(s=>s.installed&&s.id===chatState.source))chatState.source=catalog.sources.find(s=>s.installed&&s.id==="codex_cli")?.id||
         catalog.sources.find(s=>s.installed&&s.id!=="deterministic_only")?.id||"";
@@ -230,7 +293,7 @@ function resetModel(state){
 }
 function connect(state){
   const source=state.source;
-  dialog(providerName(source),[hint(t("aiNote"))],"approve",async()=>{
+  dialog(providerName(source),[hint(t("aiNote")),hint(t("shareBrowser"))],"approve",async()=>{
     $("modal").close();
     const connection=$("connect");
     connection.disabled=true;connection.textContent=t("updating");
@@ -279,20 +342,27 @@ function renderComposer(tab){
     const recBtn=button("recordReplay",async()=>{
       try{
         const res=await studio("record-start",{opt_in:true},{allow_browser:true});
-        state.recording=Boolean(res.recording);state.recordedSteps=[];state.recordPaused="";exportable=false;redraw();
+        state.recording=Boolean(res.recording);state.recordedSteps=[];state.recordPaused="";state.recordAssertion="";state.replayId="";exportable=false;redraw();
       }catch(err){reportError(err)}
     },"quiet","review");
     recBtn.id="recordToggleBtn";recBtn.disabled=!!running||state.recording;
     bar.append(recBtn);
     const close=button("closeBrowser",async()=>{
-      try{await studio("close-browser");exportable=false;state.recording=false;redraw();toast(t("stopped"))}catch(err){reportError(err)}
+      try{await studio("close-browser");exportable=false;state.recording=false;state.recordedSteps=[];state.replayId="";redraw();toast(t("stopped"))}catch(err){reportError(err)}
     },"quiet","close");
     close.disabled=!!running;bar.append(close);
   }
   const feed=el("div","scroll thread");feed.setAttribute("role","log");
   if(!state.log.length&&!running)feed.append(el("div","welcome",icon(tab),el("h1","",t(chat?"chatTitle":"browserTitle")),hint(t(chat?"chatHint":"browserHint"))));
   for(const event of state.log)feed.append(message(event));
-  if(running===tab&&!pending)feed.append(el("div","line waiting",el("span","spinner"),t("working")));
+  if(running===tab&&!pending){
+    const elapsed=el("span","elapsed");
+    const started=state.startedAt||performance.now();
+    const update=()=>{elapsed.textContent=Math.floor((performance.now()-started)/1000)+" s"};
+    update();
+    const clock=setInterval(()=>{if(elapsed.isConnected)update();else clearInterval(clock)},1000);
+    feed.append(el("div","line waiting",el("span","spinner"),t("working"),elapsed));
+  }
   const composer=el("div","composer card");
   let studioBanner=null;
   if(!chat){
@@ -305,8 +375,9 @@ function renderComposer(tab){
     if(state.recording){
       const stopRec=button("stop",async()=>{
         try{
-          const res=await studio("record-stop",{steps:state.recordedSteps});
-          state.recording=false;state.recordedSteps=res.steps||[];state.recordPaused=res.paused_reason||"";exportable=false;redraw();
+          const res=await studio("record-stop",{});
+          state.recording=false;state.recordedSteps=res.steps||[];state.replayId=res.replay_id||"";state.replayUrl=res.replay_url||"";state.recordPaused=res.paused_reason||"";exportable=false;redraw();
+          if(state.recordPaused||!state.recordedSteps.length)toast(state.recordPaused||t("stateEmpty"),true);
         }catch(err){reportError(err)}
       },"panic","stop");
       stopRec.id="recordStopBtn";
@@ -321,7 +392,28 @@ function renderComposer(tab){
     }else if(state.recordedSteps.length){
       const assertion=input("text",{value:state.recordAssertion,placeholder:t("independentAssertion"),maxLength:300,required:false});
       assertion.id="recordAssertionInput";
-      assertion.oninput=()=>state.recordAssertion=assertion.value;
+      const canReplay=!!state.replayId&&!state.linkedCase&&direct&&!state.recordPaused&&state.mode==="drive";
+      const replay=button("replayFresh",()=>{
+        const id=state.replayId, expected=assertion.value.trim();
+        if(!canReplay||!expected||running)return;
+        dialog(t("replayFresh"),[hint(t("browserNote")),el("code","",state.replayUrl),
+          ...state.recordedSteps.map(s=>el("code","",s.action+" "+s.target)),
+          label("independentAssertion",el("b","",expected))],"approve",async()=>{
+          $("modal").close();
+          if(state.replayId!==id||running||state.linkedCase||state.mode!=="drive")return;
+          running="computer";exportable=false;state.live=true;emptyPolls=0;redraw();
+          try{
+            await studio("run",{backend:"deterministic_only",mode:"drive",reviewed:true,
+              replay_id:id,assertion:expected},{allow_browser:true,allow_ai:false});
+            state.recordedSteps=[];state.recordAssertion="";state.replayId="";
+            await events();
+          }catch(err){running="";redraw();reportError(err)}
+        });
+      },"primary");
+      replay.id="reviewRecordingBtn";
+      replay.disabled=!canReplay||!!running||!assertion.value.trim();
+      assertion.disabled=!canReplay||!!running;
+      assertion.oninput=()=>{state.recordAssertion=assertion.value;replay.disabled=!assertion.value.trim()||!canReplay};
       const discardBtn=button("discardChanges",async()=>{
         try{
           await studio("record-discard");
@@ -330,9 +422,9 @@ function renderComposer(tab){
       },"quiet");
       discardBtn.id="recordDiscardBtn";
       const list=el("div","info",
-        chip(t("recordDraft")+" · "+t("unverified"),"badgeMuted"),
+        chip(t("recordDraft")+" ("+state.recordedSteps.length+") · "+t("unverified"),"badgeMuted"),
         ...state.recordedSteps.map((s,i)=>el("span","line",chip(String(i+1)),el("code","",`${s.action} ${s.target}${s.value?" "+s.value:""}`))),
-        label("independentAssertion",assertion),
+        label("independentAssertion",assertion),canReplay?replay:hint(t("recordMappingHint")),
         discardBtn);
       studioBanner??=el("div","scopeNote");
       studioBanner.append(list);
@@ -392,11 +484,17 @@ function renderComposer(tab){
     if(!state.draft.trim()&&!state.file)return draft.focus();
     if(chat)return submitTurn(tab,state);
     if(!Number.isInteger(state.turns)||state.turns<1||state.turns>50)return toast(t("invalid"),true);
-    if(browserApproved)return submitTurn(tab,state);
-    dialog(t("browserConsent"),[hint(t("browserNote")),el("b","",providerName(provider?.resolved||state.source)),
-      direct?null:hint(t("shareBrowser"))],"approve",()=>{browserApproved=true;$("modal").close();submitTurn(tab,state)});
+    if(computerUseAllowed())return submitTurn(tab,state);
+    const fields=[hint(t("browserNote")),el("b","",providerName(provider?.resolved||state.source))];
+    if(!direct)fields.push(hint(t("shareBrowser")));
+    fields.push(hint(t("rememberComputerUse")));
+    dialog(t("browserConsent"),fields,"approve",()=>{
+      rememberComputerUse();
+      $("modal").close();
+      submitTurn(tab,state);
+    });
   },"primary","send");
-  send.disabled=!!running||(!direct&&!provider)||attaching;
+  send.disabled=state.recording||!!running||(!direct&&!provider)||attaching;
   buttons.append(send);
   composer.append(draft,buttons);
   const decision=pending&&!chat?approval():null;
@@ -427,12 +525,12 @@ function message(event){
     node.append(content,copy);
   }
   else{
-    const info=[event.turn?t("turn")+" "+event.turn:null,event.action,event.target,event.reason,
+    const info=[event.turn?t("turn")+" "+event.turn:null,event.action,event.target,event.stage?t(event.stage):null,event.reason,
       event.mode?modeName(event.mode):null,event.resolved?providerName(event.resolved):null,event.step,
       event.steps==null?null:t("steps")+" "+event.steps,
       event.ok==null?null:t(event.ok?(event.live?"pass":"simulated"):"fail"),event.latency_ms==null?null:ms(event.latency_ms),
       event.passed_steps==null?null:t(event.live?"pass":"simulated")+" "+event.passed_steps,
-      event.evidence_chain_valid==null?null:t(event.evidence_chain_valid?"verified":"unverified"),
+      event.evidence_chain_valid==null||!event.live||event.ok===false||event.failed_steps>0||event.event==="error"?null:t(event.evidence_chain_valid?"verified":"unverified"),
       event.console_errors==null?null:"Console "+event.console_errors,event.network_errors==null?null:"Network "+event.network_errors];
     node.append(el("span","",info.filter(x=>x!=null).join(" · ")));
     if(event.screenshot){
@@ -459,6 +557,7 @@ function approval(){
 }
 async function submitTurn(tab,state){
   if(running)return;
+  state.startedAt=performance.now();
   const chat=tab==="chat", provider=providers.get(state.source);
   const body={goal:state.draft,backend:state.source,model:state.model,effort:state.effort,fast:state.fast,
     skills:provider?state.skills:[],resolved:provider?.resolved||"host_mcp",language};
@@ -466,7 +565,7 @@ async function submitTurn(tab,state){
     Object.assign(body,{mode:state.mode,max_turns:state.turns,testcase_path:state.file?.path});
     if(state.url)body.url=state.url;
     state.log=[{event:"user_goal",text:state.draft||state.file?.name||"",mode:state.mode}];
-    state.live=body.mode==="drive";exportable=false;
+    state.live=body.mode==="drive";state.replayId="";exportable=false;
   }
   emptyPolls=0;
   running=tab;redraw();
@@ -476,7 +575,14 @@ async function submitTurn(tab,state){
     await events();
   }catch(err){running="";redraw();reportError(err)}
 }
+let pollTimer, pollActive=false;
+window.addEventListener("focus",()=>{
+  if(running&&pollTimer&&!pollActive){clearTimeout(pollTimer);events()}
+});
 async function events(){
+  if(pollActive)return;
+  pollActive=true;
+  pollTimer=undefined;
   try{
     const result=await studio("events",{},{after:cursor});
     cursor=result.cursor;
@@ -494,6 +600,7 @@ async function events(){
       running="";pending=null;emptyPolls=0;
     }
     if(result.events.length||!running)redraw();
-    if(running)setTimeout(events,pending?350:(emptyPolls<5?40:100));
+    if(running)pollTimer=setTimeout(events,pending?350:(emptyPolls<5?40:100));
   }catch(err){running="";pending=null;emptyPolls=0;redraw();reportError(err)}
+  finally{pollActive=false}
 }

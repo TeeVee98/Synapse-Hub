@@ -76,24 +76,15 @@ def main():
         return workspace.main()
     if sys.argv[1:] == ["--project-worker"]:
         from desktop import qc_project
-        payload = json.loads(sys.stdin.buffer.read(65537))
-        op = payload.get("op")
-        if op == "project-read":
-            print(json.dumps(qc_project.project_quality_projection(Path(payload["project_root"]), run_id=payload.get("run_id"))))
-            return 0
-        if op == "project-plan":
-            plan = qc_project.plan_project_regression(
-                Path(payload["project_root"]),
-                payload.get("paths") or [],
-                payload.get("changed") or [],
-                hub_python=str(payload.get("hub_python") or ""),
-            )
-            print(json.dumps({
-                "project_root": plan.project_root, "selection_digest": plan.selection_digest,
-                "paths": list(plan.paths), "runtime_ready": plan.runtime_ready, "reason": plan.reason,
-            }))
-            return 0
-        raise ValueError("Unsupported project worker op")
+        try:
+            raw = sys.stdin.buffer.read(65537)
+            if len(raw) > 65536:
+                raise ValueError("Payload exceeds limit")
+            response = qc_project.project_worker(json.loads(raw))
+        except (ValueError, OSError, TypeError, KeyError):
+            response = {"ok": False, "error": "invalid"}
+        print(json.dumps(response))
+        return 0
     root = home()
     if len(sys.argv) > 1:
         from desktop import collector
