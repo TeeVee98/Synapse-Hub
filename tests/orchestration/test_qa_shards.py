@@ -118,3 +118,114 @@ def test_immutable_plan_and_canonical_finite_payload(api):
 def test_reject_ambiguous_cross_platform_paths(api, path):
     with pytest.raises(ValueError):
         build(api, [api.Work(path, TREE, 1, 0)])
+
+
+def _shadow_args(distributed: str = "sh-1", *, lease_ttl=None, heal: str = "off",
+                 heal_authority: str = "none", workers: int = 2):
+    from types import SimpleNamespace
+    return SimpleNamespace(
+        project="demo", distributed=distributed, workers=workers,
+        heal=heal, heal_authority=heal_authority, lease_ttl=lease_ttl,
+    )
+
+
+def _shadow_items():
+    return [{"path": "tests/test_a.py", "sha256": TREE, "priority": 1,
+             "engine": "pytest", "previous_run": None}]
+
+
+def test_w3_01_positive_shadow_lease_ttl_decoupled_and_workflows_doc(tmp_path, monkeypatch):
+    import json
+    import time
+    from pathlib import Path
+    from tools.orchestration import qa_routes, qa_shards, qa_workers
+
+    scope = dict(project="demo", revision=REV, source_digest=TREE, key=KEY)
+    fixed_now = 1800000000.0
+    monkeypatch.setattr(qa_routes, "_shadow_scope", lambda root, proj: scope)
+    monkeypatch.setattr(time, "time", lambda: fixed_now)
+
+    res, code = qa_routes.start_shadow(_shadow_args(), tmp_path, _shadow_items(), lambda *_: {"results": []})
+    assert code == 0
+    assert res["shadow"] is True
+    assert res["lease_ttl"] == 300
+    assert res["lease_ttl"] < 3600
+    assert qa_shards.timestamp(res["expires_at"]) == fixed_now + 3600
+
+    state_file = tmp_path / ".synapse/runtime/distributed/sh-1/state.json"
+    envelope = json.loads(state_file.read_text(encoding="utf-8"))
+    assert envelope["state"]["ttl"] == 300
+
+    # After 301s, worker-1's lease expires while manifest remains live so worker-2 pulls generation 2
+    restored = qa_workers.Coordinator.restore(envelope, now=fixed_now + 301, **scope)
+    job2 = restored.pull("worker-2", profile=(qa_routes._host(), "pytest", "default"),
+                         now=fixed_now + 301, **scope)
+    assert job2 is not None
+    assert job2.worker == "worker-2"
+    assert job2.generation == 2
+
+    workflows_md = Path(".github/WORKFLOWS.md").read_text(encoding="utf-8")
+    assert "qa_distributed_acceptance.yml" in workflows_md
+    assert "ci_quality_gates.yml" in workflows_md
+    assert "distributed_proof=true" in workflows_md
+
+
+@pytest.mark.parametrize("bad_ttl", [0, -5, 3600, 7200, True, "300"])
+def test_w3_01_negative_invalid_lease_ttl_and_heal_rejected(tmp_path, monkeypatch, bad_ttl):
+    from tools.orchestration import qa_routes
+
+    scope = dict(project="demo", revision=REV, source_digest=TREE, key=KEY)
+    monkeypatch.setattr(qa_routes, "_shadow_scope", lambda root, proj: scope)
+    with pytest.raises(ValueError, match="lease_ttl"):
+        qa_routes.start_shadow(_shadow_args(lease_ttl=bad_ttl), tmp_path, _shadow_items(), lambda *_: {"results": []})
+    with pytest.raises(ValueError, match="heal"):
+        qa_routes.start_shadow(_shadow_args(heal="auto"), tmp_path, _shadow_items(), lambda *_: {"results": []})
+
+
+def test_w3_01_boundary_custom_lease_ttl_and_manifest_expiry(tmp_path, monkeypatch):
+    import json
+    import time
+    from tools.orchestration import qa_routes, qa_workers
+
+    scope = dict(project="demo", revision=REV, source_digest=TREE, key=KEY)
+    fixed_now = 1800000000.0
+    monkeypatch.setattr(qa_routes, "_shadow_scope", lambda root, proj: scope)
+    monkeypatch.setattr(time, "time", lambda: fixed_now)
+
+    res_min, _ = qa_routes.start_shadow(
+        _shadow_args(distributed="sh-min", lease_ttl=60), tmp_path, _shadow_items(), lambda *_: {"results": []}
+    )
+    assert res_min["lease_ttl"] == 60
+    res_max, _ = qa_routes.start_shadow(
+        _shadow_args(distributed="sh-max", lease_ttl=3599), tmp_path, _shadow_items(), lambda *_: {"results": []}
+    )
+    assert res_max["lease_ttl"] == 3599
+
+    envelope = json.loads((tmp_path / ".synapse/runtime/distributed/sh-max/state.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError, match="expired"):
+        qa_workers.Coordinator.restore(envelope, now=fixed_now + 3601, **scope)
+
+
+def test_w3_01_resilience_snapshot_restore_preserves_ttl_for_handoff(tmp_path, monkeypatch):
+    import json
+    import time
+    from tools.orchestration import qa_routes, qa_workers
+
+    scope = dict(project="demo", revision=REV, source_digest=TREE, key=KEY)
+    fixed_now = 1800000000.0
+    monkeypatch.setattr(qa_routes, "_shadow_scope", lambda root, proj: scope)
+    monkeypatch.setattr(time, "time", lambda: fixed_now)
+
+    qa_routes.start_shadow(
+        _shadow_args(distributed="sh-res", lease_ttl=120), tmp_path, _shadow_items(), lambda *_: {"results": []}
+    )
+    state_file = tmp_path / ".synapse/runtime/distributed/sh-res/state.json"
+    env1 = json.loads(state_file.read_text(encoding="utf-8"))
+    c1 = qa_workers.Coordinator.restore(env1, now=fixed_now + 10, **scope)
+    assert c1.ttl == 120
+    env2 = json.loads(json.dumps(c1.snapshot()))
+    c2 = qa_workers.Coordinator.restore(env2, now=fixed_now + 121, **scope)
+    assert c2.ttl == 120
+    replaced = c2.pull("worker-backup", profile=(qa_routes._host(), "pytest", "default"),
+                       now=fixed_now + 121, **scope)
+    assert replaced is not None and replaced.generation == 2

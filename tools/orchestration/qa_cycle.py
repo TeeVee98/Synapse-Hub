@@ -63,6 +63,8 @@ class Cycle:
     max_attempts: int = 2
     repeat_failures: int = 0
     steps_completed: tuple[str, ...] = ()
+    steps_skipped: tuple[str, ...] = ()
+    stage_receipts: tuple[tuple[str, str], ...] = ()
     decision_id: str = ""
     policy_hash: str = ""
     draft_promoted: bool = False
@@ -114,6 +116,12 @@ def _load_cycle(root: Path, cycle_id: str) -> Cycle:
         max_attempts=int(raw.get("max_attempts", 2)),
         repeat_failures=int(raw.get("repeat_failures", 0)),
         steps_completed=tuple(str(s) for s in raw.get("steps_completed", ())),
+        steps_skipped=tuple(str(s) for s in raw.get("steps_skipped", ())),
+        stage_receipts=tuple(
+            (str(pair[0]), str(pair[1]))
+            for pair in raw.get("stage_receipts", ())
+            if isinstance(pair, (list, tuple)) and len(pair) == 2
+        ),
         decision_id=str(raw.get("decision_id", "")),
         policy_hash=str(raw.get("policy_hash", "")),
         draft_promoted=False,
@@ -138,6 +146,88 @@ def _evaluate_fresh_candidate(
     return dec.outcome, dec.decision_id, dec.policy_hash, dec.reasons
 
 
+def _is_stage_permitted(stage: str, budget: CycleBudget) -> bool:
+    if stage in ("remediate_optional", "regression_proof"):
+        return budget.allow_remediation
+    if stage == "track_defects":
+        return budget.allow_defect_writes
+    return True
+
+
+def _run_builtin_stage(stage: str, cycle: Cycle, policy: ReleasePolicy) -> str:
+    if stage == "plan":
+        return f"policy:{policy.policy_hash()[:12]}"
+    if stage == "execute":
+        if not cycle.build_sha.strip():
+            raise ValueError("execute stage requires non-empty build_sha")
+        return f"build:{cycle.build_sha[:12]}"
+    if stage == "review":
+        return f"review:checked:{cycle.project}"
+    if stage in ("remediate_optional", "regression_proof"):
+        return f"remediation:authorized:{cycle.project}"
+    if stage == "track_defects":
+        return f"defects:authorized:{cycle.project}"
+    return f"stage:{stage}"
+
+
+def _run_evaluate_gate(
+    root: Path,
+    cycle: Cycle,
+    done: list[str],
+    skipped: list[str],
+    receipts: list[tuple[str, str]],
+    *,
+    policy: ReleasePolicy,
+    evidence_provider: EvidenceProvider,
+    budget: CycleBudget,
+    shadow: bool,
+    now_utc: str | None,
+) -> Cycle:
+    attempt = cycle.attempt
+    repeat_failures = cycle.repeat_failures
+    outcome = "PENDING"
+    dec_id = ""
+    p_hash = policy.policy_hash()
+    reasons: tuple[str, ...] = ()
+    while attempt <= budget.max_attempts:
+        ev = evidence_provider(cycle.build_sha, attempt)
+        outcome, dec_id, p_hash, reasons = _evaluate_fresh_candidate(
+            root, build_sha=cycle.build_sha, policy=policy, evidence=ev, shadow=shadow, now_utc=now_utc,
+        )
+        if outcome == "ALLOW":
+            break
+        repeat_failures += 1
+        if repeat_failures >= budget.max_repeat_failures:
+            done.append("evaluate_gate")
+            receipts.append(("evaluate_gate", f"stopped:{outcome}"))
+            stopped = Cycle(
+                cycle_id=cycle.cycle_id, state="stopped_repeat_failure", cursor="evaluate_gate",
+                decision=outcome, project=cycle.project, build_sha=cycle.build_sha,
+                target=cycle.target, attempt=attempt, max_attempts=budget.max_attempts,
+                repeat_failures=repeat_failures, steps_completed=tuple(done),
+                steps_skipped=tuple(skipped), stage_receipts=tuple(receipts),
+                decision_id=dec_id, policy_hash=p_hash, draft_promoted=False,
+                reasons=reasons, updated_utc=_utc_now(),
+            )
+            _persist_cycle(root, stopped)
+            return stopped
+        attempt += 1
+    done.append("evaluate_gate")
+    receipts.append(("evaluate_gate", f"decision:{outcome}"))
+    final_state = "completed" if outcome == "ALLOW" else "stopped_budget"
+    final = Cycle(
+        cycle_id=cycle.cycle_id, state=final_state, cursor="evaluate_gate",
+        decision=outcome, project=cycle.project, build_sha=cycle.build_sha,
+        target=cycle.target, attempt=min(attempt, budget.max_attempts),
+        max_attempts=budget.max_attempts, repeat_failures=repeat_failures,
+        steps_completed=tuple(done), steps_skipped=tuple(skipped), stage_receipts=tuple(receipts),
+        decision_id=dec_id, policy_hash=p_hash, draft_promoted=False,
+        reasons=reasons, updated_utc=_utc_now(),
+    )
+    _persist_cycle(root, final)
+    return final
+
+
 def _execute_from_cursor(
     root: Path,
     cycle: Cycle,
@@ -148,63 +238,39 @@ def _execute_from_cursor(
     shadow: bool,
     stop_after_stage: str | None,
     now_utc: str | None,
+    stage_handlers: Mapping[str, Callable[[Cycle], str]] | None = None,
 ) -> Cycle:
     if budget.allow_draft_promotion:
         raise ValueError("Autonomous draft promotion is strictly forbidden")
     done = list(cycle.steps_completed)
-    attempt = cycle.attempt
-    repeat_failures = cycle.repeat_failures
+    skipped = list(cycle.steps_skipped)
+    receipts = list(cycle.stage_receipts)
     current = cycle
 
     for stage in CYCLE_STAGES:
-        if stage in done:
+        if stage in done or stage in skipped:
             continue
         if stage == "evaluate_gate":
-            outcome = "PENDING"
-            dec_id = ""
-            p_hash = policy.policy_hash()
-            reasons: tuple[str, ...] = ()
-            while attempt <= budget.max_attempts:
-                ev = evidence_provider(current.build_sha, attempt)
-                outcome, dec_id, p_hash, reasons = _evaluate_fresh_candidate(
-                    root, build_sha=current.build_sha, policy=policy, evidence=ev, shadow=shadow, now_utc=now_utc,
-                )
-                if outcome == "ALLOW":
-                    break
-                repeat_failures += 1
-                if repeat_failures >= budget.max_repeat_failures:
-                    done.append(stage)
-                    stopped = Cycle(
-                        cycle_id=current.cycle_id, state="stopped_repeat_failure", cursor=stage,
-                        decision=outcome, project=current.project, build_sha=current.build_sha,
-                        target=current.target, attempt=attempt, max_attempts=budget.max_attempts,
-                        repeat_failures=repeat_failures, steps_completed=tuple(done),
-                        decision_id=dec_id, policy_hash=p_hash, draft_promoted=False,
-                        reasons=reasons, updated_utc=_utc_now(),
-                    )
-                    _persist_cycle(root, stopped)
-                    return stopped
-                attempt += 1
-            done.append(stage)
-            final_state = "completed" if outcome == "ALLOW" else "stopped_budget"
-            current = Cycle(
-                cycle_id=current.cycle_id, state=final_state, cursor=stage,
-                decision=outcome, project=current.project, build_sha=current.build_sha,
-                target=current.target, attempt=min(attempt, budget.max_attempts),
-                max_attempts=budget.max_attempts, repeat_failures=repeat_failures,
-                steps_completed=tuple(done), decision_id=dec_id, policy_hash=p_hash,
-                draft_promoted=False, reasons=reasons, updated_utc=_utc_now(),
+            return _run_evaluate_gate(
+                root, current, done, skipped, receipts,
+                policy=policy, evidence_provider=evidence_provider,
+                budget=budget, shadow=shadow, now_utc=now_utc,
             )
-            _persist_cycle(root, current)
-            return current
-
-        done.append(stage)
+        if not _is_stage_permitted(stage, budget):
+            skipped.append(stage)
+            receipts.append((stage, "skipped_by_budget"))
+        else:
+            handler = stage_handlers.get(stage) if stage_handlers else None
+            receipt = str(handler(current)) if handler is not None else _run_builtin_stage(stage, current, policy)
+            done.append(stage)
+            receipts.append((stage, receipt))
         paused = stop_after_stage == stage
         current = Cycle(
             cycle_id=current.cycle_id, state="paused" if paused else "running", cursor=stage,
             decision="PENDING", project=current.project, build_sha=current.build_sha,
-            target=current.target, attempt=attempt, max_attempts=budget.max_attempts,
-            repeat_failures=repeat_failures, steps_completed=tuple(done),
+            target=current.target, attempt=current.attempt, max_attempts=budget.max_attempts,
+            repeat_failures=current.repeat_failures, steps_completed=tuple(done),
+            steps_skipped=tuple(skipped), stage_receipts=tuple(receipts),
             policy_hash=policy.policy_hash(), draft_promoted=False, updated_utc=_utc_now(),
         )
         _persist_cycle(root, current)
@@ -212,6 +278,55 @@ def _execute_from_cursor(
             return current
 
     return current
+
+
+def build_cli_cycle_context(
+    root: Path,
+    *,
+    project: str,
+    target: str,
+    policy_path: str | None = None,
+    evidence_path: str | None = None,
+) -> tuple[ReleasePolicy, EvidenceProvider]:
+    """Build deterministic policy and fail-closed evidence provider for CLI cycle start/resume."""
+    from tools.orchestration import qa_policy, qa_sync, qa_view
+
+    if policy_path:
+        pol_raw = json.loads(Path(policy_path).read_text(encoding="utf-8"))
+        if not isinstance(pol_raw, dict):
+            raise ValueError("policy JSON must be an object")
+        policy = qa_policy.policy_from_dict(pol_raw)
+    else:
+        policy = ReleasePolicy(project=project, required_environments=(target,), allowed_targets=(target,))
+
+    def _provider(sha: str, attempt: int) -> CandidateEvidence:
+        if evidence_path:
+            ev_raw = json.loads(Path(evidence_path).read_text(encoding="utf-8"))
+            if not isinstance(ev_raw, dict):
+                raise ValueError("evidence JSON must be an object")
+            ev_raw.setdefault("project", project)
+            ev_raw.setdefault("target", target)
+            ev_raw.setdefault("build_sha", sha)
+            ev_raw.setdefault("attempt", str(attempt))
+            return qa_policy.evidence_from_dict(ev_raw)
+        qv = qa_view.build_local_quality_view(root, project=project)
+        rep = qa_sync.replica_status(root)
+        return CandidateEvidence(
+            project=project,
+            build_sha=sha,
+            source_ref="",
+            artifact_digest="",
+            target=target,
+            attempt=str(attempt),
+            recorded_utc=qv.last_sync_utc or "",
+            environments_passed=(),
+            critical_results=(),
+            replica_state=rep,
+            quality_view=qv,
+            review_approved=False,
+        )
+
+    return policy, _provider
 
 
 def run_cycle(

@@ -17,6 +17,7 @@ Use **Actions → Run workflow** on the destination workflow. Update external sc
 | `macos_capacity_recovery.yml` | [ci_auto_heal.yml](workflows/ci_auto_heal.yml) | Automatic inspection only | Failed first push run on the current main commit |
 | `release_recovery.yml` | [ci_auto_heal.yml](workflows/ci_auto_heal.yml) | Automatic retry only | Failed first release tag push with an eligible setup error |
 | `lint_corpus.yml` | [weekly_qa_radar.yml](workflows/weekly_qa_radar.yml) | `task=lint-corpus` | Mondays at 04:17 UTC when `LINT_CORPUS_READY=true` |
+| `qa_distributed_acceptance.yml` | [ci_quality_gates.yml](workflows/ci_quality_gates.yml) | `distributed_proof=true`, `release_candidate=false` | Manual dispatch only |
 
 ## Release safeguards
 

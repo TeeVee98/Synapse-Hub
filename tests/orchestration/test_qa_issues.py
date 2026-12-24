@@ -452,3 +452,59 @@ def test_w1_07_redact_secrets_outbox_dedup_and_project_mismatch(tmp_path: Path) 
         assert sandbox.create_calls == creates_before
     finally:
         sandbox.close()
+
+
+def test_w3_04_ambiguous_timeout_and_connection_errors_reconcile(tmp_path: Path) -> None:
+    """W3-04 (RC-083): TimeoutError and ConnectionError trigger reconciliation without crashing."""
+    qa_issues = _issues()
+
+    class _FaultyAdapter:
+        def __init__(self, exc: Exception, found_key: str | None) -> None:
+            self.exc = exc
+            self.found_key = found_key
+            self.search_count = 0
+
+        def search_by_correlation(self, _project_key: str, _token: str) -> str | None:
+            self.search_count += 1
+            return self.found_key
+
+        def create_defect(self, _fields: Any) -> str:
+            raise self.exc
+
+    # Direct helper checks (Positive, Negative, Boundary)
+    assert qa_issues._is_ambiguous_transport_error(TimeoutError("HTTP response lost after server commit")) is True
+    assert qa_issues._is_ambiguous_transport_error(ConnectionError("broken pipe")) is True
+    assert qa_issues._is_ambiguous_transport_error(TimeoutError("")) is True
+    assert qa_issues._is_ambiguous_transport_error(ConnectionResetError("peer reset")) is True
+    assert qa_issues._is_ambiguous_transport_error(TimeoutError("Jira API Error [401] Unauthorized")) is False
+    assert qa_issues._is_ambiguous_transport_error(ValueError("bad field")) is False
+
+    policy = qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO", max_retries=1)
+    store = qa_issues.DefectIssueStore(tmp_path)
+
+    # Positive: TimeoutError after remote commit reconciles to existing issue DEMO-42
+    ad_ok = _FaultyAdapter(TimeoutError("HTTP response lost after server commit"), "DEMO-42")
+    ad_ok.search_by_correlation = (lambda orig: lambda pk, tok: (setattr(ad_ok, "search_count", ad_ok.search_count + 1), None if ad_ok.search_count == 1 else "DEMO-42")[1])(ad_ok.search_by_correlation)
+    lnk_ok = store.promote_occurrence(_make_event(qa_issues, event_id="to-1", component="pay", frame_hash="fh-to1"), policy, ad_ok)
+    assert lnk_ok.state == "open" and lnk_ok.issue_key == "DEMO-42" and ad_ok.search_count == 2
+
+    # Boundary: ConnectionError with no remote match enters reconcile_required and queues cleanly
+    ad_miss = _FaultyAdapter(ConnectionError("socket lost"), None)
+    lnk_miss = store.promote_occurrence(_make_event(qa_issues, event_id="ce-1", component="cart", frame_hash="fh-ce1"), policy, ad_miss)
+    assert lnk_miss.state == "reconcile_required" and lnk_miss.issue_key is None and ad_miss.search_count == 2
+
+    # Negative: non-transport ValueError still propagates; [401] TimeoutError routes to auth_failed
+    ad_bad = _FaultyAdapter(ValueError("bad payload"), None)
+    with pytest.raises(ValueError, match="bad payload"):
+        store.promote_occurrence(_make_event(qa_issues, event_id="ve-1", component="auth", frame_hash="fh-ve1"), policy, ad_bad)
+    ad_401 = _FaultyAdapter(TimeoutError("Jira API Error [401] Unauthorized"), None)
+    lnk_401 = store.promote_occurrence(_make_event(qa_issues, event_id="au-1", component="auth", frame_hash="fh-au1"), policy, ad_401)
+    assert lnk_401.state == "auth_failed"
+
+    # Resilience: flush_outbox handles ConnectionError via reconciliation
+    store.pause_outbox(True)
+    store.promote_occurrence(_make_event(qa_issues, event_id="fl-1", component="ship", frame_hash="fh-fl1"), policy, ad_miss)
+    store.pause_outbox(False)
+    ad_fl = _FaultyAdapter(ConnectionError("socket lost"), None)
+    fl = store.flush_outbox(policy, ad_fl, sleep_fn=lambda _: None)
+    assert fl["reconcile_required"] == 1

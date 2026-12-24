@@ -347,3 +347,95 @@ def test_w1_04_atomic_replace_retry_and_audit_project_isolation(
     ]
     assert "intake_toggle" in audit_actions
     assert "quarantine" in audit_actions
+
+
+def test_w3_05_cli_incident_ingest_propose_merge_and_revoke_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """W3-05 (RC-041): End-to-end CLI ingest (with links & oracle catalog), propose, merge, and strict revoke."""
+    from tools.orchestration import qa_issues, qa_platform
+
+    monkeypatch.chdir(tmp_path)
+    # Seed a DefectIssueStore link so ingest correlates issue_fingerprint -> DEMO-88
+    issue_store = qa_issues.DefectIssueStore(tmp_path)
+    issue_store.reconcile_manual("occ-w305", "DEMO-88", state="open", project="alpha")
+
+    oracle_cat = tmp_path / "oracles.json"
+    oracle_cat.write_text(json.dumps({"cart-total-v1": "total_equals_110"}), encoding="utf-8")
+
+    payload_file = tmp_path / "incident.json"
+    inc_raw = _base_api_payload(incident_id="INC-CLI-305", project="alpha", issue_fingerprint="occ-w305")
+    inc_raw.pop("expected_behavior", None)
+    payload_file.write_text(json.dumps(inc_raw), encoding="utf-8")
+
+    # Positive: CLI ingest wires issue_links and --oracle-catalog
+    assert qa_platform.main([
+        "incident", "--action", "ingest", "--project", "alpha",
+        "--input", str(payload_file), "--oracle-catalog", str(oracle_cat), "--json",
+    ]) == 0
+    ing_out = json.loads(capsys.readouterr().out)
+    assert ing_out["accepted"] is True
+    assert ing_out["needs_oracle"] is False
+    assert ing_out["incident"]["issue_key"] == "DEMO-88"
+    assert ing_out["incident"]["expected_behavior"] == "total_equals_110"
+
+    # Negative: bulk revoke without --incident-id fails closed (exit 2) and preserves the incident
+    assert qa_platform.main(["incident", "--action", "revoke", "--project", "alpha", "--json"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+    assert IncidentStore(tmp_path).status(project="alpha")["total"] == 1
+
+    # Negative: propose with missing snapshot dirs or unknown incident fails closed (exit 2)
+    assert qa_platform.main([
+        "incident", "--action", "propose", "--project", "alpha", "--incident-id", "INC-CLI-305",
+        "--red-sha", "1" * 40, "--green-sha", "2" * 40, "--json",
+    ]) == 2
+    capsys.readouterr()
+
+    # Prepare real red & green sut_app.py snapshots for CLI propose
+    red_dir = tmp_path / "snap_red"
+    green_dir = tmp_path / "snap_green"
+    red_dir.mkdir()
+    green_dir.mkdir()
+    (red_dir / "sut_app.py").write_text(
+        "def execute_operation(op, data):\n    return {'status': 200, 'result': 'wrong_total'}\n", encoding="utf-8",
+    )
+    (green_dir / "sut_app.py").write_text(
+        "def execute_operation(op, data):\n    return {'status': 200, 'result': 'total_equals_110'}\n", encoding="utf-8",
+    )
+
+    # Positive: propose verifies red/green/mutation and creates a local draft
+    oracle_json = json.dumps({"expected_behavior": "total_equals_110", "expected_status": 200, "expected_field": "result", "expected_value": "total_equals_110"})
+    assert qa_platform.main([
+        "incident", "--action", "propose", "--project", "alpha", "--incident-id", "INC-CLI-305",
+        "--red-sha", "1" * 40, "--green-sha", "2" * 40,
+        "--red-dir", str(red_dir), "--green-dir", str(green_dir),
+        "--oracle", oracle_json, "--json",
+    ]) == 0
+    prop_out = json.loads(capsys.readouterr().out)
+    assert prop_out["verified"] is True
+    assert prop_out["link"]["state"] == "local_draft_only"
+
+    # Negative: propose where red passes returns exit 2
+    assert qa_platform.main([
+        "incident", "--action", "propose", "--project", "alpha", "--incident-id", "INC-NOPE",
+        "--red-sha", "1" * 40, "--green-sha", "2" * 40,
+        "--red-dir", str(red_dir), "--green-dir", str(green_dir), "--json",
+    ]) == 2
+    capsys.readouterr()
+
+    # Positive: merge now succeeds against the draft created by CLI propose
+    assert qa_platform.main([
+        "incident", "--action", "merge", "--incident-id", "INC-CLI-305",
+        "--merged-case", "tests/regressions/test_inc_cli_305.py",
+        "--reviewer", "qa-lead", "--merge-sha", "3" * 40, "--json",
+    ]) == 0
+    merge_out = json.loads(capsys.readouterr().out)
+    assert merge_out["state"] == "merged"
+
+    # Boundary: explicit revoke --incident-id removes the exact incident
+    assert qa_platform.main(["incident", "--action", "revoke", "--incident-id", "INC-CLI-305", "--json"]) == 0
+    rev_out = json.loads(capsys.readouterr().out)
+    assert rev_out["revoked"] == 1
+    assert IncidentStore(tmp_path).status(project="alpha")["total"] == 0

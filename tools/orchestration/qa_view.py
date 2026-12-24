@@ -343,16 +343,15 @@ def _update_case_aggregates(
     if case["issue_key"]:
         ik = str(case["issue_key"])
         issue_refs.setdefault(ik, {"issue_key": ik, "run_id": run["run_id"], "case_id": case["case_id"], "decision": case["decision"]})
-    if len(timelines) < 200 or case["case_id"] in timelines:
-        timelines.setdefault(case["case_id"], []).append(
-            {
-                "run_id": run["run_id"],
-                "build": run["build"],
-                "status": status,
-                "duration_ms": dur,
-                "recorded_utc": run["recorded_utc"],
-            }
-        )
+    timelines.setdefault(case["case_id"], []).append(
+        {
+            "run_id": run["run_id"],
+            "build": run["build"],
+            "status": status,
+            "duration_ms": dur,
+            "recorded_utc": run["recorded_utc"],
+        }
+    )
     return dur_add, missing_add
 
 
@@ -396,6 +395,10 @@ def _summarize_matched_runs(
     issue_refs: dict[str, dict[str, Any]] = {}
     duration_trends: list[dict[str, Any]] = []
     matched_runs: list[dict[str, Any]] = []
+    matched_run_ids: set[str] = set()
+    matched_builds: set[str] = set()
+    matched_case_ids: set[str] = set()
+    matched_failed_case_ids: set[str] = set()
     total_duration_ms = 0
     missing_timing = 0
     total_cases = 0
@@ -404,10 +407,16 @@ def _summarize_matched_runs(
         matched_cases = [c for c in run["cases"] if _case_matches(c, run, query, since_ts, until_ts)]
         if not matched_cases:
             continue
+        matched_run_ids.add(rid)
+        if run["build"]:
+            matched_builds.add(run["build"])
         run_dur = 0
         run_missing = 0
         run_failed = 0
         for case in matched_cases:
+            matched_case_ids.add(case["case_id"])
+            if case["status"] == "failed":
+                matched_failed_case_ids.add(case["case_id"])
             d_add, m_add = _update_case_aggregates(
                 case, run, status_counts, clusters, timelines, flaky_stats, risk_stats, issue_refs, unknown_counts,
             )
@@ -431,8 +440,67 @@ def _summarize_matched_runs(
         "status_counts": status_counts, "unknown_counts": unknown_counts, "flaky_stats": flaky_stats,
         "risk_stats": risk_stats, "clusters": clusters, "timelines": timelines, "issue_refs": issue_refs,
         "duration_trends": duration_trends, "matched_runs": matched_runs,
+        "matched_run_ids": matched_run_ids, "matched_builds": matched_builds,
+        "matched_case_ids": matched_case_ids, "matched_failed_case_ids": matched_failed_case_ids,
         "total_duration_ms": total_duration_ms, "missing_timing": missing_timing, "total_cases": total_cases,
     }
+
+
+def _filter_triage(
+    triage: dict[str, dict[str, Any]],
+    query: QualityQuery,
+    matched_run_ids: set[str],
+    matched_case_ids: set[str],
+) -> dict[str, dict[str, Any]]:
+    if _is_unfiltered(query):
+        return triage
+    scoped: dict[str, dict[str, Any]] = {}
+    check_case = query.case_id is not None or query.status is not None
+    for tkey, entry in triage.items():
+        parts = tkey.split(":", 2)
+        run_id = parts[0] if parts else ""
+        if run_id not in matched_run_ids:
+            continue
+        if check_case and len(parts) == 3 and parts[1] == "case" and parts[2] not in matched_case_ids:
+            continue
+        scoped[tkey] = entry
+    return scoped
+
+
+def _filter_repairs(
+    repairs: dict[str, dict[str, Any]],
+    query: QualityQuery,
+    matched_run_ids: set[str],
+    matched_builds: set[str],
+    matched_case_ids: set[str],
+    matched_failed_case_ids: set[str],
+) -> dict[str, dict[str, Any]]:
+    if _is_unfiltered(query):
+        return repairs
+    if not matched_run_ids:
+        return {}
+    run_scoped = any(
+        val is not None
+        for val in (query.build, query.branch, query.engine, query.since_utc, query.until_utc)
+    )
+    scoped: dict[str, dict[str, Any]] = {}
+    for eid, payload in repairs.items():
+        r_build = str(payload.get("build") or "").strip()
+        r_run = str(payload.get("run_id") or "").strip()
+        r_case = str(payload.get("case_id") or "").strip()
+        if r_build:
+            expected = query.build if query.build is not None else None
+            if (expected is not None and r_build != expected) or (expected is None and r_build not in matched_builds):
+                continue
+        if r_run and r_run not in matched_run_ids:
+            continue
+        check_case = (not (r_build or r_run)) or query.case_id is not None or query.status is not None
+        if r_case and check_case and r_case not in matched_case_ids:
+            continue
+        if run_scoped and not r_build and not r_run and r_case not in matched_failed_case_ids:
+            continue
+        scoped[eid] = payload
+    return scoped
 
 
 def _project_runs(
@@ -450,13 +518,18 @@ def _project_runs(
     incident_coverage: dict[str, Any] | None = None,
 ) -> QualityView:
     agg = _summarize_matched_runs(runs, query, _parse_utc(query.since_utc), _parse_utc(query.until_utc))
+    scoped_triage = _filter_triage(triage, query, agg["matched_run_ids"], agg["matched_case_ids"])
+    scoped_repairs = _filter_repairs(
+        repairs, query, agg["matched_run_ids"], agg["matched_builds"],
+        agg["matched_case_ids"], agg["matched_failed_case_ids"],
+    )
     issue_refs = agg["issue_refs"]
-    for entry in triage.values():
+    for entry in scoped_triage.values():
         for ik in entry.get("issue_keys", ()):
             issue_refs.setdefault(ik, {"issue_key": ik, "run_id": "", "case_id": "", "decision": entry["effective_label"]})
-    repair_outcomes = _compute_repair_outcomes(repairs)
+    repair_outcomes = _compute_repair_outcomes(scoped_repairs)
     stale, age_ms = _compute_staleness(last_sync_utc, max_staleness_s, now)
-    readiness = _finalize_readiness(triage, agg["status_counts"], agg["unknown_counts"], incomplete, stale)
+    readiness = _finalize_readiness(scoped_triage, agg["status_counts"], agg["unknown_counts"], incomplete, stale)
     matched_runs = agg["matched_runs"]
     total_runs = len(matched_runs)
     start = (query.page - 1) * query.page_size
@@ -465,7 +538,8 @@ def _project_runs(
         {"cluster_id": cid, "count": info["count"], "category": info["category"], "run_ids": sorted(info["run_ids"])}
         for cid, info in sorted(agg["clusters"].items())
     )
-    timeline_rows = tuple({"case_id": cid, "history": rows} for cid, rows in sorted(agg["timelines"].items()))
+    sorted_timelines = sorted(agg["timelines"].items())
+    timeline_rows = tuple({"case_id": cid, "history": rows} for cid, rows in sorted_timelines[start:end])
     return QualityView(
         project=project, watermark=watermark, incomplete=incomplete, stale=stale, query_version=query.query_version,
         total_runs=total_runs, total_cases=agg["total_cases"], status_counts=agg["status_counts"],
@@ -475,7 +549,10 @@ def _project_runs(
         duration_trends=tuple(agg["duration_trends"]), risk_calibration=agg["risk_stats"],
         flaky_denominators=agg["flaky_stats"], repair_outcomes=repair_outcomes, release_readiness=readiness,
         issue_references=tuple(issue_refs[k] for k in sorted(issue_refs)),
-        pagination={"page": query.page, "page_size": query.page_size, "total_runs": total_runs},
+        pagination={
+            "page": query.page, "page_size": query.page_size,
+            "total_runs": total_runs, "total_timelines": len(sorted_timelines),
+        },
         incident_coverage=dict(incident_coverage or {}),
     )
 
@@ -658,15 +735,9 @@ def _load_local_reports(qa_dir: Path) -> tuple[dict[str, dict[str, Any]], int, s
     return runs, incomplete, project_name, latest_utc
 
 
-def build_local_quality_view(
+def _load_local_state(
     root: Path,
-    *,
-    project: str | None = None,
-    query: QualityQuery | None = None,
-    max_staleness_s: int = 300,
-    now: float | None = None,
-) -> QualityView:
-    """Read local QA evidence offline without creating any files under .synapse/."""
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]], int, str, str, str | None]:
     resolved = Path(root).resolve()
     runs, incomplete, detected_project, last_utc = _load_local_reports(resolved / _LOCAL_QA_REL)
     replica_path = resolved / _SYNC_REPLICA_REL
@@ -692,6 +763,71 @@ def build_local_quality_view(
                 watermark = str(state["cursor"])
         except (OSError, ValueError, TypeError):
             incomplete += 1
+    return runs, triage, repairs, incomplete, detected_project, watermark, last_utc
+
+
+def _run_detail_from_maps(
+    project: str, watermark: str, run_id: str,
+    runs: dict[str, dict[str, Any]], triage: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    run = runs.get(run_id)
+    if run is None:
+        raise KeyError(f"Unknown run '{run_id}' in project '{project}'")
+    cases_out = [{**case, "triage": triage.get(f"{run_id}:case:{case['case_id']}")} for case in run["cases"]]
+    return {
+        "project": project, "watermark": watermark, "run_id": run_id,
+        "build": run["build"], "branch": run["branch"], "engine": run["engine"],
+        "env": run["env"], "revision": run["revision"], "recorded_utc": run["recorded_utc"],
+        "cases": cases_out,
+    }
+
+
+def _case_detail_from_maps(
+    project: str, watermark: str, case_id: str,
+    runs: dict[str, dict[str, Any]], triage: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    timeline: list[dict[str, Any]] = []
+    issue_keys: set[str] = set()
+    decisions: list[str] = []
+    effective_triage: dict[str, Any] | None = None
+    for rid in sorted(runs):
+        run = runs[rid]
+        for case in run["cases"]:
+            if case["case_id"] != case_id:
+                continue
+            tr = triage.get(f"{rid}:case:{case_id}")
+            if tr is not None:
+                effective_triage = tr
+                issue_keys.update(tr.get("issue_keys", ()))
+            if case["issue_key"]:
+                issue_keys.add(str(case["issue_key"]))
+            if case["decision"]:
+                decisions.append(str(case["decision"]))
+            timeline.append({
+                "run_id": rid, "build": run["build"], "branch": run["branch"],
+                "engine": run["engine"], "status": case["status"], "duration_ms": case["duration_ms"],
+                "recorded_utc": run["recorded_utc"], "evidence": case["evidence"], "triage": tr,
+            })
+    if not timeline:
+        raise KeyError(f"Unknown case '{case_id}' in project '{project}'")
+    return {
+        "project": project, "watermark": watermark, "case_id": case_id,
+        "timeline": timeline, "triage": effective_triage,
+        "issue_keys": sorted(issue_keys), "decisions": decisions,
+    }
+
+
+def build_local_quality_view(
+    root: Path,
+    *,
+    project: str | None = None,
+    query: QualityQuery | None = None,
+    max_staleness_s: int = 300,
+    now: float | None = None,
+) -> QualityView:
+    """Read local QA evidence offline without creating any files under .synapse/."""
+    resolved = Path(root).resolve()
+    runs, triage, repairs, incomplete, detected_project, watermark, last_utc = _load_local_state(resolved)
     eff_project = project or detected_project
     eff_query = query or QualityQuery(project=eff_project)
     _validate_query(eff_query)
@@ -702,6 +838,18 @@ def build_local_quality_view(
         eff_project, watermark, runs, triage, repairs, incomplete, last_utc,
         eff_query, max_staleness_s=max_staleness_s, now=now, incident_coverage=inc_cov,
     )
+
+
+def drilldown_local_run(root: Path, *, project: str, run_id: str) -> dict[str, Any]:
+    """Return redacted local run detail or raise KeyError when absent."""
+    runs, triage, _repairs, _incomplete, _detected, watermark, _last_utc = _load_local_state(root)
+    return _run_detail_from_maps(project, watermark, run_id, runs, triage)
+
+
+def drilldown_local_case(root: Path, *, project: str, case_id: str) -> dict[str, Any]:
+    """Return redacted local case timeline or raise KeyError when absent."""
+    runs, triage, _repairs, _incomplete, _detected, watermark, _last_utc = _load_local_state(root)
+    return _case_detail_from_maps(project, watermark, case_id, runs, triage)
 
 
 def drilldown_run(
@@ -718,25 +866,7 @@ def drilldown_run(
     label(project)
     active_index = index if index is not None else QualityIndex()
     snap = active_index.sync_project(service, project=project, principal=principal, key_id=key_id, key=key)
-    run = snap.runs.get(run_id)
-    if run is None:
-        raise KeyError(f"Unknown run '{run_id}' in project '{project}'")
-    cases_out = []
-    for case in run["cases"]:
-        tkey = f"{run_id}:case:{case['case_id']}"
-        cases_out.append({**case, "triage": snap.triage.get(tkey)})
-    return {
-        "project": project,
-        "watermark": str(snap.watermark),
-        "run_id": run_id,
-        "build": run["build"],
-        "branch": run["branch"],
-        "engine": run["engine"],
-        "env": run["env"],
-        "revision": run["revision"],
-        "recorded_utc": run["recorded_utc"],
-        "cases": cases_out,
-    }
+    return _run_detail_from_maps(project, str(snap.watermark), run_id, snap.runs, snap.triage)
 
 
 def drilldown_case(
@@ -753,45 +883,4 @@ def drilldown_case(
     label(project)
     active_index = index if index is not None else QualityIndex()
     snap = active_index.sync_project(service, project=project, principal=principal, key_id=key_id, key=key)
-    timeline: list[dict[str, Any]] = []
-    issue_keys: set[str] = set()
-    decisions: list[str] = []
-    effective_triage: dict[str, Any] | None = None
-    for rid in sorted(snap.runs):
-        run = snap.runs[rid]
-        for case in run["cases"]:
-            if case["case_id"] != case_id:
-                continue
-            tkey = f"{rid}:case:{case_id}"
-            tr = snap.triage.get(tkey)
-            if tr is not None:
-                effective_triage = tr
-                issue_keys.update(tr.get("issue_keys", ()))
-            if case["issue_key"]:
-                issue_keys.add(str(case["issue_key"]))
-            if case["decision"]:
-                decisions.append(str(case["decision"]))
-            timeline.append(
-                {
-                    "run_id": rid,
-                    "build": run["build"],
-                    "branch": run["branch"],
-                    "engine": run["engine"],
-                    "status": case["status"],
-                    "duration_ms": case["duration_ms"],
-                    "recorded_utc": run["recorded_utc"],
-                    "evidence": case["evidence"],
-                    "triage": tr,
-                }
-            )
-    if not timeline:
-        raise KeyError(f"Unknown case '{case_id}' in project '{project}'")
-    return {
-        "project": project,
-        "watermark": str(snap.watermark),
-        "case_id": case_id,
-        "timeline": timeline,
-        "triage": effective_triage,
-        "issue_keys": sorted(issue_keys),
-        "decisions": decisions,
-    }
+    return _case_detail_from_maps(project, str(snap.watermark), case_id, snap.runs, snap.triage)

@@ -213,6 +213,10 @@ def _host() -> str:
     return {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}[platform.system()]
 
 
+_SHADOW_MANIFEST_TTL_S = 3600
+_SHADOW_LEASE_TTL_S = 300
+
+
 def start_shadow(args: Any, root: Path, items: list[dict[str, Any]],
                  review: Callable[..., dict[str, Any]]) -> tuple[dict[str, Any], int]:
     import json
@@ -224,6 +228,13 @@ def start_shadow(args: Any, root: Path, items: list[dict[str, Any]],
 
     if args.heal != "off" or args.heal_authority != "none":
         raise ValueError("Shadow execution cannot heal")
+    raw_ttl = getattr(args, "lease_ttl", None)
+    if raw_ttl is None:
+        lease_ttl = _SHADOW_LEASE_TTL_S
+    elif type(raw_ttl) is not int or not 1 <= raw_ttl < _SHADOW_MANIFEST_TTL_S:
+        raise ValueError(f"lease_ttl must be an integer in [1, {_SHADOW_MANIFEST_TTL_S})")
+    else:
+        lease_ttl = raw_ttl
     scope = _shadow_scope(root, args.project)
     run_id = label(args.distributed)
     folder = confined(root, f".synapse/runtime/distributed/{run_id}")
@@ -236,16 +247,17 @@ def start_shadow(args: Any, root: Path, items: list[dict[str, Any]],
         duration = durations.get(previous, {}).get(item["path"], 1)
         work.append(Work(item["path"], item["sha256"], duration, item["priority"], _host(), item["engine"]))
     now = time.time()
-    end = datetime.fromtimestamp(now + 3600, timezone.utc).isoformat()
+    end = datetime.fromtimestamp(now + _SHADOW_MANIFEST_TTL_S, timezone.utc).isoformat()
     plan = plan_shards(work, run_id=run_id, expires_at=end, budget=args.workers, **scope)
-    coordinator = Coordinator(plan, now=now, ttl=3600, **scope)
+    coordinator = Coordinator(plan, now=now, ttl=lease_ttl, **scope)
     for index in range(len(plan.lanes)):
         job = coordinator.pull(f"worker-{index + 1}", profile=(_host(), "pytest", "default"), now=now, **scope)
         if not job:
             raise ValueError("Shadow mode requires pytest files on a matching host")
     folder.mkdir(parents=True)
     _publish(folder / "state.json", json.dumps(coordinator.snapshot()).encode())
-    return dict(shadow=True, manifest_id=plan.plan_id, slots=len(plan.lanes), expires_at=end), 0
+    return dict(shadow=True, manifest_id=plan.plan_id, slots=len(plan.lanes),
+                lease_ttl=lease_ttl, expires_at=end), 0
 
 
 def resume_shadow(args: Any, root: Path) -> tuple[dict[str, Any], int]:
@@ -341,10 +353,12 @@ def run_sync(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     svc_key = _load_hex_key("SYNAPSE_QA_SERVICE_KEY", "SYNAPSE_QA_SYNC_KEY")
     with qa_service.SharedEvidenceService(Path(binding["service_dir"]), service_key=svc_key) as svc:
         if action == "push":
-            return qa_sync.flush_outbox(root, svc, key=sync_key), 0
+            enqueued = qa_sync.enqueue_local_evidence(root)
+            return {**qa_sync.flush_outbox(root, svc, key=sync_key), "enqueued_local": enqueued}, 0
         if action == "pull":
             return qa_sync.pull_updates(root, svc, key=sync_key), 0
-        return asdict(qa_sync.sync_replica(root, svc, key=sync_key)), 0
+        enqueued = qa_sync.enqueue_local_evidence(root)
+        return {**asdict(qa_sync.sync_replica(root, svc, key=sync_key)), "enqueued_local": enqueued}, 0
 
 
 def run_dashboard(args: Any, root: Path) -> tuple[dict[str, Any], int]:
@@ -404,8 +418,40 @@ def run_dashboard(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     return {**asdict(receipt), "view": asdict(view)}, 0
 
 
+def _read_cli_json_payload(env_name: str, *, required: bool) -> dict[str, Any] | None:
+    import json
+    import os
+    import sys
+
+    raw_text = os.environ.get(env_name, "").strip()
+    if not raw_text and not sys.stdin.isatty():
+        raw_text = sys.stdin.read().strip()
+    if not raw_text:
+        if required:
+            raise ValueError(f"Set {env_name} or provide JSON payload on stdin")
+        return None
+    parsed = json.loads(raw_text)
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{env_name} JSON payload must be an object")
+    return parsed
+
+
+def _load_webhook_secret(env_name: str) -> bytes:
+    import os
+
+    raw = os.environ.get(env_name, "").strip()
+    if not raw:
+        raise PermissionError(f"Set {env_name} (at least 16 bytes) for authenticated webhook processing")
+    if len(raw) >= 32 and len(raw) % 2 == 0 and all(ch in "0123456789abcdefABCDEF" for ch in raw):
+        return bytes.fromhex(raw)
+    secret = raw.encode("utf-8")
+    if len(secret) < 16:
+        raise PermissionError(f"{env_name} must be at least 16 bytes")
+    return secret
+
+
 def run_defects(args: Any, root: Path) -> tuple[dict[str, Any], int]:
-    """Inspect, pause, resume, reconcile or sync Jira defect lifecycle state."""
+    """Inspect, pause, resume, reconcile, sync, hook or retest Jira defect lifecycle state."""
     from dataclasses import asdict
     from tools.contrib.jira_sync import JiraClient, JiraConfig
     qa_issues = _optional_module("tools.orchestration.qa_issues", "qa defects")
@@ -437,8 +483,95 @@ def run_defects(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     adapter = qa_issues.JiraDefectAdapter(JiraClient(cfg))
     policy = qa_lifecycle.LifecyclePolicy(project=str(project), jira_project_key=jira_project, poll_limit=poll_limit)
     if action == "sync":
-        return qa_lifecycle.sync_defects(root, adapter, policy, events=[], poll_limit=poll_limit), 0
-    raise ValueError(f"Action '{action}' requires programmatic or authenticated webhook payload")
+        try:
+            return qa_lifecycle.sync_defects(root, adapter, policy, events=None, poll_limit=poll_limit), 0
+        except RuntimeError as exc:
+            return {"error": str(exc)}, 2
+    if action == "hook":
+        secret = _load_webhook_secret("SYNAPSE_JIRA_WEBHOOK_SECRET")
+        payload = _read_cli_json_payload("SYNAPSE_DEFECT_HOOK_PAYLOAD", required=True)
+        assert payload is not None
+        event = qa_lifecycle.parse_hook_event(payload, str(project))
+        return qa_lifecycle.process_lifecycle_event(root, adapter, policy, event, webhook_secret=secret), 0
+    if action == "retest":
+        payload = _read_cli_json_payload("SYNAPSE_DEFECT_RETEST_PAYLOAD", required=False)
+        issue_key = str(getattr(args, "issue_key", None) or (payload or {}).get("issue_key") or "").strip()
+        if not issue_key:
+            raise ValueError("retest requires --issue-key")
+        fp = str(getattr(args, "fingerprint", None) or "")
+        try:
+            receipt = qa_lifecycle.run_cli_retest(root, adapter, policy, issue_key=issue_key, fingerprint=fp, raw_payload=payload)
+            return asdict(receipt), 0
+        except RuntimeError as exc:
+            return {"error": str(exc)}, 2
+    raise ValueError(f"Unsupported defects action: {action}")
+
+
+def _load_oracle_catalog(args: Any, root: Path) -> dict[str, str] | None:
+    import json
+
+    cat_arg = getattr(args, "oracle_catalog", None)
+    if cat_arg:
+        cat_path = Path(str(cat_arg))
+    else:
+        default_path = root / ".synapse/runtime/qa/incidents/oracle_catalog.json"
+        if not default_path.is_file():
+            return None
+        cat_path = default_path
+    loaded = json.loads(cat_path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in loaded.items()):
+        raise ValueError("oracle_catalog JSON must map contract ID strings to oracle strings")
+    return dict(loaded)
+
+
+def _run_incident_propose(args: Any, root: Path, store: Any, qa_proposal: Any) -> tuple[dict[str, Any], int]:
+    from dataclasses import asdict
+    import json
+    import os
+    qa_regression = _optional_module("tools.orchestration.qa_regression", "qa incident")
+
+    inc_id = str(getattr(args, "incident_id", "") or "").strip()
+    red_sha = str(getattr(args, "red_sha", "") or "").strip()
+    green_sha = str(getattr(args, "green_sha", "") or "").strip()
+    if not all((inc_id, red_sha, green_sha)):
+        raise ValueError("propose requires --incident-id, --red-sha, and --green-sha")
+    incident = store.get_incident(inc_id)
+    if incident is None:
+        raise KeyError(f"Unknown incident: {inc_id}")
+    project = getattr(args, "project", None)
+    if project and incident.project != str(project):
+        raise ValueError(f"Incident '{inc_id}' belongs to '{incident.project}', not '{project}'")
+    red_raw = getattr(args, "red_dir", None) or os.environ.get("SYNAPSE_RED_SNAPSHOT_DIR", "")
+    green_raw = getattr(args, "green_dir", None) or os.environ.get("SYNAPSE_GREEN_SNAPSHOT_DIR", "")
+    red_dir = Path(str(red_raw)) if red_raw else None
+    green_dir = Path(str(green_raw)) if green_raw else None
+    if red_dir is None or green_dir is None or not red_dir.is_dir() or not green_dir.is_dir():
+        raise ValueError("propose requires existing --red-dir and --green-dir snapshot directories")
+    mut_raw = os.environ.get("SYNAPSE_MUTATION_SNAPSHOT_DIR", "")
+    mut_dir = Path(mut_raw) if mut_raw and Path(mut_raw).is_dir() else red_dir
+    oracle_raw = str(getattr(args, "oracle", None) or "").strip()
+    if oracle_raw.startswith("{"):
+        parsed_o = json.loads(oracle_raw)
+        if not isinstance(parsed_o, dict):
+            raise ValueError("--oracle JSON must be an object")
+        oracle = qa_regression.OracleContract(
+            expected_behavior=str(parsed_o.get("expected_behavior") or incident.expected_behavior),
+            expected_status=int(parsed_o["expected_status"]) if parsed_o.get("expected_status") is not None else None,
+            expected_field=str(parsed_o.get("expected_field") or ""),
+            expected_value=str(parsed_o.get("expected_value") or ""),
+            page_method=str(parsed_o.get("page_method") or ""),
+            fixture_budget_rows=int(parsed_o.get("fixture_budget_rows", 3)),
+        )
+    else:
+        oracle = qa_regression.OracleContract(expected_behavior=oracle_raw or incident.expected_behavior)
+
+    def _runner(phase: str, code: str, case_id: str, work_dir: Path) -> Any:
+        snap = green_dir if phase == "green" else (mut_dir if phase == "mutation" else red_dir)
+        return qa_regression.run_pytest_snapshot_phase(phase, snap, code, case_id, work_dir)
+
+    proof = qa_regression.validate_regression_candidate(incident, oracle, red_sha=red_sha, green_sha=green_sha, runner=_runner)
+    link = qa_proposal.propose_regression(root, incident=incident, proof=proof, policy="local")
+    return {"proof": asdict(proof), "link": asdict(link), "verified": proof.verified}, (0 if proof.verified else 2)
 
 
 def run_incident(args: Any, root: Path) -> tuple[dict[str, Any], int]:
@@ -458,6 +591,8 @@ def run_incident(args: Any, root: Path) -> tuple[dict[str, Any], int]:
         return store.set_intake_enabled(action == "enable"), 0
     if action in ("quarantine", "revoke"):
         inc_id = getattr(args, "incident_id", None)
+        if action == "revoke" and (not inc_id or not str(inc_id).strip()):
+            raise ValueError("revoke requires --incident-id")
         return qa_proposal.quarantine_regression_proposals(
             root, incident_id=str(inc_id) if inc_id else None, revoke_derived=(action == "revoke"),
         ), 0
@@ -468,7 +603,13 @@ def run_incident(args: Any, root: Path) -> tuple[dict[str, Any], int]:
         raw = json.loads(Path(str(input_arg)).read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise ValueError("Incident input JSON must be an object")
-        res = store.ingest(raw, qa_incidents.SanitizerPolicy(project=str(project)))
+        qa_issues = _optional_module("tools.orchestration.qa_issues", "qa incident")
+        issue_links = qa_issues.DefectIssueStore(root).list_links(project=str(project))
+        oracle_catalog = _load_oracle_catalog(args, root)
+        res = store.ingest(
+            raw, qa_incidents.SanitizerPolicy(project=str(project)),
+            issue_links=issue_links, oracle_catalog=oracle_catalog,
+        )
         payload = {
             "accepted": res.accepted,
             "reason": res.reason,
@@ -489,12 +630,34 @@ def run_incident(args: Any, root: Path) -> tuple[dict[str, Any], int]:
         )
         return asdict(link), 0
     if action == "propose":
-        raise ValueError("propose requires verified snapshot runner invocation via qa_regression")
+        return _run_incident_propose(args, root, store, qa_proposal)
     raise ValueError(f"Unsupported incident action: {action}")
+
+
+def _bind_gate_cli_flags(args: Any, ev_raw: dict[str, Any]) -> None:
+    bindings = (
+        ("project", "--project", "project"),
+        ("build_sha", "--build-sha", "build_sha"),
+        ("artifact_digest", "--artifact-digest", "artifact_digest"),
+        ("source_ref", "--source-ref", "source_ref"),
+        ("target", "--target", "target"),
+        ("attempt", "--attempt", "attempt"),
+    )
+    for attr, flag, key in bindings:
+        cli_val = getattr(args, attr, None)
+        if cli_val is None or not str(cli_val).strip():
+            continue
+        norm = str(cli_val).strip()
+        existing = ev_raw.get(key)
+        if existing is not None and str(existing).strip() and str(existing).strip() != norm:
+            raise ValueError(f"CLI {flag} conflicts with evidence {key}")
+        ev_raw[key] = norm
 
 
 def run_cycle(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     """Inspect, start or resume a persisted closed-loop QA orchestration cycle."""
+    from dataclasses import asdict
+    import os
     qa_cycle = _optional_module("tools.orchestration.qa_cycle", "qa cycle")
 
     action = str(getattr(args, "cycle_op", "status"))
@@ -502,7 +665,37 @@ def run_cycle(args: Any, root: Path) -> tuple[dict[str, Any], int]:
     cycle_id = getattr(args, "cycle_id", None)
     if action == "status":
         return qa_cycle.cycle_status(root, cycle_id=cycle_id, project=project), 0
-    raise ValueError(f"Action '{action}' requires programmatic evidence_provider via qa_cycle")
+    pol_path = os.environ.get("SYNAPSE_QA_POLICY_PATH", "").strip() or None
+    ev_path = os.environ.get("SYNAPSE_QA_EVIDENCE_PATH", "").strip() or None
+    shadow = bool(getattr(args, "shadow", False))
+    max_attempts = int(getattr(args, "max_attempts", 2))
+    if action == "start":
+        build_sha = str(getattr(args, "build_sha", "") or "").strip()
+        target = str(getattr(args, "target", "") or "").strip()
+        if not all((project, cycle_id, build_sha, target)):
+            raise ValueError("start requires --project, --cycle-id, --build-sha, and --target")
+        policy, provider = qa_cycle.build_cli_cycle_context(
+            root, project=str(project), target=target, policy_path=pol_path, evidence_path=ev_path,
+        )
+        budget = qa_cycle.CycleBudget(max_attempts=max_attempts)
+        cyc = qa_cycle.run_cycle(
+            root, cycle_id=str(cycle_id), project=str(project), build_sha=build_sha,
+            target=target, policy=policy, evidence_provider=provider, budget=budget, shadow=shadow,
+        )
+    elif action == "resume":
+        if not cycle_id:
+            raise ValueError("resume requires --cycle-id")
+        existing = qa_cycle._load_cycle(root, str(cycle_id))
+        eff_proj = str(project or existing.project)
+        eff_tgt = str(getattr(args, "target", None) or existing.target)
+        policy, provider = qa_cycle.build_cli_cycle_context(
+            root, project=eff_proj, target=eff_tgt, policy_path=pol_path, evidence_path=ev_path,
+        )
+        cyc = qa_cycle.resume_cycle(root, cycle_id=str(cycle_id), policy=policy, evidence_provider=provider, shadow=shadow)
+    else:
+        raise ValueError(f"Unsupported cycle action: {action}")
+    code = 0 if (cyc.decision == "ALLOW" or shadow) else (1 if cyc.decision == "DENY" else 2)
+    return asdict(cyc), code
 
 
 def run_gate(args: Any, root: Path) -> tuple[dict[str, Any], int]:
@@ -524,6 +717,7 @@ def run_gate(args: Any, root: Path) -> tuple[dict[str, Any], int]:
         ev_raw = json.loads(Path(str(ev_path)).read_text(encoding="utf-8"))
         if not isinstance(pol_raw, dict) or not isinstance(ev_raw, dict):
             raise ValueError("policy and evidence JSON files must be objects")
+        _bind_gate_cli_flags(args, ev_raw)
         pol = qa_policy.policy_from_dict(pol_raw)
         ev = qa_policy.evidence_from_dict(ev_raw)
         dec = qa_policy.evaluate_release_policy(pol, ev, shadow=bool(getattr(args, "shadow", False)))

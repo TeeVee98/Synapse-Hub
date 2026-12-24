@@ -331,3 +331,195 @@ def test_cli_defects_route_readonly_pause_resume_reconcile_and_errors(tmp_path: 
     assert qa_platform.main(["defects", "--action", "reconcile", "--fingerprint", "occ-abc", "--issue-key", "DEMO-9", "--json"]) == 0
     rec = json.loads(capsys.readouterr().out)
     assert rec["issue_key"] == "DEMO-9" and rec["fingerprint"] == "occ-abc"
+
+
+def test_w3_03_positive_cli_sync_hook_and_retest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """W3-03 (RC-036): CLI sync polls Jira HTTP, hook verifies HMAC, retest evaluates and logs receipt."""
+    from tools.orchestration import qa_platform
+
+    lc = _lifecycle()
+    sandbox = _FakeJiraLifecycleSandbox()
+    sandbox.issues["DEMO-1"]["fields"]["updated"] = "2026-12-23T02:00:00Z"
+    sandbox.issues["DEMO-1"]["fields"]["labels"] = ["synapse-hub", f"fix-sha:{FIX_SHA_GOOD}"]
+    try:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("JIRA_BASE_URL", sandbox.base_url)
+        monkeypatch.setenv("JIRA_EMAIL", "qa@example.test")
+        monkeypatch.setenv("JIRA_API_TOKEN", "tok")
+
+        # CLI sync polls Jira /rest/api/2/search and processes the discovered issue
+        assert qa_platform.main(["defects", "--action", "sync", "--project", "alpha", "--jira-project", "DEMO", "--json"]) == 0
+        sync_out = json.loads(capsys.readouterr().out)
+        assert sync_out["polled"] >= 1
+        assert sync_out["processed"] >= 1
+
+        # Resilience: repeating sync with unchanged Jira state deduplicates event
+        assert qa_platform.main(["defects", "--action", "sync", "--project", "alpha", "--jira-project", "DEMO", "--json"]) == 0
+        sync_dup = json.loads(capsys.readouterr().out)
+        assert sync_dup["polled"] >= 1
+        assert all(o["action"] == "duplicate" for o in sync_dup["outcomes"])
+
+        # CLI hook verifies HMAC signature and records lifecycle transition
+        hook_body = {
+            "event_id": "cli-wh-1",
+            "project": "alpha",
+            "issue_key": "DEMO-1",
+            "to_state": "Ready for QA",
+            "fix_sha": FIX_SHA_GOOD,
+            "event_seq": 5,
+            "echo_token": "",
+            "manual_override": False,
+        }
+        hook_body["signature"] = lc.sign_lifecycle_event(WEBHOOK_SECRET, hook_body)
+        monkeypatch.setenv("SYNAPSE_JIRA_WEBHOOK_SECRET", WEBHOOK_SECRET.hex())
+        monkeypatch.setenv("SYNAPSE_DEFECT_HOOK_PAYLOAD", json.dumps(hook_body))
+        assert qa_platform.main(["defects", "--action", "hook", "--project", "alpha", "--jira-project", "DEMO", "--json"]) == 0
+        hook_out = json.loads(capsys.readouterr().out)
+        assert hook_out["action"] == "retest_triggered"
+
+        # CLI retest evaluates fix-bound payload and writes retests.jsonl
+        retest_payload = {
+            "fingerprint": "occ-cli-1",
+            "fix_sha": FIX_SHA_GOOD,
+            "run_id": "run-cli-1",
+            "run_revision": FIX_SHA_GOOD,
+            "impacted_cases": ["c-1"],
+            "case_outcomes": {"c-1": "passed"},
+            "confidence": 0.95,
+        }
+        monkeypatch.setenv("SYNAPSE_DEFECT_RETEST_PAYLOAD", json.dumps(retest_payload))
+        assert qa_platform.main([
+            "defects", "--action", "retest", "--project", "alpha", "--jira-project", "DEMO",
+            "--issue-key", "DEMO-1", "--json",
+        ]) == 0
+        ret_out = json.loads(capsys.readouterr().out)
+        assert ret_out["outcome"] == "verified"
+        assert ret_out["transition_applied"] == "Verified"
+        assert lc.defects_status(tmp_path)["retests"] == 1
+    finally:
+        sandbox.close()
+
+
+def test_w3_03_negative_and_boundary_override_empty_sha_seq_zero_and_hook_auth(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """W3-03 (RC-037 & RC-036): Manual override blocks retest, empty fix_sha preserves blocks, event_seq=0 checked, bad hook denied."""
+    from tools.orchestration import qa_platform
+
+    lc = _lifecycle()
+    sandbox = _FakeJiraLifecycleSandbox()
+    try:
+        adapter = _adapter(sandbox)
+        policy = lc.LifecyclePolicy(project="alpha", jira_project_key="DEMO")
+
+        # Empty fix_sha with failed=1 MUST stay blocked_for_review and preserve blocks (no Jira transition)
+        fail_bundle = RunBundle("m-f", 1, 0, "failed", ("w1",), (("t.py", "c-1", "p", 1, "failed"),))
+        rec_empty = lc.evaluate_retest_and_transition(
+            tmp_path, adapter, policy, issue_key="DEMO-1", fingerprint="occ-e",
+            fix_sha="", run_id="run-e", run_revision=FIX_SHA_BAD,
+            impacted_cases=("c-1",), bundle=fail_bundle, quality_view=_fresh_view(), confidence=0.95,
+        )
+        assert rec_empty.outcome == "blocked_for_review"
+        assert "missing_or_invalid_fix_sha" in rec_empty.blocked_reasons
+        assert rec_empty.transition_applied == ""
+        assert sandbox.applied_transitions == []
+
+        # Boundary: event_seq=0 accepted once when prev_seq==-1, rejected on next event_seq=0 and after higher seq
+        ev0_a = lc.LifecycleEvent(event_id="seq0-a", project="alpha", issue_key="DEMO-1", to_state="Open", event_seq=0)
+        ev0_b = lc.LifecycleEvent(event_id="seq0-b", project="alpha", issue_key="DEMO-1", to_state="Open", event_seq=0)
+        assert lc.process_lifecycle_event(tmp_path, adapter, policy, ev0_a)["action"] == "observed"
+        assert lc.process_lifecycle_event(tmp_path, adapter, policy, ev0_b)["action"] == "out_of_order_ignored"
+
+        # Negative event_seq rejected
+        ev_neg = lc.LifecycleEvent(event_id="seq-neg", project="alpha", issue_key="DEMO-1", to_state="Open", event_seq=-1)
+        with pytest.raises(ValueError, match="event_seq"):
+            lc.process_lifecycle_event(tmp_path, adapter, policy, ev_neg)
+
+        # Manual override ("Won't Fix") blocks subsequent evaluate_retest_and_transition
+        ev_man = lc.LifecycleEvent(
+            event_id="ev-wontfix", project="alpha", issue_key="DEMO-1",
+            to_state="Won't Fix", event_seq=10, manual_override=True,
+        )
+        assert lc.process_lifecycle_event(tmp_path, adapter, policy, ev_man)["action"] == "manual_override_recorded"
+        assert lc.process_lifecycle_event(
+            tmp_path, adapter, policy,
+            lc.LifecycleEvent(event_id="ev-zero-after-10", project="alpha", issue_key="DEMO-1", to_state="Open", event_seq=0),
+        )["action"] == "out_of_order_ignored"
+
+        pass_bundle = RunBundle("m-p", 1, 0, "passed", ("w1",), (("t.py", "c-1", "p", 1, "passed"),))
+        rec_ovr = lc.evaluate_retest_and_transition(
+            tmp_path, adapter, policy, issue_key="DEMO-1", fingerprint="occ-o",
+            fix_sha=FIX_SHA_GOOD, run_id="run-o", run_revision=FIX_SHA_GOOD,
+            impacted_cases=("c-1",), bundle=pass_bundle, quality_view=_fresh_view(), confidence=0.95,
+        )
+        assert rec_ovr.outcome == "blocked_for_review"
+        assert "manual_override_active" in rec_ovr.blocked_reasons
+        assert rec_ovr.transition_applied == ""
+        assert sandbox.applied_transitions == []
+
+        # CLI hook without secret fails closed (exit 2)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("SYNAPSE_JIRA_WEBHOOK_SECRET", raising=False)
+        monkeypatch.setenv("SYNAPSE_DEFECT_HOOK_PAYLOAD", json.dumps({"event_id": "x", "issue_key": "DEMO-1", "to_state": "Open"}))
+        assert qa_platform.main(["defects", "--action", "hook", "--project", "alpha", "--json"]) == 2
+        assert "error" in json.loads(capsys.readouterr().out)
+
+        # CLI hook with invalid signature fails closed (exit 2)
+        monkeypatch.setenv("SYNAPSE_JIRA_WEBHOOK_SECRET", WEBHOOK_SECRET.hex())
+        monkeypatch.setenv("SYNAPSE_DEFECT_HOOK_PAYLOAD", json.dumps({
+            "event_id": "x2", "project": "alpha", "issue_key": "DEMO-1", "to_state": "Open", "signature": "bad",
+        }))
+        assert qa_platform.main(["defects", "--action", "hook", "--project", "alpha", "--json"]) == 2
+        assert "error" in json.loads(capsys.readouterr().out)
+
+        # CLI retest without --issue-key fails closed (exit 2)
+        monkeypatch.delenv("SYNAPSE_DEFECT_RETEST_PAYLOAD", raising=False)
+        assert qa_platform.main(["defects", "--action", "retest", "--project", "alpha", "--json"]) == 2
+        assert "error" in json.loads(capsys.readouterr().out)
+
+        # CLI sync against unreachable Jira fails closed (exit 2)
+        monkeypatch.setenv("JIRA_BASE_URL", "http://127.0.0.1:1")
+        assert qa_platform.main(["defects", "--action", "sync", "--project", "alpha", "--jira-project", "DEMO", "--json"]) == 2
+        assert "error" in json.loads(capsys.readouterr().out)
+    finally:
+        sandbox.close()
+
+
+def test_w3_03_poll_jira_lifecycle_event_fields_and_overrides(tmp_path: Path) -> None:
+    """Verify poll_jira_lifecycle_events maps status, updated, labels fix-sha, direct fix_sha, and manual overrides."""
+    lc = _lifecycle()
+    sandbox = _FakeJiraLifecycleSandbox()
+    sandbox.issues["DEMO-1"]["fields"].update({
+        "status": {"name": "Ready for QA"},
+        "updated": "2026-12-23T02:00:00Z",
+        "labels": ["synapse-hub", f"fix-sha:{FIX_SHA_GOOD}"],
+    })
+    sandbox.issues["DEMO-2"] = {
+        "key": "DEMO-2",
+        "fields": {
+            "status": {"name": "Won't Fix"},
+            "updated": "2026-12-23T03:00:00Z",
+            "labels": [],
+            "fix_sha": FIX_SHA_BAD,
+        },
+    }
+    try:
+        adapter = _adapter(sandbox)
+        policy = lc.LifecyclePolicy(project="alpha", jira_project_key="DEMO")
+        events = lc.poll_jira_lifecycle_events(tmp_path, adapter, policy, poll_limit=10)
+        by_key = {ev.issue_key: ev for ev in events}
+        assert by_key["DEMO-1"].to_state == "Ready for QA"
+        assert by_key["DEMO-1"].recorded_utc == "2026-12-23T02:00:00Z"
+        assert by_key["DEMO-1"].fix_sha == FIX_SHA_GOOD
+        assert by_key["DEMO-1"].manual_override is False
+        assert by_key["DEMO-2"].to_state == "Won't Fix"
+        assert by_key["DEMO-2"].fix_sha == FIX_SHA_BAD
+        assert by_key["DEMO-2"].manual_override is True
+    finally:
+        sandbox.close()

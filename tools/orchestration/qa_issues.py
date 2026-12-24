@@ -132,6 +132,8 @@ def _is_ambiguous_transport_error(exc: Exception) -> bool:
     code = _http_code(exc)
     if code is not None:
         return False
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
     msg = str(exc).lower()
     return any(tok in msg for tok in ("remote end closed", "timed out", "timeout", "connection reset", "failed to connect", "eof"))
 

@@ -806,6 +806,9 @@ def _add_extended_parsers(commands: Any) -> None:
     incident.add_argument("--merged-case", default=None, help="Merged regression case identifier")
     incident.add_argument("--reviewer", default=None, help="Reviewer identity for merge lineage")
     incident.add_argument("--merge-sha", default=None, help="Reviewed merge commit SHA")
+    incident.add_argument("--red-dir", default=None, help="Known-bad snapshot directory for propose")
+    incident.add_argument("--green-dir", default=None, help="Fixed snapshot directory for propose")
+    incident.add_argument("--oracle-catalog", default=None, help="Optional oracle catalog JSON path for ingest")
     incident.add_argument("--json", action="store_true", help="Print JSON")
 
     cycle = commands.add_parser("cycle", help="Inspect, start or resume closed-loop QA orchestration cycles")

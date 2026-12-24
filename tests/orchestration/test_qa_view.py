@@ -532,3 +532,205 @@ def test_w1_04_local_quality_view_includes_incident_coverage(tmp_path: Path) -> 
     assert view.incident_coverage["incidents"] == 1
     refreshed = qv._with_freshness(view, 300, None)
     assert refreshed.incident_coverage == view.incident_coverage
+
+
+def test_w3_02b_build_filter_scoping_timelines_pagination_and_local_dashboard(tmp_path: Path) -> None:
+    """W3-02b (RC-035): Positive, Negative, Boundary, and Resilience checks for view scoping & local dashboard."""
+    from tools.dashboard.serve_dashboard import QualityDashboardApp, render_quality_command_center_html
+
+    qv = _view()
+    svc = SharedEvidenceService(tmp_path / "svc_w3", service_key=SVC_KEY)
+    svc.register_principal("demo", "alice", "writer", "ak1", ALICE_KEY)
+    try:
+        # Build b1 has 1 failure, 1 triage QA-1, 1 unattributed repair outcome; build b2 has 0 failures/repairs
+        _append(svc, "demo", "ev-b1", "run_summary", "alice", "ak1", ALICE_KEY, {
+            "run_id": "run-b1", "build": "b1", "branch": "main", "engine": "pytest",
+            "recorded_utc": "2026-12-22T10:00:00Z",
+            "cases": [{"case_id": "c-b1-fail", "name": "test_pay", "status": "failed", "duration_ms": 100, "issue_key": "QA-1"}],
+        })
+        _append(svc, "demo", "ev-b2", "run_summary", "alice", "ak1", ALICE_KEY, {
+            "run_id": "run-b2", "build": "b2", "branch": "main", "engine": "pytest",
+            "recorded_utc": "2026-12-22T11:00:00Z",
+            "cases": [{"case_id": "c-b2-pass", "name": "test_ok", "status": "passed", "duration_ms": 50}],
+        })
+        _append(svc, "demo", "ev-tr-b1", "triage_feedback", "alice", "ak1", ALICE_KEY, {
+            "triage_id": "tr-b1", "run_id": "run-b1", "target_type": "case",
+            "target_id": "c-b1-fail", "label": "product", "issue_key": "QA-1",
+        })
+        _append(svc, "demo", "ev-rep-b1", "repair_outcome", "alice", "ak1", ALICE_KEY, {
+            "repair_id": "rp-b1", "case_id": "c-b1-fail", "status": "verified", "verified": True,
+        })
+        _append(svc, "demo", "ev-rep-b1-explicit", "repair_outcome", "alice", "ak1", ALICE_KEY, {
+            "repair_id": "rp-b1-exp", "build": "b1", "run_id": "run-b1", "case_id": "c-b2-pass", "status": "rejected", "verified": False,
+        })
+
+        # Positive: filtering b2 excludes b1 repairs & QA-1; filtering b1 keeps them
+        v_b2 = qv.build_service_quality_view(
+            svc, project="demo", principal="alice", key_id="ak1", key=ALICE_KEY,
+            query=qv.QualityQuery(project="demo", build="b2"),
+        )
+        assert v_b2.total_runs == 1
+        assert v_b2.repair_outcomes == {"verified": 0, "rejected": 0, "pending": 0, "total": 0}
+        assert v_b2.issue_references == ()
+
+        v_b1 = qv.build_service_quality_view(
+            svc, project="demo", principal="alice", key_id="ak1", key=ALICE_KEY,
+            query=qv.QualityQuery(project="demo", build="b1"),
+        )
+        assert v_b1.repair_outcomes == {"verified": 1, "rejected": 1, "pending": 0, "total": 2}
+        assert [r["issue_key"] for r in v_b1.issue_references] == ["QA-1"]
+
+        # Boundary: filter matching 0 runs yields empty repair_outcomes, issue_references, and case_timelines
+        v_none = qv.build_service_quality_view(
+            svc, project="demo", principal="alice", key_id="ak1", key=ALICE_KEY,
+            query=qv.QualityQuery(project="demo", build="nonexistent"),
+        )
+        assert v_none.total_runs == 0
+        assert v_none.repair_outcomes == {"verified": 0, "rejected": 0, "pending": 0, "total": 0}
+        assert v_none.issue_references == ()
+        assert v_none.case_timelines == ()
+
+        # Boundary/Positive: 260 distinct cases are paginated cleanly without silent 200 or 50 caps
+        _append(svc, "demo", "ev-260", "run_summary", "alice", "ak1", ALICE_KEY, {
+            "run_id": "run-260", "build": "b260", "branch": "main", "engine": "pytest",
+            "recorded_utc": "2026-12-22T12:00:00Z",
+            "cases": [{"case_id": f"case-{i:03d}", "name": f"t_{i}", "status": "passed", "duration_ms": 1} for i in range(260)],
+        })
+        p6 = qv.build_service_quality_view(
+            svc, project="demo", principal="alice", key_id="ak1", key=ALICE_KEY,
+            query=qv.QualityQuery(project="demo", build="b260", page=6, page_size=50),
+        )
+        assert p6.pagination["total_timelines"] == 260
+        assert len(p6.case_timelines) == 10
+        assert p6.case_timelines[0]["case_id"] == "case-250"
+
+        p_all = qv.build_service_quality_view(
+            svc, project="demo", principal="alice", key_id="ak1", key=ALICE_KEY,
+            query=qv.QualityQuery(project="demo", build="b260", page=1, page_size=260),
+        )
+        assert len(p_all.case_timelines) == 260
+        html_all = render_quality_command_center_html(p_all)
+        assert "case-259" in html_all
+    finally:
+        svc.close()
+
+    # Local dashboard HTTP error codes and valid drill-downs
+    local_root = tmp_path / "local_dash"
+    qa_dir = local_root / ".synapse" / "runtime" / "qa"
+    qa_dir.mkdir(parents=True)
+    run_id = "1700000000000000099-cccccccccccccccccccc"
+    (qa_dir / f"{run_id}.json").write_text(json.dumps({
+        "schema": 2, "project": "local", "revision": "rev1", "branch": "main",
+        "engine": "pytest", "status": "passed",
+        "results": [{"path": "tests/t.py", "engine": "pytest", "cases": [{"case_id": "lc-99", "name": "test_ok", "status": "passed", "duration_ms": 12}]}],
+    }), encoding="utf-8")
+    app = QualityDashboardApp(root=local_root)
+
+    # Negative: bad query parameters return 400 instead of unhandled ValueError
+    st_abc, _ct, _body = app.handle_get("/?page=abc", {})
+    assert st_abc == 400
+    st_zero, _ct, body_zero = app.handle_get("/api/v1/projects/local/overview?page=0", {})
+    assert st_zero == 400 and "error" in json.loads(body_zero.decode("utf-8"))
+
+    # Negative: missing run/case and unknown path return 404 (HTML and JSON)
+    assert app.handle_get("/projects/local/runs/nonexistent", {})[0] == 404
+    assert app.handle_get("/api/v1/projects/local/runs/nonexistent", {})[0] == 404
+    assert app.handle_get("/projects/local/cases/missing", {})[0] == 404
+    assert app.handle_get("/unknown", {})[0] == 404
+    assert app.handle_get("/projects/local/overview/extra", {})[0] == 404
+
+    # Positive/Resilience: valid local run and case drill-downs return 200 JSON and HTML
+    st_run, _ct, run_body = app.handle_get(f"/projects/local/runs/{run_id}", {})
+    assert st_run == 200 and b"lc-99" in run_body
+    st_run_j, _ct, run_j = app.handle_get(f"/api/v1/projects/local/runs/{run_id}", {})
+    assert st_run_j == 200 and json.loads(run_j.decode("utf-8"))["run_id"] == run_id
+    st_case, _ct, case_body = app.handle_get("/projects/local/cases/lc-99", {})
+    assert st_case == 200 and run_id.encode("utf-8") in case_body
+    st_case_j, _ct, case_j = app.handle_get("/api/v1/projects/local/cases/lc-99", {})
+    assert st_case_j == 200 and json.loads(case_j.decode("utf-8"))["case_id"] == "lc-99"
+    assert app.handle_get("/api/v1/projects/local/overview", {})[0] == 200
+
+
+def test_w3_02b_triage_case_filter_branch_repairs_and_dashboard_routes(tmp_path: Path) -> None:
+    """Strengthen W3-02b coverage for triage scoping, matched_builds, and local dashboard routing."""
+    from tools.dashboard.serve_dashboard import QualityDashboardApp
+
+    qv = _view()
+    svc = SharedEvidenceService(tmp_path / "svc_mut", service_key=SVC_KEY)
+    svc.register_principal("demo", "alice", "writer", "ak1", ALICE_KEY)
+    try:
+        _append(svc, "demo", "e-r1", "run_summary", "alice", "ak1", ALICE_KEY, {
+            "run_id": "run-1", "build": "b1", "branch": "feat", "engine": "pytest",
+            "recorded_utc": "2026-12-22T10:00:00Z",
+            "cases": [
+                {"case_id": "c-fail", "name": "test_fail", "status": "failed", "duration_ms": 10},
+                {"case_id": "c-pass", "name": "test_pass", "status": "passed", "duration_ms": 5},
+            ],
+        })
+        _append(svc, "demo", "e-t1", "triage_feedback", "alice", "ak1", ALICE_KEY, {
+            "triage_id": "tr-1", "run_id": "run-1", "target_type": "case",
+            "target_id": "c-fail", "label": "product", "issue_key": "QA-10",
+        })
+        _append(svc, "demo", "e-rep1", "repair_outcome", "alice", "ak1", ALICE_KEY, {
+            "repair_id": "rp-1", "build": "b1", "status": "verified", "verified": True,
+        })
+        _append(svc, "demo", "e-rep2", "repair_outcome", "alice", "ak1", ALICE_KEY, {
+            "repair_id": "rp-2", "build": "b-other", "status": "rejected", "verified": False,
+        })
+        # Filtering by branch keeps b1 repair (via matched_builds) and excludes b-other
+        v_br = qv.build_service_quality_view(
+            svc, project="demo", principal="alice", key_id="ak1", key=ALICE_KEY,
+            query=qv.QualityQuery(project="demo", branch="feat"),
+        )
+        assert v_br.repair_outcomes == {"verified": 1, "rejected": 0, "pending": 0, "total": 1}
+        assert [r["issue_key"] for r in v_br.issue_references] == ["QA-10"]
+        # Filtering by status="passed" drops case-level triage QA-10 bound to c-fail
+        v_pass = qv.build_service_quality_view(
+            svc, project="demo", principal="alice", key_id="ak1", key=ALICE_KEY,
+            query=qv.QualityQuery(project="demo", status="passed"),
+        )
+        assert v_pass.issue_references == ()
+        # Filtering by case_id="c-pass" drops case-level triage QA-10 bound to c-fail
+        v_case = qv.build_service_quality_view(
+            svc, project="demo", principal="alice", key_id="ak1", key=ALICE_KEY,
+            query=qv.QualityQuery(project="demo", case_id="c-pass"),
+        )
+        assert v_case.issue_references == ()
+        # Filtering by status="failed" retains QA-10
+        v_fail = qv.build_service_quality_view(
+            svc, project="demo", principal="alice", key_id="ak1", key=ALICE_KEY,
+            query=qv.QualityQuery(project="demo", status="failed"),
+        )
+        assert [r["issue_key"] for r in v_fail.issue_references] == ["QA-10"]
+    finally:
+        svc.close()
+
+    # Local dashboard route guards and ASCII-escaped JSON serialization
+    local_root = tmp_path / "dash_mut"
+    qa_dir = local_root / ".synapse" / "runtime" / "qa"
+    qa_dir.mkdir(parents=True)
+    run_id = "1700000000000000098-dddddddddddddddddddd"
+    (qa_dir / f"{run_id}.json").write_text(json.dumps({
+        "schema": 2, "project": "demo", "revision": "r1", "branch": "caf\u00e9",
+        "engine": "pytest", "status": "passed",
+        "results": [{"path": "tests/t.py", "engine": "pytest",
+                     "cases": [{"case_id": "lc-u", "name": "caf\u00e9", "status": "passed", "duration_ms": 1}]}],
+    }), encoding="utf-8")
+    app = QualityDashboardApp(root=local_root)
+    assert app.handle_get("/foo/bar/baz", {})[0] == 404
+    assert app.handle_get("/projects/demo/runs/run-1/extra", {})[0] == 404
+    assert app.handle_get("/projects/demo/bogus/lc-u", {})[0] == 404
+    assert app.handle_get("/api/v1/other/demo/overview", {})[0] == 404
+    assert app.handle_get("/projects/demo/cases", {})[0] == 404
+    assert app.handle_get("/projects/demo/runs", {})[0] == 404
+    st_ov_html, _ct, body_ov_html = app.handle_get("/projects/demo/overview", {})
+    assert st_ov_html == 200 and b"Project: <strong>demo</strong>" in body_ov_html
+    st_ov, _ct, body_ov = app.handle_get("/api/v1/projects/demo/overview", {})
+    assert st_ov == 200
+    assert json.loads(body_ov.decode("utf-8"))["project"] == "demo"
+    assert b"\\u00e9" in body_ov
+    st_r, _ct, body_r = app.handle_get(f"/api/v1/projects/demo/runs/{run_id}", {})
+    assert st_r == 200 and b"\\u00e9" in body_r
+    st_c, _ct, body_c = app.handle_get("/api/v1/projects/demo/cases/lc-u", {})
+    assert st_c == 200 and json.loads(body_c.decode("utf-8"))["project"] == "demo"
+    assert b"\\u00e9" in body_c

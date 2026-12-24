@@ -6820,6 +6820,21 @@
               "required": false,
               "help": "Reviewed merge commit SHA"
             },
+            "--red-dir": {
+              "type": "string",
+              "required": false,
+              "help": "Known-bad snapshot directory for propose"
+            },
+            "--green-dir": {
+              "type": "string",
+              "required": false,
+              "help": "Fixed snapshot directory for propose"
+            },
+            "--oracle-catalog": {
+              "type": "string",
+              "required": false,
+              "help": "Optional oracle catalog JSON path for ingest"
+            },
             "--json": {
               "type": "boolean",
               "default": false,

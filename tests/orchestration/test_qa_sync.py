@@ -362,3 +362,102 @@ def test_cli_sync_subcommand_and_local_ingestion(tmp_path: Path, monkeypatch: py
     rebuilt = json.loads(capsys.readouterr().out)
     run_entry = rebuilt["runs"]["1700000000000000000-aaaaaaaaaaaaaaaaaaaa"]
     assert run_entry["counts"]["passed"] == 1 and run_entry["file_count"] == 1
+
+
+def test_w3_02a_auto_enqueue_local_evidence_on_sync_and_push(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """W3-02a (RC-032): Positive, Negative, Boundary, and CLI read-only checks for run_sync auto-enqueue."""
+    from tools.orchestration import qa_platform
+
+    monkeypatch.chdir(tmp_path)
+    # CLI read-only: status on unbound workspace creates no .synapse files
+    assert qa_platform.main(["sync", "--action", "status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["cursor"] == "0"
+    assert not (tmp_path / ".synapse").exists()
+
+    # Negative: unbound sync fails closed with exit 2
+    assert qa_platform.main(["sync", "--action", "sync", "--json"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+
+    # Bind project and write a local QA report WITHOUT calling enqueue_local_evidence manually
+    svc = SharedEvidenceService(tmp_path / "svc", service_key=SVC_KEY)
+    svc.register_principal("alpha", "alice", "writer", "ak1", ALICE_KEY)
+    svc.close()
+
+    qa_dir = tmp_path / ".synapse" / "runtime" / "qa"
+    qa_dir.mkdir(parents=True)
+    report1 = {
+        "schema": 2,
+        "started_ns": 1700000000000000010,
+        "status": "passed",
+        "counts": {"passed": 1, "failed": 0, "skipped": 0},
+        "env": "ci",
+        "revision": "rev1",
+        "results": [{"path": "tests/test_1.py", "status": "passed", "cases": [{"name": "test_1", "status": "passed"}]}],
+    }
+    (qa_dir / "1700000000000000010-11111111111111111111.json").write_text(json.dumps(report1), encoding="utf-8")
+
+    assert qa_platform.main([
+        "sync", "--action", "bind", "--project", "alpha",
+        "--service-dir", str(tmp_path / "svc"), "--principal", "alice", "--key-id", "ak1", "--json",
+    ]) == 0
+    capsys.readouterr()
+
+    # Negative: missing sync key fails closed without auto-enqueuing to outbox
+    monkeypatch.delenv("SYNAPSE_QA_SYNC_KEY", raising=False)
+    monkeypatch.delenv("SYNAPSE_QA_KEY", raising=False)
+    assert qa_platform.main(["sync", "--action", "sync", "--json"]) == 2
+    capsys.readouterr()
+    assert not (qa_dir / "sync" / "outbox.jsonl").exists()
+
+    # Positive: sync auto-enqueues local report and pushes it cleanly
+    monkeypatch.setenv("SYNAPSE_QA_SYNC_KEY", ALICE_KEY.hex())
+    monkeypatch.setenv("SYNAPSE_QA_SERVICE_KEY", SVC_KEY.hex())
+    assert qa_platform.main(["sync", "--action", "sync", "--json"]) == 0
+    synced = json.loads(capsys.readouterr().out)
+    assert synced["enqueued_local"] == 1
+    assert synced["pending"] == 0
+    assert synced["watermark"] == 1
+
+    # Boundary: repeating sync is idempotent (enqueued_local == 0, watermark unchanged)
+    assert qa_platform.main(["sync", "--action", "sync", "--json"]) == 0
+    synced_again = json.loads(capsys.readouterr().out)
+    assert synced_again["enqueued_local"] == 0
+    assert synced_again["watermark"] == 1
+
+    # Positive: push also auto-enqueues a newly added local report
+    report2 = {
+        "schema": 2,
+        "started_ns": 1700000000000000020,
+        "status": "passed",
+        "counts": {"passed": 2, "failed": 0, "skipped": 0},
+        "env": "ci",
+        "revision": "rev2",
+        "results": [{"path": "tests/test_2.py", "status": "passed", "cases": [{"name": "test_2", "status": "passed"}]}],
+    }
+    (qa_dir / "1700000000000000020-22222222222222222222.json").write_text(json.dumps(report2), encoding="utf-8")
+    assert qa_platform.main(["sync", "--action", "push", "--json"]) == 0
+    pushed = json.loads(capsys.readouterr().out)
+    assert pushed["enqueued_local"] == 1
+    assert pushed["pushed"] == 1
+    assert pushed["pending"] == 0
+
+    # Boundary: empty local report dir yields enqueued_local == 0
+    empty_ws = tmp_path / "empty_ws"
+    empty_ws.mkdir()
+    monkeypatch.chdir(empty_ws)
+    assert qa_platform.main([
+        "sync", "--action", "bind", "--project", "alpha",
+        "--service-dir", str(tmp_path / "svc"), "--principal", "alice", "--key-id", "ak1", "--json",
+    ]) == 0
+    capsys.readouterr()
+    assert qa_platform.main(["sync", "--action", "status", "--json"]) == 0
+    st = json.loads(capsys.readouterr().out)
+    assert not (empty_ws / ".synapse" / "runtime" / "qa" / "sync" / "outbox.jsonl").exists()
+    assert st["pending"] == 0
+    assert qa_platform.main(["sync", "--action", "sync", "--json"]) == 0
+    empty_sync = json.loads(capsys.readouterr().out)
+    assert empty_sync["enqueued_local"] == 0

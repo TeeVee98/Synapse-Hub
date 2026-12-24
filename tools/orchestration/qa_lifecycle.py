@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import tempfile
 from typing import Any, Callable, Mapping, Sequence
+from urllib.parse import quote
 
 from tools.orchestration.qa_execution import confined
 from tools.orchestration.qa_issues import DefectIssueStore, JiraDefectAdapter
@@ -258,15 +259,18 @@ def evaluate_retest_and_transition(
         quality_view=quality_view,
         missing_cases=missing,
     )
+    state = _read_state(root)
+    if issue_key in state["manual_overrides"]:
+        blocks.append("manual_override_active")
     transition_applied = ""
-    if failed > 0 and not (fix_sha and run_revision and run_revision.lower() != fix_sha.lower()):
+    if blocks:
+        outcome = "blocked_for_review"
+    elif failed > 0:
         outcome = "reopened"
         transition_applied = _apply_and_verify_transition(root, adapter, issue_key, policy.reopened_transition)
-        blocks = []
-    elif blocks or passed == 0:
+    elif passed == 0:
         outcome = "blocked_for_review"
-        if not blocks:
-            blocks = ["no_impacted_passes"]
+        blocks = ["no_impacted_passes"]
     else:
         outcome = "verified"
         transition_applied = _apply_and_verify_transition(root, adapter, issue_key, policy.verified_transition)
@@ -312,12 +316,13 @@ def process_lifecycle_event(
     if event.event_id in state["seen_events"]:
         return {"action": "duplicate", "event_id": event.event_id, "issue_key": event.issue_key}
     prev_seq = int(state["issue_seq"].get(event.issue_key, -1))
-    if event.event_seq and event.event_seq <= prev_seq:
+    if type(event.event_seq) is not int or event.event_seq < 0:
+        raise ValueError("event_seq must be a non-negative integer")
+    if event.event_seq <= prev_seq:
         return {"action": "out_of_order_ignored", "event_id": event.event_id, "issue_key": event.issue_key}
 
     state["seen_events"].append(event.event_id)
-    if event.event_seq:
-        state["issue_seq"][event.issue_key] = int(event.event_seq)
+    state["issue_seq"][event.issue_key] = event.event_seq
     if event.manual_override:
         state["manual_overrides"][event.issue_key] = event.to_state
         _save_state(root, state)
@@ -334,6 +339,139 @@ def process_lifecycle_event(
     return {"action": "observed", "event_id": event.event_id, "issue_key": event.issue_key, "to_state": event.to_state}
 
 
+_MANUAL_OVERRIDE_STATES = frozenset({"won't fix", "wont fix", "duplicate", "invalid"})
+
+
+def poll_jira_lifecycle_events(
+    root: Path,
+    adapter: JiraDefectAdapter,
+    policy: LifecyclePolicy,
+    *,
+    poll_limit: int = 50,
+) -> list[LifecycleEvent]:
+    """Poll Jira issues for workflow state updates and project deterministic lifecycle events."""
+    jql = quote(f'project = "{policy.jira_project_key}" ORDER BY updated DESC')
+    res = adapter.client.request(
+        f"/rest/api/2/search?jql={jql}&maxResults={int(poll_limit)}&fields=status,updated,labels,summary",
+        method="GET",
+    )
+    issues = res.get("issues") or []
+    state = _read_state(root)
+    seq_cursor = {str(k): int(v) for k, v in state["issue_seq"].items()}
+    events: list[LifecycleEvent] = []
+    for raw in issues:
+        if not isinstance(raw, Mapping):
+            continue
+        issue_key = str(raw.get("key") or "").strip()
+        if not issue_key:
+            continue
+        raw_fields = raw.get("fields")
+        fields: Mapping[str, Any] = raw_fields if isinstance(raw_fields, Mapping) else {}
+        raw_status = fields.get("status")
+        status_obj: Mapping[str, Any] = raw_status if isinstance(raw_status, Mapping) else {}
+        status_name = str(status_obj.get("name") or "").strip()
+        updated = str(fields.get("updated") or "").strip()
+        labels = [str(lb) for lb in (fields.get("labels") or ())]
+        fix_sha = str(fields.get("fix_sha") or "").strip()
+        if not fix_sha:
+            for lb in labels:
+                if lb.lower().startswith("fix-sha:"):
+                    fix_sha = lb.split(":", 1)[1].strip()
+                    break
+        manual_override = (
+            bool(fields.get("manual_override"))
+            or ("manual-override" in {lb.lower() for lb in labels})
+            or (status_name.lower() in _MANUAL_OVERRIDE_STATES)
+        )
+        seed = f"{policy.project}|{issue_key}|{status_name}|{updated}|{fix_sha}|{int(manual_override)}"
+        event_id = "jira-" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:20]
+        next_seq = max(seq_cursor.get(issue_key, -1) + 1, 1)
+        seq_cursor[issue_key] = next_seq
+        events.append(LifecycleEvent(
+            event_id=event_id,
+            project=policy.project,
+            issue_key=issue_key,
+            to_state=status_name,
+            fix_sha=fix_sha,
+            event_seq=next_seq,
+            recorded_utc=updated or _utc_now(),
+            manual_override=manual_override,
+        ))
+    return events
+
+
+def parse_hook_event(raw_payload: Mapping[str, Any], default_project: str) -> LifecycleEvent:
+    """Validate and construct a LifecycleEvent from an inbound webhook JSON payload."""
+    event_id = str(raw_payload.get("event_id") or "").strip()
+    issue_key = str(raw_payload.get("issue_key") or "").strip()
+    to_state = str(raw_payload.get("to_state") or "").strip()
+    if not event_id or not issue_key or not to_state:
+        raise ValueError("Webhook payload requires event_id, issue_key, and to_state")
+    raw_seq = raw_payload.get("event_seq", 0)
+    if type(raw_seq) is not int or raw_seq < 0:
+        raise ValueError("event_seq must be a non-negative integer")
+    return LifecycleEvent(
+        event_id=event_id,
+        project=str(raw_payload.get("project") or default_project).strip(),
+        issue_key=issue_key,
+        to_state=to_state,
+        from_state=str(raw_payload.get("from_state") or "").strip(),
+        fix_sha=str(raw_payload.get("fix_sha") or "").strip(),
+        event_seq=raw_seq,
+        recorded_utc=str(raw_payload.get("recorded_utc") or "").strip(),
+        echo_token=str(raw_payload.get("echo_token") or "").strip(),
+        manual_override=bool(raw_payload.get("manual_override", False)),
+        signature=str(raw_payload.get("signature") or "").strip(),
+    )
+
+
+def run_cli_retest(
+    root: Path,
+    adapter: JiraDefectAdapter,
+    policy: LifecyclePolicy,
+    *,
+    issue_key: str,
+    fingerprint: str = "",
+    raw_payload: Mapping[str, Any] | None = None,
+) -> RetestReceipt:
+    """Evaluate a CLI-triggered fix-bound retest using payload or local QA evidence."""
+    from tools.orchestration.qa_view import build_local_quality_view
+
+    payload = dict(raw_payload or {})
+    qv = build_local_quality_view(root, project=policy.project) if raw_payload is None else None
+    case_outcomes_raw = payload.get("case_outcomes")
+    case_outcomes = (
+        {str(k): str(v) for k, v in case_outcomes_raw.items()}
+        if isinstance(case_outcomes_raw, Mapping)
+        else {}
+    )
+    impacted = tuple(str(c) for c in (payload.get("impacted_cases") or case_outcomes.keys()))
+    if not impacted and qv is not None:
+        impacted = tuple(str(row.get("case_id", "")) for row in qv.case_timelines if row.get("case_id"))
+        for row in qv.case_timelines:
+            hist = row.get("history") or []
+            if hist:
+                case_outcomes[str(row["case_id"])] = str(hist[-1].get("status", "blocked"))
+    fix_sha = str(payload.get("fix_sha") or "").strip()
+    run_id = str(payload.get("run_id") or (qv.runs[-1]["run_id"] if qv and qv.runs else "cli-retest")).strip()
+    run_rev = str(payload.get("run_revision") or (qv.runs[-1]["revision"] if qv and qv.runs else "")).strip()
+    confidence = float(payload.get("confidence", 1.0))
+    conflicts = int(payload.get("unresolved_conflicts", 0))
+    return evaluate_retest_and_transition(
+        root, adapter, policy,
+        issue_key=issue_key,
+        fingerprint=str(fingerprint or payload.get("fingerprint") or ""),
+        fix_sha=fix_sha,
+        run_id=run_id,
+        run_revision=run_rev,
+        impacted_cases=impacted,
+        case_outcomes=case_outcomes,
+        quality_view=qv,
+        confidence=confidence,
+        unresolved_conflicts=conflicts,
+    )
+
+
 def sync_defects(
     root: Path,
     adapter: JiraDefectAdapter,
@@ -344,11 +482,16 @@ def sync_defects(
     webhook_secret: bytes | None = None,
     retest_runner: Callable[[str, str], Any] | None = None,
 ) -> dict[str, Any]:
-    """Process a bounded batch of lifecycle events and report current defect status."""
+    """Process a bounded batch of lifecycle events (polling Jira when events is None)."""
     limit = policy.poll_limit if poll_limit is None else poll_limit
     if type(limit) is not int or limit < 1:
         raise ValueError("poll_limit must be >= 1")
-    items = list(events or ())
+    polled = 0
+    if events is None:
+        items = poll_jira_lifecycle_events(root, adapter, policy, poll_limit=limit)
+        polled = len(items)
+    else:
+        items = list(events)
     truncated = len(items) > limit
     outcomes = [
         process_lifecycle_event(
@@ -358,6 +501,7 @@ def sync_defects(
     ]
     return {
         "project": policy.project,
+        "polled": polled,
         "processed": len(outcomes),
         "truncated": truncated,
         "outcomes": outcomes,

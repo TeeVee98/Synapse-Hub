@@ -95,13 +95,42 @@ def test_positive_cycle_completes_and_resumes_across_restart(tmp_path: Path) -> 
         "plan",
         "execute",
         "review",
+        "evaluate_gate",
+    )
+    assert resumed.steps_skipped == (
         "remediate_optional",
         "track_defects",
         "regression_proof",
-        "evaluate_gate",
     )
+    assert len(resumed.stage_receipts) == 7
     ledger = tmp_path / ".synapse/runtime/qa/cycles/cycles.jsonl"
     assert ledger.is_file() and b"\r\n" not in ledger.read_bytes()
+
+    # With explicit remediation and defect-write authority, all 7 stages execute
+    full = run_cycle(
+        tmp_path,
+        cycle_id="cyc-full-001",
+        project="demo",
+        build_sha=_SHA,
+        target="staging",
+        policy=policy,
+        evidence_provider=provider,
+        budget=CycleBudget(allow_remediation=True, allow_defect_writes=True),
+        now_utc=_NOW,
+    )
+    assert full.state == "completed"
+    assert full.steps_skipped == ()
+    assert len(full.steps_completed) == 7
+    rmap = dict(full.stage_receipts)
+    assert rmap["plan"].startswith("policy:")
+    assert rmap["execute"] == f"build:{_SHA[:12]}"
+    assert rmap["review"] == "review:checked:demo"
+    assert rmap["remediate_optional"] == "remediation:authorized:demo"
+    assert rmap["regression_proof"] == "remediation:authorized:demo"
+    assert rmap["track_defects"] == "defects:authorized:demo"
+    assert rmap["evaluate_gate"] == "decision:ALLOW"
+    assert dict(resumed.stage_receipts)["remediate_optional"] == "skipped_by_budget"
+    assert dict(resumed.stage_receipts)["plan"].startswith("policy:")
 
 
 def test_negative_cycle_repeat_failure_draft_promotion_and_stale_sha(tmp_path: Path) -> None:
@@ -136,6 +165,10 @@ def test_negative_cycle_repeat_failure_draft_promotion_and_stale_sha(tmp_path: P
     assert stopped.state == "stopped_repeat_failure"
     assert stopped.decision == "DENY"
     assert stopped.repeat_failures == 2
+    assert "evaluate_gate" in stopped.steps_completed
+    assert ("evaluate_gate", "stopped:DENY") in stopped.stage_receipts
+    assert stopped.draft_promoted is False
+    assert cycle_status(tmp_path, cycle_id="cyc-fail")["state"] == "stopped_repeat_failure"
 
     # Stale / mismatched SHA evidence cannot yield ALLOW
     mismatched = run_cycle(
@@ -194,6 +227,7 @@ def test_cli_cycle_and_gate_routes_read_only_and_invalid_args(
         }),
         encoding="utf-8",
     )
+    # Shadow ALLOW decision is recorded but NOT authorizable by verify-decision
     assert (
         qa_platform.main([
             "gate", "--action", "evaluate",
@@ -204,8 +238,36 @@ def test_cli_cycle_and_gate_routes_read_only_and_invalid_args(
         ])
         == 0
     )
+    shadow_dec = json.loads(capsys.readouterr().out)
+    assert shadow_dec["outcome"] == "ALLOW" and shadow_dec["shadow"] is True
+    assert (
+        qa_platform.main([
+            "gate", "--action", "verify-decision",
+            "--decision-id", shadow_dec["decision_id"],
+            "--build-sha", _SHA,
+            "--artifact-digest", _DIGEST,
+            "--target", "staging",
+            "--destination", "staging",
+            "--json",
+        ])
+        == 2
+    )
+    shadow_ver = json.loads(capsys.readouterr().out)
+    assert shadow_ver["allowed"] is False
+    assert shadow_ver["reason"] == "shadow_decision_not_authorizable"
+
+    # Non-shadow ALLOW decision passes verify-decision
+    assert (
+        qa_platform.main([
+            "gate", "--action", "evaluate",
+            "--policy", str(pol_path),
+            "--evidence", str(ev_path),
+            "--json",
+        ])
+        == 0
+    )
     dec = json.loads(capsys.readouterr().out)
-    assert dec["outcome"] == "ALLOW" and dec["shadow"] is True
+    assert dec["outcome"] == "ALLOW" and dec["shadow"] is False
 
     assert (
         qa_platform.main([
@@ -236,3 +298,143 @@ def test_cli_cycle_and_gate_routes_read_only_and_invalid_args(
     )
     stale_dec = json.loads(capsys.readouterr().out)
     assert stale_dec["outcome"] == "HOLD" and "stale_evidence" in stale_dec["reasons"]
+
+
+def test_w3_06_cli_cycle_start_resume_and_gate_flag_binding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """W3-06 (RC-048): CLI cycle start/resume, fail-closed empty workspace, skipped gated stages, and gate flag binding."""
+    from tools.orchestration import qa_platform
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(qa_policy, "_utc_now", lambda: _NOW)
+
+    # Negative: cycle start missing required flags fails closed (exit 2)
+    assert qa_platform.main(["cycle", "--action", "start", "--json"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+
+    # Negative: cycle start with invalid max_attempts=0 fails closed (exit 2)
+    assert qa_platform.main([
+        "cycle", "--action", "start", "--project", "demo", "--cycle-id", "c-bad",
+        "--build-sha", _SHA, "--target", "staging", "--max-attempts", "0", "--json",
+    ]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+
+    # Negative/Resilience: empty workspace cycle start never fabricates ALLOW (fails closed DENY, exit 1)
+    assert qa_platform.main([
+        "cycle", "--action", "start", "--project", "demo", "--cycle-id", "c-empty",
+        "--build-sha", _SHA, "--target", "staging", "--json",
+    ]) == 1
+    empty_cyc = json.loads(capsys.readouterr().out)
+    assert empty_cyc["decision"] == "DENY"
+    assert "remediate_optional" in empty_cyc["steps_skipped"]
+    assert "track_defects" in empty_cyc["steps_skipped"]
+    assert "regression_proof" in empty_cyc["steps_skipped"]
+
+    # Negative: resume unknown cycle fails closed (exit 2)
+    assert qa_platform.main(["cycle", "--action", "resume", "--cycle-id", "does-not-exist", "--json"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+
+    # Boundary: stop_after_stage on disabled gated stage pauses without marking it completed
+    paused_gate = run_cycle(
+        tmp_path,
+        cycle_id="c-pause-skip",
+        project="demo",
+        build_sha=_SHA,
+        target="staging",
+        policy=_policy(),
+        evidence_provider=lambda sha, _a: _evidence(build_sha=sha),
+        stop_after_stage="remediate_optional",
+        now_utc=_NOW,
+    )
+    assert paused_gate.state == "paused"
+    assert "remediate_optional" not in paused_gate.steps_completed
+    assert "remediate_optional" in paused_gate.steps_skipped
+
+    # Positive: CLI cycle start & resume with configured policy/evidence JSON files
+    pol_path = tmp_path / "policy.json"
+    ev_path = tmp_path / "evidence.json"
+    pol_path.write_text(
+        json.dumps({"project": "demo", "required_environments": ["staging"], "critical_cases": ["case_a"]}),
+        encoding="utf-8",
+    )
+    ev_path.write_text(
+        json.dumps({
+            "project": "demo",
+            "build_sha": _SHA,
+            "source_ref": "refs/heads/main",
+            "artifact_digest": _DIGEST,
+            "target": "staging",
+            "attempt": "1",
+            "recorded_utc": _FRESH,
+            "environments_passed": ["staging"],
+            "critical_results": [["case_a", "passed"]],
+            "review_approved": True,
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SYNAPSE_QA_POLICY_PATH", str(pol_path))
+    monkeypatch.setenv("SYNAPSE_QA_EVIDENCE_PATH", str(ev_path))
+    assert qa_platform.main([
+        "cycle", "--action", "start", "--project", "demo", "--cycle-id", "c-live",
+        "--build-sha", _SHA, "--target", "staging", "--json",
+    ]) == 0
+    live_cyc = json.loads(capsys.readouterr().out)
+    assert live_cyc["decision"] == "ALLOW" and live_cyc["state"] == "completed"
+    assert live_cyc["steps_skipped"] == ["remediate_optional", "track_defects", "regression_proof"]
+
+    # CLI resume on completed cycle returns persisted state cleanly
+    assert qa_platform.main(["cycle", "--action", "resume", "--cycle-id", "c-live", "--json"]) == 0
+    res_cyc = json.loads(capsys.readouterr().out)
+    assert res_cyc["cycle_id"] == "c-live" and res_cyc["decision"] == "ALLOW"
+
+    # Positive: CLI gate evaluate populates omitted evidence fields from flags
+    ev_min = tmp_path / "evidence_min.json"
+    ev_min.write_text(
+        json.dumps({
+            "recorded_utc": _FRESH,
+            "environments_passed": ["staging"],
+            "critical_results": [["case_a", "passed"]],
+            "review_approved": True,
+        }),
+        encoding="utf-8",
+    )
+    assert qa_platform.main([
+        "gate", "--action", "evaluate",
+        "--policy", str(pol_path),
+        "--evidence", str(ev_min),
+        "--project", "demo",
+        "--build-sha", _SHA,
+        "--artifact-digest", _DIGEST,
+        "--source-ref", "refs/heads/main",
+        "--target", "staging",
+        "--attempt", "7",
+        "--json",
+    ]) == 0
+    bound_dec = json.loads(capsys.readouterr().out)
+    assert bound_dec["build_sha"] == _SHA
+    assert bound_dec["artifact_digest"] == _DIGEST
+    assert bound_dec["source_ref"] == "refs/heads/main"
+    assert bound_dec["target"] == "staging"
+    assert bound_dec["attempt"] == "7"
+    assert bound_dec["outcome"] == "ALLOW"
+
+    # Negative: conflicting CLI flags fail closed (exit 2)
+    for flag, bad_val in (
+        ("--build-sha", "9" * 40),
+        ("--artifact-digest", "8" * 64),
+        ("--source-ref", "refs/heads/other"),
+        ("--target", "prod"),
+        ("--attempt", "99"),
+        ("--project", "other"),
+    ):
+        assert qa_platform.main([
+            "gate", "--action", "evaluate",
+            "--policy", str(pol_path),
+            "--evidence", str(ev_path),
+            flag, bad_val,
+            "--json",
+        ]) == 2
+        assert "error" in json.loads(capsys.readouterr().out)

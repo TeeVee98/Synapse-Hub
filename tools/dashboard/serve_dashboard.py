@@ -1468,7 +1468,7 @@ def _build_case_rows(d: Dict[str, Any], project: str, auth_query: str) -> str:
     if not timelines:
         return '<tr><td colspan="3">No case timelines available.</td></tr>'
     parts: List[str] = []
-    for item in timelines[:50]:
+    for item in timelines:
         cid = str(item.get("case_id", ""))
         hist = item.get("history") or []
         latest = hist[-1] if hist else {}
@@ -1680,10 +1680,50 @@ class QualityDashboardApp:
         )
         return status, "text/html; charset=utf-8", html.encode("utf-8")
 
+    def _handle_local_get(self, path: str, qs: Dict[str, List[str]], wants_json: bool) -> Tuple[int, str, bytes]:
+        from tools.orchestration.qa_view import (
+            build_local_quality_view,
+            drilldown_local_case,
+            drilldown_local_run,
+        )
+
+        parts = [p for p in path.split("/") if p]
+        if parts == []:
+            project, target_kind, target_id = "local", "overview", ""
+        elif len(parts) in (3, 4) and parts[0] == "projects":
+            project, target_kind = parts[1], parts[2]
+            target_id = parts[3] if len(parts) == 4 else ""
+        elif len(parts) in (5, 6) and parts[:3] == ["api", "v1", "projects"]:
+            project, target_kind = parts[3], parts[4]
+            target_id = parts[5] if len(parts) == 6 else ""
+        else:
+            return self._deny(404, wants_json, "Not Found")
+        try:
+            if target_kind == "overview" and not target_id:
+                query, filters = self._query_from_qs(project, qs)
+                view = build_local_quality_view(self.root, project=project, query=query, max_staleness_s=self.max_staleness_s)
+                if wants_json:
+                    return 200, "application/json; charset=utf-8", json.dumps(asdict(view), ensure_ascii=True).encode("utf-8")
+                return 200, "text/html; charset=utf-8", render_quality_command_center_html(view, active_filters=filters).encode("utf-8")
+            if target_kind == "runs" and target_id:
+                detail = drilldown_local_run(self.root, project=project, run_id=target_id)
+                if wants_json:
+                    return 200, "application/json; charset=utf-8", json.dumps(detail, ensure_ascii=True).encode("utf-8")
+                return 200, "text/html; charset=utf-8", render_drilldown_html("run", detail).encode("utf-8")
+            if target_kind == "cases" and target_id:
+                detail = drilldown_local_case(self.root, project=project, case_id=target_id)
+                if wants_json:
+                    return 200, "application/json; charset=utf-8", json.dumps(detail, ensure_ascii=True).encode("utf-8")
+                return 200, "text/html; charset=utf-8", render_drilldown_html("case", detail).encode("utf-8")
+        except KeyError:
+            return self._deny(404, wants_json, "Not Found")
+        except ValueError as exc:
+            return self._deny(400, wants_json, str(exc))
+        return self._deny(404, wants_json, "Not Found")
+
     def handle_get(self, raw_path: str, headers: Any) -> Tuple[int, str, bytes]:
         import urllib.parse
         from tools.orchestration.qa_view import (
-            build_local_quality_view,
             build_service_quality_view,
             drilldown_case,
             drilldown_run,
@@ -1694,12 +1734,7 @@ class QualityDashboardApp:
         qs = urllib.parse.parse_qs(parsed.query)
         wants_json = path.startswith("/api/v1/")
         if self.service is None:
-            query, filters = self._query_from_qs("local", qs)
-            view = build_local_quality_view(self.root, project="local", query=query, max_staleness_s=self.max_staleness_s)
-            if wants_json:
-                return 200, "application/json; charset=utf-8", json.dumps(asdict(view), ensure_ascii=True).encode("utf-8")
-            html = render_quality_command_center_html(view, active_filters=filters)
-            return 200, "text/html; charset=utf-8", html.encode("utf-8")
+            return self._handle_local_get(path, qs, wants_json)
 
         try:
             claims, auth_q = self._extract_auth(headers, qs)
