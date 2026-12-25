@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MIT
 """Native desktop packaging. Build tools are never required on the user's machine."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -106,6 +108,141 @@ def build_windows_bridge(work):
     return bridge
 
 
+def sha_file(path):
+    """Stream-compute the SHA-256 hex digest of a regular file."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1048576), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def inventory(root):
+    """Return sorted POSIX relative path -> SHA-256 digests under root, excluding bundle-identity.json."""
+    base = Path(root)
+    manifest_file = base / "bundle-identity.json"
+    return {
+        p.relative_to(base).as_posix(): sha_file(p)
+        for p in sorted(base.rglob("*"))
+        if p.is_file() and p != manifest_file
+    }
+
+
+def _pyinstaller_version():
+    """Return installed PyInstaller version or 'unavailable' outside build environments."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("pyinstaller")
+    except PackageNotFoundError:
+        return "unavailable"
+
+
+def write_identity(engine):
+    """Record component versions, dependency lock hashes, and file inventory into bundle-identity.json."""
+    engine_dir = Path(engine)
+    worker_name = "qa-engine.exe" if os.name == "nt" else "qa-engine"
+    worker = engine_dir / worker_name
+    if worker.is_symlink() or not worker.is_file() or worker.stat().st_size == 0:
+        raise ValueError("Missing, symlinked, or empty worker binary")
+
+    def read_version(file_path):
+        return json.loads(Path(file_path).read_text(encoding="utf-8"))["version"]
+
+    rust_match = re.search(r'^version = "([^"]+)"', (HOST / "Cargo.toml").read_text(encoding="utf-8"), re.M)
+    rust_version = rust_match.group(1) if rust_match else "unknown"
+    lock_names = ("package-lock.json", "src-tauri/Cargo.lock", "requirements.txt", "watchdog-requirements.txt")
+    deps = {name: sha_file(HERE / name) for name in lock_names}
+    deps["pyinstaller.lock"] = sha_file(ROOT / ".github/release-tools/pyinstaller.lock")
+    components = inventory(engine_dir)
+    identity = {
+        "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "source_delta": hashlib.sha256(
+            subprocess.check_output(["git", "diff", "HEAD", "--binary", "--", "desktop", "tools", "scripts"], cwd=ROOT)
+        ).hexdigest(),
+        "studio": read_version(HOST / "tauri.conf.json"),
+        "rust": rust_version,
+        "frontend": read_version(HERE / "package.json"),
+        "hub": read_version(ROOT / "package.json"),
+        "platform": sys.platform,
+        "arch": platform.machine(),
+        "python": platform.python_version(),
+        "pyinstaller": _pyinstaller_version(),
+        "dependencies": deps,
+        "ui": inventory(HERE / "ui"),
+        "worker_sha256": components[worker.name],
+        "helpers": {
+            k: v for k, v in components.items()
+            if k.endswith(("studio-uia.exe", "linux_access.py", "playwright_bridge.mjs"))
+        },
+        "files": components,
+    }
+    (engine_dir / "bundle-identity.json").write_text(
+        json.dumps(identity, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return identity
+
+
+def verify_identity(engine):
+    """Verify engine files and worker digest match bundle-identity.json with zero drift."""
+    engine_dir = Path(engine)
+    manifest_path = engine_dir / "bundle-identity.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError("Missing bundle-identity.json")
+    try:
+        identity = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("Invalid bundle-identity.json") from exc
+    worker_name = "qa-engine.exe" if os.name == "nt" else "qa-engine"
+    worker = engine_dir / worker_name
+    if not isinstance(identity, dict) or worker.is_symlink() or not worker.is_file() or worker.stat().st_size == 0:
+        raise ValueError("Worker or dependency mismatch")
+    files = inventory(engine_dir)
+    if identity.get("worker_sha256") != files.get(worker.name) or identity.get("files") != files:
+        raise ValueError("Worker or dependency mismatch")
+    return identity
+
+
+def trial_launcher(platform_name):
+    """Generate a portable relative launcher script with zero hardcoded developer paths or env bindings."""
+    if platform_name == "win32":
+        return '@echo off\r\nsetlocal\r\nstart "" /D "%~dp0" "%~dp0synapse-qa.exe"\r\nendlocal\r\n'
+    target = "Synapse Studio.app/Contents/MacOS/synapse-qa" if platform_name == "darwin" else "synapse-qa"
+    return '#!/bin/sh\nset -eu\ncd "$(dirname "$0")"\nexec "./' + target + '"\n'
+
+
+def write_distribution(bundles):
+    """Emit portable launcher and distribution.json manifest with artifact SHA-256 checksums."""
+    target = Path(os.environ.get("CARGO_TARGET_DIR", HOST / "target"))
+    release = (HOST / target).resolve() / "release"
+    folder = release / "bundle"
+    folder.mkdir(parents=True, exist_ok=True)
+    trial = folder / "macos" if sys.platform == "darwin" else release
+    trial.mkdir(parents=True, exist_ok=True)
+    launcher = trial / ("Start-Studio-Release.cmd" if os.name == "nt" else "Start-Studio-Release")
+    launcher.write_text(trial_launcher(sys.platform), encoding="utf-8", newline="")
+    launcher.chmod(0o755)
+    if sys.platform == "darwin":
+        verify_identity(trial / "Synapse Studio.app/Contents/Resources/engine")
+    verified_identity = verify_identity(HOST / "engine")
+    artifacts = {k: v for k, v in inventory(folder).items() if k != "distribution.json"}
+    manifest = {
+        "supported_matrix": {"Windows x64": "nsis", "macOS": "app", "Linux": "deb,rpm"},
+        "qualification": "HOLD until native R92 review",
+        "bundles": bundles,
+        "identity": verified_identity,
+        "artifacts": artifacts,
+    }
+    (folder / "distribution.json").write_text(
+        json.dumps(manifest, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return manifest
+
+
 def package(cli, work):
     assets = [
         ROOT / "skills_index.json",
@@ -143,6 +280,7 @@ def package(cli, work):
     destination = HOST / "engine"
     shutil.copytree(work / "qa-engine", destination, symlinks=True, dirs_exist_ok=True)
     shutil.copyfile(ROOT / "LICENSE", destination / "LICENSE")
+    write_identity(destination)
     run(cli, "icon", HOST / "app.svg", "--output", HOST / "icons")
     run("cargo", "test", "--release", "--locked", cwd=HOST)
 
@@ -199,6 +337,8 @@ def smoke_test_frozen_worker(engine_bin):
     engine = Path(engine_bin).resolve()
     if not engine.is_file():
         raise ValueError(f"Frozen engine binary not found: {engine}")
+    if (engine.parent / "bundle-identity.json").is_file():
+        verify_identity(engine.parent)
     with tempfile.TemporaryDirectory(prefix="synapse-qc-smoke-") as tmp:
         fake_home = Path(tmp) / "home"
         fake_home.mkdir(mode=0o700)
@@ -274,11 +414,15 @@ def main():
     parser.add_argument("--bundles", default={"darwin": "app", "win32": "nsis"}.get(sys.platform, "deb,rpm"))
     parser.add_argument("--stage-ui", help="Stage UI assets and generated vi.js into an isolated directory")
     parser.add_argument("--smoke-worker", help="Run frozen qa-engine offline checklist + xlsx preview smoke test")
+    parser.add_argument("--verify-engine", help="Verify engine directory files and digests against bundle-identity.json")
     args = parser.parse_args()
     if args.stage_ui:
         dest = Path(args.stage_ui)
         count = stage_ui_fixture(dest)
         print(json.dumps({"staged": str(dest), "vi_js": str(dest / "vi.js"), "en_keys": count}))
+        return
+    if args.verify_engine:
+        print(json.dumps(verify_identity(args.verify_engine)))
         return
     if args.smoke_worker:
         print(json.dumps(smoke_test_frozen_worker(args.smoke_worker)))
@@ -303,6 +447,7 @@ def bundle_app(cli, args):
     run(cli, "build", "--bundles", args.bundles, "--", "--locked", cwd=HERE)
     if sys.platform == "darwin" and args.bundles == "app" and not os.environ.get("APPLE_SIGNING_IDENTITY"):
         seal_local_mac()
+    write_distribution(args.bundles)
 
 
 if __name__ == "__main__":

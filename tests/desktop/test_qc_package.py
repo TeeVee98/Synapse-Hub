@@ -92,3 +92,199 @@ def test_release_smoke_roundtrip_validates_real_cells(tmp_path):
 
     pid = call({"op": "qc_project_save", "name": "QA"})["project_id"]
     assert package.check_retest_export(call, pid) == {"B1": "0/1", "B2": "1/1"}
+
+
+def _seed_fake_engine(engine_dir: Path, payload: bytes = b"fake-worker-bytes") -> Path:
+    import os
+
+    engine_dir.mkdir(parents=True, exist_ok=True)
+    worker_name = "qa-engine.exe" if os.name == "nt" else "qa-engine"
+    worker = engine_dir / worker_name
+    worker.write_bytes(payload)
+    (engine_dir / "helper.txt").write_text("asset", encoding="utf-8")
+    return worker
+
+
+def test_m1_positive_identity_double_move_unicode_and_portable_launcher(tmp_path):
+    import shutil
+    from desktop import package
+
+    engine = tmp_path / "stage" / "engine"
+    _seed_fake_engine(engine)
+    identity = package.write_identity(engine)
+
+    for key in (
+        "commit", "source_delta", "studio", "rust", "frontend", "hub",
+        "platform", "arch", "python", "pyinstaller", "dependencies",
+        "ui", "worker_sha256", "helpers", "files",
+    ):
+        assert key in identity, f"Missing identity key: {key}"
+    assert len(identity["commit"]) == 40
+    assert len(identity["source_delta"]) == 64
+    assert len(identity["worker_sha256"]) == 64
+    assert (engine / "bundle-identity.json").is_file()
+    raw_manifest = (engine / "bundle-identity.json").read_bytes()
+    assert not raw_manifest.startswith(b"\xef\xbb\xbf")
+    assert "bundle-identity.json" not in identity["files"]
+    assert "helper.txt" in identity["files"]
+    for lock_key in (
+        "package-lock.json", "src-tauri/Cargo.lock",
+        "requirements.txt", "watchdog-requirements.txt", "pyinstaller.lock",
+    ):
+        assert lock_key in identity["dependencies"]
+        assert len(identity["dependencies"][lock_key]) == 64
+
+    # Move engine twice including Vietnamese Unicode and spaced paths
+    move1 = tmp_path / "Ki\u1ec3m th\u1eed QA 9.2" / "engine"
+    move2 = tmp_path / "Di chuy\u1ec3n G\u00f3i 9.2" / "engine"
+    move1.parent.mkdir(parents=True)
+    shutil.move(str(engine), str(move1))
+    verified1 = package.verify_identity(move1)
+    assert verified1["worker_sha256"] == identity["worker_sha256"]
+
+    move2.parent.mkdir(parents=True)
+    shutil.move(str(move1), str(move2))
+    verified2 = package.verify_identity(move2)
+    assert verified2["files"] == identity["files"]
+
+    # Portable relative launchers without developer drive paths or hardcoded bindings
+    for plat, marker in (
+        ("win32", "%~dp0"),
+        ("darwin", 'dirname "$0"'),
+        ("linux", 'dirname "$0"'),
+    ):
+        launcher = package.trial_launcher(plat)
+        assert marker in launcher
+        assert "SYNAPSE_HUB_" not in launcher
+        assert "D:\\" not in launcher and "C:\\" not in launcher and "/Users/" not in launcher
+        assert "Synapse-Studio" not in launcher
+
+
+def test_m1_negative_tamper_mismatch_and_smoke_refuses_bad_worker(tmp_path, monkeypatch):
+    import subprocess
+    from desktop import package
+
+    engine = tmp_path / "engine"
+    worker = _seed_fake_engine(engine, b"trusted-worker")
+    package.write_identity(engine)
+
+    # Extra unexpected file detected
+    extra = engine / "extra.dll"
+    extra.write_bytes(b"sneaky")
+    with pytest.raises(ValueError, match="mismatch"):
+        package.verify_identity(engine)
+    extra.unlink()
+
+    # Deleted dependency file detected
+    helper = engine / "helper.txt"
+    helper.unlink()
+    with pytest.raises(ValueError, match="mismatch"):
+        package.verify_identity(engine)
+    helper.write_text("asset", encoding="utf-8")
+
+    # Tampered worker detected
+    worker.write_bytes(b"tampered-worker")
+    with pytest.raises(ValueError, match="mismatch"):
+        package.verify_identity(engine)
+
+    # smoke_test_frozen_worker refuses mismatched worker BEFORE spawning
+    spawned = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: spawned.append(a))
+    with pytest.raises(ValueError, match="mismatch"):
+        package.smoke_test_frozen_worker(worker)
+    assert spawned == []
+
+    # Corrupt JSON manifest rejected
+    (engine / "bundle-identity.json").write_text("{corrupt", encoding="utf-8")
+    with pytest.raises(ValueError):
+        package.verify_identity(engine)
+
+
+def test_m1_boundary_empty_and_symlink_worker_rejected(tmp_path, monkeypatch):
+    from desktop import package
+
+    empty_engine = tmp_path / "empty-engine"
+    _seed_fake_engine(empty_engine, b"")
+    with pytest.raises(ValueError, match="empty|Missing"):
+        package.write_identity(empty_engine)
+
+    missing_engine = tmp_path / "missing-engine"
+    missing_engine.mkdir()
+    with pytest.raises(ValueError, match="empty|Missing"):
+        package.write_identity(missing_engine)
+
+    sym_engine = tmp_path / "sym-engine"
+    sym_worker = _seed_fake_engine(sym_engine, b"data")
+    orig_is_symlink = Path.is_symlink
+
+    def fake_symlink(self):
+        if self == sym_worker:
+            return True
+        return orig_is_symlink(self)
+
+    monkeypatch.setattr(Path, "is_symlink", fake_symlink)
+    with pytest.raises(ValueError, match="symlink|Missing|empty"):
+        package.write_identity(sym_engine)
+
+    monkeypatch.setattr(Path, "is_symlink", orig_is_symlink)
+    package.write_identity(sym_engine)
+    monkeypatch.setattr(Path, "is_symlink", fake_symlink)
+    with pytest.raises(ValueError, match="mismatch|symlink"):
+        package.verify_identity(sym_engine)
+
+
+def test_m1_cli_verify_engine_and_distribution_manifest(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    import sys
+    from desktop import package
+
+    engine = tmp_path / "cli-engine"
+    worker = _seed_fake_engine(engine, b"cli-worker")
+    expected = package.write_identity(engine)
+
+    pkg_py = Path(package.__file__)
+    ok = subprocess.run(
+        [sys.executable, str(pkg_py), "--verify-engine", str(engine)],
+        capture_output=True, text=True, check=False,
+    )
+    assert ok.returncode == 0, ok.stderr
+    parsed = json.loads(ok.stdout)
+    assert parsed["worker_sha256"] == expected["worker_sha256"]
+
+    worker.write_bytes(b"corrupted")
+    bad = subprocess.run(
+        [sys.executable, str(pkg_py), "--verify-engine", str(engine)],
+        capture_output=True, text=True, check=False,
+    )
+    assert bad.returncode != 0
+
+    # write_distribution emits distribution.json and relative launcher
+    host = tmp_path / "host"
+    rel_engine = host / "engine"
+    _seed_fake_engine(rel_engine, b"dist-worker")
+    dist_id = package.write_identity(rel_engine)
+    target = host / "target"
+    bundle_dir = target / "release" / "bundle"
+    bundle_dir.mkdir(parents=True)
+    if sys.platform == "darwin":
+        mac_engine = bundle_dir / "macos" / "Synapse Studio.app" / "Contents" / "Resources" / "engine"
+        mac_engine.mkdir(parents=True)
+        for item in rel_engine.iterdir():
+            (mac_engine / item.name).write_bytes(item.read_bytes())
+    (bundle_dir / "artifact.bin").write_bytes(b"installer-bytes")
+    monkeypatch.setattr(package, "HOST", host)
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(target))
+
+    dist = package.write_distribution("nsis" if os.name == "nt" else "app")
+    assert dist["identity"]["worker_sha256"] == dist_id["worker_sha256"]
+    assert "Windows x64" in dist["supported_matrix"]
+    assert "macOS" in dist["supported_matrix"]
+    assert "Linux" in dist["supported_matrix"]
+    assert "HOLD" in dist["qualification"]
+    assert "artifact.bin" in dist["artifacts"]
+    assert (bundle_dir / "distribution.json").is_file()
+    launcher_dir = (bundle_dir / "macos") if sys.platform == "darwin" else (target / "release")
+    launcher_file = launcher_dir / ("Start-Studio-Release.cmd" if os.name == "nt" else "Start-Studio-Release")
+    assert launcher_file.is_file()
+    assert "SYNAPSE_HUB_" not in launcher_file.read_text(encoding="utf-8")
