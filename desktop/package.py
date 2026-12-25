@@ -688,5 +688,90 @@ def evaluate_os_coverage(
     )
 
 
+@dataclass(frozen=True)
+class InstallProof:
+    """Distribution rehearsal receipt covering integrity, signing state, upgrade, and downgrade."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    verified_hosts: int
+    tampered_rejected: bool = False
+    upgrade_ok: bool = False
+    downgrade_ok: bool = False
+    unsigned_labeled: bool = True
+    signature_states: dict[str, str] = field(default_factory=dict)
+    hold_reasons: tuple[str, ...] = ()
+
+
+def rehearse_distribution_install(
+    engine_dir,
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+    host_signatures=None,
+    tampered_engine_dir=None,
+    vault_history=(),
+    restored_after_upgrade=(),
+    restored_after_downgrade=(),
+    allow_unapproved_publish: bool = False,
+) -> InstallProof:
+    """Rehearse clean/tampered verification, vault continuity, and signature labeling."""
+    if allow_unapproved_publish is True:
+        return InstallProof(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=str(evidence_digest),
+            status="blocked_publish",
+            verified_hosts=0,
+            hold_reasons=("unapproved_publish_blocked",),
+        )
+    reasons: list[str] = []
+    engine_ok = False
+    try:
+        verify_identity(engine_dir)
+        engine_ok = True
+    except ValueError:
+        reasons.append("engine_identity_invalid")
+
+    tampered_rejected = False
+    if tampered_engine_dir is not None:
+        try:
+            verify_identity(tampered_engine_dir)
+            reasons.append("tampered_package_not_rejected")
+        except ValueError:
+            tampered_rejected = True
+
+    hist_set = set(vault_history)
+    upgrade_ok = bool(hist_set) and hist_set.issubset(set(restored_after_upgrade))
+    downgrade_ok = bool(hist_set) and hist_set.issubset(set(restored_after_downgrade))
+    if not upgrade_ok:
+        reasons.append("upgrade_history_lost")
+    if not downgrade_ok:
+        reasons.append("downgrade_history_lost")
+
+    raw_sigs = host_signatures if isinstance(host_signatures, dict) else {"windows_x64": "unsigned"}
+    sig_states = {str(k): str(v).strip().lower() for k, v in raw_sigs.items()}
+    unsigned_labeled = bool(sig_states) and all(bool(v) for v in sig_states.values())
+    if not unsigned_labeled or any(v not in ("signed", "notarized") for v in sig_states.values()):
+        reasons.append("unsigned_candidate")
+    verified_hosts = (
+        sum(1 for v in sig_states.values() if v in ("signed", "notarized"))
+        if (engine_ok and upgrade_ok and downgrade_ok)
+        else 0
+    )
+    return InstallProof(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status="verified" if not reasons else "hold",
+        verified_hosts=verified_hosts,
+        tampered_rejected=tampered_rejected,
+        upgrade_ok=upgrade_ok,
+        downgrade_ok=downgrade_ok,
+        unsigned_labeled=unsigned_labeled,
+        signature_states=sig_states,
+        hold_reasons=tuple(reasons),
+    )
+
+
 if __name__ == "__main__":
     main()

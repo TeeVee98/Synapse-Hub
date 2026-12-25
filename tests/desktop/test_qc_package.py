@@ -347,3 +347,148 @@ def test_studio_m3_phase_a_vocabulary_placeholders_duplicates_and_diacritics():
     assert "{id}" in en_entries["requirementSaved"] and "{id}" in vi_entries["requirementSaved"]
     assert "{name}" in en_entries["suiteSaved"] and "{name}" in vi_entries["suiteSaved"]
     assert package.validate_locale_parity(en_path, vi_path) == []
+
+
+def test_m54_positive_distribution_rehearsal_verified_tamper_upgrade_downgrade(tmp_path):
+    """M54 positive: clean engine passes verify_identity, tampered rejected, vault preserved on upgrade/downgrade."""
+    from dataclasses import FrozenInstanceError
+    from desktop import package
+
+    clean_eng = tmp_path / "clean_eng"
+    _seed_fake_engine(clean_eng, b"release-worker")
+    package.write_identity(clean_eng)
+
+    tampered_eng = tmp_path / "tampered_eng"
+    t_worker = _seed_fake_engine(tampered_eng, b"release-worker")
+    package.write_identity(tampered_eng)
+    t_worker.write_bytes(b"corrupted-worker")
+
+    proof = package.rehearse_distribution_install(
+        clean_eng,
+        candidate_sha="sha-54",
+        evidence_digest="e" * 64,
+        host_signatures={"windows_x64": "signed", "macos_arm64": "notarized"},
+        tampered_engine_dir=tampered_eng,
+        vault_history=("case-1", "attempt-1"),
+        restored_after_upgrade=("case-1", "attempt-1", "attempt-2"),
+        restored_after_downgrade=("case-1", "attempt-1"),
+    )
+    assert isinstance(proof, package.InstallProof)
+    dflt_ip = package.InstallProof("c", "e", "hold", 0)
+    assert dflt_ip.tampered_rejected is False
+    assert dflt_ip.upgrade_ok is False
+    assert dflt_ip.downgrade_ok is False
+    assert dflt_ip.unsigned_labeled is True
+    with pytest.raises(FrozenInstanceError):
+        proof.verified_hosts = 9  # type: ignore[misc]
+    assert proof.status == "verified"
+    assert proof.verified_hosts == 2
+    assert proof.tampered_rejected is True
+    assert proof.upgrade_ok is True
+    assert proof.downgrade_ok is True
+    assert proof.unsigned_labeled is True
+    assert proof.signature_states == {"windows_x64": "signed", "macos_arm64": "notarized"}
+    assert proof.hold_reasons == ()
+
+
+def test_m54_negative_unapproved_publish_tamper_accepted_and_lost_history(tmp_path):
+    """M54 negative: unapproved publish blocked; unrejected tamper, lost history, and invalid engine hold."""
+    from desktop import package
+
+    clean_eng = tmp_path / "clean_neg"
+    _seed_fake_engine(clean_eng, b"ok-worker")
+    package.write_identity(clean_eng)
+
+    blocked = package.rehearse_distribution_install(
+        clean_eng,
+        candidate_sha="s",
+        evidence_digest="f" * 64,
+        allow_unapproved_publish=True,
+    )
+    assert blocked.status == "blocked_publish"
+    assert blocked.verified_hosts == 0
+    assert "unapproved_publish_blocked" in blocked.hold_reasons
+
+    bad_tamper = tmp_path / "actually_clean"
+    _seed_fake_engine(bad_tamper, b"ok-worker")
+    package.write_identity(bad_tamper)
+
+    lost = package.rehearse_distribution_install(
+        clean_eng,
+        candidate_sha="s",
+        evidence_digest="f" * 64,
+        host_signatures={"windows_x64": "unsigned"},
+        tampered_engine_dir=bad_tamper,
+        vault_history=("case-1", "case-2"),
+        restored_after_upgrade=("case-1",),
+        restored_after_downgrade=(),
+    )
+    assert lost.status == "hold"
+    assert lost.verified_hosts == 0
+    assert lost.tampered_rejected is False
+    assert lost.upgrade_ok is False
+    assert lost.downgrade_ok is False
+    assert lost.unsigned_labeled is True
+    assert "tampered_package_not_rejected" in lost.hold_reasons
+    assert "upgrade_history_lost" in lost.hold_reasons
+    assert "downgrade_history_lost" in lost.hold_reasons
+    assert "unsigned_candidate" in lost.hold_reasons
+
+
+def test_m54_boundary_corrupt_engine_and_empty_vault_history(tmp_path):
+    """M54 boundary: corrupt engine fails closed; empty vault history marks upgrade/downgrade False."""
+    from desktop import package
+
+    broken = tmp_path / "broken_eng"
+    broken.mkdir()
+    proof = package.rehearse_distribution_install(
+        broken,
+        candidate_sha="s",
+        evidence_digest="0" * 64,
+        host_signatures={"windows_x64": "signed"},
+        vault_history=("c1",),
+        restored_after_upgrade=("c1",),
+        restored_after_downgrade=("c1",),
+    )
+    assert proof.status == "hold"
+    assert proof.verified_hosts == 0
+    assert proof.upgrade_ok is True
+    assert proof.downgrade_ok is True
+    assert "engine_identity_invalid" in proof.hold_reasons
+
+    empty_hist = package.rehearse_distribution_install(
+        broken,
+        candidate_sha="s",
+        evidence_digest="0" * 64,
+        host_signatures={"windows_x64": "signed"},
+    )
+    assert empty_hist.upgrade_ok is False
+    assert empty_hist.downgrade_ok is False
+
+
+def test_m54_resilience_default_signature_label_and_blank_signature_flagged(tmp_path):
+    """M54 resilience: default unsigned host stays explicitly labeled; blank signature sets unsigned_labeled=False."""
+    from desktop import package
+
+    eng = tmp_path / "res_eng"
+    _seed_fake_engine(eng, b"res-worker")
+    package.write_identity(eng)
+
+    dflt = package.rehearse_distribution_install(eng, candidate_sha="s", evidence_digest="1" * 64)
+    assert dflt.status == "hold"
+    assert dflt.unsigned_labeled is True
+    assert dflt.signature_states == {"windows_x64": "unsigned"}
+    assert "unsigned_candidate" in dflt.hold_reasons
+
+    blank = package.rehearse_distribution_install(
+        eng,
+        candidate_sha="s",
+        evidence_digest="1" * 64,
+        host_signatures={"windows_x64": "   "},
+        vault_history=("c1",),
+        restored_after_upgrade=("c1",),
+        restored_after_downgrade=("c1",),
+    )
+    assert blank.status == "hold"
+    assert blank.unsigned_labeled is False
+    assert "unsigned_candidate" in blank.hold_reasons
