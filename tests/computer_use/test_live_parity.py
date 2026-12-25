@@ -433,3 +433,190 @@ def test_m1_cli_resilience_freeze_and_verify_json(tmp_path: Path) -> None:
     miss_payload = json.loads(proc_missing.stdout)
     assert miss_payload["eligible"] is False
     assert any("manifest" in r for r in miss_payload["reasons"])
+
+
+def test_m3_positive_fixture_server_and_independent_oracle(tmp_path: Path) -> None:
+    """Positive: loopback fixture serves all 7 cases with zero leaks and FixtureJudge validates hits independently."""
+    import urllib.request
+
+    fixture_html = REPO_ROOT / "benchmarks" / "computer_use" / "live_fixture.html"
+    assert fixture_html.is_file(), f"Missing fixture: {fixture_html}"
+    html = fixture_html.read_text(encoding="utf-8")
+    assert "mulberry32" in html
+    assert "expected_digest" not in html
+    assert "answers" not in html.lower()
+    for case in ("board", "form", "iframe", "drag", "scroll", "duplicate", "modal"):
+        assert f'id="case-{case}"' in html
+
+    lp = _load_live_parity()
+    targets = lp.compute_board_targets(42, width=960, height=540, count=30)
+    assert len(targets) == 30
+    assert lp.compute_board_targets(42, width=960, height=540, count=30) == targets
+    assert lp.compute_board_targets(43, width=960, height=540, count=30) != targets
+
+    tx, ty, tr = targets[3]
+    with lp.FixtureJudgeServer(fixture_path=fixture_html) as srv:
+        assert srv.host == "127.0.0.1"
+        body = urllib.request.urlopen(f"{srv.base_url}/fixture?case=board&seed=42&run_id=r1&target_idx=3", timeout=5).read().decode("utf-8")
+        assert "Fixture Surface" in body
+        assert f'"{tx}"' not in body
+        req = urllib.request.Request(
+            f"{srv.base_url}/event",
+            data=json.dumps({"run_id": "r1", "case_id": "board", "seed": 42, "event_type": "canvas_click", "x": tx, "y": ty, "client_ts_ms": 120.0}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        resp = json.loads(urllib.request.urlopen(req, timeout=5).read().decode("utf-8"))
+        assert resp["ok"] is True
+        events = srv.events_for("r1")
+        assert len(events) == 1
+
+    trial = lp.judge_fixture_trial(
+        case_id="board",
+        seed=42,
+        target_idx=3,
+        events=events,
+        deadline_ms=5000.0,
+    )
+    assert isinstance(trial, lp.FixtureTrial)
+    assert trial.seed == 42
+    assert trial.case_id == "board"
+    assert trial.first_target_ok is True
+    assert trial.observed_digest == trial.expected_digest
+    with pytest.raises(FrozenInstanceError):
+        trial.first_target_ok = False  # type: ignore[misc]
+
+
+def test_m3_negative_omission_wrong_target_and_duplicate_submit() -> None:
+    """Negative: rejects omitted events, wrong target clicks, wrong duplicate card, and extra submits."""
+    lp = _load_live_parity()
+    targets = lp.compute_board_targets(42, width=960, height=540, count=30)
+    tx, ty, tr = targets[3]
+
+    # Omission
+    omit = lp.judge_fixture_trial(case_id="board", seed=42, target_idx=3, events=[], deadline_ms=5000.0)
+    assert omit.first_target_ok is False
+    assert omit.observed_digest != omit.expected_digest
+
+    # Wrong target (far away)
+    wrong = lp.judge_fixture_trial(
+        case_id="board",
+        seed=42,
+        target_idx=3,
+        events=[{"event_type": "canvas_click", "x": (tx + tr + 40) % 900, "y": ty, "client_ts_ms": 100.0}],
+        deadline_ms=5000.0,
+    )
+    assert wrong.first_target_ok is False
+    assert wrong.observed_digest != wrong.expected_digest
+
+    # Duplicate card wrong scope
+    dup_wrong = lp.judge_fixture_trial(
+        case_id="duplicate",
+        seed=7,
+        target_idx=0,
+        expected_id="dup-alpha",
+        events=[{"event_type": "dom_click", "id": "dup-beta", "scope": "beta", "client_ts_ms": 50.0}],
+        deadline_ms=5000.0,
+    )
+    assert dup_wrong.first_target_ok is False
+
+    # Extra form submit rejected
+    double_sub = lp.judge_fixture_trial(
+        case_id="form",
+        seed=7,
+        target_idx=0,
+        events=[
+            {"event_type": "form_submit", "name": "qa", "client_ts_ms": 10.0},
+            {"event_type": "form_submit", "name": "qa", "client_ts_ms": 20.0},
+        ],
+        deadline_ms=5000.0,
+    )
+    assert double_sub.first_target_ok is False
+    assert double_sub.observed_digest != double_sub.expected_digest
+
+
+def test_m3_boundary_radius_timeout_and_invalid_seed() -> None:
+    """Boundary: exact radius accepted, radius+1 rejected, timeout rejected, bad seed/index raises ValueError."""
+    lp = _load_live_parity()
+    targets = lp.compute_board_targets(99, width=960, height=540, count=30)
+    tx, ty, tr = targets[0]
+
+    edge_ok = lp.judge_fixture_trial(
+        case_id="board",
+        seed=99,
+        target_idx=0,
+        events=[{"event_type": "canvas_click", "x": tx + tr, "y": ty, "client_ts_ms": 5000.0}],
+        deadline_ms=5000.0,
+    )
+    assert edge_ok.first_target_ok is True
+
+    edge_out = lp.judge_fixture_trial(
+        case_id="board",
+        seed=99,
+        target_idx=0,
+        events=[{"event_type": "canvas_click", "x": tx + tr + 1, "y": ty, "client_ts_ms": 100.0}],
+        deadline_ms=5000.0,
+    )
+    assert edge_out.first_target_ok is False
+
+    late = lp.judge_fixture_trial(
+        case_id="board",
+        seed=99,
+        target_idx=0,
+        events=[{"event_type": "canvas_click", "x": tx, "y": ty, "client_ts_ms": 5001.0}],
+        deadline_ms=5000.0,
+    )
+    assert late.first_target_ok is False
+    assert late.observed_digest != late.expected_digest
+
+    with pytest.raises(ValueError, match="seed"):
+        lp.compute_board_targets(-1)
+    with pytest.raises(ValueError, match="target_idx"):
+        lp.judge_fixture_trial(case_id="board", seed=99, target_idx=30, events=[], deadline_ms=5000.0)
+
+
+def test_m3_cli_resilience_judge_subcommand_controls(tmp_path: Path) -> None:
+    """CLI Resilience: judge subcommand passes positive hit and rejects omission, wrong-target, and timeout."""
+    lp = _load_live_parity()
+    tx, ty, tr = lp.compute_board_targets(42)[3]
+
+    def _run_judge(name: str, events: list[dict[str, object]], deadline: float = 5000.0) -> subprocess.CompletedProcess[str]:
+        ev_file = tmp_path / f"{name}.json"
+        ev_file.write_text(json.dumps(events), encoding="utf-8")
+        return subprocess.run(  # nosec B603
+            [
+                sys.executable,
+                str(LIVE_PARITY_PATH),
+                "judge",
+                "--case",
+                "board",
+                "--seed",
+                "42",
+                "--target-idx",
+                "3",
+                "--events",
+                str(ev_file),
+                "--deadline-ms",
+                str(deadline),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            shell=False,
+            check=False,
+        )
+
+    p_ok = _run_judge("ok", [{"event_type": "canvas_click", "x": tx, "y": ty, "client_ts_ms": 100.0}])
+    assert p_ok.returncode == 0, p_ok.stderr
+    assert json.loads(p_ok.stdout)["first_target_ok"] is True
+
+    p_omit = _run_judge("omit", [])
+    assert p_omit.returncode != 0
+    assert json.loads(p_omit.stdout)["first_target_ok"] is False
+
+    p_wrong = _run_judge("wrong", [{"event_type": "canvas_click", "x": (tx + tr + 50) % 900, "y": ty, "client_ts_ms": 100.0}])
+    assert p_wrong.returncode != 0
+
+    p_timeout = _run_judge("timeout", [{"event_type": "canvas_click", "x": tx, "y": ty, "client_ts_ms": 9000.0}], deadline=5000.0)
+    assert p_timeout.returncode != 0

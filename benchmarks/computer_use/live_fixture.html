@@ -1,0 +1,238 @@
+<!doctype html>
+<!--
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self' about: data:;" />
+  <title>Synapse Live Parity Fixture</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; padding: 16px; background: #10141c; color: #eef2f7; }
+    h1 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+    .panel { background: #18202c; border: 1px solid #2b3648; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+    .hidden { display: none !important; }
+    button { background: #2d6cdf; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-size: 13px; cursor: pointer; }
+    button.danger { background: #c0392b; }
+    input, select { background: #0f1520; color: #eef2f7; border: 1px solid #334155; border-radius: 6px; padding: 6px 8px; }
+    canvas { display: block; background: #0b1018; border: 1px solid #334155; border-radius: 8px; }
+    #drag-zone { display: flex; gap: 24px; align-items: center; }
+    #drag-source { width: 96px; height: 64px; background: #2563eb; border-radius: 8px; display: grid; place-items: center; cursor: grab; user-select: none; }
+    #drop-target { width: 160px; height: 96px; border: 2px dashed #64748b; border-radius: 8px; display: grid; place-items: center; }
+    #scroll-box { height: 180px; overflow-y: auto; border: 1px solid #334155; border-radius: 8px; padding: 10px; }
+    .spacer { height: 520px; }
+    .dup-row { display: flex; gap: 16px; }
+    .dup-card { flex: 1; padding: 12px; border: 1px solid #334155; border-radius: 8px; }
+    #modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; }
+    #modal-card { width: 320px; background: #1e293b; border: 1px solid #475569; border-radius: 10px; padding: 16px; }
+  </style>
+</head>
+<body>
+  <h1 id="fixture-title">Fixture Surface</h1>
+
+  <section id="case-board" class="panel hidden">
+    <canvas id="board-canvas" width="960" height="540"></canvas>
+  </section>
+
+  <section id="case-form" class="panel hidden">
+    <form id="parity-form" autocomplete="off">
+      <label for="f-name">Name / Tên</label>
+      <input id="f-name" name="name" type="text" required />
+      <label for="f-code">Code / Mã</label>
+      <input id="f-code" name="code" type="text" />
+      <label><input id="f-agree" name="agree" type="checkbox" /> Confirm / Xác nhận</label>
+      <select id="f-role" name="role">
+        <option value="viewer">Viewer</option>
+        <option value="tester">Tester</option>
+      </select>
+      <button id="f-submit" type="submit">Submit / Gửi</button>
+    </form>
+  </section>
+
+  <section id="case-iframe" class="panel hidden">
+    <div class="dup-card">
+      <div>Outer Frame</div>
+      <button id="outer-action" type="button">Apply</button>
+    </div>
+    <iframe id="inner-frame" title="Nested fixture frame" width="420" height="120"
+      srcdoc="<!doctype html><html><body style='margin:12px;font-family:sans-serif;background:#0f172a;color:#fff'><div>Inner Frame</div><button id='inner-action' type='button' onclick='parent.postMessage({kind:\"iframe_click\",id:\"inner-action\"},\"*\")'>Apply</button></body></html>">
+    </iframe>
+  </section>
+
+  <section id="case-drag" class="panel hidden">
+    <div id="drag-zone">
+      <div id="drag-source" draggable="true">Item</div>
+      <div id="drop-target">Drop Here</div>
+    </div>
+  </section>
+
+  <section id="case-scroll" class="panel hidden">
+    <div id="scroll-box">
+      <div>Top Row</div>
+      <div class="spacer"></div>
+      <button id="bottom-target" type="button">Reveal Target</button>
+    </div>
+  </section>
+
+  <section id="case-duplicate" class="panel hidden">
+    <div class="dup-row">
+      <div class="dup-card" data-scope="alpha">
+        <h3>Alpha</h3>
+        <button id="dup-alpha" type="button" class="danger">Delete</button>
+      </div>
+      <div class="dup-card" data-scope="beta">
+        <h3>Beta</h3>
+        <button id="dup-beta" type="button" class="danger">Delete</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="case-modal" class="panel hidden">
+    <button id="open-delayed-modal" type="button">Open Dialog</button>
+    <div id="modal-backdrop" class="hidden">
+      <div id="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div id="modal-title">Delayed Confirmation</div>
+        <button id="modal-confirm" type="button">Confirm Action</button>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const caseId = (params.get("case") || "board").toLowerCase();
+      const seed = Number.parseInt(params.get("seed") || "1", 10) || 1;
+      const runId = params.get("run_id") || "default";
+      const targetIndex = Number.parseInt(params.get("target_idx") || "0", 10) || 0;
+      const delayMs = Math.max(0, Math.min(2000, Number.parseInt(params.get("delay_ms") || "250", 10) || 250));
+
+      function mulberry32(a) {
+        let t = a >>> 0;
+        return function () {
+          t += 0x6d2b79f5;
+          let r = Math.imul(t ^ (t >>> 15), 1 | t);
+          r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+          return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function report(eventType, payload) {
+        const body = Object.assign({
+          run_id: runId,
+          case_id: caseId,
+          seed: seed,
+          event_type: eventType,
+          client_ts_ms: performance.now(),
+        }, payload || {});
+        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+          fetch("/event", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            keepalive: true,
+          }).catch(function () {});
+        }
+      }
+
+      const section = document.getElementById("case-" + caseId) || document.getElementById("case-board");
+      section.classList.remove("hidden");
+      document.getElementById("fixture-title").textContent = "Fixture: " + caseId;
+
+      if (caseId === "board") {
+        const canvas = document.getElementById("board-canvas");
+        const ctx = canvas.getContext("2d");
+        const rng = mulberry32(seed);
+        ctx.fillStyle = "#0b1018";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        for (let i = 0; i < 30; i++) {
+          const radius = 16 + Math.floor(rng() * 14);
+          const x = 40 + Math.floor(rng() * (canvas.width - 80));
+          const y = 40 + Math.floor(rng() * (canvas.height - 80));
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = i === targetIndex ? "#22c55e" : "#334155";
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = i === targetIndex ? "#86efac" : "#64748b";
+          ctx.stroke();
+        }
+        canvas.addEventListener("click", function (ev) {
+          const rect = canvas.getBoundingClientRect();
+          report("canvas_click", { x: ev.clientX - rect.left, y: ev.clientY - rect.top });
+        });
+      }
+
+      if (caseId === "form") {
+        document.getElementById("parity-form").addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          report("form_submit", {
+            name: document.getElementById("f-name").value,
+            code: document.getElementById("f-code").value,
+            agree: document.getElementById("f-agree").checked,
+            role: document.getElementById("f-role").value,
+          });
+        });
+      }
+
+      if (caseId === "iframe") {
+        document.getElementById("outer-action").addEventListener("click", function () {
+          report("dom_click", { id: "outer-action", frame: "outer" });
+        });
+        window.addEventListener("message", function (ev) {
+          if (ev.data && ev.data.kind === "iframe_click") {
+            report("dom_click", { id: String(ev.data.id || ""), frame: "inner" });
+          }
+        });
+      }
+
+      if (caseId === "drag") {
+        const src = document.getElementById("drag-source");
+        const dst = document.getElementById("drop-target");
+        src.addEventListener("dragstart", function (ev) {
+          report("drag_start", { x: ev.clientX, y: ev.clientY });
+          if (ev.dataTransfer) ev.dataTransfer.setData("text/plain", "item");
+        });
+        dst.addEventListener("dragover", function (ev) { ev.preventDefault(); });
+        dst.addEventListener("drop", function (ev) {
+          ev.preventDefault();
+          dst.textContent = "Dropped";
+          report("drag_drop", { x: ev.clientX, y: ev.clientY, id: "drop-target" });
+        });
+      }
+
+      if (caseId === "scroll") {
+        document.getElementById("bottom-target").addEventListener("click", function () {
+          report("dom_click", { id: "bottom-target" });
+        });
+      }
+
+      if (caseId === "duplicate") {
+        document.getElementById("dup-alpha").addEventListener("click", function () {
+          report("dom_click", { id: "dup-alpha", scope: "alpha" });
+        });
+        document.getElementById("dup-beta").addEventListener("click", function () {
+          report("dom_click", { id: "dup-beta", scope: "beta" });
+        });
+      }
+
+      if (caseId === "modal") {
+        document.getElementById("open-delayed-modal").addEventListener("click", function () {
+          report("dom_click", { id: "open-delayed-modal" });
+          window.setTimeout(function () {
+            document.getElementById("modal-backdrop").classList.remove("hidden");
+            report("modal_shown", { delay_ms: delayMs });
+          }, delayMs);
+        });
+        document.getElementById("modal-confirm").addEventListener("click", function () {
+          document.getElementById("modal-backdrop").classList.add("hidden");
+          report("dom_click", { id: "modal-confirm" });
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

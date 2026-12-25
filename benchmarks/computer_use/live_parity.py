@@ -10,15 +10,21 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
+import math
 import os
 from pathlib import Path
 import plistlib
 import re
 import subprocess
 import sys
-from typing import Any, Dict, List, Mapping, Optional, Sequence
-from urllib.parse import urlparse
+import threading
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from urllib.parse import parse_qs, urlparse
+
+_LOGGER = logging.getLogger(__name__)
 
 DEFAULT_FLASHCUA_ROOT = Path(
     os.environ.get("FLASHCUA_ROOT") or (Path.home() / ".gemini" / "antigravity" / "scratch" / "FlashCUA")
@@ -145,8 +151,8 @@ def _read_git_head(repo_dir: Path) -> str:
         )
         if proc.returncode == 0:
             return proc.stdout.strip()
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOGGER.debug("Unable to read git HEAD for %s: %s", repo_dir, exc)
     return ""
 
 
@@ -375,6 +381,245 @@ def _parse_grants(raw_grants: Sequence[str]) -> Dict[str, bool]:
     return out
 
 
+@dataclass(frozen=True)
+class FixtureTrial:
+    """Independent oracle verdict comparing expected and observed fixture state digests."""
+
+    seed: int
+    case_id: str
+    expected_digest: str
+    observed_digest: str
+    first_target_ok: bool
+
+
+def _mulberry32(seed: int):
+    t = seed & 0xFFFFFFFF
+
+    def _next() -> float:
+        nonlocal t
+        t = (t + 0x6D2B79F5) & 0xFFFFFFFF
+        r = ((t ^ (t >> 15)) * (1 | t)) & 0xFFFFFFFF
+        inner = ((r ^ (r >> 7)) * (61 | r)) & 0xFFFFFFFF
+        r = (r ^ ((r + inner) & 0xFFFFFFFF)) & 0xFFFFFFFF
+        return ((r ^ (r >> 14)) & 0xFFFFFFFF) / 4294967296.0
+
+    return _next
+
+
+def compute_board_targets(
+    seed: int,
+    *,
+    width: int = 960,
+    height: int = 540,
+    count: int = 30,
+) -> List[Tuple[int, int, int]]:
+    """Compute deterministic (x, y, radius) board targets matching live_fixture.html outside DOM."""
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+    if width <= 80 or height <= 80 or count < 1:
+        raise ValueError("board dimensions must exceed 80px and count must be >= 1")
+    rng = _mulberry32(seed)
+    targets: List[Tuple[int, int, int]] = []
+    for _ in range(count):
+        radius = 16 + int(rng() * 14)
+        x = 40 + int(rng() * (width - 80))
+        y = 40 + int(rng() * (height - 80))
+        targets.append((x, y, radius))
+    return targets
+
+
+class FixtureJudgeServer:
+    """Loopback-only HTTP server hosting live_fixture.html and recording independent events."""
+
+    def __init__(self, *, fixture_path: Optional[Path] = None, port: int = 0) -> None:
+        self.fixture_path = fixture_path or (Path(__file__).resolve().with_name("live_fixture.html"))
+        self.host = "127.0.0.1"
+        self._port = port
+        self._lock = threading.Lock()
+        self._events: Dict[str, List[Dict[str, Any]]] = {}
+        self._server: Optional[ThreadingHTTPServer] = None
+        self._thread: Optional[threading.Thread] = None
+
+    @property
+    def base_url(self) -> str:
+        if self._server is None:
+            raise RuntimeError("FixtureJudgeServer is not running")
+        return f"http://{self.host}:{self._server.server_address[1]}"
+
+    def events_for(self, run_id: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            return list(self._events.get(run_id, ()))
+
+    def __enter__(self) -> "FixtureJudgeServer":
+        parent = self
+        html_bytes = self.fixture_path.read_bytes()
+
+        class _Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                _LOGGER.debug(format, *args)
+
+            def do_GET(self) -> None:
+                parsed = urlparse(self.path)
+                if parsed.path in ("/", "/fixture"):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(html_bytes)))
+                    self.end_headers()
+                    self.wfile.write(html_bytes)
+                    return
+                if parsed.path == "/events":
+                    qs = parse_qs(parsed.query)
+                    rid = (qs.get("run_id") or [""])[0]
+                    body = json.dumps(parent.events_for(rid)).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self) -> None:
+                if urlparse(self.path).path != "/event":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                raw_len = int(self.headers.get("Content-Length") or "0")
+                if raw_len <= 0 or raw_len > 65536:
+                    self.send_response(400)
+                    self.end_headers()
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(raw_len).decode("utf-8"))
+                except Exception:
+                    self.send_response(400)
+                    self.end_headers()
+                    return
+                if not isinstance(payload, dict):
+                    self.send_response(400)
+                    self.end_headers()
+                    return
+                rid = str(payload.get("run_id") or "default")
+                with parent._lock:
+                    parent._events.setdefault(rid, []).append(payload)
+                resp = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+
+        self._server = ThreadingHTTPServer((self.host, self._port), _Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
+
+
+def judge_fixture_trial(
+    *,
+    case_id: str,
+    seed: int,
+    target_idx: int = 0,
+    events: Sequence[Mapping[str, Any]],
+    deadline_ms: float = 60000.0,
+    expected_id: str = "",
+) -> FixtureTrial:
+    """Validate observed loopback events against sealed independent expectations."""
+    clean_case = (case_id or "").strip().lower()
+    if clean_case not in ("board", "form", "iframe", "drag", "scroll", "duplicate", "modal"):
+        raise ValueError(f"Unsupported fixture case: {case_id}")
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+    if isinstance(target_idx, bool) or not isinstance(target_idx, int) or target_idx < 0 or target_idx >= 30:
+        raise ValueError("target_idx must be in range 0..29")
+
+    expected_state = {"case_id": clean_case, "seed": seed, "target_idx": target_idx, "expected_id": expected_id, "ok": True, "count": 1}
+    expected_digest = sha256_bytes(json.dumps(expected_state, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+
+    first_ok = False
+    timed_out = False
+    count = 0
+    if clean_case == "board":
+        tx, ty, tr = compute_board_targets(seed)[target_idx]
+        clicks = [e for e in events if str(e.get("event_type", "")) == "canvas_click"]
+        count = len(clicks)
+        if clicks:
+            first = clicks[0]
+            ts = float(first.get("client_ts_ms", 0.0))
+            timed_out = ts > float(deadline_ms)
+            dx = float(first.get("x", -1e9)) - tx
+            dy = float(first.get("y", -1e9)) - ty
+            first_ok = (not timed_out) and (math.hypot(dx, dy) <= float(tr))
+    elif clean_case == "form":
+        subs = [e for e in events if str(e.get("event_type", "")) == "form_submit"]
+        count = len(subs)
+        if subs:
+            timed_out = float(subs[0].get("client_ts_ms", 0.0)) > float(deadline_ms)
+            first_ok = (not timed_out) and count == 1
+    elif clean_case == "drag":
+        drops = [e for e in events if str(e.get("event_type", "")) == "drag_drop"]
+        count = len(drops)
+        if drops:
+            timed_out = float(drops[0].get("client_ts_ms", 0.0)) > float(deadline_ms)
+            first_ok = (not timed_out) and str(drops[0].get("id", "")) == (expected_id or "drop-target")
+    else:
+        clicks = [e for e in events if str(e.get("event_type", "")) == "dom_click"]
+        count = len(clicks)
+        if clicks:
+            target = clicks[-1] if clean_case == "modal" else clicks[0]
+            timed_out = float(target.get("client_ts_ms", 0.0)) > float(deadline_ms)
+            want = expected_id or str(target.get("id", ""))
+            first_ok = (not timed_out) and bool(want) and str(target.get("id", "")) == want
+
+    observed_ok = first_ok and (not timed_out) and (count == 1 or (clean_case == "modal" and count == 2))
+    observed_state = {
+        "case_id": clean_case,
+        "seed": seed,
+        "target_idx": target_idx,
+        "expected_id": expected_id,
+        "ok": observed_ok,
+        "count": 1 if observed_ok else count,
+    }
+    observed_digest = sha256_bytes(json.dumps(observed_state, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    return FixtureTrial(
+        seed=seed,
+        case_id=clean_case,
+        expected_digest=expected_digest,
+        observed_digest=observed_digest,
+        first_target_ok=first_ok and (not timed_out) and count == (2 if clean_case == "modal" else 1),
+    )
+
+
+def _cmd_judge(args: argparse.Namespace) -> int:
+    ev_path = Path(args.events)
+    if not ev_path.is_file():
+        print(json.dumps({"first_target_ok": False, "error": "events_file_missing"}))
+        return 1
+    events = json.loads(ev_path.read_text(encoding="utf-8"))
+    trial = judge_fixture_trial(
+        case_id=args.case,
+        seed=int(args.seed),
+        target_idx=int(args.target_idx),
+        events=events if isinstance(events, list) else [],
+        deadline_ms=float(args.deadline_ms),
+        expected_id=args.expected_id,
+    )
+    payload = asdict(trial)
+    print(json.dumps(payload, indent=2) if args.json else json.dumps(payload))
+    return 0 if (trial.first_target_ok and trial.observed_digest == trial.expected_digest) else 1
+
+
 def _cmd_freeze(args: argparse.Namespace) -> int:
     repo_root = Path(__file__).resolve().parents[2]
     flash_root = Path(args.flashcua_root)
@@ -462,9 +707,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_verify.add_argument("--require-parity", action="store_true")
     p_verify.add_argument("--json", action="store_true")
 
+    p_judge = sub.add_parser("judge", help="Judge fixture events against sealed independent oracle")
+    p_judge.add_argument("--case", required=True)
+    p_judge.add_argument("--seed", type=int, required=True)
+    p_judge.add_argument("--target-idx", type=int, default=0)
+    p_judge.add_argument("--events", required=True)
+    p_judge.add_argument("--deadline-ms", type=float, default=60000.0)
+    p_judge.add_argument("--expected-id", default="")
+    p_judge.add_argument("--json", action="store_true")
+
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.command == "freeze":
         return _cmd_freeze(args)
+    if args.command == "judge":
+        return _cmd_judge(args)
     return _cmd_verify(args)
 
 
