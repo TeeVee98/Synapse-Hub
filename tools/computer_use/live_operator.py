@@ -7,7 +7,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -64,6 +65,60 @@ _SUPPORTED_DESKTOP_ACTIONS = frozenset({
     "mouse_click", "mouse_drag", "draw_strokes", "draw", "wait", "screenshot",
     "open_url", "clear_overlay",
 })
+
+
+@dataclass(frozen=True)
+class VerifiedEffect:
+    """Independent post-action effect verification outcome distinct from raw acknowledgement."""
+
+    action_id: str
+    expected: str
+    actual_hash: str
+    verified: bool
+    status: str
+
+
+def verify_action_effect(
+    *,
+    action_id: str,
+    expected: str,
+    before_obs: Dict[str, object],
+    after_obs: Dict[str, object],
+    expected_value_digest: str = "",
+    chain_valid: bool = True,
+    is_write: bool = False,
+) -> VerifiedEffect:
+    """Require fresh independent after-state and valid evidence chain before certifying completion."""
+    actual_hash = str(
+        after_obs.get("value_digest")
+        or after_obs.get("file_digest")
+        or after_obs.get("tree_hash")
+        or hashlib.sha256(json.dumps(after_obs, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    )
+    if not chain_valid:
+        return VerifiedEffect(action_id=action_id, expected=expected, actual_hash=actual_hash, verified=False, status="broken_evidence_chain")
+    kind = (expected or "screen_change").strip().lower()
+    verified = False
+    if kind == "value":
+        verified = bool(expected_value_digest) and str(after_obs.get("value_digest") or "") == expected_value_digest
+    elif kind == "file":
+        verified = bool(expected_value_digest) and str(after_obs.get("file_digest") or "") == expected_value_digest
+    elif kind == "scroll":
+        verified = after_obs.get("scroll_y") != before_obs.get("scroll_y")
+    elif kind == "checked":
+        verified = bool(after_obs.get("checked")) and after_obs.get("checked") != before_obs.get("checked")
+    elif kind == "modal":
+        verified = bool(after_obs.get("modal_open")) and after_obs.get("modal_open") != before_obs.get("modal_open")
+    elif kind == "focus":
+        verified = bool(after_obs.get("focused")) and after_obs.get("focused") != before_obs.get("focused")
+    else:
+        b_sig = (before_obs.get("tree_hash"), before_obs.get("title"), before_obs.get("elements"))
+        a_sig = (after_obs.get("tree_hash"), after_obs.get("title"), after_obs.get("elements"))
+        verified = a_sig != b_sig
+    if verified:
+        return VerifiedEffect(action_id=action_id, expected=kind, actual_hash=actual_hash, verified=True, status="verified")
+    status = "quarantined_needs_review" if is_write else "unverified_no_change"
+    return VerifiedEffect(action_id=action_id, expected=kind, actual_hash=actual_hash, verified=False, status=status)
 
 
 def compute_observation_delta(
@@ -642,8 +697,11 @@ def _post_batch_verify(ctx: _SessionCtx, plan: object, obs: Dict[str, object], r
             ctx.native_desktop.last_detail = detail
         if checked.get("ok") is not True or checked.get("needs_permission"):
             return ctx.result("error", failed_delta=1)
+        chain_ok = ctx.collector.verify_chain()
+        if not chain_ok:
+            return ctx.result("error", failed_delta=1)
         checked_els = checked.get("elements")
-        _emit(ctx.on_event, "verified", turn=ctx.turns, elements=len(checked_els) if isinstance(checked_els, list) else 0)
+        _emit(ctx.on_event, "verified", turn=ctx.turns, elements=len(checked_els) if isinstance(checked_els, list) else 0, evidence_chain_valid=chain_ok)
     if p.done and turn_failed == 0:
         ctx.save_cp("done", obs)
         _emit(

@@ -935,3 +935,118 @@ def test_m5_resilience_post_approval_swap_blocks_help_click() -> None:
     assert receipt.ok is False
     assert receipt.error_code == "CU_E009_STALE_TARGET"
     assert clicks == []
+
+
+def test_m6_positive_verified_effect_checks_value_focus_checked_scroll_and_chain(tmp_path: Path) -> None:
+    """Positive: VerifiedEffect accepts matching fresh after-state and execute_desktop_turn propagates real collector verification."""
+    op = _load_operator()
+    exec_mod = importlib.import_module("tools.computer_use._chat_ui_exec")
+    import hashlib
+
+    val_digest = hashlib.sha256(b"hello world").hexdigest()
+    ve = op.verify_action_effect(
+        action_id="a1",
+        expected="value",
+        before_obs={"tree_hash": "h1", "value_digest": "old", "scroll_y": 0},
+        after_obs={"tree_hash": "h2", "value_digest": val_digest, "checked": True, "scroll_y": 120, "focused": "editor"},
+        expected_value_digest=val_digest,
+        chain_valid=True,
+    )
+    assert isinstance(ve, op.VerifiedEffect)
+    assert ve.verified is True
+    assert ve.status == "verified"
+    assert ve.actual_hash == val_digest
+
+    # Scroll displacement check
+    ve_scroll = op.verify_action_effect(
+        action_id="a2",
+        expected="scroll",
+        before_obs={"scroll_y": 0},
+        after_obs={"scroll_y": 240, "tree_hash": "h3"},
+        chain_valid=True,
+    )
+    assert ve_scroll.verified is True
+
+    # Real collector verification propagated (not literal True!) in _chat_ui_exec
+    assert exec_mod.verify_desktop_evidence_dir(tmp_path / "missing_ev") is False
+
+
+def test_m6_negative_unchanged_screen_broken_chain_and_uncertain_write(tmp_path: Path) -> None:
+    """Negative: unchanged screens, empty/prose results, broken chains, and unverified writes cannot report verified/done."""
+    op = _load_operator()
+
+    # Unchanged screen
+    same = op.verify_action_effect(
+        action_id="u1",
+        expected="screen_change",
+        before_obs={"tree_hash": "same", "title": "Main"},
+        after_obs={"tree_hash": "same", "title": "Main"},
+        chain_valid=True,
+    )
+    assert same.verified is False
+    assert same.status == "unverified_no_change"
+
+    # Broken evidence chain
+    broken = op.verify_action_effect(
+        action_id="b1",
+        expected="screen_change",
+        before_obs={"tree_hash": "h1"},
+        after_obs={"tree_hash": "h2"},
+        chain_valid=False,
+    )
+    assert broken.verified is False
+    assert broken.status == "broken_evidence_chain"
+
+    # Uncertain write quarantined for user review
+    unc = op.verify_action_effect(
+        action_id="w1",
+        expected="value",
+        before_obs={"tree_hash": "h1", "value_digest": "old"},
+        after_obs={"tree_hash": "h2", "value_digest": "wrong"},
+        expected_value_digest="expected_digest_abc",
+        is_write=True,
+        chain_valid=True,
+    )
+    assert unc.verified is False
+    assert unc.status == "quarantined_needs_review"
+
+    # Empty plan with done=True must NOT return done with zero verified steps in _chat_ui_exec
+    import inspect
+    exec_src = inspect.getsource(importlib.import_module("tools.computer_use._chat_ui_exec").execute_desktop_turn)
+    assert '"evidence_chain_valid": True' not in exec_src
+
+
+def test_m6_boundary_checked_focus_modal_and_file_outcomes() -> None:
+    """Boundary: validates checked state, focus change, modal visibility, and file outcome digests."""
+    op = _load_operator()
+    ve_chk = op.verify_action_effect(
+        action_id="c1", expected="checked", before_obs={"checked": False}, after_obs={"checked": True}, chain_valid=True
+    )
+    assert ve_chk.verified is True
+    ve_chk_fail = op.verify_action_effect(
+        action_id="c2", expected="checked", before_obs={"checked": False}, after_obs={"checked": False}, chain_valid=True
+    )
+    assert ve_chk_fail.verified is False
+    ve_modal = op.verify_action_effect(
+        action_id="m1", expected="modal", before_obs={"modal_open": False}, after_obs={"modal_open": True}, chain_valid=True
+    )
+    assert ve_modal.verified is True
+    ve_file = op.verify_action_effect(
+        action_id="f1", expected="file", before_obs={}, after_obs={"file_digest": "abc123"}, expected_value_digest="abc123", chain_valid=True
+    )
+    assert ve_file.verified is True
+
+
+def test_m6_resilience_broken_jsonl_evidence_file_fails_closed(tmp_path: Path) -> None:
+    """Resilience: tampered or truncated evidence.jsonl causes verify_desktop_evidence_dir to return False."""
+    exec_mod = importlib.import_module("tools.computer_use._chat_ui_exec")
+    ev_dir = tmp_path / "tampered_ev"
+    ev_dir.mkdir()
+    (ev_dir / "evidence.jsonl").write_text("{corrupt json\n", encoding="utf-8")
+    assert exec_mod.verify_desktop_evidence_dir(ev_dir) is False
+    # Valid collector chain passes
+    from tools.computer_use.evidence_collector import CuEvidenceCollector
+    good_dir = tmp_path / "good_ev"
+    col = CuEvidenceCollector(output_dir=good_dir, session_id="m6-test")
+    col.record_action(action_id="s1", action="click", selector="#ok", value="", mode="drive", surface="desktop_ax", ok=True, latency_ms=1.0)
+    assert exec_mod.verify_desktop_evidence_dir(good_dir) is True

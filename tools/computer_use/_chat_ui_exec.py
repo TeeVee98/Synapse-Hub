@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+from pathlib import Path
 import re
 import secrets
 import sys
@@ -17,6 +19,25 @@ from tools.computer_use.drivers import native_desktop_driver, paint_plan
 from tools.computer_use.grounding.ax_matcher import fold_diacritics
 import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.live_operator import run_autonomous_qa_session
+from tools.orchestration.qa_event_stream import QaEventStream
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def verify_desktop_evidence_dir(ev_dir: Path | str) -> bool:
+    """Verify the real SHA-256 hash chain in a desktop run evidence directory (fail closed)."""
+    root = Path(ev_dir)
+    if not root.is_dir():
+        return False
+    stream_file = root / "events.jsonl"
+    if not stream_file.is_file():
+        return False
+    try:
+        res = QaEventStream(repo_root=str(root.resolve())).verify_stream(str(stream_file.resolve()))
+        return bool(res.get("verified"))
+    except (AttributeError, TypeError, OSError, ValueError) as exc:
+        _LOGGER.debug("Desktop evidence verification failed for %s: %s", root, exc)
+        return False
 
 Payload = dict[str, object]
 _WIN_NATIVE_APPS = frozenset({
@@ -168,13 +189,21 @@ def execute_desktop_turn(
         redirect_goal_fn=lambda: state._redirect_queue.popleft() if state._redirect_queue else None,
     )
     if result.status == "done" and result.passed_steps > 0 and not result.failed_steps:
+        chain_valid = verify_desktop_evidence_dir(ev_dir)
+        if not chain_valid:
+            return {
+                "event": "error",
+                "reason": "Desktop evidence chain verification failed.",
+                "evidence_chain_valid": False,
+                "failed_steps": result.failed_steps,
+            }
         return {
             "event": "done",
             "turns": result.turns,
             "passed_steps": result.passed_steps,
             "failed_steps": 0,
             "exportable": False,
-            "evidence_chain_valid": True,
+            "evidence_chain_valid": chain_valid,
             "reason": desktop_drv.last_detail,
         }
     if result.status == "stopped" or state.switch.check_state():
