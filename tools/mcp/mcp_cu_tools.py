@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+from dataclasses import dataclass
 import json
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -33,6 +34,15 @@ def _cleanup_warm_browser() -> Dict[str, object]:
 
 
 atexit.register(_cleanup_warm_browser)
+
+
+@dataclass(frozen=True)
+class McpRun:
+    """Immutable receipt describing one opt-in MCP CU tool invocation."""
+
+    run_id: str
+    tool: str
+    terminal: bool
 
 CU_MCP_TOOLS: List[Dict[str, object]] = [
     {
@@ -102,6 +112,7 @@ CU_MCP_TOOLS: List[Dict[str, object]] = [
             "type": "object",
             "properties": {
                 "app_name": {"type": "string"},
+                "surface": {"type": "string", "enum": ["native", "freefall"], "default": "native"},
                 "ws_url": {"type": "string", "default": "ws://127.0.0.1:8765/v1/session"},
                 "max_nodes": {"type": "integer", "default": 500},
             },
@@ -368,15 +379,25 @@ def _handle_cu_policy_check(arguments: Dict[str, object]) -> str:
 
 
 def _handle_cu_observe(arguments: Dict[str, object]) -> str:
-    from tools.computer_use.drivers.freefall_ws_driver import FreefallWsSidecarDriver
+    from tools.computer_use.runtime import resolve_desktop_driver_for_cli
 
-    driver = FreefallWsSidecarDriver(
+    app_name = str(arguments.get("app_name", ""))
+    surface = str(arguments.get("surface", "native"))
+    driver, transport = resolve_desktop_driver_for_cli(
+        app_name=app_name,
         ws_url=str(arguments.get("ws_url", "ws://127.0.0.1:8765/v1/session")),
+        surface=surface,
         timeout_s=1.0,
     )
-    raw_max = arguments.get("max_nodes", 500)
-    max_nodes = int(raw_max) if isinstance(raw_max, (int, float)) else 500
-    obs = asyncio.run(driver.observe_masked(str(arguments.get("app_name", "")), max_nodes=max_nodes))
+    obs_fn = getattr(driver, "observe_masked", None)
+    if callable(obs_fn):
+        raw_max = arguments.get("max_nodes", 500)
+        max_nodes = int(raw_max) if isinstance(raw_max, (int, float)) else 500
+        obs = asyncio.run(obs_fn(app_name, max_nodes=max_nodes))
+        if isinstance(obs, dict):
+            obs = {**obs, "transport": transport}
+    else:
+        obs = {"ok": False, "transport": transport, "error": "native_observation_requires_helper_grant"}
     return json.dumps(obs, indent=2)
 
 
@@ -441,6 +462,11 @@ def _handle_cu_live_run(arguments: Dict[str, object]) -> str:
             "evidence_dir": res.evidence_dir,
             "bug_draft": res.bug_draft,
             "error_code": res.error_code,
+            "mcp_run": {
+                "run_id": ev_dir.name,
+                "tool": "synapse_cu_live_run",
+                "terminal": res.status in ("done", "needs_human", "stopped", "max_turns", "error"),
+            },
         },
         indent=2,
     )
@@ -469,6 +495,11 @@ def _handle_cu_run_testcases(arguments: Dict[str, object]) -> str:
             "failed_steps": res.failed_steps,
             "evidence_dir": res.evidence_dir,
             "error_code": res.error_code,
+            "mcp_run": {
+                "run_id": tc_ev_dir.name if tc_ev_dir is not None else "tc",
+                "tool": "synapse_cu_run_testcases",
+                "terminal": res.status in ("done", "needs_human", "stopped", "max_turns", "error"),
+            },
         },
         indent=2,
     )

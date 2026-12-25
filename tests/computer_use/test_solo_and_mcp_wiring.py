@@ -112,3 +112,98 @@ def test_solo_and_mcp_wiring_cli_resilience_cu_and_voice_commands(
     voice_out = json.loads(capsys.readouterr().out)
     assert voice_out["language"] == "vi"
     assert rc_voice in (0, 1)
+
+
+def test_m51_positive_negative_boundary_resilience_mcp_shared_runtime(tmp_path: Path) -> None:
+    """M51: McpRun routes observe/live/testcases through shared runtime while preserving default-off and stdio framing."""
+    from dataclasses import FrozenInstanceError
+    import subprocess
+    import sys
+
+    assert hasattr(mcp_cu_tools, "McpRun")
+    mr = mcp_cu_tools.McpRun(run_id="mcp-1", tool="synapse_cu_live_run", terminal=True)
+    assert mr.terminal is True
+    with pytest.raises(FrozenInstanceError):
+        mr.terminal = False  # type: ignore[misc]
+
+    # Positive: synapse_cu_observe uses shared NativeDesktopDriver by default (no hardcoded Freefall)
+    obs = json.loads(mcp_cu_tools.dispatch_cu_mcp_tool("synapse_cu_observe", {"app_name": "Notes"}))
+    assert obs["ok"] is True
+    assert obs.get("surface") == "desktop_ax"
+    assert obs.get("transport") in ("native_helper", "jxa_legacy", "non_darwin")
+    assert isinstance(obs.get("tree_hash"), str)
+
+    live = json.loads(
+        mcp_cu_tools.dispatch_cu_mcp_tool(
+            "synapse_cu_live_run",
+            {"goal": "Check form", "mode": "dry-run", "backend": "host_mcp", "evidence_dir": str(tmp_path / "ev_m51")},
+        )
+    )
+    assert live["mcp_run"]["tool"] == "synapse_cu_live_run"
+    assert live["mcp_run"]["terminal"] is True
+
+    md = tmp_path / "tc.md"
+    md.write_text("| TC ID | Step | Action | Test Data | Expected Result |\n|---|---|---|---|---|\n| TC-1 | 1 | Check | - | OK |\n", encoding="utf-8")
+    tc = json.loads(
+        mcp_cu_tools.dispatch_cu_mcp_tool(
+            "synapse_cu_run_testcases",
+            {"testcase_path": str(md), "goal": "Run TC", "mode": "dry-run", "backend": "host_mcp", "evidence_dir": str(tmp_path / "ev_tc51")},
+        )
+    )
+    assert tc["mcp_run"]["tool"] == "synapse_cu_run_testcases"
+    assert tc["mcp_run"]["run_id"] == "ev_tc51"
+    assert tc["mcp_run"]["terminal"] is True
+
+    # Negative: invalid surface rejected cleanly; real stdio server keeps CU tools hidden by default
+    with pytest.raises(ValueError):
+        mcp_cu_tools.dispatch_cu_mcp_tool("synapse_cu_observe", {"app_name": "Notes", "surface": "bogus"})
+
+    repo_root = __import__("pathlib").Path(__file__).resolve().parents[2]
+    reqs = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+    ]
+    proc = subprocess.run(
+        [sys.executable, str(repo_root / "tools" / "mcp" / "mcp_server.py")],
+        input="\n".join(json.dumps(r) for r in reqs) + "\n",
+        capture_output=True,
+        text=True,
+        timeout=15,
+        shell=False,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    assert len(lines) == 2
+    listed = {str(t["name"]) for t in lines[1]["result"]["tools"]}
+    assert "synapse_cu_live_run" not in listed
+
+    # Boundary & Resilience: opt-in stdio server exposes CU tool and handles tools/call cleanly with clean EOF
+    proc_opt = subprocess.run(
+        [sys.executable, str(repo_root / "tools" / "mcp" / "mcp_server.py"), "--tools", "synapse_cu_observe"],
+        input="\n".join(
+            json.dumps(r)
+            for r in (
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "synapse_cu_observe", "arguments": {"app_name": "Notes"}}},
+            )
+        )
+        + "\n",
+        capture_output=True,
+        text=True,
+        timeout=15,
+        shell=False,
+        check=False,
+    )
+    assert proc_opt.returncode == 0, proc_opt.stderr
+    opt_lines = [json.loads(line) for line in proc_opt.stdout.splitlines() if line.strip()]
+    assert len(opt_lines) == 2
+    assert opt_lines[1]["id"] == 2
+    call_body = json.loads(opt_lines[1]["result"]["content"][0]["text"])
+    assert call_body["ok"] is True
+    assert call_body["surface"] == "desktop_ax"
+    assert call_body["transport"] in ("native_helper", "jxa_legacy", "non_darwin")
+    assert mcp_server.cancel_cu_request("req-x") is True
+    assert "req-x" in mcp_server._CANCELLED_CU_REQUESTS
+    assert mcp_server.cancel_cu_request("") is False
+    assert mcp_server.cancel_cu_request("   ") is False
