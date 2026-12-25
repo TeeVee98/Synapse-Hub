@@ -44,6 +44,16 @@ python desktop/package.py
 
 Gói ứng dụng nằm trong `desktop/src-tauri/target/release/bundle` hoặc `$CARGO_TARGET_DIR/release/bundle`. macOS tạo `.app`, Windows tạo bộ cài NSIS `.exe`, Linux tạo `.deb` và `.rpm`. Mỗi gói cần dựng và kiểm tra trên đúng hệ điều hành. Bộ tạo gói không phát hành hoặc tải mã nguồn lên nơi khác.
 
+### Tự động build khi `git pull` / cập nhật Hub
+
+Repo tích hợp sẵn `tools/hub/sync_desktop_app.py` trong hook `post-merge` (cài bằng `python3 tools/lint/git_pre_commit_guard.py --install`):
+
+- Khi `git pull` có thay đổi trong `desktop/`, `skills_index.json` hoặc `.github/release-tools/pyinstaller.lock`, hook tự động build lại bản mới của **Synapse Studio**, xác minh chữ ký (`codesign`) và `bundle-identity.json` rồi cài vào `~/Applications/Synapse Studio/Synapse Studio.app` (Windows/Linux: thư mục dữ liệu ứng dụng cục bộ).
+- Sau khi xác minh thành công, thư mục cache biên dịch `desktop/src-tauri/target` (~1.2 GB) được tự động xoá để tiết kiệm ổ đĩa (nếu xác minh lỗi sẽ giữ nguyên cache và bản app cũ).
+- Nếu máy thiếu `python3.14`, `cargo`, `rustc` hoặc `npm`, hook bỏ qua êm (không làm lỗi `git pull`).
+- Tắt tự build khi pull: đặt biến môi trường `SYNAPSE_AUTO_BUILD_DESKTOP=0`.
+- Lệnh tay: `npm run sync:desktop` (chỉ build nếu nguồn đổi), `npm run build:desktop` (ép build lại), hoặc thêm `--keep-target` nếu muốn giữ lại cache Rust.
+
 Để kiểm tra sau khi dựng, dùng Chrome với `node desktop/ui-contract.mjs`. Với pytest trong môi trường kiểm thử, chạy `python -m pytest -q tests/desktop/service_contract.py tests/desktop/collector_contract.py tests/desktop/jobs_contract.py tests/desktop/watch_contract.py tests/desktop/package_contract.py tests/desktop/test_workspace.py`. Các bài này dùng dữ liệu thử riêng. Khi xác minh gói thật, thử lần đầu với kho trống, cấp quyền một thư mục thử, nhập JUnit, lưu nhãn, mở lại, thu hồi nguồn rồi kiểm tra không còn đọc được chi tiết. Kiểm tra lịch chạy sau khi đăng nhập và thử lại khi mất mạng.
 
 ## Bổ sung QA/QC Workbench (M1–M28)

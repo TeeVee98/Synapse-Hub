@@ -152,6 +152,8 @@
     "package:vscode": "cd editors/vscode && npm run package",
     "package:zip": "python3 scripts/package_dist.py --zip",
     "package:release": "python3 tools/hub/package_release.py",
+    "sync:desktop": "python3 tools/hub/sync_desktop_app.py",
+    "build:desktop": "python3 tools/hub/sync_desktop_app.py --force",
     "build:binary": "python3 scripts/build_standalone_binary.py",
     "sync:jira": "node ./bin/agent-qa.js sync-jira",
     "trend": "node ./bin/agent-qa.js trend",

@@ -677,7 +677,7 @@ def main() -> None:
             fp.write(pre_commit_content)
         os.chmod(pre_commit_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
 
-        # 2. Post-merge hook (Auto-sync memory cache on git pull)
+        # 2. Post-merge hook (Auto-sync memory cache and desktop app on git pull)
         post_merge_path = os.path.join(git_dir, "hooks", "post-merge")
         post_merge_content = (
             "#!/bin/sh\n"
@@ -689,6 +689,9 @@ def main() -> None:
             "        break\n"
             "    fi\n"
             "done\n"
+            "if [ -f \"desktop/package.py\" ] && [ -f \"tools/hub/sync_desktop_app.py\" ]; then\n"
+            "    python3 \"tools/hub/sync_desktop_app.py\" --post-merge || true\n"
+            "fi\n"
         )
         with open(post_merge_path, "w", encoding="utf-8") as fp:
             fp.write(post_merge_content)
