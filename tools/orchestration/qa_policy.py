@@ -1149,3 +1149,147 @@ def evaluate_rollback_drill(
         observation_window_hours=obs_hours,
         hold_reasons=dedup,
     )
+
+
+_REQUIRED_RELEASE_RECEIPTS: tuple[str, ...] = (
+    "BaselineReceipt",
+    "ControlTrial",
+    "ReviewQueue",
+    "SelectionTrial",
+    "BuildReport",
+    "SyncReceiptView",
+    "NetworkDecision",
+    "AdoptionDecision",
+    "RollbackDrill",
+)
+_BLOCKING_RECEIPT_STATES = frozenset({
+    "hold", "blocked", "failed", "suspend", "denied", "pending_field_observation", "",
+})
+
+
+@dataclass(frozen=True)
+class ReleaseRecord:
+    """Strictly read-only R100 go-or-hold release recommendation record (M60)."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    authorized: bool
+    decision: str = "HOLD"
+    support_matrix: dict[str, Any] = field(default_factory=dict)
+    owners: dict[str, str] = field(default_factory=dict)
+    blockers: tuple[str, ...] = ()
+    waivers: tuple[str, ...] = ()
+    verified_utc: str = ""
+    expires_utc: str = ""
+    rollback_ref: str = ""
+    follow_up_utc: str = ""
+    network_authorized: bool = False
+    connector_authorized: bool = False
+    read_only: bool = True
+
+
+def _validate_receipt_entry(key: str, rec: Any, sha: str) -> list[str]:
+    if not isinstance(rec, Mapping):
+        return [f"missing_receipt:{key}"]
+    out: list[str] = []
+    if str(rec.get("candidate_sha") or "").strip() != sha:
+        out.append(f"sha_mismatch:{key}")
+    if str(rec.get("status") or "").strip().lower() in _BLOCKING_RECEIPT_STATES:
+        out.append(f"receipt_not_ready:{key}")
+    if key == "BuildReport" and rec.get("reconciled") is not True:
+        out.append("build_report_unreconciled")
+    if key == "SelectionTrial" and int(rec.get("missed_critical") or 0) > 0:
+        out.append("selection_missed_critical")
+    if key == "SyncReceiptView" and int(rec.get("disputed") or 0) > 0:
+        out.append("sync_disputed_items")
+    if key == "RollbackDrill" and int(rec.get("recovery_minutes") or 0) > 30:
+        out.append("rollback_recovery_too_slow")
+    return out
+
+
+def build_release_record(
+    *,
+    candidate_sha: str,
+    receipts: Mapping[str, Mapping[str, Any]],
+    support_matrix: Mapping[str, Any],
+    owners: Mapping[str, str],
+    qa_lead_approved: bool,
+    service_owner_approved: bool,
+    network_approved: bool = False,
+    connector_approved: bool = False,
+    rollback_ref: str = "",
+    verified_utc: str = "",
+    expires_utc: str = "",
+    follow_up_utc: str = "",
+    waivers: Sequence[str] = (),
+    explicit_denial: bool = False,
+    now_utc: str | None = None,
+) -> ReleaseRecord:
+    """Assemble a read-only R100 go/hold/deny recommendation (never executes release)."""
+    sha = str(candidate_sha or "").strip()
+    blockers: list[str] = []
+    if not sha:
+        blockers.append("missing_candidate_sha")
+    if not isinstance(support_matrix, Mapping) or not support_matrix:
+        blockers.append("missing_support_matrix")
+    clean_owners = {str(k).strip(): str(v).strip() for k, v in (owners or {}).items() if str(k).strip() and str(v).strip()}
+    if not clean_owners:
+        blockers.append("missing_owners")
+    if not str(rollback_ref).strip():
+        blockers.append("missing_rollback_ref")
+    if not str(verified_utc).strip() or not str(expires_utc).strip() or not str(follow_up_utc).strip():
+        blockers.append("missing_timestamps")
+    else:
+        ref_now = _parse_utc(now_utc) if now_utc else datetime.now(timezone.utc)
+        if _parse_utc(expires_utc) <= ref_now:
+            blockers.append("release_record_expired")
+
+    recs = receipts if isinstance(receipts, Mapping) else {}
+    for key in _REQUIRED_RELEASE_RECEIPTS:
+        blockers.extend(_validate_receipt_entry(key, recs.get(key), sha))
+    if not qa_lead_approved:
+        blockers.append("missing_qa_lead_approval")
+    if not service_owner_approved:
+        blockers.append("missing_service_owner_approval")
+
+    dedup = tuple(dict.fromkeys(blockers))
+    if explicit_denial:
+        status, decision, authorized = "denied", "DENY", False
+    elif dedup:
+        status, decision, authorized = "hold", "HOLD", False
+    else:
+        status, decision, authorized = "ready", "RECOMMEND_GO", True
+
+    net_rec = recs.get("NetworkDecision") if isinstance(recs.get("NetworkDecision"), Mapping) else {}
+    sync_rec = recs.get("SyncReceiptView") if isinstance(recs.get("SyncReceiptView"), Mapping) else {}
+    net_auth = bool(authorized and network_approved and str(net_rec.get("verdict") or "").upper() == "ALLOW")
+    conn_auth = bool(authorized and connector_approved and int(sync_rec.get("disputed") or 0) == 0)
+    clean_waivers = tuple(str(w).strip() for w in waivers if str(w).strip())
+    ev_dig = _canonical_sha256({
+        "candidate_sha": sha,
+        "status": status,
+        "decision": decision,
+        "authorized": authorized,
+        "blockers": list(dedup),
+        "network_authorized": net_auth,
+        "connector_authorized": conn_auth,
+    })
+    return ReleaseRecord(
+        candidate_sha=sha,
+        evidence_digest=ev_dig,
+        status=status,
+        authorized=authorized,
+        decision=decision,
+        support_matrix=dict(support_matrix or {}),
+        owners=clean_owners,
+        blockers=dedup,
+        waivers=clean_waivers,
+        verified_utc=str(verified_utc).strip(),
+        expires_utc=str(expires_utc).strip(),
+        rollback_ref=str(rollback_ref).strip(),
+        follow_up_utc=str(follow_up_utc).strip(),
+        network_authorized=net_auth,
+        connector_authorized=conn_auth,
+        read_only=True,
+    )
