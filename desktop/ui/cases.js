@@ -19,6 +19,7 @@
     buildId: "B1",
     reqCounter: 1,
     splitWidth: 320,
+    lastFocus: null,
   };
   window.qcCasesState = qcState;
 
@@ -111,6 +112,27 @@
       qcState.selectedCaseId = "";
       qcState.editor = null;
     }
+    renderCasesView();
+  }
+
+  async function refreshRelatedData(projectId, opts = {}) {
+    if (!projectId || projectId !== qcState.projectId) return;
+    const epoch = qcScope.epoch;
+    const tasks = [];
+    if (opts.requirements) tasks.push(["requirements", invoke({ op: "qc_requirement_list", project_id: projectId })]);
+    if (opts.suites) tasks.push(["suites", invoke({ op: "qc_suite_list", project_id: projectId })]);
+    if (opts.coverage) tasks.push(["coverage", invoke({ op: "qc_coverage_view", project_id: projectId, candidate_build: qcState.buildId })]);
+    if (opts.cases) tasks.push(["cases", invoke({ op: "qc_case_list", project_id: projectId, include_archived: true })]);
+    if (!tasks.length) return;
+    const results = await Promise.all(tasks.map(([, p]) => p));
+    if (epoch !== qcScope.epoch || projectId !== qcState.projectId) return;
+    tasks.forEach(([key], idx) => {
+      const res = results[idx];
+      if (key === "requirements") qcState.requirements = res.requirements || [];
+      if (key === "suites") qcState.suites = res.suites || [];
+      if (key === "coverage") qcState.coverage = res || null;
+      if (key === "cases") qcState.cases = res.cases || [];
+    });
     renderCasesView();
   }
 
@@ -244,19 +266,20 @@
       "apply",
       async () => {
         try {
+          const savedExtId = extId.value.trim();
           await invoke({
             op: "qc_requirement_save",
             project_id: qcState.projectId,
-            external_id: extId.value.trim(),
+            external_id: savedExtId,
             doc_id: "local-spec",
             doc_version: "1.0",
             source_anchor: "manual:" + qcState.reqCounter++,
-            title: titleField.value.trim() || extId.value.trim(),
+            title: titleField.value.trim() || savedExtId,
             body: bodyField.value.trim(),
           });
           $("modal").close();
-          await loadProjectData(qcState.projectId);
-          toast(t("saved"));
+          await refreshRelatedData(qcState.projectId, { requirements: true, coverage: true });
+          toast(t("requirementSaved").replace("{id}", savedExtId));
         } catch (err) {
           const errBox = $("formError");
           if (errBox) errBox.textContent = t("invalid");
@@ -267,6 +290,9 @@
 
   async function openImportFlow(retry = null) {
     if (!qcState.projectId) return openNewProjectModal();
+    if (!retry && qcState.dirty) {
+      return confirmLeaveDirty(() => openImportFlow(null));
+    }
     try {
       const pid = qcState.projectId;
       const picked = retry?.picked || await window.__TAURI__.core.invoke("pick_qc_file", {
@@ -395,11 +421,17 @@
       );
     } else {
       const ed = qcState.editor;
+      const rememberFocus = (node) => {
+        if (!node || !node.id) return;
+        qcState.lastFocus = { id: node.id, start: node.selectionStart, end: node.selectionEnd };
+      };
       const titleInput = input("text", { value: ed.title, maxLength: 160, required: false });
       titleInput.id = "qcCaseTitle";
+      titleInput.onfocus = () => rememberFocus(titleInput);
       titleInput.oninput = () => {
         ed.title = titleInput.value;
         qcState.dirty = true;
+        rememberFocus(titleInput);
       };
       const prioSelect = el("select");
       options(prioSelect, [["P0", t("priorityP0")], ["P1", t("priorityP1")], ["P2", t("priorityP2")]], ed.priority);
@@ -427,15 +459,19 @@
       ed.steps.forEach((step, idx) => {
         const act = input("text", { value: step.action, maxLength: 600, required: false, placeholder: t("stepOrdinal") + " " + (idx + 1) });
         act.id = "qcStepAction" + idx;
+        act.onfocus = () => rememberFocus(act);
         act.oninput = () => {
           step.action = act.value;
           qcState.dirty = true;
+          rememberFocus(act);
         };
         const exp = input("text", { value: step.expected, maxLength: 600, required: false, placeholder: t("expectedResult") });
         exp.id = "qcStepExpected" + idx;
+        exp.onfocus = () => rememberFocus(exp);
         exp.oninput = () => {
           step.expected = exp.value;
           qcState.dirty = true;
+          rememberFocus(exp);
         };
         const up = button("", () => {
           if (idx === 0) return;
@@ -456,7 +492,7 @@
         stepsBox.append(el("div", "line", chip(String(idx + 1)), act, exp, up, del));
       });
       stepsBox.append(
-        button("add", () => {
+        button("addStep", () => {
           ed.steps.push({ ordinal: ed.steps.length + 1, action: "", expected: "", input_ref: null });
           qcState.dirty = true;
           renderCasesView();
@@ -519,16 +555,18 @@
         controls.append(studioBtn);
       }
       if (ed.case_id && ed.status !== "archived") {
-        const archBtn = button("archiveCase", async () => {
-          await invoke({
-            op: "qc_case_archive",
-            project_id: qcState.projectId,
-            case_id: ed.case_id,
-            revision: ed.revision,
-            expected_row_version: ed.row_version,
-            request_id: `arch_${ed.case_id}_${ed.revision}_${Date.now()}`,
+        const archBtn = button("archiveCase", () => {
+          confirmLeaveDirty(async () => {
+            await invoke({
+              op: "qc_case_archive",
+              project_id: qcState.projectId,
+              case_id: ed.case_id,
+              revision: ed.revision,
+              expected_row_version: ed.row_version,
+              request_id: `arch_${ed.case_id}_${ed.revision}_${Date.now()}`,
+            });
+            await loadProjectData(qcState.projectId);
           });
-          await loadProjectData(qcState.projectId);
         }, "quiet");
         controls.append(archBtn);
       }
@@ -576,17 +614,18 @@
       const sid = input("text", { maxLength: 40, placeholder: "smoke" });
       const sname = input("text", { maxLength: 80, placeholder: "Smoke Suite" });
       dialog(t("newSuite"), [label("code", sid), label("name", sname)], "apply", async () => {
+        const savedName = sname.value.trim();
         const members = qcState.cases.filter((c) => c.status === "approved").map((c) => [c.case_id, c.revision]);
         await invoke({
           op: "qc_suite_save",
           project_id: qcState.projectId,
           suite_id: sid.value.trim(),
-          name: sname.value.trim(),
+          name: savedName,
           cases: members,
         });
         $("modal").close();
-        await loadProjectData(qcState.projectId);
-        toast(t("saved"));
+        await refreshRelatedData(qcState.projectId, { suites: true, coverage: true });
+        toast(t("suiteSaved").replace("{name}", savedName));
       });
     }, "primary", "add");
     const rows = qcState.suites.map((s) => [el("code", "", s.suite_id), s.name, format((s.cases || []).length)]);
@@ -744,6 +783,19 @@
       content = renderCasesSubview();
     }
     host.replaceChildren(toolbar, subnav, content);
+    if (qcState.subview === "cases" && qcState.lastFocus?.id) {
+      const target = $(qcState.lastFocus.id);
+      if (target && typeof target.focus === "function") {
+        target.focus();
+        try {
+          if (Number.isInteger(qcState.lastFocus.start) && Number.isInteger(qcState.lastFocus.end)) {
+            target.setSelectionRange(qcState.lastFocus.start, qcState.lastFocus.end);
+          }
+        } catch (_) {
+          // Non-text inputs ignore selection ranges.
+        }
+      }
+    }
   }
 
   const origTranslate = translate;

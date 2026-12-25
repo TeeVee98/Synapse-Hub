@@ -1217,5 +1217,85 @@ try {
  assert.match(await s5Page.locator("dialog[open]").innerText(),/ReportProj.*B1|B1/);
  await s5Page.keyboard.press("Escape");
  await s5Page.close();
+ // Studio Phase A M6: Prevent silent loss of unsaved 7-step case draft when saving requirement or suite.
+ const s6Page=await browser.newPage({viewport:{width:1150,height:776}});
+ s6Page.setDefaultTimeout(3000);
+ await s6Page.addInitScript(()=>{
+   window.s6Reqs=[];
+   window.s6Suites=[];
+   window.s6FailSave=false;
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_requirement_list","qc_requirement_save","qc_case_list","qc_case_save","qc_suite_list","qc_suite_save","qc_coverage_view"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_s6",name:"DraftProj",revision:1}]};
+     if(op==="qc_requirement_list")return {requirements:structuredClone(window.s6Reqs)};
+     if(op==="qc_requirement_save"){const r={...input,content_digest:"d_"+Date.now(),conflict_flag:false};window.s6Reqs.push(r);return structuredClone(r);}
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_case_save"){
+       if(window.s6FailSave)throw "stale";
+       return {project_id:input.project_id,case_id:"TC-NEW",revision:1,row_version:1,status:"draft",title:input.title,steps:input.steps};
+     }
+     if(op==="qc_suite_list")return {suites:structuredClone(window.s6Suites)};
+     if(op==="qc_suite_save"){window.s6Suites.push({...input,revision:1});return {suite_id:input.suite_id,name:input.name,count:0};}
+     if(op==="qc_coverage_view")return {designed:0,total:window.s6Reqs.length,verified_passed:0,design_ratio:"0/"+(window.s6Reqs.length||"unknown"),verified_ratio:"0/"+(window.s6Reqs.length||"unknown"),candidate_build:"B1",rows:[]};
+     throw Error("Unexpected S6 op "+op);
+   }}};
+ });
+ await s6Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await s6Page.locator("#tab-cases").waitFor({state:"visible"});
+ await s6Page.locator("#tab-cases").click();
+ await s6Page.locator("#qcNewCase").click();
+ await s6Page.locator("#qcCaseTitle").fill("Apply discount coupon");
+ // Add 6 more steps so total = 7 steps
+ for(let i=0;i<6;i++){
+   await s6Page.locator("#cases").getByRole("button",{name:/^Add step$|^Add source$/}).click();
+ }
+ for(let i=0;i<7;i++){
+   await s6Page.locator("#qcStepAction"+i).fill("Action step "+(i+1));
+   await s6Page.locator("#qcStepExpected"+i).fill("Expected step "+(i+1));
+ }
+ await s6Page.locator("#qcStepAction6").focus();
+ // Switch to Requirements and save AC-17
+ await s6Page.locator("#qcSubReqs").click();
+ await s6Page.locator("#cases").getByRole("button",{name:"New requirement"}).click();
+ const modalInputs=s6Page.locator("dialog[open] input");
+ await modalInputs.nth(0).fill("AC-17");
+ await modalInputs.nth(1).fill("Coupon expiry");
+ await s6Page.locator("dialog[open] textarea").fill("Expired coupon must fail");
+ await s6Page.locator("dialog[open] button[type=submit]").click();
+ await s6Page.waitForFunction(()=>document.getElementById("notice")?.textContent.includes("AC-17"));
+ // Create a suite too — draft must still remain intact
+ await s6Page.locator("#qcSubSuites").click();
+ await s6Page.locator("#cases").getByRole("button",{name:"New suite"}).click();
+ await s6Page.locator("dialog[open] input").nth(0).fill("smoke");
+ await s6Page.locator("dialog[open] input").nth(1).fill("Smoke");
+ await s6Page.locator("dialog[open] button[type=submit]").click();
+ await s6Page.waitForFunction(()=>document.getElementById("notice")?.textContent.includes("Smoke"));
+ // Return to Cases and assert all 7 steps, title, dirty flag, and focus survived
+ await s6Page.locator("#qcSubCases").click();
+ assert.equal(await s6Page.locator("#qcCaseTitle").inputValue(),"Apply discount coupon");
+ for(let i=0;i<7;i++){
+   assert.equal(await s6Page.locator("#qcStepAction"+i).inputValue(),"Action step "+(i+1));
+   assert.equal(await s6Page.locator("#qcStepExpected"+i).inputValue(),"Expected step "+(i+1));
+ }
+ assert.equal(await s6Page.evaluate(()=>window.qcCasesState.dirty),true);
+ assert.equal(await s6Page.evaluate(()=>document.activeElement?.id),"qcStepAction6");
+ // Failed save keeps draft and dirty=true
+ await s6Page.evaluate(()=>{window.s6FailSave=true;});
+ await s6Page.locator("#qcSaveCase").click();
+ await s6Page.waitForFunction(()=>!document.getElementById("notice")?.hidden);
+ assert.equal(await s6Page.locator("#qcCaseTitle").inputValue(),"Apply discount coupon");
+ assert.equal(await s6Page.evaluate(()=>window.qcCasesState.dirty),true);
+ // Cancel in dirty dialog keeps draft; Discard clears it
+ await s6Page.locator("#qcNewCase").click();
+ await s6Page.locator("dialog[open]").waitFor({state:"visible"});
+ await s6Page.getByRole("button",{name:"Keep editing"}).click();
+ assert.equal(await s6Page.locator("#qcCaseTitle").inputValue(),"Apply discount coupon");
+ await s6Page.locator("#qcNewCase").click();
+ await s6Page.getByRole("button",{name:"Discard"}).click();
+ assert.equal(await s6Page.locator("#qcCaseTitle").inputValue(),"");
+ await s6Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
