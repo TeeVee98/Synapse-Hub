@@ -110,8 +110,10 @@ class TestUpdateSentinelDeep(unittest.TestCase):
 
     def test_check_for_updates_newer_version(self):
         now = time.time()
+        major, minor, patch_num = (int(p) for p in us.get_local_version().split(".")[:3])
+        future_version = f"{major + 1}.{minor}.{patch_num + 1}"
         us.write_update_cache({
-            "latest_remote_version": "9.9.9",
+            "latest_remote_version": future_version,
             "last_check_timestamp": now - 100,
         })
         env_clean = {k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_ACTIONS", "AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE")}
@@ -119,7 +121,7 @@ class TestUpdateSentinelDeep(unittest.TestCase):
             with patch("tools.update_sentinel.print_update_banner") as mock_banner:
                 has_up, local, remote = us.check_for_updates(force=False, notify=True)
                 self.assertTrue(has_up)
-                self.assertEqual(remote, "9.9.9")
+                self.assertEqual(remote, future_version)
                 mock_banner.assert_called_once()
 
     def test_print_update_banner_output(self):
