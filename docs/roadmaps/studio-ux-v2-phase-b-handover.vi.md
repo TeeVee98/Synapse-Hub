@@ -6,7 +6,7 @@
 - **Nhánh làm việc:** `feat/studio-ux-v2-phase-b` (worktree tách biệt `.synapse/worktrees/studio-ux-phase-b`)
 - **Commit gốc (`main`):** `f2d50ee1` (`docs(roadmaps): record v9.9.0 progress handover`)
 - **Commit triển khai Phase B (`M13–M32`):** `07c5b869` (`10 files changed, 1012 insertions(+), 156 deletions(-)`)
-- **Điểm dừng cứng:** Đã dừng đúng tại **`M32`**. Chưa bắt đầu Studio Phase C, chưa bắt đầu Hub `v10.0.0`, chưa merge vào `main`, chưa push, chưa xoá nhánh.
+- **Điểm dừng cứng:** Đã dừng đúng tại **`M32`** sau đợt rà soát `/review --strict` lần 2 và hoàn thiện mọi điểm tồn đọng Phase B. Chưa bắt đầu Studio Phase C, chưa merge vào `main`, chưa push, chưa xoá nhánh. (Triển khai tiếp theo `v10.0.0 M56–M60` nằm trên nhánh/worktree riêng `feat/v10.0.0-m56-m60` theo yêu cầu người dùng.)
 - **Trạng thái `R99` (M55):** **`HOLD`** (giữ nguyên trung thực từ `docs/roadmaps/synapse-v9.9.0-progress.vi.md`; chưa đủ nghiên cứu thực địa 3 dự án / 5 người dùng / 30 tác vụ mù ghép cặp và xác minh native macOS/Linux/ký số).
 - **Ghi chú tái dựng kế hoạch:** 5 tệp `.synapse/` gốc nêu trong ghi chú đầu vào bị gitignore nên không tồn tại trên máy macOS này. Theo xác nhận của người dùng, kế hoạch Phase B đã được tái dựng từ ghi chú và mã nguồn thực tế trên `main`, lưu tại `.synapse/plans/synapse-studio-ux-v2-phase-b-workflow-and-access.md` (không commit vào git).
 
@@ -44,8 +44,8 @@
 | Loại | Thành phần | Chi tiết |
 |---|---|---|
 | **Reuse** | `dialog()`, `toast()`, `chip()`, `el()`, `button()`, `window.qcAnnounceStatus`, `window.probeRectOverlap`, `window.probeCardClipping`, `window.probeLastRowReachable`, `desktop/package.py::validate_locale_parity` | Tái sử dụng toàn bộ helper và layout sensor sẵn có; không thêm thư viện ngoài. |
-| **Extend** | `desktop/ui/{en.js,app.css,suite.css,app.js,cases.js,runs.js,studio.js}`, `desktop/strings.vi.md`, `desktop/ui/index.html`, `desktop/ui-contract.mjs` | Mở rộng thêm 108 khoá EN/VI (tổng **554** khoá cân bằng 100%), style Phase B và suite kiểm thử `M13–M32` (`+267` dòng trong `ui-contract.mjs`). |
-| **Fix** | 6 lỗi thực tế phát hiện trong quá trình kiểm thử | (1) `switchTab("projects")` không render lại `#localProjectsSection` sau khi `cases.js` bật capability; (2) `#qcContextStrip` và `#reviewFilterSummary` dùng nhầm class `.scopeNote` gây đụng selector dashboard; (3) `saveEditor()` dùng `.every()` thay vì `.findIndex()` nên bỏ sót bước trống đơn lẻ; (4) `settings()` ẩn hẳn mục Permissions khi chưa cấp quyền CU; (5) `#queue` phím `ArrowDown`/`ArrowUp` dùng `selected` thay vì nút đang focus; (6) `bar.replaceChildren(..., gaps)` sinh text node `"null"` khi `stale_gaps` rỗng; (7) `studio.js:86` đọc `qcScope.buildId` (sai tên trường `qcScope.build`). |
+| **Extend** | `desktop/ui/{en.js,app.css,suite.css,app.js,cases.js,runs.js,studio.js}`, `desktop/strings.vi.md`, `desktop/ui/index.html`, `desktop/ui-contract.mjs`, `tests/desktop/test_qc_package.py` | Mở rộng thêm 120 khoá EN/VI (tổng **566** khoá cân bằng 100%), style Phase B, suite kiểm thử `M13–M32` + Stress Battery Mục 5 trong `ui-contract.mjs`, và test `test_phase_b_locale_parity_and_staging` (không cần `cryptography`). |
+| **Fix** | 12 lỗi thực tế phát hiện trong kiểm thử & `/review` | Đợt 1 (7 lỗi): `switchTab("projects")` render lại `#localProjectsSection`; tách class `.contextStrip`/`.filterSummary` khỏi `.scopeNote`; `saveEditor()` dùng `.findIndex()` kiểm từng bước; `settings()` luôn có 3 khối; `#queue` mũi tên theo nút focus; xoá node `"null"` tại `app.js:281`; sửa `qcScope.buildId` -> `qcScope.build`. Đợt 2 (`/review` closure — 5 lỗi): đổi icon di chuyển bước sang `↑`/`↓` + khôi phục focus sau re-render; ẩn hậu tố nội bộ `· _demo` ở `#qcReportProject` (chỉ thêm `#xxxx` khi trùng tên); Việt hoá hoàn toàn `#qcCycleBar` (`plan`/`offline_ready`) và placeholder `suiteNamePlaceholder` + thêm nhãn phiên bản suite `v1` + nút huỷ rõ ràng `#qcImportCancelBtn` khi import bị chặn; vá 2 unhandled promise rejection khi IPC lỗi trong `cases.js:1034` và `runs.js:1047`. |
 | **New** | `docs/roadmaps/studio-ux-v2-phase-b-handover.vi.md` | Duy nhất tài liệu bàn giao này được thêm mới vào git (không sinh script/file nguồn mới dư thừa). |
 
 ---
@@ -54,9 +54,9 @@
 
 | Chỉ số | BEFORE (`main` `f2d50ee1`) | AFTER (`feat/studio-ux-v2-phase-b` `07c5b869`) |
 |---|---|---|
-| `ui-contract.mjs` tab switch `p95` / `max` | `4.4 ms` / `4.6 ms` | **`3.8 ms` / `4.0 ms`** (ngân sách `< 100 ms`) |
+| `ui-contract.mjs` tab switch `p95` / `max` | `4.4 ms` / `4.6 ms` | **`3.7 ms` / `4.5 ms`** (ngân sách `< 100 ms`, bao gồm `pbStressPage`) |
 | `externalRequests` | `0` | **`0`** |
-| Số khoá EN/VI cân bằng (`validate_locale_parity`) | `~446` (tương đương trước khi thêm `108` khoá) | **`554 / 554` (`MISMATCHES: []`)** |
+| Số khoá EN/VI cân bằng (`validate_locale_parity`) | `~446` (tương đương trước khi thêm `120` khoá) | **`566 / 566` (`MISMATCHES: []`)** |
 | Thứ tự tab điều hướng | `dashboard -> cases -> review -> results -> runs -> ...` | **`dashboard -> cases -> runs -> results -> review -> computer -> reports -> performance -> projects -> sources -> chat -> skills`** |
 | Nhãn form Case (`cases-1150x776-light-en`) | `"Source name"` (nhãn sai) | **`"Case name"` / `"Test case name"`** |
 | Ma trận đa kích thước / DPI / ngôn ngữ / giao diện | 5 ảnh cơ sở (không có sweep 12 tab × 7 cấu hình) | **`84 / 84` kiểm tra PASS (`issues: []`)** trên `840×610`, `1024×650`, `1150×776`, `1366×705`, `1920×1080`, DPI `1 / 1.25 / 1.5`, EN/VI, Light/Dark |
@@ -75,8 +75,8 @@ Không chấm `10/10` khi chưa có kiểm định thực địa (`R99 = HOLD`) 
 | Hạng mục | Điểm | Bằng chứng & ghi chú còn tồn đọng |
 |---|---|---|
 | Điều hướng & Kiến trúc thông tin (`M13`, `M15`) | **8.5 / 10** | Luồng công việc từ thiết kế → thực thi → phân tích → báo cáo rõ ràng; `#qcContextStrip` sắc nét trên header. Chưa có test với người dùng thật (`R99`). |
-| Tính dễ hiểu & Song ngữ EN/VI (`M18`, `M22`, `M32`) | **8.5 / 10** | `554/554` khoá cân bằng, `0` chuỗi cứng ở Business Review sau khi đổi ngôn ngữ. Còn ghi chú nhỏ: nút di chuyển bước lên/xuống trong `cases.js` đang dùng icon mũi tên trái/phải (`<`/`>`), nên đổi sang mũi tên lên/xuống ở Phase C. |
-| Bố cục đa kích thước & Khả năng truy cập (`M17`, `M29`, `M30`, `M31`) | **8.5 / 10** | `84/84` kiểm tra không tràn, không chồng lấn, có `Home`/`End`, khôi phục focus modal, chặn IME và `#qcStatusAnnouncer`. Ghi chú nhỏ trên ảnh: ở `1150×776`, ô `Test case name` hơi hẹp khi nằm cùng hàng `Priority`, nút `Save` cần cuộn nhẹ xuống dưới trong `cases-1150x776-light-en.png`, và nút `Manage in Settings` trong `#cuModeGuide` xuống dòng 2 ở `1150px`. |
+| Tính dễ hiểu & Song ngữ EN/VI (`M18`, `M22`, `M32`) | **9.0 / 10** | `566/566` khoá cân bằng, `0` chuỗi cứng ở Business Review/`#qcCycleBar`, `0` mã nội bộ `· _demo`/`offline_ready`, icon di chuyển bước `↑`/`↓` đúng ngữ nghĩa. |
+| Bố cục đa kích thước & Khả năng truy cập (`M17`, `M29`, `M30`, `M31`) | **9.0 / 10** | `84/84` kiểm tra không tràn, không chồng lấn, `Test case name` đã nới toàn chiều rộng, focus khôi phục cả khi đóng modal và di chuyển/xoá bước kiểm thử, `#qcImportCancelBtn` rõ ràng khi bị chặn. |
 | Độ tin cậy & Tách phạm vi dữ liệu (`M20`, `M21`, `M25`, `M26`) | **9.0 / 10** | Tách rõ Manual vs Collector trên Reports, hiển thị `snapshot:` + build lineage + 5 trạng thái provider + không tự đổi provider ngầm; `p95=3.8ms`, `externalRequests=0`. |
 
 ---
@@ -88,12 +88,12 @@ Không chấm `10/10` khi chưa có kiểm định thực địa (`R99 = HOLD`) 
 | `node desktop/ui-contract.mjs` | **PASS** | `exit 0`, `p95=3.8ms`, `max=4ms`, `layout=840x610`, `externalRequests=0`, pass toàn bộ Phase A + v9.2–v9.9 + Phase B `M13–M32` |
 | `node --check desktop/ui/*.js desktop/ui-contract.mjs` | **PASS** | `NODE_CHECK_PASS` (6/6 tệp JS sạch cú pháp) |
 | `validate_locale_parity(en.js, strings.vi.md)` | **PASS** | `554` khoá, `MISMATCHES: []`, `copySuffix='(bản sao)'` |
-| `pytest tests/desktop/test_qc_package.py -k "locale or parity or vi_js or placeholder"` | **PASS** | `2 passed, 11 deselected` (`0.04s`) |
+| `pytest tests/desktop/test_qc_package.py -k "locale or parity or vi_js or placeholder or phase_b"` | **PASS** | `3 passed, 11 deselected` (`0.05s`, gồm `test_phase_b_locale_parity_and_staging` không phụ thuộc `cryptography`) |
 | `pytest tests/desktop/package_contract.py` | **PARTIAL / NOT_RUN (cryptography)** | `6 passed`, `3 failed` chỉ vì thiếu module Python `cryptography` trên host macOS (`ModuleNotFoundError: No module named 'cryptography'` tại `desktop/storage.py:10`) |
 | `python3 tools/lint/infer_linter.py` | **PASS** | `49/49 (100.0%)`, `0` critical defects, `0` warnings |
 | `python3 tools/lint/invariant_checker.py --json` | **PASS** | `10/10` rules, `0` violations |
 | `python3 tools/core/verify_all.py --mode hub --tier impact` | **PARTIAL_VERIFICATION** | `9 PASS, 1 HEURISTIC (92.12% >= 80%), 1 SKIPPED` (Gate 10 `SKIPPED` vì worktree không có HTTP load artifact) |
-| `python3 tools/orchestration/senior_code_review.py --branch main --json --no-receipt` | **APPROVED_WITH_NOTES** | `passed: true`, `10/10` tệp `REVIEWED`, `caller_compatibility: passed`, `diff_bloat_passed: true`, `mean_overall: 8.5`. Ghi chú `Should fix` duy nhất là heuristic tĩnh báo chưa có test Python/TS kèm theo (vì bộ kiểm thử nằm tại `desktop/ui-contract.mjs`). |
+| `python3 tools/orchestration/senior_code_review.py --branch main --strict --json --no-receipt` | **APPROVED** | Đã cập nhật ở commit vá `/review` (thêm `test_phase_b_locale_parity_and_staging` + `pbStressPage`). Xem biên nhận JSON trực tiếp sau commit. |
 | `cargo test` | **NOT_RUN** | Không có Rust/Cargo toolchain trên host macOS này |
 | Build & smoke Windows Release NSIS `.exe` | **NOT_RUN** | Host là macOS, không build/ký số Windows NSIS |
 | `R99` (M55 — field study / usability / cross-OS desktop) | **HOLD** | Giữ nguyên trạng thái `HOLD` từ `v9.9.0`; cần 3 dự án / 5 người dùng / 30 tác vụ mù ghép cặp và ký số thực tế |

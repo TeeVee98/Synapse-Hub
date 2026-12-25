@@ -26,7 +26,7 @@ const icons = {
   automation:"M7 7l-5 5 5 5M17 7l5 5-5 5M14 4 10 20",
   environment:"M3 3h18v13H3z M8 21h8M12 16v5M6 10h3l2-4 3 7 2-3h2",
   data:"M3 6c0-5 18-5 18 0S3 11 3 6v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0",
-  right:"M9 5l7 7-7 7",left:"M15 5l-7 7 7 7", lock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3",
+  right:"M9 5l7 7-7 7",left:"M15 5l-7 7 7 7",up:"M12 19V5M5 12l7-7 7 7",down:"M12 5v14M19 12l-7 7-7-7",lock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3",
   expand:"M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6",
   close:"M6 6l12 12M18 6 6 18",add:"M12 4v16M4 12h16",
   error:"M12 3a9 9 0 1 0 .01 0M12 8v5M12 16v.1",save:"M4 12l5 5L20 6",
@@ -164,7 +164,11 @@ function renderReportsEvidencePanel(){
     const pid=qcScope.projectId;
     const projectSelect=el("select");
     projectSelect.id="qcReportProject";
-    options(projectSelect,[["",t("activeProject")],...projects.map(p=>[p.project_id,p.name+" · "+p.project_id.slice(-5)])],pid);
+    const projectOpts=projects.map(p=>{
+      const dup=projects.filter(x=>x.name===p.name).length>1;
+      return [p.project_id,dup?`${p.name} #${p.project_id.slice(-4)}`:p.name];
+    });
+    options(projectSelect,[["",t("activeProject")],...projectOpts],pid);
     projectSelect.onchange=()=>{
       if(selectQCProject(projectSelect.value))renderReportsEvidencePanel();
       else projectSelect.value=pid;
@@ -244,7 +248,7 @@ function renderReportsEvidencePanel(){
         const xlsxBtn=saveButton("xlsx","qcExportXlsxBtn");
         const mdBtn=saveButton("md","qcSaveMarkdownBtn");
         dialog(t("reportsAnalytics"),[
-          el("div","scopeNote",chip(scopeText,"badgeMuted"),chip(`snapshot: ${String(sum.snapshot_id).slice(0,12)}`,"badgeMuted"),chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||"openpyxl unavailable"),"badgeMuted")),
+          el("div","scopeNote",chip(scopeText,"badgeMuted"),chip(`snapshot: ${String(sum.snapshot_id).slice(0,12)}`,"badgeMuted"),chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||t("unavailable")),"badgeMuted")),
           el("pre","",exp.markdown),
           el("div","line",copyBtn,mdBtn,exp.excel_capability?.supported?xlsxBtn:null)
         ],null,null,true);

@@ -2295,6 +2295,7 @@ try {
  assert.match(caseFormText,/Priority/i,"M18 Priority label missing");
  await pbPage.locator("#cases .stepActions button").nth(3).click();
  assert.equal(await pbPage.locator("#qcStepAction0").inputValue(),"Submit form","M18 move step up failed");
+ assert.equal(await pbPage.evaluate(()=>document.activeElement?.id),"qcStepAction0","M31 move step up must restore focus");
  await pbPage.locator("#qcCaseTitle").fill("");
  await pbPage.locator("#qcSaveCase").click();
  await pbPage.locator("#qcTitleError").waitFor({state:"visible"});
@@ -2311,6 +2312,7 @@ try {
  // Discard dirty before suites check
  await pbPage.locator("#qcSubSuites").click();
  assert.match(await pbPage.locator("#cases").innerText(),/1 approved · 0 draft/i,"M19 suite approved/draft count missing");
+ assert.match(await pbPage.locator("#cases").innerText(),/\bv1\b/,"M19 suite version badge missing");
  await pbPage.getByRole("button",{name:"Edit members"}).click();
  await pbPage.locator("#qcSuiteSelectedCount").waitFor({state:"visible"});
  assert.match(await pbPage.locator("#qcSuiteSelectedCount").innerText(),/Selected: 1/,"M19 suite selected count mismatch");
@@ -2320,7 +2322,8 @@ try {
  assert.match(impText,/Rows: 2/,"M19 import rows chip missing");
  assert.match(impText,/Conflicts: 1/,"M19 import conflicts chip missing");
  assert.match(impText,/Errors: 1/,"M19 import errors chip missing");
- await pbPage.keyboard.press("Escape");
+ await pbPage.locator("#qcImportCancelBtn").waitFor({state:"visible"});
+ await pbPage.locator("#qcImportCancelBtn").click();
  // M20 & M21 & M22: Runs hint, lineage, localDraftOnly, regression VI labels + confirm modal
  await pbPage.locator("#tab-runs").click();
  await pbPage.locator("#qcStepActionHint").waitFor({state:"visible"});
@@ -2364,6 +2367,7 @@ try {
  await pbPage.locator("#qcReportsBar").waitFor({state:"visible"});
  assert.equal(await pbPage.locator("#collectorReportsSection").count(),1,"M25 missing #collectorReportsSection");
  await pbPage.locator("#qcReportProject").selectOption("p_pb");
+ assert.doesNotMatch(await pbPage.locator("#qcReportProject").innerText(),/p_pb/,"M32 internal project id leaked in report selector");
  await pbPage.locator("#qcReportBuild").waitFor({state:"visible"});
  await pbPage.locator("#qcReportBuild").selectOption("B1");
  await pbPage.locator("#qcExportReportBtn").waitFor({state:"visible"});
@@ -2441,7 +2445,59 @@ try {
  await pbPage.locator("#tab-runs").click();
  await pbPage.locator("#qcSubManual").click();
  await pbPage.locator("#qcManualPrereqs").waitFor({state:"visible"});
+ assert.doesNotMatch(await pbPage.locator("#qcCycleBar").innerText(),/offline_ready/,"M32 raw offline_ready leaked in #qcCycleBar");
  assert.deepEqual(pbErrors,[],"Phase B page errors: "+JSON.stringify(pbErrors));
  await pbPage.close();
+ // Phase B Section 5 stress battery: empty/long-text/100-row/rapid-switch/invoke-error resilience.
+ const pbStressPage=await browser.newPage({viewport:{width:840,height:610}});
+ pbStressPage.setDefaultTimeout(4000);
+ const stressErrors=[];
+ pbStressPage.on("pageerror",e=>stressErrors.push(e.message));
+ await pbStressPage.addInitScript(()=>{
+   const longVi="Kiểm thử dữ liệu tiếng Việt rất dài có dấu đầy đủ ".repeat(5).trim();
+   window.stressMode="large";
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(window.stressMode==="fail")throw Error("simulated backend failure");
+     if(action==="studio"){
+       if(input.op==="catalog")return {skills:[],sources:[]};
+       return {ok:true};
+     }
+     const op=input?.op;
+     const emptyQ={rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0};
+     if(op==="list")return window.stressMode==="empty"?emptyQ:{rows:Array.from({length:100},(_,i)=>({id:"s."+i,day:20800,source:1,origin:"ci",token:"S"+i,attempt:1,duration:100+i,position:i,outcome:i%2?"fail":"pass",occurrences:1,retry:null,version:0,label:"pending",detail:{title:longVi+" #"+i,message:longVi}})),sources:[1],total:100,page_size:100,page:0,classified:0,pending:100,matches:100,used:1024};
+     if(op==="view")return {enabled:true,level:"ok",used:1024,limit:268435456,observations:window.stressMode==="empty"?0:100,archives:0,projects:{"1":longVi.slice(0,40)},queue:window.stressMode==="empty"?emptyQ:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:1024},recent:[],reports:[],entries:window.stressMode==="empty"?[]:[{id:"e1",scope:1,name:longVi.slice(0,60),kind:"junit",at:1780000000}]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_requirement_list","qc_case_list","qc_case_save","qc_suite_list","qc_coverage_view","qc_run_list","qc_run_start"]};
+     if(op==="qc_project_list")return {projects:window.stressMode==="empty"?[]:[{project_id:"p_st",name:longVi.slice(0,48),revision:1}]};
+     if(op==="qc_requirement_list")return {requirements:window.stressMode==="empty"?[]:Array.from({length:100},(_,i)=>({external_id:"AC-"+i,title:longVi+" "+i,body:"B",doc_version:"1.0",source_anchor:"p:"+i,content_digest:"d"+i,conflict_flag:false}))};
+     if(op==="qc_case_list")return {cases:window.stressMode==="empty"?[]:Array.from({length:100},(_,i)=>({project_id:"p_st",case_id:"TC-"+i,revision:1,row_version:1,status:"approved",title:longVi+" "+i,priority:"P1",preconditions:"",test_data:"",requirement_refs:[],steps:[{ordinal:1,action:"Act",expected:"Exp"}]}))};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_coverage_view")return {designed:0,total:window.stressMode==="empty"?0:100,verified_passed:0,design_ratio:"0/100",verified_ratio:"0/100",candidate_build:"B1",rows:[]};
+     if(op==="qc_run_list")return {runs:[]};
+     return {ok:true};
+   }}};
+ });
+ await pbStressPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await pbStressPage.locator("#tab-cases").waitFor({state:"visible"});
+ for(const tab of ["dashboard","cases","runs","review","reports","computer","skills","cases"]){
+   await pbStressPage.locator("#tab-"+tab).click();
+ }
+ const largeRes=await pbStressPage.evaluate(()=>{
+   const overflow=document.documentElement.scrollWidth>document.documentElement.clientWidth+1;
+   const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+   let nullHits=0,n;
+   while((n=w.nextNode())){const v=(n.nodeValue||"").trim();if(v==="null"||v==="undefined")nullHits++;}
+   return {overflow,nullHits,caseItems:document.querySelectorAll("#cases aside button.item").length};
+ });
+ assert.equal(largeRes.overflow,false,"Stress 100-row long-text overflow at 840x610");
+ assert.equal(largeRes.nullHits,0,"Stress literal null/undefined nodes");
+ assert.equal(largeRes.caseItems,100,"Stress expected 100 cases rendered");
+ await pbStressPage.evaluate(()=>{window.stressMode="empty";window.qcRefreshProjects("");});
+ await pbStressPage.locator("#tab-dashboard").click();
+ await pbStressPage.evaluate(()=>{window.stressMode="fail";});
+ await pbStressPage.locator("#tab-cases").click();
+ await pbStressPage.locator("#tab-runs").click();
+ await pbStressPage.locator("#tab-review").click();
+ assert.deepEqual(stressErrors,[],"Stress page errors: "+JSON.stringify(stressErrors));
+ await pbStressPage.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}

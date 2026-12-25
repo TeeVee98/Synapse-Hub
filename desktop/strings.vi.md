@@ -618,3 +618,15 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | openReports | Báo cáo |
 | noPendingReviews | Không còn mục nào chờ đánh giá |
 | emptyHintAddSource | Thêm thư mục báo cáo, nguồn GitHub hoặc bắt đầu kiểm thử thủ công. |
+| suiteNamePlaceholder | Bộ kiểm thử Smoke |
+| cycleStagePlan | Lập kế hoạch |
+| cycleStageExecute | Thực thi |
+| cycleStageReview | Rà soát |
+| cycleStageGate | Cổng kiểm tra |
+| cycleStatusOfflineReady | Sẵn sàng ngoại tuyến |
+| cycleStatusRunning | Đang chạy |
+| cycleStatusPaused | Tạm dừng |
+| cycleStatusInterrupted | Bị gián đoạn |
+| cycleStatusUncertain | Kết quả chưa chắc chắn |
+| cycleStatusEscalated | Chuyển người xử lý |
+| retainedEvidence | Bằng chứng lưu giữ |

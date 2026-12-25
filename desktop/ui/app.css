@@ -76,7 +76,10 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--bad)
 .benefitHint{display:block;font-size:11.5px;color:var(--muted);font-weight:400;white-space:normal;text-align:left;margin-top:2px}
 .skillSuggestBtn{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:2px;white-space:normal;height:auto;padding:8px 10px;width:100%}
 .skillSuggestBtn .line{gap:6px;font-weight:600;color:var(--text)}
-.cuGuideStrip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--wash);margin-bottom:8px}
+.cuGuideStrip{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--wash);margin-bottom:8px}
+#cuManagePermBtn{margin-left:auto;min-height:28px;padding:3px 8px;font-size:12px}
+#cases article .line:has(#qcCaseTitle)>label:first-child{flex:1}
+#qcCaseTitle{width:100%}
 .compactOverview{min-height:180px}
 .compactFeed .empty{min-height:96px;padding:18px}
 .contextStrip{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}

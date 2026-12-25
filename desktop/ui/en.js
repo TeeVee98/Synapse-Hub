@@ -553,7 +553,19 @@ const EN = {
   "openRuns": "Runs",
   "openReports": "Reports",
   "noPendingReviews": "Nothing left to review",
-  "emptyHintAddSource": "Add a report folder or GitHub source, or start manual testing."
+  "emptyHintAddSource": "Add a report folder or GitHub source, or start manual testing.",
+  "suiteNamePlaceholder": "Smoke suite",
+  "cycleStagePlan": "Plan",
+  "cycleStageExecute": "Execute",
+  "cycleStageReview": "Review",
+  "cycleStageGate": "Gate",
+  "cycleStatusOfflineReady": "Offline ready",
+  "cycleStatusRunning": "Running",
+  "cycleStatusPaused": "Paused",
+  "cycleStatusInterrupted": "Interrupted",
+  "cycleStatusUncertain": "Uncertain effect",
+  "cycleStatusEscalated": "Escalated to human",
+  "retainedEvidence": "Retained evidence"
 };
 
 // The generated Vietnamese dictionary loads after this script.

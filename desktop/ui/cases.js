@@ -397,6 +397,11 @@
         body.push(el("div", "stateBanner warning", el("span", "", preview.errors.join(" | "))));
       }
       const blocked = Boolean(preview.truncated || (preview.errors || []).length || (preview.conflicts || []).length);
+      if (blocked) {
+        const cancelBtn = button("cancel", () => $("modal").close(), "quiet");
+        cancelBtn.id = "qcImportCancelBtn";
+        body.push(el("div", "controls", cancelBtn));
+      }
       const confirmBtn = dialog(
         t("importPreview"),
         body,
@@ -548,7 +553,8 @@
           ed.steps.splice(idx - 1, 0, moved);
           qcState.dirty = true;
           renderCasesView();
-        }, "icon", "left");
+          $("qcStepAction" + (idx - 1))?.focus();
+        }, "icon", "up");
         up.disabled = idx === 0;
         up.title = t("moveStepUp");
         up.setAttribute("aria-label", t("moveStepUp"));
@@ -558,7 +564,8 @@
           ed.steps.splice(idx + 1, 0, moved);
           qcState.dirty = true;
           renderCasesView();
-        }, "icon", "right");
+          $("qcStepAction" + (idx + 1))?.focus();
+        }, "icon", "down");
         down.disabled = idx >= ed.steps.length - 1;
         down.title = t("moveStepDown");
         down.setAttribute("aria-label", t("moveStepDown"));
@@ -567,6 +574,7 @@
           ed.steps.splice(idx, 1);
           qcState.dirty = true;
           renderCasesView();
+          $("qcStepAction" + Math.min(idx, ed.steps.length - 1))?.focus();
         }, "icon", "close");
         del.disabled = ed.steps.length <= 1;
         del.title = t("removeStep");
@@ -762,7 +770,7 @@
   function openSuiteEditorModal(existing = null) {
     if (!qcState.projectId) return openNewProjectModal();
     const sid = input("text", { maxLength: 40, placeholder: "smoke", value: existing?.suite_id || "", readOnly: Boolean(existing) });
-    const sname = input("text", { maxLength: 80, placeholder: "Smoke Suite", value: existing?.name || "" });
+    const sname = input("text", { maxLength: 80, placeholder: t("suiteNamePlaceholder"), value: existing?.name || "" });
     const preselected = new Set(
       existing
         ? (existing.cases || []).map((m) => `${m.case_id}::${m.case_revision}`)
@@ -823,7 +831,7 @@
       const editBtn = button("editSuiteMembers", () => openSuiteEditorModal(s), "quiet");
       return [
         el("code", "", s.suite_id),
-        s.name,
+        el("span", "line", s.name, chip(`v${s.revision || 1}`, "badgeMuted")),
         format(members.length),
         t("suiteDraftCount").replace("{approved}", format(approvedCnt)).replace("{draft}", format(draftCnt)),
         editBtn,
@@ -1023,7 +1031,7 @@
     origSwitchTab(tab);
     if (tab === "cases" && qcState.enabled) {
       $("heading").textContent = t("testManagement");
-      if (!qcState.projects.length || qcState.projectId !== qcScope.projectId || (!qcState.dirty && qcScope.build && qcScope.build !== qcState.buildId)) loadProjects(qcScope.projectId);
+      if (!qcState.projects.length || qcState.projectId !== qcScope.projectId || (!qcState.dirty && qcScope.build && qcScope.build !== qcState.buildId)) loadProjects(qcScope.projectId).catch(() => toast(t("unavailable"), true));
       else renderCasesView();
     }
   };

@@ -661,12 +661,29 @@
         // Ignore unavailable localStorage in restricted contexts
       }
     }
+    const stageLabels = {
+      plan: "cycleStagePlan",
+      execute: "cycleStageExecute",
+      review: "cycleStageReview",
+      evaluate_gate: "cycleStageGate",
+    };
+    const statusLabels = {
+      offline_ready: "cycleStatusOfflineReady",
+      manual_ready: "cycleStatusOfflineReady",
+      running: "cycleStatusRunning",
+      paused: "cycleStatusPaused",
+      interrupted: "cycleStatusInterrupted",
+      uncertain_effect: "cycleStatusUncertain",
+      escalated_to_human: "cycleStatusEscalated",
+    };
+    const stageText = stageLabels[cycStage] ? t(stageLabels[cycStage]) : cycStage;
+    const statusText = statusLabels[cycStatus] ? t(statusLabels[cycStatus]) : t("cycleStatusOfflineReady");
     cycleBar.append(
       chip(
-        `${activeProj ? qcRunProjectLabel(activeProj) : t("activeProject")} · ${cycStage} · ${cycStatus}`,
+        `${activeProj ? qcRunProjectLabel(activeProj) : t("activeProject")} · ${stageText} · ${statusText}`,
         "badgeMuted"
       ),
-      chip(`${language === "vi" ? "B\u1eb1ng ch\u1ee9ng l\u01b0u gi\u1eef" : "Retained evidence"}: ${evTotal}`, "badgeMuted")
+      chip(`${t("retainedEvidence")}: ${evTotal}`, "badgeMuted")
     );
 
     if (runUI.subview === "regression") {
@@ -1027,7 +1044,7 @@
     origSwitchTab(tab);
     if (tab === "runs" && runUI.enabled) {
       $("heading").textContent = t("manualTesting");
-      refreshRunsData();
+      refreshRunsData().catch(() => toast(t("unavailable"), true));
     }
   };
 
