@@ -743,3 +743,276 @@ def resume_durable_cycle(
         dispatcher=dispatcher,
         observed_effects=observed_effects,
     )
+
+
+@dataclass(frozen=True)
+class CycleView:
+    """Public allowlisted cycle view returned to Studio without privileged grants."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    stage: str
+    cycle_id: str
+    cursor: int
+    recoverable: bool = True
+    error: str = ""
+    request_id: str = ""
+
+
+def cycle_view_to_dict(view: CycleView) -> dict[str, Any]:
+    """Serialize CycleView to strictly allowlisted webview-safe fields."""
+    return {
+        "ok": view.error == "",
+        "candidate_sha": view.candidate_sha,
+        "evidence_digest": view.evidence_digest,
+        "status": view.status,
+        "stage": view.stage,
+        "cycle_id": view.cycle_id,
+        "cursor": view.cursor,
+        "recoverable": view.recoverable,
+        "error": view.error,
+        "request_id": view.request_id,
+    }
+
+
+def _view_digest(cycle_id: str, candidate_sha: str, status: str, stage: str, cursor: int) -> str:
+    import hashlib
+
+    raw = json.dumps(
+        {
+            "cycle_id": cycle_id,
+            "candidate_sha": candidate_sha,
+            "status": status,
+            "stage": stage,
+            "cursor": cursor,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _error_view(cycle_id: str, error: str, *, request_id: str = "", stage: str = "plan", cursor: int = 0) -> CycleView:
+    return CycleView(
+        candidate_sha="",
+        evidence_digest="",
+        status="error",
+        stage=stage,
+        cycle_id=cycle_id,
+        cursor=cursor,
+        recoverable=True,
+        error=error,
+        request_id=request_id,
+    )
+
+
+def _valid_token(val: str) -> bool:
+    return bool(val and val.isprintable() and "/" not in val and "\\" not in val and ".." not in val)
+
+
+def _view_path(root: Path, cycle_id: str) -> Path:
+    return confined(Path(root).resolve(), f"{_CYCLES_REL}/views-{cycle_id}.json")
+
+
+def _requests_path(root: Path) -> Path:
+    return confined(Path(root).resolve(), f"{_CYCLES_REL}/requests.json")
+
+
+def _load_view(root: Path, cycle_id: str) -> CycleView | None:
+    path = _view_path(root, cycle_id)
+    if not path.is_file():
+        return None
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return CycleView(
+        candidate_sha=str(raw["candidate_sha"]),
+        evidence_digest=str(raw["evidence_digest"]),
+        status=str(raw["status"]),
+        stage=str(raw["stage"]),
+        cycle_id=str(raw["cycle_id"]),
+        cursor=int(raw["cursor"]),
+        recoverable=bool(raw.get("recoverable", True)),
+        error=str(raw.get("error", "")),
+        request_id=str(raw.get("request_id", "")),
+    )
+
+
+def _save_view(root: Path, view: CycleView) -> None:
+    _atomic_write_json(_view_path(root, view.cycle_id), asdict(view))
+
+
+def _load_requests(root: Path) -> dict[str, dict[str, Any]]:
+    path = _requests_path(root)
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def _record_request(root: Path, request_id: str, op: str, cycle_id: str, view: CycleView) -> None:
+    reqs = _load_requests(root)
+    reqs[request_id] = {"op": op, "cycle_id": cycle_id, "view": asdict(view)}
+    _atomic_write_json(_requests_path(root), reqs)
+
+
+def _check_request_id(root: Path, request_id: str, op: str, cycle_id: str) -> CycleView | None:
+    entry = _load_requests(root).get(request_id)
+    if entry is None:
+        return None
+    if entry.get("op") != op or entry.get("cycle_id") != cycle_id:
+        return _error_view(cycle_id, "stale_request_id", request_id=request_id)
+    raw = entry["view"]
+    return CycleView(
+        candidate_sha=str(raw["candidate_sha"]),
+        evidence_digest=str(raw["evidence_digest"]),
+        status=str(raw["status"]),
+        stage=str(raw["stage"]),
+        cycle_id=str(raw["cycle_id"]),
+        cursor=int(raw["cursor"]),
+        recoverable=bool(raw.get("recoverable", True)),
+        error=str(raw.get("error", "")),
+        request_id=str(raw.get("request_id", request_id)),
+    )
+
+
+def cycle_command_start(
+    root: Path,
+    *,
+    cycle_id: str,
+    project: str,
+    candidate_sha: str,
+    request_id: str,
+    stage: str = "plan",
+    cancelled: bool = False,
+    daemon_available: bool = True,
+) -> CycleView:
+    """Start a guided cycle idempotently without returning privileged grants."""
+    clean_id = str(cycle_id or "").strip()
+    clean_req = str(request_id or "").strip()
+    clean_sha = str(candidate_sha or "").strip()
+    if not daemon_available:
+        return _error_view(clean_id, "daemon_unavailable", request_id=clean_req)
+    if cancelled:
+        return _error_view(clean_id, "review_cancelled", request_id=clean_req)
+    if not _valid_token(clean_id) or not _valid_token(clean_req) or not clean_sha:
+        return _error_view(clean_id, "invalid_cycle_request", request_id=clean_req)
+    resolved = Path(root).resolve()
+    replay = _check_request_id(resolved, clean_req, "start", clean_id)
+    if replay is not None:
+        return replay
+    if _load_view(resolved, clean_id) is not None:
+        return _error_view(clean_id, "cycle_already_exists", request_id=clean_req)
+    eff_stage = stage if stage in CYCLE_STAGES else CYCLE_STAGES[0]
+    cursor = CYCLE_STAGES.index(eff_stage)
+    ev_dig = _view_digest(clean_id, clean_sha, "running", eff_stage, cursor)
+    view = CycleView(
+        candidate_sha=clean_sha,
+        evidence_digest=ev_dig,
+        status="running",
+        stage=eff_stage,
+        cycle_id=clean_id,
+        cursor=cursor,
+        recoverable=True,
+        error="",
+        request_id=clean_req,
+    )
+    _save_view(resolved, view)
+    _record_request(resolved, clean_req, "start", clean_id, view)
+    return view
+
+
+def cycle_command_status(root: Path, *, cycle_id: str, daemon_available: bool = True) -> CycleView:
+    """Read current persisted CycleView safely without launching any worker."""
+    clean_id = str(cycle_id or "").strip()
+    if not daemon_available:
+        return _error_view(clean_id, "daemon_unavailable")
+    if not _valid_token(clean_id):
+        return _error_view(clean_id, "invalid_cycle_request")
+    existing = _load_view(Path(root).resolve(), clean_id)
+    if existing is None:
+        return _error_view(clean_id, "unknown_cycle")
+    return existing
+
+
+def cycle_command_pause(
+    root: Path,
+    *,
+    cycle_id: str,
+    request_id: str,
+    daemon_available: bool = True,
+) -> CycleView:
+    """Pause an active cycle idempotently."""
+    clean_id = str(cycle_id or "").strip()
+    clean_req = str(request_id or "").strip()
+    if not daemon_available:
+        return _error_view(clean_id, "daemon_unavailable", request_id=clean_req)
+    if not _valid_token(clean_id) or not _valid_token(clean_req):
+        return _error_view(clean_id, "invalid_cycle_request", request_id=clean_req)
+    resolved = Path(root).resolve()
+    replay = _check_request_id(resolved, clean_req, "pause", clean_id)
+    if replay is not None:
+        return replay
+    existing = _load_view(resolved, clean_id)
+    if existing is None:
+        return _error_view(clean_id, "unknown_cycle", request_id=clean_req)
+    if existing.status == "completed":
+        return _error_view(clean_id, "cycle_already_completed", request_id=clean_req, stage=existing.stage, cursor=existing.cursor)
+    ev_dig = _view_digest(clean_id, existing.candidate_sha, "paused", existing.stage, existing.cursor)
+    paused = CycleView(
+        candidate_sha=existing.candidate_sha,
+        evidence_digest=ev_dig,
+        status="paused",
+        stage=existing.stage,
+        cycle_id=clean_id,
+        cursor=existing.cursor,
+        recoverable=True,
+        error="",
+        request_id=clean_req,
+    )
+    _save_view(resolved, paused)
+    _record_request(resolved, clean_req, "pause", clean_id, paused)
+    return paused
+
+
+def cycle_command_resume(
+    root: Path,
+    *,
+    cycle_id: str,
+    request_id: str,
+    cancelled: bool = False,
+    daemon_available: bool = True,
+) -> CycleView:
+    """Resume a paused or interrupted cycle idempotently."""
+    clean_id = str(cycle_id or "").strip()
+    clean_req = str(request_id or "").strip()
+    if not daemon_available:
+        return _error_view(clean_id, "daemon_unavailable", request_id=clean_req)
+    if cancelled:
+        return _error_view(clean_id, "review_cancelled", request_id=clean_req)
+    if not _valid_token(clean_id) or not _valid_token(clean_req):
+        return _error_view(clean_id, "invalid_cycle_request", request_id=clean_req)
+    resolved = Path(root).resolve()
+    replay = _check_request_id(resolved, clean_req, "resume", clean_id)
+    if replay is not None:
+        return replay
+    existing = _load_view(resolved, clean_id)
+    if existing is None:
+        return _error_view(clean_id, "unknown_cycle", request_id=clean_req)
+    next_cursor = min(existing.cursor + 1, len(CYCLE_STAGES) - 1)
+    next_stage = CYCLE_STAGES[next_cursor]
+    ev_dig = _view_digest(clean_id, existing.candidate_sha, "running", next_stage, next_cursor)
+    resumed = CycleView(
+        candidate_sha=existing.candidate_sha,
+        evidence_digest=ev_dig,
+        status="running",
+        stage=next_stage,
+        cycle_id=clean_id,
+        cursor=next_cursor,
+        recoverable=True,
+        error="",
+        request_id=clean_req,
+    )
+    _save_view(resolved, resumed)
+    _record_request(resolved, clean_req, "resume", clean_id, resumed)
+    return resumed

@@ -296,14 +296,58 @@ def project_quality_projection(project_root: Path, *, run_id: str | None = None)
         "brief": brief_summary,
     }
 
+def _dispatch_cycle_worker(payload: dict[str, Any]) -> dict[str, Any]:
+    """Handle allowlisted project-cycle-* commands returning recoverable, grant-free dicts."""
+    from tools.orchestration import qa_cycle
+
+    raw_root = payload.get("project_root")
+    if not isinstance(raw_root, str) or "hub_python" in payload:
+        return {"ok": False, "recoverable": True, "error": "invalid_project_root", "status": "error"}
+    root = Path(raw_root)
+    if not root.is_absolute() or not root.is_dir() or root.is_symlink():
+        return {"ok": False, "recoverable": True, "error": "invalid_project_root", "status": "error"}
+    op = str(payload.get("op") or "")
+    cycle_id = str(payload.get("cycle_id") or "")
+    request_id = str(payload.get("request_id") or "")
+    daemon_ok = bool(payload.get("daemon_available", True))
+    if op == "project-cycle-start":
+        view = qa_cycle.cycle_command_start(
+            root,
+            cycle_id=cycle_id,
+            project=str(payload.get("project") or root.name),
+            candidate_sha=str(payload.get("candidate_sha") or ""),
+            request_id=request_id,
+            stage=str(payload.get("stage") or "plan"),
+            cancelled=bool(payload.get("cancelled", False)),
+            daemon_available=daemon_ok,
+        )
+    elif op == "project-cycle-status":
+        view = qa_cycle.cycle_command_status(root, cycle_id=cycle_id, daemon_available=daemon_ok)
+    elif op == "project-cycle-pause":
+        view = qa_cycle.cycle_command_pause(root, cycle_id=cycle_id, request_id=request_id, daemon_available=daemon_ok)
+    elif op == "project-cycle-resume":
+        view = qa_cycle.cycle_command_resume(
+            root,
+            cycle_id=cycle_id,
+            request_id=request_id,
+            cancelled=bool(payload.get("cancelled", False)),
+            daemon_available=daemon_ok,
+        )
+    else:
+        return {"ok": False, "recoverable": True, "error": "unsupported_operation", "status": "error"}
+    return qa_cycle.cycle_view_to_dict(view)
+
+
 def project_worker(payload: dict[str, Any]) -> dict[str, Any]:
     """Only the host selects the interpreter. The native layer owns single-use consent."""
     if not isinstance(payload, dict) or not isinstance(payload.get("project_root"), str):
         raise ValueError("Missing project")
+    op = payload.get("op")
+    if isinstance(op, str) and op.startswith("project-cycle-"):
+        return _dispatch_cycle_worker(payload)
     root = Path(payload["project_root"])
     if not root.is_absolute() or not root.is_dir() or root.is_symlink():
         raise ValueError("Invalid project")
-    op = payload.get("op")
     if op == "project-read":
         return project_quality_projection(root, run_id=payload.get("run_id"))
     if op not in ("project-plan", "project-execute") or "hub_python" in payload:

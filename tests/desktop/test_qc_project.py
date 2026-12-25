@@ -574,3 +574,270 @@ def test_m24_resilience_corrupt_history_and_digest_binding(tmp_path, monkeypatch
     assert e_err["shadow_result"]["fallback_to_deterministic"] is True
     assert e_err["shadow_result"]["fallback_reason"] == "history_unavailable"
     assert e_err["shadow_result"]["merged_into_approved"] is False
+
+
+# ---------------------------------------------------------------------------
+# M32: Shared cycle commands via bounded trusted worker
+# ---------------------------------------------------------------------------
+
+
+def test_m32_positive_cycle_lifecycle_and_request_id_idempotency(tmp_path):
+    from dataclasses import FrozenInstanceError
+    from desktop import qc_project
+    from tools.orchestration import qa_cycle as qc
+
+    proj = tmp_path / "proj-m32"
+    proj.mkdir()
+
+    # Start via worker with privileged fields supplied in request — none may leak in output!
+    r_start = qc_project.project_worker({
+        "op": "project-cycle-start",
+        "project_root": str(proj),
+        "cycle_id": "cyc32",
+        "project": "shop",
+        "candidate_sha": "a" * 40,
+        "request_id": "req-start-1",
+        "grant_digest": "SUPER_SECRET_GRANT_DIGEST",
+        "secret": "SUPER_SECRET_VALUE",
+        "scope_digest": "b" * 64,
+    })
+    assert r_start["ok"] is True
+    assert r_start["status"] == "running"
+    assert r_start["stage"] == "plan"
+    assert r_start["cursor"] == 0
+    assert r_start["cycle_id"] == "cyc32"
+    assert r_start["candidate_sha"] == "a" * 40
+    assert r_start["recoverable"] is True
+    assert len(r_start["evidence_digest"]) == 64
+    assert "SUPER_SECRET_GRANT_DIGEST" not in str(r_start)
+    assert "SUPER_SECRET_VALUE" not in str(r_start)
+    assert "grant_digest" not in r_start
+    assert "scope_digest" not in r_start
+    assert "secret" not in r_start
+
+    # Repeating the exact same start request_id is strictly idempotent (zero duplicate start)
+    r_dup = qc_project.project_worker({
+        "op": "project-cycle-start",
+        "project_root": str(proj),
+        "cycle_id": "cyc32",
+        "project": "shop",
+        "candidate_sha": "a" * 40,
+        "request_id": "req-start-1",
+    })
+    assert r_dup["ok"] is True
+    assert r_dup["evidence_digest"] == r_start["evidence_digest"]
+    assert r_dup["cursor"] == 0
+
+    # Status, pause, and resume round-trip cleanly
+    r_stat = qc_project.project_worker({
+        "op": "project-cycle-status",
+        "project_root": str(proj),
+        "cycle_id": "cyc32",
+    })
+    assert r_stat["ok"] is True and r_stat["status"] == "running"
+
+    r_pause = qc_project.project_worker({
+        "op": "project-cycle-pause",
+        "project_root": str(proj),
+        "cycle_id": "cyc32",
+        "request_id": "req-pause-1",
+    })
+    assert r_pause["ok"] is True and r_pause["status"] == "paused"
+
+    # Repeated pause request_id stays idempotent
+    r_pause_dup = qc_project.project_worker({
+        "op": "project-cycle-pause",
+        "project_root": str(proj),
+        "cycle_id": "cyc32",
+        "request_id": "req-pause-1",
+    })
+    assert r_pause_dup["ok"] is True and r_pause_dup["status"] == "paused"
+
+    r_resume = qc_project.project_worker({
+        "op": "project-cycle-resume",
+        "project_root": str(proj),
+        "cycle_id": "cyc32",
+        "request_id": "req-res-1",
+    })
+    assert r_resume["ok"] is True and r_resume["status"] == "running"
+    assert r_resume["cursor"] == 1 and r_resume["stage"] == "execute"
+
+    # Frozen CycleView contract
+    view = qc.cycle_command_status(proj, cycle_id="cyc32")
+    assert isinstance(view, qc.CycleView)
+    assert view.stage == "execute"
+    with pytest.raises(FrozenInstanceError):
+        view.status = "paused"  # type: ignore[misc]
+
+
+def test_m32_negative_fake_root_stale_request_cancel_and_daemon_outage(tmp_path):
+    from desktop import qc_project
+
+    # Fake / nonexistent project root returns recoverable error (no crash)
+    fake = qc_project.project_worker({
+        "op": "project-cycle-start",
+        "project_root": str(tmp_path / "does-not-exist"),
+        "cycle_id": "c-fake",
+        "candidate_sha": "c" * 40,
+        "request_id": "r-fake",
+    })
+    assert fake["ok"] is False and fake["recoverable"] is True and fake["error"] == "invalid_project_root"
+
+    # Relative project root returns recoverable error
+    rel = qc_project.project_worker({
+        "op": "project-cycle-status",
+        "project_root": "relative/proj",
+        "cycle_id": "c-rel",
+    })
+    assert rel["ok"] is False and rel["recoverable"] is True and rel["error"] == "invalid_project_root"
+
+    # hub_python override denied
+    proj = tmp_path / "proj-neg"
+    proj.mkdir()
+    inj = qc_project.project_worker({
+        "op": "project-cycle-start",
+        "project_root": str(proj),
+        "cycle_id": "c-inj",
+        "candidate_sha": "c" * 40,
+        "request_id": "r-inj",
+        "hub_python": "evil.exe",
+    })
+    assert inj["ok"] is False and inj["recoverable"] is True and inj["error"] == "invalid_project_root"
+
+    # Cancelled review returns recoverable error and does NOT create cycle
+    cancelled = qc_project.project_worker({
+        "op": "project-cycle-start",
+        "project_root": str(proj),
+        "cycle_id": "c-cancel",
+        "candidate_sha": "c" * 40,
+        "request_id": "r-cancel",
+        "cancelled": True,
+    })
+    assert cancelled["ok"] is False and cancelled["recoverable"] is True and cancelled["error"] == "review_cancelled"
+    assert qc_project.project_worker({
+        "op": "project-cycle-status",
+        "project_root": str(proj),
+        "cycle_id": "c-cancel",
+    })["error"] == "unknown_cycle"
+
+    # Daemon outage returns recoverable error across all operations
+    out = qc_project.project_worker({
+        "op": "project-cycle-start",
+        "project_root": str(proj),
+        "cycle_id": "c-down",
+        "candidate_sha": "c" * 40,
+        "request_id": "r-down",
+        "daemon_available": False,
+    })
+    assert out["ok"] is False and out["recoverable"] is True and out["error"] == "daemon_unavailable"
+    assert qc_project.project_worker({
+        "op": "project-cycle-status", "project_root": str(proj), "cycle_id": "c-down", "daemon_available": False,
+    })["error"] == "daemon_unavailable"
+    assert qc_project.project_worker({
+        "op": "project-cycle-pause", "project_root": str(proj), "cycle_id": "c-down", "request_id": "rp", "daemon_available": False,
+    })["error"] == "daemon_unavailable"
+    assert qc_project.project_worker({
+        "op": "project-cycle-resume", "project_root": str(proj), "cycle_id": "c-down", "request_id": "rr", "daemon_available": False,
+    })["error"] == "daemon_unavailable"
+
+    # Reusing a request_id for a conflicting operation/cycle fails with stale_request_id
+    ok = qc_project.project_worker({
+        "op": "project-cycle-start",
+        "project_root": str(proj),
+        "cycle_id": "c-one",
+        "candidate_sha": "d" * 40,
+        "request_id": "shared-req",
+    })
+    assert ok["ok"] is True
+    stale = qc_project.project_worker({
+        "op": "project-cycle-start",
+        "project_root": str(proj),
+        "cycle_id": "c-two",
+        "candidate_sha": "d" * 40,
+        "request_id": "shared-req",
+    })
+    assert stale["ok"] is False and stale["recoverable"] is True and stale["error"] == "stale_request_id"
+
+
+def test_m32_boundary_invalid_ids_duplicate_cycle_and_stage_cap(tmp_path):
+    from tools.orchestration import qa_cycle as qc
+
+    proj = tmp_path / "proj-bnd"
+    proj.mkdir()
+
+    # Blank / unsafe cycle_id, request_id, candidate_sha return recoverable error
+    bad_id = qc.cycle_command_start(proj, cycle_id="", project="p", candidate_sha="a" * 40, request_id="r1")
+    assert bad_id.status == "error" and bad_id.error == "invalid_cycle_request" and bad_id.recoverable is True
+    bad_req = qc.cycle_command_start(proj, cycle_id="c1", project="p", candidate_sha="a" * 40, request_id="  ")
+    assert bad_req.error == "invalid_cycle_request"
+    bad_sha = qc.cycle_command_start(proj, cycle_id="c1", project="p", candidate_sha="", request_id="r1")
+    assert bad_sha.error == "invalid_cycle_request"
+
+    # Duplicate active cycle with new request_id returns cycle_already_exists
+    v0 = qc.cycle_command_start(proj, cycle_id="c1", project="p", candidate_sha="a" * 40, request_id="r-init")
+    assert v0.status == "running" and v0.cursor == 0
+    dup = qc.cycle_command_start(proj, cycle_id="c1", project="p", candidate_sha="a" * 40, request_id="r-other")
+    assert dup.status == "error" and dup.error == "cycle_already_exists"
+
+    # Cancel during resume leaves cycle paused and recoverable
+    paused = qc.cycle_command_pause(proj, cycle_id="c1", request_id="r-p1")
+    assert paused.status == "paused"
+    res_cancel = qc.cycle_command_resume(proj, cycle_id="c1", request_id="r-rc", cancelled=True)
+    assert res_cancel.status == "error" and res_cancel.error == "review_cancelled"
+    assert qc.cycle_command_status(proj, cycle_id="c1").status == "paused"
+
+    # Pause/resume missing cycle returns unknown_cycle
+    assert qc.cycle_command_pause(proj, cycle_id="nope", request_id="r-np").error == "unknown_cycle"
+    assert qc.cycle_command_resume(proj, cycle_id="nope", request_id="r-nr").error == "unknown_cycle"
+
+    # Cursor caps cleanly at final stage
+    last = qc.cycle_command_start(proj, cycle_id="c-last", project="p", candidate_sha="e" * 40, stage=qc.CYCLE_STAGES[-1], request_id="rl-1")
+    assert last.stage == qc.CYCLE_STAGES[-1]
+    qc.cycle_command_pause(proj, cycle_id="c-last", request_id="rl-2")
+    res_last = qc.cycle_command_resume(proj, cycle_id="c-last", request_id="rl-3")
+    assert res_last.stage == qc.CYCLE_STAGES[-1] and res_last.cursor == len(qc.CYCLE_STAGES) - 1
+
+
+def test_m32_resilience_cycle_view_serialization_and_restart_persistence(tmp_path):
+    from desktop import qc_project
+    from tools.orchestration import qa_cycle as qc
+
+    proj = tmp_path / "proj-res"
+    proj.mkdir()
+    started = qc.cycle_command_start(proj, cycle_id="c-res", project="p", candidate_sha="caf\u00e9", request_id="rr-1")
+    d = qc.cycle_view_to_dict(started)
+    assert d["ok"] is True
+    assert d["candidate_sha"] == "caf\u00e9"
+    assert set(("ok", "candidate_sha", "evidence_digest", "status", "stage", "cycle_id", "cursor", "recoverable", "error", "request_id")) == set(d.keys())
+
+    # Canonical digest is deterministic & Unicode-safe
+    import hashlib
+    import json
+    raw_dig = hashlib.sha256(
+        json.dumps(
+            {
+                "cycle_id": "c-res",
+                "candidate_sha": "caf\u00e9",
+                "status": "running",
+                "stage": "plan",
+                "cursor": 0,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    assert started.evidence_digest == raw_dig
+
+    # Error dict carries ok=False
+    err_d = qc.cycle_view_to_dict(qc.cycle_command_status(proj, cycle_id="missing"))
+    assert err_d["ok"] is False and err_d["error"] == "unknown_cycle" and err_d["recoverable"] is True
+
+    # Worker status persists across calls and exposes no secret fields
+    via_worker = qc_project.project_worker({
+        "op": "project-cycle-status",
+        "project_root": str(proj),
+        "cycle_id": "c-res",
+    })
+    assert via_worker["ok"] is True and via_worker["candidate_sha"] == "caf\u00e9"
+    assert via_worker["evidence_digest"] == raw_dig
