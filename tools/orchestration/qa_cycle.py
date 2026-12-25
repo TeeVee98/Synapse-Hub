@@ -451,3 +451,295 @@ def bind_approved_goal(scope: Any, *, granted: bool = False) -> GoalBinding:
         allowed_commands=tuple(getattr(scope, "allowed_commands", ())),
         budget=budget,
     )
+
+
+@dataclass(frozen=True)
+class StageCheckpoint:
+    """Durable checkpoint binding one stage intent and output digest inside a CycleResume."""
+
+    stage: str
+    intent_id: str
+    status: str
+    output_digest: str = ""
+
+
+@dataclass(frozen=True)
+class CycleResume:
+    """Immutable durable continuation snapshot with cursor and SHA-256 evidence digest."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    cursor: int
+    cycle_id: str
+    build_sha: str
+    worktree_digest: str
+    grant_digest: str
+    checkpoints: tuple[StageCheckpoint, ...]
+
+
+def _durable_path(root: Path, cycle_id: str) -> Path:
+    return confined(Path(root).resolve(), f"{_CYCLES_REL}/durable-{cycle_id}.json")
+
+
+def _durable_digest(
+    cycle_id: str,
+    build_sha: str,
+    candidate_sha: str,
+    status: str,
+    cursor: int,
+    checkpoints: tuple[StageCheckpoint, ...],
+) -> str:
+    import hashlib
+
+    raw = json.dumps(
+        {
+            "cycle_id": cycle_id,
+            "build_sha": build_sha,
+            "candidate_sha": candidate_sha,
+            "status": status,
+            "cursor": cursor,
+            "checkpoints": [asdict(cp) for cp in checkpoints],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _save_durable(root: Path, state: CycleResume, project: str) -> None:
+    payload = {
+        "cycle_id": state.cycle_id,
+        "project": project,
+        "build_sha": state.build_sha,
+        "candidate_sha": state.candidate_sha,
+        "status": state.status,
+        "cursor": state.cursor,
+        "worktree_digest": state.worktree_digest,
+        "grant_digest": state.grant_digest,
+        "evidence_digest": state.evidence_digest,
+        "checkpoints": [asdict(cp) for cp in state.checkpoints],
+    }
+    _atomic_write_json(_durable_path(root, state.cycle_id), payload)
+
+
+def _load_durable(root: Path, cycle_id: str) -> tuple[CycleResume, str]:
+    path = _durable_path(root, cycle_id)
+    if not path.is_file():
+        raise KeyError(f"Unknown durable cycle: {cycle_id}")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    cps = tuple(
+        StageCheckpoint(
+            stage=str(item["stage"]),
+            intent_id=str(item["intent_id"]),
+            status=str(item["status"]),
+            output_digest=str(item.get("output_digest", "")),
+        )
+        for item in raw.get("checkpoints", ())
+    )
+    res = CycleResume(
+        candidate_sha=str(raw["candidate_sha"]),
+        evidence_digest=str(raw["evidence_digest"]),
+        status=str(raw["status"]),
+        cursor=int(raw["cursor"]),
+        cycle_id=str(raw["cycle_id"]),
+        build_sha=str(raw["build_sha"]),
+        worktree_digest=str(raw["worktree_digest"]),
+        grant_digest=str(raw["grant_digest"]),
+        checkpoints=cps,
+    )
+    return res, str(raw.get("project", ""))
+
+
+def _make_resume(
+    cycle_id: str,
+    build_sha: str,
+    candidate_sha: str,
+    worktree_digest: str,
+    grant_digest: str,
+    status: str,
+    checkpoints: list[StageCheckpoint],
+) -> CycleResume:
+    tup = tuple(checkpoints)
+    cursor = sum(1 for cp in tup if cp.status == "committed")
+    ev_dig = _durable_digest(cycle_id, build_sha, candidate_sha, status, cursor, tup)
+    return CycleResume(
+        candidate_sha=candidate_sha,
+        evidence_digest=ev_dig,
+        status=status,
+        cursor=cursor,
+        cycle_id=cycle_id,
+        build_sha=build_sha,
+        worktree_digest=worktree_digest,
+        grant_digest=grant_digest,
+        checkpoints=tup,
+    )
+
+
+def _drive_durable(
+    root: Path,
+    *,
+    cycle_id: str,
+    project: str,
+    build_sha: str,
+    candidate_sha: str,
+    principal: Any,
+    intent_worktree_digest: str,
+    intent_grant_digest: str,
+    expected_worktree_digest: str,
+    grant_digest: str,
+    checkpoints: list[StageCheckpoint],
+    dispatcher: Callable[[str, str], str],
+    crash_at: tuple[str, str] | None = None,
+    observed_effects: Mapping[str, str] | None = None,
+) -> CycleResume:
+    from tools.orchestration import qa_workflow_bridge as qwb
+
+    obs = observed_effects or {}
+    for idx, cp in enumerate(checkpoints):
+        if cp.status == "committed":
+            continue
+        intent = qwb.StageIntent(
+            cycle_id=cycle_id,
+            stage=cp.stage,
+            intent_id=cp.intent_id,
+            worktree_digest=intent_worktree_digest,
+            grant_digest=intent_grant_digest,
+            output_digest=cp.output_digest,
+            status=cp.status,
+        )
+        verdict = qwb.reconcile_stage_intent(
+            root,
+            intent,
+            principal=principal,
+            expected_worktree_digest=expected_worktree_digest,
+            expected_grant_digest=grant_digest,
+            observed_effect_digest=str(obs.get(cp.stage, "")),
+        )
+        action = verdict["action"]
+        if action in ("blocked_grant_drift", "blocked_worktree_drift"):
+            state = _make_resume(cycle_id, build_sha, candidate_sha, intent_worktree_digest, intent_grant_digest, action, checkpoints)
+            _save_durable(root, state, project)
+            return state
+        if action == "hold_uncertain":
+            state = _make_resume(cycle_id, build_sha, candidate_sha, intent_worktree_digest, intent_grant_digest, "uncertain_effect", checkpoints)
+            _save_durable(root, state, project)
+            return state
+        if action == "commit_observed":
+            checkpoints[idx] = StageCheckpoint(cp.stage, cp.intent_id, "committed", str(verdict["output_digest"]))
+            state = _make_resume(cycle_id, build_sha, candidate_sha, intent_worktree_digest, intent_grant_digest, "running", checkpoints)
+            _save_durable(root, state, project)
+            continue
+        if crash_at == (cp.stage, "before_dispatch"):
+            state = _make_resume(cycle_id, build_sha, candidate_sha, intent_worktree_digest, intent_grant_digest, "interrupted", checkpoints)
+            _save_durable(root, state, project)
+            return state
+        checkpoints[idx] = StageCheckpoint(cp.stage, cp.intent_id, "dispatched", "")
+        _save_durable(
+            root,
+            _make_resume(cycle_id, build_sha, candidate_sha, intent_worktree_digest, intent_grant_digest, "running", checkpoints),
+            project,
+        )
+        out_dig = str(dispatcher(cp.stage, cp.intent_id))
+        if crash_at == (cp.stage, "after_dispatch"):
+            state = _make_resume(cycle_id, build_sha, candidate_sha, intent_worktree_digest, intent_grant_digest, "interrupted", checkpoints)
+            _save_durable(root, state, project)
+            return state
+        checkpoints[idx] = StageCheckpoint(cp.stage, cp.intent_id, "committed", out_dig)
+        if crash_at == (cp.stage, "after_receipt"):
+            state = _make_resume(cycle_id, build_sha, candidate_sha, intent_worktree_digest, intent_grant_digest, "interrupted", checkpoints)
+            _save_durable(root, state, project)
+            return state
+        _save_durable(
+            root,
+            _make_resume(cycle_id, build_sha, candidate_sha, intent_worktree_digest, intent_grant_digest, "running", checkpoints),
+            project,
+        )
+    done = _make_resume(cycle_id, build_sha, candidate_sha, intent_worktree_digest, intent_grant_digest, "completed", checkpoints)
+    _save_durable(root, done, project)
+    return done
+
+
+def start_durable_cycle(
+    root: Path,
+    *,
+    cycle_id: str,
+    project: str,
+    build_sha: str,
+    candidate_sha: str,
+    principal: Any,
+    expected_worktree_digest: str,
+    grant_digest: str,
+    stages: tuple[str, ...] = CYCLE_STAGES,
+    dispatcher: Callable[[str, str], str],
+    crash_at: tuple[str, str] | None = None,
+) -> CycleResume:
+    """Persist durable stage intents before dispatch and execute stages with single-effect safety."""
+    import hashlib
+
+    cps = [
+        StageCheckpoint(
+            stage=st,
+            intent_id="int-" + hashlib.sha256(f"{cycle_id}:{st}:{build_sha}".encode("utf-8")).hexdigest()[:12],
+            status="pending",
+            output_digest="",
+        )
+        for st in stages
+    ]
+    return _drive_durable(
+        Path(root).resolve(),
+        cycle_id=cycle_id,
+        project=project,
+        build_sha=build_sha,
+        candidate_sha=candidate_sha,
+        principal=principal,
+        intent_worktree_digest=expected_worktree_digest,
+        intent_grant_digest=grant_digest,
+        expected_worktree_digest=expected_worktree_digest,
+        grant_digest=grant_digest,
+        checkpoints=cps,
+        dispatcher=dispatcher,
+        crash_at=crash_at,
+    )
+
+
+def resume_durable_cycle(
+    root: Path,
+    *,
+    cycle_id: str,
+    principal: Any,
+    expected_worktree_digest: str,
+    grant_digest: str,
+    dispatcher: Callable[[str, str], str],
+    build_sha: str | None = None,
+    observed_effects: Mapping[str, str] | None = None,
+) -> CycleResume:
+    """Resume an interrupted cycle after verifying rights, build, worktree, grant, and effects."""
+    from tools.orchestration import qa_workflow_bridge as qwb
+
+    resolved = Path(root).resolve()
+    qwb.check_right(principal, "execute")
+    existing, project = _load_durable(resolved, cycle_id)
+    if existing.status == "completed":
+        return existing
+    cps = list(existing.checkpoints)
+    if build_sha is not None and build_sha != existing.build_sha:
+        blocked = _make_resume(cycle_id, existing.build_sha, existing.candidate_sha, existing.worktree_digest, existing.grant_digest, "blocked_build_drift", cps)
+        _save_durable(resolved, blocked, project)
+        return blocked
+    return _drive_durable(
+        resolved,
+        cycle_id=cycle_id,
+        project=project,
+        build_sha=existing.build_sha,
+        candidate_sha=existing.candidate_sha,
+        principal=principal,
+        intent_worktree_digest=existing.worktree_digest,
+        intent_grant_digest=existing.grant_digest,
+        expected_worktree_digest=expected_worktree_digest,
+        grant_digest=grant_digest,
+        checkpoints=cps,
+        dispatcher=dispatcher,
+        observed_effects=observed_effects,
+    )

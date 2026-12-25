@@ -449,3 +449,41 @@ def lookup_trace_links(
             continue
         out.append(TraceLink(**row))
     return out
+
+
+@dataclass(frozen=True)
+class StageIntent:
+    """Durable pre-dispatch intent record binding stage execution to worktree and grant."""
+
+    cycle_id: str
+    stage: str
+    intent_id: str
+    worktree_digest: str
+    grant_digest: str
+    output_digest: str = ""
+    status: str = "pending"
+
+
+def reconcile_stage_intent(
+    root: Path,
+    intent: StageIntent,
+    *,
+    principal: WorkflowPrincipal,
+    expected_worktree_digest: str,
+    expected_grant_digest: str,
+    observed_effect_digest: str = "",
+) -> dict[str, Any]:
+    """Check execute right, drift, and uncertain effects before permitting any stage replay."""
+    check_right(principal, "execute")
+    if intent.grant_digest != expected_grant_digest:
+        return {"action": "blocked_grant_drift", "replay_allowed": False, "output_digest": ""}
+    live_wt = compute_worktree_digest(Path(root).resolve())
+    if live_wt != expected_worktree_digest or intent.worktree_digest != expected_worktree_digest:
+        return {"action": "blocked_worktree_drift", "replay_allowed": False, "output_digest": ""}
+    if intent.status == "committed":
+        return {"action": "skip_committed", "replay_allowed": False, "output_digest": intent.output_digest}
+    if intent.status in ("dispatched", "uncertain"):
+        if observed_effect_digest:
+            return {"action": "commit_observed", "replay_allowed": False, "output_digest": observed_effect_digest}
+        return {"action": "hold_uncertain", "replay_allowed": False, "output_digest": ""}
+    return {"action": "dispatch", "replay_allowed": True, "output_digest": ""}

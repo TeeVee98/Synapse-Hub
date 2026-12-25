@@ -471,3 +471,316 @@ def test_w5_02b_frozen_dtos_defaults_and_canonical_cycle_json(tmp_path: Path) ->
     raw_c["stage_receipts"] = [["only-one"], "ab", ["plan", "ok"]]
     cyc_file.write_text(json.dumps(raw_c), encoding="utf-8")
     assert qc._load_cycle(tmp_path, "c1").stage_receipts == (("plan", "ok"),)
+
+
+def test_m28_positive_durable_cycle_single_effect_and_resume(tmp_path: Path) -> None:
+    from dataclasses import FrozenInstanceError
+    import tools.orchestration.qa_cycle as qc
+    import tools.orchestration.qa_workflow_bridge as qwb
+
+    principal = qwb.WorkflowPrincipal(workflow="qa_cycle", rights=frozenset({"execute", "read"}))
+    wt_dig = qwb.compute_worktree_digest(tmp_path)
+    effects: list[str] = []
+
+    def _dispatch(stage: str, intent_id: str) -> str:
+        cur_idx = len(effects)
+        persisted, _ = qc._load_durable(tmp_path, "dur-1")
+        assert persisted.status == "running"
+        assert persisted.checkpoints[cur_idx].status == "dispatched"
+        assert persisted.checkpoints[cur_idx].stage == stage
+        effects.append(f"{stage}:{intent_id}")
+        return f"eff-{stage}"
+
+    r1 = qc.start_durable_cycle(
+        tmp_path,
+        cycle_id="dur-1",
+        project="shop",
+        build_sha=_SHA,
+        candidate_sha="cand-28",
+        principal=principal,
+        expected_worktree_digest=wt_dig,
+        grant_digest="g" * 64,
+        stages=("plan", "execute", "review"),
+        dispatcher=_dispatch,
+    )
+    assert r1.status == "completed"
+    assert r1.cursor == 3
+    assert r1.candidate_sha == "cand-28"
+    assert len(r1.evidence_digest) == 64
+    assert len(effects) == 3
+    with pytest.raises(FrozenInstanceError):
+        r1.status = "mut"  # type: ignore[misc]
+
+    # Resuming twice after completion performs ZERO extra dispatches
+    r2 = qc.resume_durable_cycle(
+        tmp_path,
+        cycle_id="dur-1",
+        principal=principal,
+        expected_worktree_digest=wt_dig,
+        grant_digest="g" * 64,
+        dispatcher=_dispatch,
+    )
+    r3 = qc.resume_durable_cycle(
+        tmp_path,
+        cycle_id="dur-1",
+        principal=principal,
+        expected_worktree_digest=wt_dig,
+        grant_digest="g" * 64,
+        dispatcher=_dispatch,
+    )
+    assert r2.status == "completed" and r3.status == "completed"
+    assert r2.cursor == 3 and r3.cursor == 3
+    assert len(effects) == 3
+
+
+def test_m28_negative_drift_and_missing_right_block_continuation(tmp_path: Path) -> None:
+    import tools.orchestration.qa_cycle as qc
+    import tools.orchestration.qa_workflow_bridge as qwb
+
+    principal = qwb.WorkflowPrincipal(workflow="qa_cycle", rights=frozenset({"execute"}))
+    readonly = qwb.WorkflowPrincipal(workflow="qa_view", rights=frozenset({"read"}))
+    wt_dig = qwb.compute_worktree_digest(tmp_path)
+    calls: list[str] = []
+
+    def _disp(stage: str, intent_id: str) -> str:
+        calls.append(stage)
+        return f"eff-{stage}"
+
+    paused = qc.start_durable_cycle(
+        tmp_path,
+        cycle_id="dur-blk",
+        project="shop",
+        build_sha=_SHA,
+        candidate_sha="c28",
+        principal=principal,
+        expected_worktree_digest=wt_dig,
+        grant_digest="g1" * 32,
+        stages=("plan", "execute"),
+        crash_at=("execute", "before_dispatch"),
+        dispatcher=_disp,
+    )
+    assert paused.status == "interrupted"
+    assert paused.cursor == 1
+    assert calls == ["plan"]
+
+    # Missing execute right raises PermissionError
+    with pytest.raises(PermissionError):
+        qc.resume_durable_cycle(
+            tmp_path, cycle_id="dur-blk", principal=readonly,
+            expected_worktree_digest=wt_dig, grant_digest="g1" * 32, dispatcher=_disp,
+        )
+
+    # Changed grant_digest blocks continuation and persists blocked_grant_drift on disk
+    bad_grant = qc.resume_durable_cycle(
+        tmp_path, cycle_id="dur-blk", principal=principal,
+        expected_worktree_digest=wt_dig, grant_digest="g9" * 32, dispatcher=_disp,
+    )
+    assert bad_grant.status == "blocked_grant_drift"
+    assert qc._load_durable(tmp_path, "dur-blk")[0].status == "blocked_grant_drift"
+    assert calls == ["plan"]
+
+    # Changed worktree file blocks continuation
+    (tmp_path / "dirty.txt").write_text("changed\n", encoding="utf-8")
+    bad_wt = qc.resume_durable_cycle(
+        tmp_path, cycle_id="dur-blk", principal=principal,
+        expected_worktree_digest=wt_dig, grant_digest="g1" * 32, dispatcher=_disp,
+    )
+    assert bad_wt.status == "blocked_worktree_drift"
+    assert qc._load_durable(tmp_path, "dur-blk")[0].status == "blocked_worktree_drift"
+    assert calls == ["plan"]
+
+    # Changed build_sha blocks continuation
+    cur_wt = qwb.compute_worktree_digest(tmp_path)
+    (tmp_path / "dirty.txt").unlink()
+    assert cur_wt != wt_dig
+    bad_sha = qc.resume_durable_cycle(
+        tmp_path, cycle_id="dur-blk", principal=principal,
+        expected_worktree_digest=wt_dig, grant_digest="g1" * 32,
+        build_sha="f" * 40, dispatcher=_disp,
+    )
+    assert bad_sha.status == "blocked_build_drift"
+    assert calls == ["plan"]
+
+
+def test_m28_boundary_crash_before_after_dispatch_and_after_receipt(tmp_path: Path) -> None:
+    import tools.orchestration.qa_cycle as qc
+    import tools.orchestration.qa_workflow_bridge as qwb
+
+    principal = qwb.WorkflowPrincipal(workflow="qa_cycle", rights=frozenset({"execute"}))
+    wt_dig = qwb.compute_worktree_digest(tmp_path)
+
+    # 1. crash before_dispatch -> resume dispatches execute once
+    c1_calls: list[str] = []
+    r1 = qc.start_durable_cycle(
+        tmp_path, cycle_id="cr-before", project="shop", build_sha=_SHA, candidate_sha="c1",
+        principal=principal, expected_worktree_digest=wt_dig, grant_digest="a" * 64,
+        stages=("plan", "execute"), crash_at=("execute", "before_dispatch"),
+        dispatcher=lambda st, iid: (c1_calls.append(st) or f"out-{st}"),
+    )
+    assert r1.status == "interrupted" and c1_calls == ["plan"]
+    assert qc._load_durable(tmp_path, "cr-before")[0].status == "interrupted"
+    assert qc._load_durable(tmp_path, "cr-before")[0].cursor == 1
+    r1a = qc.resume_durable_cycle(
+        tmp_path, cycle_id="cr-before", principal=principal,
+        expected_worktree_digest=wt_dig, grant_digest="a" * 64,
+        dispatcher=lambda st, iid: (c1_calls.append(st) or f"out-{st}"),
+    )
+    r1b = qc.resume_durable_cycle(
+        tmp_path, cycle_id="cr-before", principal=principal,
+        expected_worktree_digest=wt_dig, grant_digest="a" * 64,
+        dispatcher=lambda st, iid: (c1_calls.append(st) or f"out-{st}"),
+    )
+    assert r1a.status == "completed" and r1b.status == "completed"
+    assert c1_calls == ["plan", "execute"]
+
+    # 2. crash after_dispatch -> observed effect reconciles WITHOUT replaying execute!
+    c2_calls: list[str] = []
+    r2 = qc.start_durable_cycle(
+        tmp_path, cycle_id="cr-after", project="shop", build_sha=_SHA, candidate_sha="c2",
+        principal=principal, expected_worktree_digest=wt_dig, grant_digest="b" * 64,
+        stages=("plan", "execute"), crash_at=("execute", "after_dispatch"),
+        dispatcher=lambda st, iid: (c2_calls.append(st) or f"out-{st}"),
+    )
+    assert r2.status == "interrupted" and c2_calls == ["plan", "execute"]
+    assert qc._load_durable(tmp_path, "cr-after")[0].status == "interrupted"
+    # Without observed effect, reconciliation holds as uncertain (zero replay!)
+    r2_hold = qc.resume_durable_cycle(
+        tmp_path, cycle_id="cr-after", principal=principal,
+        expected_worktree_digest=wt_dig, grant_digest="b" * 64,
+        dispatcher=lambda st, iid: (c2_calls.append(st) or f"out-{st}"),
+    )
+    assert r2_hold.status == "uncertain_effect" and c2_calls == ["plan", "execute"]
+    assert qc._load_durable(tmp_path, "cr-after")[0].status == "uncertain_effect"
+    # Verify crash_at after_dispatch persisted "dispatched" checkpoint before dispatcher ran
+    assert qc._load_durable(tmp_path, "cr-after")[0].checkpoints[1].status == "dispatched"
+    # With observed effect digest, stage commits cleanly without second dispatch and persists before next stage
+    r2_ok = qc.resume_durable_cycle(
+        tmp_path, cycle_id="cr-after", principal=principal,
+        expected_worktree_digest=wt_dig, grant_digest="b" * 64,
+        observed_effects={"execute": "out-execute"},
+        dispatcher=lambda st, iid: (c2_calls.append(st) or f"out-{st}"),
+    )
+    assert r2_ok.status == "completed" and c2_calls == ["plan", "execute"]
+    assert qc._load_durable(tmp_path, "cr-after")[0].checkpoints[1].output_digest == "out-execute"
+
+    # Verify commit_observed persists checkpoint to disk before dispatching subsequent stage
+    c_obs_calls: list[str] = []
+    qc.start_durable_cycle(
+        tmp_path, cycle_id="cr-obs", project="shop", build_sha=_SHA, candidate_sha="co",
+        principal=principal, expected_worktree_digest=wt_dig, grant_digest="d" * 64,
+        stages=("plan", "execute", "review"), crash_at=("execute", "after_dispatch"),
+        dispatcher=lambda st, iid: (c_obs_calls.append(st) or f"out-{st}"),
+    )
+    def _obs_disp(st: str, iid: str) -> str:
+        if st == "review":
+            mid, _ = qc._load_durable(tmp_path, "cr-obs")
+            assert mid.status == "running"
+            assert mid.checkpoints[1].status == "committed"
+            assert mid.checkpoints[1].output_digest == "out-execute"
+        c_obs_calls.append(st)
+        return f"out-{st}"
+    r_obs = qc.resume_durable_cycle(
+        tmp_path, cycle_id="cr-obs", principal=principal,
+        expected_worktree_digest=wt_dig, grant_digest="d" * 64,
+        observed_effects={"execute": "out-execute"},
+        dispatcher=_obs_disp,
+    )
+    assert r_obs.status == "completed" and c_obs_calls == ["plan", "execute", "review"]
+
+    # 3. crash after_receipt -> resume records zero duplicate effects
+    c3_calls: list[str] = []
+    r3 = qc.start_durable_cycle(
+        tmp_path, cycle_id="cr-rcpt", project="shop", build_sha=_SHA, candidate_sha="c3",
+        principal=principal, expected_worktree_digest=wt_dig, grant_digest="c" * 64,
+        stages=("plan", "execute"), crash_at=("execute", "after_receipt"),
+        dispatcher=lambda st, iid: (c3_calls.append(st) or f"out-{st}"),
+    )
+    assert r3.status == "interrupted" and c3_calls == ["plan", "execute"]
+    assert qc._load_durable(tmp_path, "cr-rcpt")[0].status == "interrupted"
+    assert qc._load_durable(tmp_path, "cr-rcpt")[0].cursor == 2
+    r3_done = qc.resume_durable_cycle(
+        tmp_path, cycle_id="cr-rcpt", principal=principal,
+        expected_worktree_digest=wt_dig, grant_digest="c" * 64,
+        dispatcher=lambda st, iid: (c3_calls.append(st) or f"out-{st}"),
+    )
+    assert r3_done.status == "completed" and c3_calls == ["plan", "execute"]
+
+
+def test_m28_resilience_stage_intent_reconciliation_and_missing_cycle(tmp_path: Path) -> None:
+    from dataclasses import FrozenInstanceError
+    import tools.orchestration.qa_cycle as qc
+    import tools.orchestration.qa_workflow_bridge as qwb
+
+    principal = qwb.WorkflowPrincipal(workflow="qa_cycle", rights=frozenset({"execute"}))
+    wt_dig = qwb.compute_worktree_digest(tmp_path)
+    intent = qwb.StageIntent(
+        cycle_id="x1", stage="execute", intent_id="int-1",
+        worktree_digest=wt_dig, grant_digest="g" * 64, output_digest="", status="dispatched",
+    )
+    with pytest.raises(FrozenInstanceError):
+        intent.status = "mut"  # type: ignore[misc]
+    cp = qc.StageCheckpoint(stage="plan", intent_id="int-0", status="pending")
+    with pytest.raises(FrozenInstanceError):
+        cp.status = "mut"  # type: ignore[misc]
+    # Direct reconcile_stage_intent enforces execute right and drift checks
+    ro = qwb.WorkflowPrincipal(workflow="viewer", rights=frozenset({"read"}))
+    with pytest.raises(PermissionError):
+        qwb.reconcile_stage_intent(tmp_path, intent, principal=ro, expected_worktree_digest=wt_dig, expected_grant_digest="g" * 64)
+    g_drift = qwb.reconcile_stage_intent(tmp_path, intent, principal=principal, expected_worktree_digest=wt_dig, expected_grant_digest="x" * 64)
+    assert g_drift == {"action": "blocked_grant_drift", "replay_allowed": False, "output_digest": ""}
+    w_drift = qwb.reconcile_stage_intent(tmp_path, intent, principal=principal, expected_worktree_digest="y" * 24, expected_grant_digest="g" * 64)
+    assert w_drift == {"action": "blocked_worktree_drift", "replay_allowed": False, "output_digest": ""}
+    # Canonical digest is Unicode-safe and key-sorted
+    import hashlib
+    from dataclasses import asdict
+    expected_raw = json.dumps(
+        {
+            "cycle_id": "c",
+            "build_sha": "caf\u00e9",
+            "candidate_sha": "s",
+            "status": "completed",
+            "cursor": 1,
+            "checkpoints": [asdict(cp)],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    assert qc._durable_digest("c", "caf\u00e9", "s", "completed", 1, (cp,)) == hashlib.sha256(expected_raw).hexdigest()
+
+    rec_unc = qwb.reconcile_stage_intent(
+        tmp_path, intent, principal=principal, expected_worktree_digest=wt_dig, expected_grant_digest="g" * 64,
+    )
+    assert rec_unc["action"] == "hold_uncertain" and rec_unc["replay_allowed"] is False
+
+    rec_done = qwb.reconcile_stage_intent(
+        tmp_path, intent, principal=principal, expected_worktree_digest=wt_dig, expected_grant_digest="g" * 64,
+        observed_effect_digest="eff-ok",
+    )
+    assert rec_done["action"] == "commit_observed" and rec_done["replay_allowed"] is False
+    assert rec_done["output_digest"] == "eff-ok"
+
+    pending = qwb.StageIntent(
+        cycle_id="x1", stage="execute", intent_id="int-2",
+        worktree_digest=wt_dig, grant_digest="g" * 64, output_digest="", status="pending",
+    )
+    rec_pend = qwb.reconcile_stage_intent(
+        tmp_path, pending, principal=principal, expected_worktree_digest=wt_dig, expected_grant_digest="g" * 64,
+    )
+    assert rec_pend["action"] == "dispatch" and rec_pend["replay_allowed"] is True
+
+    committed = qwb.StageIntent(
+        cycle_id="x1", stage="execute", intent_id="int-3",
+        worktree_digest=wt_dig, grant_digest="g" * 64, output_digest="done-1", status="committed",
+    )
+    rec_com = qwb.reconcile_stage_intent(
+        tmp_path, committed, principal=principal, expected_worktree_digest=wt_dig, expected_grant_digest="g" * 64,
+    )
+    assert rec_com["action"] == "skip_committed" and rec_com["replay_allowed"] is False
+
+    with pytest.raises(KeyError):
+        qc.resume_durable_cycle(
+            tmp_path, cycle_id="missing-cyc", principal=principal,
+            expected_worktree_digest=wt_dig, grant_digest="g" * 64,
+            dispatcher=lambda st, iid: "x",
+        )
