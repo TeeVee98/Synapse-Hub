@@ -328,3 +328,141 @@ def test_w4_04_qa_brief_local_env_helper_and_one_sided_blocked_runs(tmp_path: Pa
     assert res.incomplete is True
     assert res.proposals == ()
     assert res.metrics["prev_blocked"] == 0 and res.metrics["curr_blocked"] == 5
+
+
+def _pair_obs(idx: int, *, role: str = "manual_qa", base_min: float = 20.0, studio_min: float = 12.0, **extra):
+    return {
+        "pair_id": f"pair-{idx}",
+        "study_id": f"STUDY_{idx:03d}",
+        "task_family": "intake" if idx % 2 == 0 else "retest",
+        "role": role,
+        "order": "baseline_first" if idx % 2 == 0 else "studio_first",
+        "baseline_effort": {"duration_min": base_min, "retries_min": 1.0, "ai_wait_min": 0.0, "corrections_min": 1.0, "reporting_min": 2.0},
+        "studio_effort": {"duration_min": studio_min, "retries_min": 0.5, "ai_wait_min": 1.0, "corrections_min": 0.5, "reporting_min": 1.0},
+        "baseline_done": True,
+        "studio_done": True,
+        "verified_quality": True,
+        "abandoned": False,
+        "intervention": False,
+        **extra,
+    }
+
+
+def test_m50_positive_pilot_ledger_pairs_roles_and_markdown_export() -> None:
+    """M50 positive: matched pseudonymous pairs compute median savings, roles, and formula-safe markdown."""
+    from dataclasses import FrozenInstanceError
+    from desktop import qc_reports
+    from tools.orchestration import qa_brief as qb
+
+    obs = [_pair_obs(i, role=("manual_qa", "automation_qa", "qa_lead")[i % 3]) for i in range(6)]
+    ledger = qb.build_pilot_ledger(
+        obs,
+        candidate_sha="sha-50",
+        evidence_digest="e" * 64,
+        baseline_defined_before_exposure=True,
+        min_pairs=6,
+    )
+    assert isinstance(ledger, qb.PilotLedger)
+    dflt = qb.PilotLedger("c", "e", "hold", 0)
+    assert dflt.independent_completion_pct == 0.0
+    assert dflt.abandoned == 0
+    assert dflt.incomplete_pairs == 0
+    assert qb._sum_effort({"duration_min": 5.0}) == 5.0
+    assert qb._sum_effort({"duration_min": True}) is None
+    assert qb._sum_effort({"duration_min": -1.0}) is None
+    assert qb._sum_effort({"duration_min": float("inf")}) is None
+    assert qb._sum_effort({"duration_min": 0.0}) is None
+    assert qb._has_raw_artifact({"study_id": "bad id!"}) is True
+    assert qb._has_raw_artifact({"study_id": "STUDY_001", "raw_log": "x"}) is True
+    assert qb._has_raw_artifact({"study_id": "STUDY_001", "notes": "clean note"}) is False
+    with pytest.raises(FrozenInstanceError):
+        ledger.paired_runs = 99  # type: ignore[misc]
+    assert ledger.status == "ready"
+    assert ledger.paired_runs == 6
+    assert ledger.abandoned == 0
+    assert ledger.incomplete_pairs == 0
+    assert ledger.independent_completion_pct == 100.0
+    # baseline total = 24.0, studio total = 15.0 -> saving = 37.5%
+    assert ledger.median_savings_pct == 37.5
+    assert set(ledger.by_role.keys()) == {"manual_qa", "automation_qa", "qa_lead"}
+    assert ledger.by_role["manual_qa"]["pairs"] == 2
+    assert ledger.by_role["manual_qa"]["completed"] == 2
+    assert ledger.hold_reasons == ()
+
+    md = qc_reports.export_pilot_ledger_markdown(ledger)
+    assert "sha-50" in md
+    assert "37.5%" in md
+    assert "manual_qa" in md
+    assert "STUDY_" not in md  # aggregate export excludes individual IDs
+
+
+def test_m50_negative_raw_customer_artifact_and_post_hoc_baseline_hold() -> None:
+    """M50 negative: email/raw log artifacts, non-pseudonymous study_id, and late baseline force HOLD."""
+    from tools.orchestration import qa_brief as qb
+
+    bad_obs = [
+        _pair_obs(0, study_id="alice@corp.com"),
+        _pair_obs(1, raw_log="secret stdout trace"),
+        _pair_obs(2, notes="contact user@example.com"),
+    ]
+    ledger = qb.build_pilot_ledger(
+        bad_obs,
+        candidate_sha="sha-neg",
+        evidence_digest="f" * 64,
+        baseline_defined_before_exposure=False,
+        min_pairs=2,
+    )
+    assert ledger.status == "hold"
+    assert "raw_customer_artifact_detected" in ledger.hold_reasons
+    assert "baseline_not_preregistered" in ledger.hold_reasons
+
+
+def test_m50_boundary_abandoned_incomplete_pairs_and_empty() -> None:
+    """M50 boundary: abandoned counts as failure, incomplete pairs tracked, empty list holds safely."""
+    from tools.orchestration import qa_brief as qb
+
+    empty = qb.build_pilot_ledger([], candidate_sha="s", evidence_digest="0" * 64, min_pairs=1)
+    assert empty.status == "hold"
+    assert empty.paired_runs == 0
+    assert empty.median_savings_pct is None
+    assert "insufficient_paired_runs" in empty.hold_reasons
+
+    obs = [
+        _pair_obs(0, abandoned=True, studio_done=False),
+        _pair_obs(1, studio_done=False, studio_effort=None),
+        _pair_obs(2, baseline_effort={"duration_min": 0.0}),
+        _pair_obs(3, order="baseline_first"),
+    ]
+    rep = qb.build_pilot_ledger(obs, candidate_sha="s", evidence_digest="1" * 64, min_pairs=4)
+    assert rep.abandoned == 1
+    assert rep.incomplete_pairs == 2  # obs[1] missing studio_effort, obs[2] non-positive baseline
+    assert rep.paired_runs == 2  # obs[0] + obs[3] have both positive totals
+    assert rep.independent_completion_pct == 50.0  # 1 of 2 paired completed without abandon
+    assert "insufficient_paired_runs" in rep.hold_reasons
+
+
+def test_m50_resilience_export_neutralizes_formulas_and_enforces_size_limit() -> None:
+    """M50 resilience: markdown export neutralizes formula injection and enforces max_bytes."""
+    from desktop import qc_reports
+    from tools.orchestration import qa_brief as qb
+
+    ledger = qb.PilotLedger(
+        candidate_sha="=cmd|'/c calc'!A0",
+        evidence_digest="2" * 64,
+        status="hold",
+        paired_runs=1,
+        median_savings_pct=10.0,
+        independent_completion_pct=100.0,
+        by_role={"=EVIL()": {"pairs": 1, "completed": 1, "abandoned": 0}},
+        hold_reasons=("=SUM(A1:A2)",),
+    )
+    md = qc_reports.export_pilot_ledger_markdown(ledger)
+    assert "\n=cmd" not in md and "'=cmd" in md
+    assert "'=EVIL()" in md
+    assert "'=SUM(A1:A2)" in md
+    empty_role_md = qc_reports.export_pilot_ledger_markdown(
+        qb.PilotLedger("c", "e", "hold", 0, by_role={"manual_qa": {}})
+    )
+    assert "| manual_qa | 0 | 0 | 0 |" in empty_role_md
+    with pytest.raises(ValueError, match="byte limit"):
+        qc_reports.export_pilot_ledger_markdown(ledger, max_bytes=32)

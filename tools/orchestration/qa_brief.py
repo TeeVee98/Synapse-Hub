@@ -5,13 +5,15 @@
 """Verified 5-line run briefs and on-demand two-week UTC QA trend comparisons."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
+import math
 from pathlib import Path
 import re
+import statistics
 import time
-from typing import Any, Callable, Literal
+from typing import Any, Callable, Literal, Mapping, Sequence
 
 from tools.orchestration.qa_case import canonical_project_id
 
@@ -485,4 +487,121 @@ def compare_build_snapshots(
         newly_passing=newly_passing,
         persistent_failures=persistent,
         headline=headline,
+    )
+
+
+_PSEUDO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,40}$")
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_RAW_ARTIFACT_KEYS: frozenset[str] = frozenset({
+    "raw_log", "stdout", "stderr", "customer_data", "password", "token", "secret",
+})
+_EFFORT_KEYS: tuple[str, ...] = (
+    "duration_min", "retries_min", "ai_wait_min", "corrections_min", "reporting_min",
+)
+
+
+@dataclass(frozen=True)
+class PilotLedger:
+    """Aggregate pseudonymous paired field-study ledger excluding raw customer artifacts."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    paired_runs: int
+    median_savings_pct: float | None = None
+    independent_completion_pct: float = 0.0
+    abandoned: int = 0
+    incomplete_pairs: int = 0
+    by_role: dict[str, dict[str, int]] = field(default_factory=dict)
+    hold_reasons: tuple[str, ...] = ()
+
+
+def _sum_effort(effort: Any) -> float | None:
+    if not isinstance(effort, Mapping):
+        return None
+    total = 0.0
+    seen_num = False
+    for key in _EFFORT_KEYS:
+        val = effort.get(key, 0.0)
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val) or val < 0:
+            return None
+        total += float(val)
+        seen_num = True
+    return total if seen_num and total > 0.0 else None
+
+
+def _has_raw_artifact(obs: Mapping[str, Any]) -> bool:
+    sid = str(obs.get("study_id") or "").strip()
+    if not _PSEUDO_ID_RE.fullmatch(sid):
+        return True
+    for k, v in obs.items():
+        if str(k).strip().lower() in _RAW_ARTIFACT_KEYS:
+            return True
+        if isinstance(v, str) and _EMAIL_RE.search(v):
+            return True
+    return False
+
+
+def build_pilot_ledger(
+    observations: Sequence[Mapping[str, Any]],
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+    baseline_defined_before_exposure: bool = True,
+    min_pairs: int = 30,
+) -> PilotLedger:
+    """Aggregate matched paired observations with alternating order and zero raw customer data."""
+    reasons: list[str] = []
+    if baseline_defined_before_exposure is not True:
+        reasons.append("baseline_not_preregistered")
+    savings: list[float] = []
+    by_role: dict[str, dict[str, int]] = {}
+    paired_runs = 0
+    completed = 0
+    abandoned = 0
+    incomplete = 0
+    raw_found = False
+
+    for obs in observations:
+        if not isinstance(obs, Mapping):
+            incomplete += 1
+            continue
+        if _has_raw_artifact(obs):
+            raw_found = True
+            continue
+        base_tot = _sum_effort(obs.get("baseline_effort"))
+        studio_tot = _sum_effort(obs.get("studio_effort"))
+        if base_tot is None or studio_tot is None:
+            incomplete += 1
+            continue
+        paired_runs += 1
+        role = str(obs.get("role") or "unknown").strip() or "unknown"
+        bucket = by_role.setdefault(role, {"pairs": 0, "completed": 0, "abandoned": 0})
+        bucket["pairs"] += 1
+        is_abandoned = obs.get("abandoned") is True
+        if is_abandoned:
+            abandoned += 1
+            bucket["abandoned"] += 1
+        elif obs.get("studio_done") is True:
+            completed += 1
+            bucket["completed"] += 1
+        savings.append(((base_tot - studio_tot) / base_tot) * 100.0)
+
+    if raw_found:
+        reasons.append("raw_customer_artifact_detected")
+    if paired_runs < max(1, int(min_pairs)):
+        reasons.append("insufficient_paired_runs")
+    median_sav = round(float(statistics.median(savings)), 2) if savings else None
+    comp_pct = round((completed / paired_runs) * 100.0, 2) if paired_runs else 0.0
+    return PilotLedger(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status="hold" if reasons else "ready",
+        paired_runs=paired_runs,
+        median_savings_pct=median_sav,
+        independent_completion_pct=comp_pct,
+        abandoned=abandoned,
+        incomplete_pairs=incomplete,
+        by_role=by_role,
+        hold_reasons=tuple(reasons),
     )

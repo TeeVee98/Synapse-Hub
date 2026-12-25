@@ -623,3 +623,36 @@ def build_release_evidence_package(
         xlsx_bytes=xlsx_bytes,
         discrepancies=discrepancies,
     )
+
+
+def export_pilot_ledger_markdown(ledger: Any, *, max_bytes: int = MAX_EXPORT_BYTES) -> str:
+    """Export an aggregate formula-safe PilotLedger summary without individual study IDs."""
+    savings = f"{ledger.median_savings_pct}%" if ledger.median_savings_pct is not None else "n/a"
+    lines = [
+        "# Synapse Studio Field Study Ledger",
+        f"- Candidate: {neutralize_cell(ledger.candidate_sha)}",
+        f"- Evidence Digest: {neutralize_cell(ledger.evidence_digest)}",
+        f"- Status: {neutralize_cell(ledger.status)}",
+        f"- Paired Runs: {int(ledger.paired_runs)}",
+        f"- Median Savings: {neutralize_cell(savings)}",
+        f"- Independent Completion: {ledger.independent_completion_pct}%",
+        f"- Abandoned: {int(ledger.abandoned)}",
+        f"- Incomplete Pairs: {int(ledger.incomplete_pairs)}",
+        "",
+        "## By Role",
+        "| Role | Pairs | Completed | Abandoned |",
+        "| --- | --- | --- | --- |",
+    ]
+    for role in sorted((ledger.by_role or {}).keys()):
+        row = ledger.by_role[role]
+        lines.append(
+            f"| {neutralize_cell(role)} | {int(row.get('pairs', 0))} | "
+            f"{int(row.get('completed', 0))} | {int(row.get('abandoned', 0))} |"
+        )
+    if ledger.hold_reasons:
+        lines.extend(["", "## Hold Reasons", *[f"- {neutralize_cell(r)}" for r in ledger.hold_reasons]])
+    text = "\n".join(lines) + "\n"
+    encoded = text.encode("utf-8")
+    if len(encoded) > max_bytes:
+        raise ValueError(f"Export exceeds byte limit ({len(encoded)} > {max_bytes})")
+    return text
