@@ -10,8 +10,9 @@ from __future__ import annotations
 import ast
 import json
 import os
-import subprocess
 import sys
+
+import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO_ROOT not in sys.path:
@@ -37,20 +38,16 @@ def test_cli_schema_and_code_compat_positive() -> None:
     assert "manual_pipeline_adapter.py" in adr_text
 
 
-def test_cli_schema_and_code_compat_negative() -> None:
+def test_cli_schema_and_code_compat_negative(monkeypatch: pytest.MonkeyPatch) -> None:
     """Negative: Unsupported --profile values fail closed with non-zero exit code."""
-    for script in (
-        os.path.join(REPO_ROOT, "tools", "lint", "plan_schema_sentinel.py"),
-        os.path.join(REPO_ROOT, "tools", "orchestration", "senior_code_review.py"),
-    ):
-        proc = subprocess.run(
-            [sys.executable, script, "--profile", "unsupported_profile"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
-        assert proc.returncode != 0
+    from tools.lint import plan_schema_sentinel
+    from tools.orchestration import senior_code_review
+
+    for mod in (plan_schema_sentinel, senior_code_review):
+        monkeypatch.setattr(sys, "argv", [mod.__file__ or mod.__name__, "--profile", "unsupported_profile"])
+        with pytest.raises(SystemExit) as exc_info:
+            mod.main()
+        assert exc_info.value.code not in (0, None)
 
 
 def test_cli_schema_and_code_compat_boundary() -> None:
@@ -72,12 +69,7 @@ def test_cli_schema_and_code_compat_resilience_leaf_acyclicity() -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             assert not any(f in node.module for f in forbidden)
 
-    proc = subprocess.run(
-        [sys.executable, os.path.join(REPO_ROOT, "tools", "lint", "cli_schema_sentinel.py"), "--check", "--json"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+    from tools.lint import cli_schema_sentinel
+
+    rc = cli_schema_sentinel.main(["--check", "--json"])
+    assert rc == 0

@@ -61,7 +61,7 @@ def gate_1_bom_check(repo_root: str, mode: str = "AUTO", fast: bool = False) -> 
     """Gate 1: Verifies 100% UTF-8 encoding with zero Byte Order Mark (BOM) bytes and zero corrupted control characters."""
     print("\n[GATE 1] Scanning UTF-8 No BOM and Encoding Integrity across repository...")
     ignored_dirs = {
-        ".git", ".gradle", "node_modules", "allure-results", "graphify-out",
+        ".git", ".gradle", "node_modules", ".venv", "venv", "allure-results", "graphify-out",
         "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
         "build", "dist", "claude-ecosystem-repos", "external_repos", "reference_repos",
         "teamwork", ".synapse", ".sandbox_snapshots", "agent_qa.egg-info", "synapse_hub.egg-info"

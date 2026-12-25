@@ -19,7 +19,7 @@ import tools.core.test_impact as ti
 
 class TestTestImpactDeep(unittest.TestCase):
     def setUp(self):
-        self.temp_dir = tempfile.mkdtemp(prefix="impact_test_")
+        self.temp_dir = os.path.realpath(tempfile.mkdtemp(prefix="impact_test_"))
 
     def tearDown(self):
         if os.path.exists(self.temp_dir):

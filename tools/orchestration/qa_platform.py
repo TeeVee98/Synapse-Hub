@@ -22,6 +22,12 @@ from typing import Any
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from tools.orchestration import _qa_platform_planning
+from tools.orchestration._qa_platform_planning import (  # noqa: F401
+    _latest_feature_map,
+    _load_project_trace_links,
+    _validate_changed_inputs,
+)
 from tools.orchestration.qa_case import canonical_project_id, project_secret, sanitize_report_projection
 from tools.orchestration.qa_execution import confined, digest, engine, run_file
 from tools.orchestration import qa_dataset, qa_history, qa_rank, qa_routes, qa_stability
@@ -480,36 +486,6 @@ def _load_active_or_shadow_model(root: Path, *, env: str | None = None) -> tuple
     return mode, artifact
 
 
-def _latest_feature_map(root: Path, *, env: str | None) -> dict[str, dict[str, float]]:
-    snap = qa_dataset.build_chronological_dataset(root, env=env)
-    all_samples = list(snap.labeled) + list(snap.unlabeled)
-    all_samples.sort(key=lambda s: (s.started_ns, s.run_id, s.case_id))
-    by_case: dict[str, dict[str, float]] = {}
-    for sample in all_samples:
-        by_case[sample.case_id] = dict(sample.features)
-    # Include the most recent observation itself as causal prior for the NEXT execution
-    obs = qa_history.query_stability_observations(root, env=env, include_excluded=False)
-    case_hist: dict[str, list[dict[str, Any]]] = {}
-    fb_case, fb_file = qa_dataset._index_feedback(qa_dataset.load_feedback_records(root))
-    now_ns = int(time.time_ns())
-    for row in obs:
-        if int(row.get("attempt", 0)) != 1 or row.get("outcome") not in ("passed", "failed"):
-            continue
-        cid = str(row["case_id"])
-        fb_pair = fb_case.get((str(row["run_id"]), cid)) or fb_file.get((str(row["run_id"]), str(row["file_path"])))
-        case_hist.setdefault(cid, []).append({
-            "started_ns": int(row["started_ns"]),
-            "outcome": str(row["outcome"]),
-            "duration_ms": row.get("duration_ms"),
-            "label": fb_pair[0] if fb_pair is not None else "",
-            "adj_ns": fb_pair[1] if fb_pair is not None else None,
-        })
-    for cid, hist in case_hist.items():
-        feats, _ = qa_dataset._compute_causal_features(hist, cur_ns=now_ns)
-        by_case[cid] = feats
-    return by_case
-
-
 def _score_plan_with_model(
     items: list[Record],
     root: Path,
@@ -565,275 +541,25 @@ def _score_plan_with_model(
     return items
 
 
-def _validate_changed_inputs(root: Path, changed: list[str]) -> tuple[set[str], list[str]]:
-    from tools.core.test_impact import normalize_change_inventory, validate_relative_change_path
-
-    if not changed:
-        return set(), []
-    entries = normalize_change_inventory(changed)
-    raw_paths: list[str] = []
-    impacted: set[str] = set()
-    for entry in entries:
-        clean = validate_relative_change_path(entry.path)
-        raw_paths.append(clean)
-        resolved = confined(root, clean)
-        impacted.add(resolved.relative_to(root).as_posix())
-        if entry.old_path:
-            raw_paths.append(validate_relative_change_path(entry.old_path))
-    return impacted, sorted(set(raw_paths))
-
-
-def _load_project_trace_links(root: Path, *, env: str | None = None) -> dict[str, list[str]]:
-    import sqlite3
-    from contextlib import closing
-
-    db_path = qa_history.index_path(root)
-    if not db_path.is_file():
-        return {}
-    proj_id = canonical_project_id(root)
-    try:
-        with closing(sqlite3.connect(str(db_path), timeout=5.0)) as db:
-            rows = qa_history.query_business_trace_edges_db(db, project=proj_id, env=env)
-    except (OSError, sqlite3.Error, ValueError):
-        return {}
-    links: dict[str, list[str]] = {}
-    for row in rows:
-        prov = str(row.get("provenance") or "").strip().replace("\\", "/")
-        cid = str(row.get("case_id") or "").strip().replace("\\", "/")
-        if not prov or not cid:
-            continue
-        links.setdefault(prov, [])
-        if cid not in links[prov]:
-            links[prov].append(cid)
-    return links
-
-
-def build_change_impact_set(
-    root: Path,
-    paths: list[str],
-    changed: list[Any],
-    *,
-    base_rev: str = "",
-    candidate_sha: str = "",
-    env: str | None = None,
-    trace_links: dict[str, list[str]] | None = None,
-) -> Record:
-    """Build a project-scoped ImpactSet unioning graph matches and reviewed business trace edges."""
-    from tools.core.test_impact import build_impact_inventory
-
-    eff_env = _validate_env(env)
-    resolved_root = Path(root).resolve()
-    candidates = _files(resolved_root, paths)
-    merged_links: dict[str, list[str]] = _load_project_trace_links(resolved_root, env=eff_env)
-    if trace_links:
-        for src, targets in trace_links.items():
-            key = str(src).strip().replace("\\", "/")
-            bucket = merged_links.setdefault(key, [])
-            for tgt in targets:
-                norm_tgt = str(tgt).strip().replace("\\", "/")
-                if norm_tgt and norm_tgt not in bucket:
-                    bucket.append(norm_tgt)
-    inv = build_impact_inventory(
-        str(resolved_root),
-        changed,
-        base_rev=base_rev,
-        candidate_sha=candidate_sha or _resolve_revision(resolved_root),
-        trace_links=merged_links,
-        all_tests=candidates,
-    )
-    selected_tests = sorted(set(inv.direct_tests) | set(inv.indirect_tests) | set(inv.trace_tests))
-    return {
-        "base_rev": inv.base_rev,
-        "candidate_sha": inv.candidate_sha,
-        "status": inv.status,
-        "evidence_digest": inv.evidence_digest,
-        "unmatched": len(inv.unmatched_changes),
-        "unmatched_changes": list(inv.unmatched_changes),
-        "entries": [asdict(e) for e in inv.entries],
-        "direct_tests": list(inv.direct_tests),
-        "indirect_tests": list(inv.indirect_tests),
-        "trace_tests": list(inv.trace_tests),
-        "selected_tests": selected_tests,
-        "candidate_inventory": candidates,
-        "fallback_full_suite": inv.fallback_full_suite,
-        "fallback_reason": inv.fallback_reason,
-    }
-
-
-def plan_regression_scope(
-    root: Path,
-    paths: list[str],
-    changed: list[Any],
-    *,
-    env: str | None = None,
-    role: str = "",
-    candidate_sha: str = "",
-    budget_ms: int | None = None,
-    allow_reduction: bool = False,
-    floor_inputs: dict[str, Any] | None = None,
-    durations_ms: dict[str, int] | None = None,
-) -> Record:
-    """Compose M21 ImpactSet, M22 RegressionFloor, and ranking order (full suite default)."""
-    from tools.orchestration import qa_policy
-
-    resolved_root = Path(root).resolve()
-    eff_sha = candidate_sha or _resolve_revision(resolved_root)
-    impact = build_change_impact_set(resolved_root, paths, changed, candidate_sha=eff_sha, env=env)
-    fi = floor_inputs or {}
-    pol = qa_policy.RegressionFloorPolicy(
-        project=canonical_project_id(resolved_root),
-        env=env or "",
-        role=role,
-        candidate_sha=eff_sha,
-        budget_ms=budget_ms,
-        smoke_tests=tuple(str(x) for x in fi.get("smoke_tests", ())),
-        recovery_tests=tuple(str(x) for x in fi.get("recovery_tests", ())),
-        contract_consumers=tuple(str(x) for x in fi.get("contract_consumers", ())),
-        permission_tests=tuple(str(x) for x in fi.get("permission_tests", ())),
-        high_severity_failures=tuple(str(x) for x in fi.get("high_severity_failures", ())),
-        changed_permissions=bool(fi.get("changed_permissions", False)),
-    )
-    floor = qa_policy.evaluate_regression_floor(
-        pol,
-        impact["candidate_inventory"],
-        durations_ms=durations_ms,
-        impact_set=impact,
-        allow_reduction=allow_reduction,
-    )
-    selected_set = set(floor.mandatory_files) | set(floor.optional_files)
-    ordered_full = plan(resolved_root, paths, changed, env=env)
-    ordered_selected = [item for item in ordered_full if item["path"] in selected_set]
-    return {
-        "candidate_sha": eff_sha,
-        "evidence_digest": floor.evidence_digest,
-        "status": floor.status,
-        "impact": impact,
-        "floor": {
-            **asdict(floor),
-            "mandatory_files": list(floor.mandatory_files),
-            "optional_files": list(floor.optional_files),
-            "excluded_files": list(floor.excluded_files),
-            "block_reasons": list(floor.block_reasons),
-            "pinned_reasons": {k: list(v) for k, v in floor.pinned_reasons.items()},
-        },
-        "selected_files": sorted(selected_set),
-        "ordered_plan": ordered_selected,
-    }
-
-
 _VALID_SELECTION_MODES = ("full", "mandatory", "shadow")
 
 
-def explain_regression_scope(
-    root: Path,
-    paths: list[str],
-    changed: list[Any],
-    *,
-    base_rev: str = "",
-    candidate_sha: str = "",
-    env: str = "local",
-    role: str = "qa",
-    budget_ms: int | None = None,
-    selection_mode: str = "full",
-    floor_inputs: dict[str, Any] | None = None,
-    durations_ms: dict[str, int] | None = None,
-) -> Record:
-    """Explain per-file reasons, excluded inventory, runtime estimate, risk floor, and separate shadow rank."""
-    if selection_mode not in _VALID_SELECTION_MODES:
-        raise ValueError(f"Unsupported selection_mode: {selection_mode}")
-    resolved_root = Path(root).resolve()
-    eff_sha = candidate_sha or _resolve_revision(resolved_root)
-    allow_red = selection_mode == "mandatory"
-    scoped = plan_regression_scope(
-        resolved_root,
-        paths,
-        changed,
-        env=env,
-        role=role,
-        candidate_sha=eff_sha,
-        budget_ms=budget_ms,
-        allow_reduction=allow_red,
-        floor_inputs=floor_inputs,
-        durations_ms=durations_ms,
+def build_change_impact_set(root: Path, paths: list[str], changed: list[Any], **kwargs: Any) -> Record:
+    return _qa_platform_planning.build_change_impact_set(
+        root, paths, changed, files_fn=_files, resolve_revision_fn=_resolve_revision, validate_env_fn=_validate_env, **kwargs,
     )
-    floor = scoped["floor"]
-    impact = scoped["impact"]
-    pinned_reasons: dict[str, list[str]] = floor["pinned_reasons"]
-    impacted_set = set(impact["selected_tests"])
-    approved_scope = sorted(scoped["selected_files"])
-    excluded_inventory = sorted(floor["excluded_files"])
-    file_reasons: dict[str, list[str]] = {}
-    for fp in impact["candidate_inventory"]:
-        reasons = list(pinned_reasons.get(fp, ()))
-        if fp in impacted_set and "impacted" not in reasons:
-            reasons.append("impacted")
-        if fp in excluded_inventory:
-            reasons.append("excluded_untouched")
-        elif not reasons:
-            reasons.append("full_suite_default" if floor["full_suite_enforced"] else "selected")
-        file_reasons[fp] = reasons
 
-    dur_map = durations_ms or {}
-    runtime_estimate_ms = sum(max(0, int(dur_map.get(fp, 0))) for fp in approved_scope)
-    source_revisions = {"base_rev": str(base_rev or ""), "candidate_sha": eff_sha}
 
-    try:
-        shadow_cmp = qa_rank.evaluate_shadow_ranking(
-            resolved_root,
-            eval_samples=(),
-            candidate_sha=eff_sha,
-            env=env,
-            budget_ms=budget_ms,
-        )
-        shadow_result: Record = {
-            "mode": shadow_cmp.mode,
-            "status": shadow_cmp.status,
-            "model_version": shadow_cmp.model_version,
-            "training_cutoff": shadow_cmp.training_cutoff,
-            "fallback_to_deterministic": shadow_cmp.fallback_to_deterministic,
-            "fallback_reason": shadow_cmp.fallback_reason,
-            "shadow_order": list(shadow_cmp.shadow_order),
-            "baseline_order": list(shadow_cmp.baseline_order),
-            "merged_into_approved": False,
-        }
-    except (OSError, ValueError, KeyError, TypeError):
-        shadow_result = {
-            "mode": "deterministic_fallback",
-            "status": "deterministic_fallback",
-            "model_version": "rules_baseline",
-            "training_cutoff": "",
-            "fallback_to_deterministic": True,
-            "fallback_reason": "history_unavailable",
-            "shadow_order": [],
-            "baseline_order": [],
-            "merged_into_approved": False,
-        }
+def plan_regression_scope(root: Path, paths: list[str], changed: list[Any], **kwargs: Any) -> Record:
+    return _qa_platform_planning.plan_regression_scope(
+        root, paths, changed, files_fn=_files, resolve_revision_fn=_resolve_revision, validate_env_fn=_validate_env, plan_fn=plan, **kwargs,
+    )
 
-    policy_payload = {
-        "selection_mode": selection_mode,
-        "env": env,
-        "role": role,
-        "budget_ms": budget_ms,
-        "source_revisions": source_revisions,
-        "approved_scope": approved_scope,
-        "excluded_inventory": excluded_inventory,
-        "floor_digest": floor["evidence_digest"],
-    }
-    policy_digest = hashlib.sha256(
-        json.dumps(policy_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
-    ).hexdigest()
-    return {
-        "selection_mode": selection_mode,
-        "approved_scope": approved_scope,
-        "excluded_inventory": excluded_inventory,
-        "file_reasons": file_reasons,
-        "runtime_estimate_ms": runtime_estimate_ms,
-        "risk_floor": floor,
-        "source_revisions": source_revisions,
-        "shadow_result": shadow_result,
-        "policy_digest": policy_digest,
-        "impact": impact,
-    }
+
+def explain_regression_scope(root: Path, paths: list[str], changed: list[Any], **kwargs: Any) -> Record:
+    return _qa_platform_planning.explain_regression_scope(
+        root, paths, changed, valid_selection_modes=_VALID_SELECTION_MODES, files_fn=_files, resolve_revision_fn=_resolve_revision, validate_env_fn=_validate_env, plan_fn=plan, **kwargs,
+    )
 
 
 def plan(root: Path, paths: list[str], changed: list[str], *, env: str | None = None) -> list[Record]:

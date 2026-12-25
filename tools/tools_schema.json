@@ -8481,6 +8481,10 @@
       "category": "core",
       "classification": "internal_helper"
     },
+    "tools/hub/sync_desktop_app.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
     "tools/hub/sync_schemas.py": {
       "category": "core",
       "classification": "internal_helper"

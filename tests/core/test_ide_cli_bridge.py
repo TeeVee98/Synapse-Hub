@@ -232,16 +232,12 @@ def test_cli_bridge_boundary_empty_diff_clamped_timeout_and_non_json_fallback(mo
     assert observed_timeouts[0][1] == 60.0
 
 
-def test_cli_bridge_cli_discover_json():
+def test_cli_bridge_cli_discover_json(monkeypatch, capsys):
     """TC-05 CLI: ide_cli_bridge.py --discover --json exits 0 with valid JSON."""
-    script = os.path.join(REPO_ROOT, "tools", "orchestration", "ide_cli_bridge.py")
-    proc = subprocess.run(
-        [sys.executable, script, "--discover", "--json"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
-    data = json.loads(proc.stdout)
+    from tools.orchestration import ide_cli_bridge
+
+    monkeypatch.setattr(sys, "argv", ["ide_cli_bridge.py", "--discover", "--json"])
+    rc = ide_cli_bridge.main()
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
     assert isinstance(data.get("available_clis"), dict)

@@ -233,7 +233,7 @@ def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = 
     polyglot_fallback_patterns = CREDENTIAL_FALLBACK_PATTERNS
 
     ignored_dirs = {
-        ".git", ".gradle", "node_modules", "allure-results", "Screenshots",
+        ".git", ".gradle", "node_modules", ".venv", "venv", "allure-results", "Screenshots",
         "Reports", "reports", "TestReports", "testreports", "Libs", ".settings", "graphify-out",
         "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "agent_qa.egg-info", "synapse_hub.egg-info",
         "dist", "build", "claude-ecosystem-repos", "external_repos", "reference_repos", "teamwork", ".synapse", ".sandbox_snapshots"

@@ -311,7 +311,8 @@
     "ADR-0087-guided-qa": "ADR-0087 | Guided QA chỉ đọc, ranh giới tư vấn và quyền sở hữu bằng chứng",
     "ADR-0088-global-knowledge-network": "ADR-0088 | Mạng lưới Tri thức Toàn cầu (kiến trúc ưu tiên GitHub)",
     "ADR-0089-hybrid-synapse-computer-use-engine": "ADR-0089 | Động cơ Computer Use lai của Synapse (Nhánh B v2.0)",
-    "ADR-0090-qa-desktop-workflows": "ADR-0090 | Bàn làm việc Desktop QA/QC của Synapse (Bộ chuyển đổi quy trình gọn nhẹ)"
+    "ADR-0090-qa-desktop-workflows": "ADR-0090 | Bàn làm việc Desktop QA/QC của Synapse (Bộ chuyển đổi quy trình gọn nhẹ)",
+    "ADR-0091-compatibility-matrix-engine": "ADR-0091 | Động cơ Ma trận Tương thích (Lõi Pairwise chuẩn PICT, Quy trình Tính năng/Sprint & Báo cáo Gọn nhẹ)"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",
