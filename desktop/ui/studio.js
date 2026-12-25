@@ -78,6 +78,9 @@ async function populateManualQueue(host){
     studio("catalog").then(({runtime})=>{
       if(current()&&runtime?.missing_count)setup.textContent=t("reviewBindings")+" "+t("optionalAccess");
     }).catch(()=>{if(current())setup.textContent=t("reviewBindings")});
+    if(pid&&(ops.includes("qc_business_review")||ops.includes("qc_business_explain"))){
+      renderBusinessReviewPanel(host.parentElement,pid,qcScope.buildId||"B1");
+    }
     if(!pid||!window.qcRunsUI?.enabled)return;
     for(const [label,list] of [["queueResumeRun",open],["queueBlockedRetest",retest]]){
       const card=el("div","queueCard",el("b","",t(label)),el("strong","",format(list.length)),hint(project.name));
@@ -86,6 +89,144 @@ async function populateManualQueue(host){
       host.append(card);
     }
   }catch(error){if(current())host.append(hint(t("unavailable")))}
+}
+
+const bizReviewState={projectId:"",buildId:"B1",seq:0};
+function clearBusinessReview(){
+  bizReviewState.seq++;
+  bizReviewState.projectId="";
+  const inp=$("qcExplainInput");if(inp)inp.value="";
+  const res=$("qcExplainResult");if(res)res.replaceChildren();
+  const gaps=$("qcBusinessGaps");if(gaps)gaps.replaceChildren();
+  const hist=$("qcDecisionHistory");if(hist)hist.replaceChildren();
+  const badge=$("qcBusinessScopeChip");if(badge)badge.textContent="";
+  const reqInp=$("qcResolveReqInput");if(reqInp)reqInp.value="";
+  const decInp=$("qcResolveDecisionInput");if(decInp)decInp.value="";
+}
+window.qcClearBusinessReview=clearBusinessReview;
+
+async function refreshBusinessReview(projectId,buildId="B1"){
+  const panel=$("qcBusinessReview");
+  if(!panel)return;
+  const seq=++bizReviewState.seq;
+  clearBusinessReview();
+  bizReviewState.seq=seq;
+  bizReviewState.projectId=projectId||"";
+  bizReviewState.buildId=buildId||"B1";
+  const badge=$("qcBusinessScopeChip");
+  if(badge)badge.textContent=projectId?`${projectId.slice(-6)} · ${bizReviewState.buildId}`:"";
+  if(!projectId)return;
+  const ops=window.qcCasesState?.caps?.enabled_ops||[];
+  if(!ops.includes("qc_business_review"))return;
+  try{
+    const data=await invoke({op:"qc_business_review",project_id:projectId,build_id:bizReviewState.buildId,action:"list"});
+    if(seq!==bizReviewState.seq||bizReviewState.projectId!==projectId||!panel.isConnected)return;
+    renderBusinessReviewData(data);
+  }catch(_){
+    if(seq===bizReviewState.seq&&panel.isConnected){
+      $("qcBusinessGaps")?.replaceChildren(hint(t("unavailable")));
+    }
+  }
+}
+window.qcRefreshBusinessReview=refreshBusinessReview;
+
+function renderBusinessReviewData(data){
+  const gapsBox=$("qcBusinessGaps");
+  const histBox=$("qcDecisionHistory");
+  if(gapsBox){
+    const items=[];
+    for(const g of data.gaps||[]){
+      const row=el("div","line",chip(g.kind,"badgeMuted"),el("code","",g.requirement_id||""),el("span","",g.detail||""));
+      if(g.case_id){
+        row.append(button("open",()=>{
+          if(window.qcRunDirty?.()||window.qcCasesState?.dirty)return toast(t("discardEdits"),true);
+          if(window.qcCasesState)window.qcCasesState.selectedCaseId=g.case_id;
+          switchTab("cases");
+        },"quiet","right"));
+      }
+      items.push(row);
+    }
+    for(const c of data.contradictions||[]){
+      items.push(el("div","line",chip(c.kind,"fail"),el("code","",c.requirement_id||c.role||""),el("span","",c.doc_version||c.stage||"")));
+    }
+    gapsBox.replaceChildren(...(items.length?items:[hint(t("stateEmpty"))]));
+  }
+  if(histBox){
+    const rows=(data.decisions||[]).map(d=>el("div","line",
+      chip(d.requirement_id||"","badgeMuted"),
+      el("strong","",d.decision||""),
+      el("span","muted",d.reviewer||"")
+    ));
+    histBox.replaceChildren(...(rows.length?rows:[hint(t("stateEmpty"))]));
+  }
+}
+
+function renderBusinessReviewPanel(parent,projectId,buildId){
+  if(!parent)return;
+  parent.querySelectorAll("#qcBusinessReview").forEach(n=>n.remove());
+  const ops=window.qcCasesState?.caps?.enabled_ops||[];
+  const scopeChip=chip(`${projectId.slice(-6)} · ${buildId}`,"badgeMuted");
+  scopeChip.id="qcBusinessScopeChip";
+  const gapsBox=el("div","info");gapsBox.id="qcBusinessGaps";
+  const histBox=el("div","info");histBox.id="qcDecisionHistory";
+  const reqInput=input("text",{maxLength:80,placeholder:"AC-20",required:false});
+  reqInput.id="qcResolveReqInput";
+  const decInput=input("text",{maxLength:300,placeholder:"Decision...",required:false});
+  decInput.id="qcResolveDecisionInput";
+  const resolveBtn=button("apply",async()=>{
+    const pid=bizReviewState.projectId;
+    const reqId=reqInput.value.trim();
+    const dec=decInput.value.trim();
+    if(!pid||!reqId||!dec)return;
+    const seq=bizReviewState.seq;
+    try{
+      const updated=await invoke({
+        op:"qc_business_review",project_id:pid,build_id:bizReviewState.buildId,
+        action:"resolve",requirement_id:reqId,decision:dec,reviewer:"local-reviewer",note:"",
+      });
+      if(seq!==bizReviewState.seq||bizReviewState.projectId!==pid)return;
+      decInput.value="";
+      renderBusinessReviewData(updated);
+      toast(t("saved"));
+    }catch(_){toast(t("unavailable"),true);}
+  },"","save");
+  resolveBtn.id="qcResolveBtn";
+  resolveBtn.disabled=!ops.includes("qc_business_review");
+
+  const explainInput=input("text",{maxLength:400,placeholder:"Ask a requirement question (e.g. AC-20)...",required:false});
+  explainInput.id="qcExplainInput";
+  const explainResult=el("div","info");explainResult.id="qcExplainResult";
+  const explainBtn=button("askAI",async()=>{
+    const pid=bizReviewState.projectId;
+    const q=explainInput.value.trim();
+    if(!pid||!q)return;
+    const seq=bizReviewState.seq;
+    try{
+      const ans=await invoke({op:"qc_business_explain",project_id:pid,question:q,build_id:bizReviewState.buildId,allow_ai:false});
+      if(seq!==bizReviewState.seq||bizReviewState.projectId!==pid)return;
+      const statusChip=ans.abstained?chip(ans.status,"fail"):chip(t("evidenceVerified"));
+      const cites=(ans.citations||[]).map(c=>chip(`${c.doc_id}@${c.doc_version} ${c.source_anchor}`,"badgeMuted"));
+      const nodes=[el("div","badgeRow",statusChip,...cites),el("p","",ans.answer||"")];
+      if((ans.refused_instructions||[]).length){
+        nodes.push(chip("Refused embedded directive","fail"));
+      }
+      explainResult.replaceChildren(...nodes);
+    }catch(_){toast(t("unavailable"),true);}
+  },"primary","chat");
+  explainBtn.id="qcExplainBtn";
+  explainBtn.disabled=!ops.includes("qc_business_explain");
+
+  const panel=el("div","card panel",
+    el("div","between",el("h3","","Business review"),scopeChip),
+    gapsBox,
+    el("div","line",reqInput,decInput,resolveBtn),
+    histBox,
+    el("div","line",explainInput,explainBtn),
+    explainResult
+  );
+  panel.id="qcBusinessReview";
+  parent.append(panel);
+  refreshBusinessReview(projectId,buildId);
 }
 
 function renderDashboard(){

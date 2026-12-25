@@ -1721,5 +1721,83 @@ try {
  await s12Page.locator("#qcBackToList").click();
  assert.equal(await s12Page.evaluate(()=>document.activeElement?.dataset?.caseId),"TC-02","Back to list must restore focus to selected case button");
  await s12Page.close();
+ // Hub v9.4.0 M20: Business review workspace, cited explanations, auditable decisions, cross-project wipe.
+ const m20Page=await browser.newPage({viewport:{width:1150,height:776}});
+ m20Page.setDefaultTimeout(3000);
+ await m20Page.addInitScript(()=>{
+   window.m20Decisions={
+     p_m20_a:[{project_id:"p_m20_a",build_id:"B1",requirement_id:"AC-20",decision:"Initial threshold 100",reviewer:"lead-1",note:"v1",recorded_at_ms:1700000001000}],
+     p_m20_b:[],
+   };
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio"){
+       if(input.op==="catalog")return {skills:[],sources:[]};
+       return {ok:true};
+     }
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_case_list","qc_case_save","qc_business_review","qc_business_explain"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_m20_a",name:"Billing Portal",revision:1},{project_id:"p_m20_b",name:"Billing Portal",revision:1}]};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_business_review"){
+       const pid=input.project_id;
+       if(input.action==="resolve"){
+         window.m20Decisions[pid].push({
+           project_id:pid,build_id:input.build_id||"B1",requirement_id:input.requirement_id,
+           decision:input.decision,reviewer:input.reviewer||"local-reviewer",note:input.note||"",recorded_at_ms:1700000002000
+         });
+       }
+       const gaps=pid==="p_m20_a"?[{kind:"missing_case",requirement_id:"AC-21",detail:"No linked case"}]:[];
+       const contradictions=pid==="p_m20_a"?[{kind:"requirement_conflict",requirement_id:"AC-20",doc_version:"2.0"}]:[];
+       return {project_id:pid,build_id:input.build_id||"B1",gaps,contradictions,unresolved_count:gaps.length+contradictions.length,decisions:structuredClone(window.m20Decisions[pid]||[])};
+     }
+     if(op==="qc_business_explain"){
+       if(input.project_id==="p_m20_b"){
+         return {project:"p_m20_b",status:"supported",answer:"Beta-only rule confirmed.",citations:[{source_id:"doc_b:1:p1",requirement_id:"AC-99",doc_id:"doc_b",doc_version:"1.0",source_anchor:"p:1",build_id:"B1",digest:"db"}],abstained:false,uncertainty:"low",build_id:"B1",refused_instructions:[],ai_used:false};
+       }
+       if((input.question||"").includes("AC-999")){
+         return {project:"p_m20_a",status:"insufficient_evidence",answer:"Insufficient evidence in scoped project records to answer this question.",citations:[],abstained:true,uncertainty:"high",build_id:"B1",refused_instructions:[],ai_used:false};
+       }
+       return {project:"p_m20_a",status:"supported",answer:"Alpha AC-20 requires finance sign-off.",citations:[{source_id:"doc_a:1:p20",requirement_id:"AC-20",doc_id:"doc_a",doc_version:"1.0",source_anchor:"p:20",build_id:"B1",digest:"da"}],abstained:false,uncertainty:"low",build_id:"B1",refused_instructions:[],ai_used:false};
+     }
+     throw Error("Unexpected M20 op "+op);
+   }}};
+ });
+ await m20Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await m20Page.locator("#qcBusinessReview").waitFor({state:"visible"});
+ const m20Init=await m20Page.locator("#qcBusinessReview").innerText();
+ assert.match(m20Init,/AC-21/);
+ assert.match(m20Init,/AC-20/);
+ assert.match(m20Init,/Initial threshold 100/);
+ // Ask supported question
+ await m20Page.locator("#qcExplainInput").fill("What does AC-20 require?");
+ await m20Page.locator("#qcExplainBtn").click();
+ await m20Page.waitForFunction(()=>document.getElementById("qcExplainResult")?.innerText.includes("doc_a"));
+ assert.match(await m20Page.locator("#qcExplainResult").innerText(),/finance sign-off/);
+ // Ask missing question -> abstains with zero invented sources
+ await m20Page.locator("#qcExplainInput").fill("What does AC-999 require?");
+ await m20Page.locator("#qcExplainBtn").click();
+ await m20Page.waitForFunction(()=>document.getElementById("qcExplainResult")?.innerText.includes("Insufficient evidence"));
+ assert.doesNotMatch(await m20Page.locator("#qcExplainResult").innerText(),/doc_a/);
+ // Resolve conflict -> preserves prior decision in #qcDecisionHistory
+ await m20Page.locator("#qcResolveReqInput").fill("AC-20");
+ await m20Page.locator("#qcResolveDecisionInput").fill("Escalate above 100 USD");
+ await m20Page.locator("#qcResolveBtn").click();
+ await m20Page.waitForFunction(()=>document.getElementById("qcDecisionHistory")?.innerText.includes("Escalate above 100 USD"));
+ const histText=await m20Page.locator("#qcDecisionHistory").innerText();
+ assert.match(histText,/Initial threshold 100/);
+ assert.match(histText,/Escalate above 100 USD/);
+ // Clear selection wipes all prior project data
+ await m20Page.evaluate(()=>window.qcClearBusinessReview?.());
+ assert.equal(await m20Page.locator("#qcExplainInput").inputValue(),"");
+ assert.equal(await m20Page.locator("#qcExplainResult").innerText(),"");
+ assert.doesNotMatch(await m20Page.locator("#qcDecisionHistory").innerText(),/Initial threshold 100/);
+ // Reload on project B shows zero project A bleed
+ await m20Page.evaluate(()=>window.qcRefreshBusinessReview?.("p_m20_b","B1"));
+ await m20Page.waitForFunction(()=>document.getElementById("qcBusinessReview")?.innerText.includes("p_m20_b")||document.getElementById("qcBusinessReview")?.innerText.includes("m20_b"));
+ const m20BText=await m20Page.locator("#qcBusinessReview").innerText();
+ assert.doesNotMatch(m20BText,/AC-21/);
+ assert.doesNotMatch(m20BText,/Initial threshold 100/);
+ await m20Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
