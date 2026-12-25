@@ -156,3 +156,135 @@ def test_w4_11a_positive_negative_boundary_cli_and_resilience_cursor_checks_and_
     )
     assert ok.usable is True and ok.reason == "locally_verified"
     assert lib.network_refs_count() == 1
+
+
+def test_m46_positive_reevaluate_admitted_and_preserve_receipts(tmp_path: Path) -> None:
+    """M46 positive: fresh policy admits valid lesson, records and preserves historical receipt."""
+    card = _card("web_pom")
+    dig = nb.card_digest(card)
+    inbox = ni.QuarantineInbox(tmp_path / "inbox_m46", project_scope="proj-m46")
+    _stage(inbox, card)
+    inbox.record_historical_receipt({"receipt_id": "rcpt-1", "lesson_digest": dig, "event": "admitted"})
+    pol = np_mod.SharingPolicy("community", True, False, 1, "9001", "github")
+    cursor = np_mod.FeedCursor("community", "9001", "web_pom", 1, "chk-1")
+    inbox.save_cursor(cursor)
+
+    st = na.admit_locally(
+        card, "proof-m46", cursor, policy=pol, inbox=inbox,
+        recipe_runner=lambda _c: True, now_utc="2026-12-25T04:00:00Z",
+    )
+    rep = na.reevaluate_admitted_lessons(
+        [st], policy=pol, inbox=inbox, now_utc="2026-12-25T05:00:00Z",
+        domain="web_pom", candidate_sha="sha-46", evidence_digest="e" * 64,
+        replay_sequence=1, cursor=cursor,
+    )
+    assert isinstance(rep, na.AdmissionReport)
+    with pytest.raises(FrozenInstanceError):
+        rep.revoked_used = 1  # type: ignore[misc]
+    assert rep.status == "admitted"
+    assert rep.revoked_used == 0
+    assert rep.usable_digests == (dig,)
+    assert rep.dropped_digests == ()
+    assert rep.preserved_receipts == 1
+    assert rep.candidate_sha == "sha-46"
+    assert rep.evidence_digest == "e" * 64
+    assert inbox.list_historical_receipts()[0]["receipt_id"] == "rcpt-1"
+
+
+def test_m46_negative_withdrawal_replay_and_restart_exclude_revoked(tmp_path: Path) -> None:
+    """M46 negative: stale replay after withdrawal cannot admit revoked lesson even after restart."""
+    card = _card("web_pom")
+    dig = nb.card_digest(card)
+    root = tmp_path / "inbox_m46_neg"
+    inbox = ni.QuarantineInbox(root, project_scope="proj-neg")
+    _stage(inbox, card)
+    inbox.record_historical_receipt({"receipt_id": "rcpt-w1", "lesson_digest": dig, "event": "admitted"})
+    pol = np_mod.SharingPolicy("community", True, False, 1, "9001", "github")
+    cursor_v2 = np_mod.FeedCursor("community", "9001", "web_pom", 2, "chk-2")
+    inbox.save_cursor(cursor_v2)
+
+    st = na.LocalLessonStatus(dig, "verified", True, "locally_verified", "2026-12-26T04:00:00Z", "web_pom", "p1")
+    inbox.apply_revocations([dig])
+
+    # Simulate process restart with brand-new QuarantineInbox pointing to same directory
+    restarted = ni.QuarantineInbox(root, project_scope="proj-neg")
+    assert restarted.is_stale_replay("community", "9001", "web_pom", 1) is True
+    assert restarted.is_stale_replay("community", "9001", "web_pom", 2) is False
+    assert restarted.is_stale_replay("community", "9001", "web_pom", True) is True  # type: ignore[arg-type]
+    assert restarted.is_stale_replay("community", "9001", "web_pom", 0) is True
+
+    replay_rep = na.reevaluate_admitted_lessons(
+        [st], policy=pol, inbox=restarted, now_utc="2026-12-25T05:00:00Z",
+        domain="web_pom", candidate_sha="sha-rep", evidence_digest="f" * 64,
+        replay_sequence=1, cursor=cursor_v2,
+    )
+    assert replay_rep.status == "stale_replay_blocked"
+    assert replay_rep.revoked_used == 0
+    assert replay_rep.usable_digests == ()
+    assert replay_rep.dropped_digests == (dig,)
+    assert replay_rep.preserved_receipts == 1
+
+    # Even without replay_sequence, revoked card is dropped and historical receipt preserved
+    rev_rep = na.reevaluate_admitted_lessons(
+        [st], policy=pol, inbox=restarted, now_utc="2026-12-25T05:00:00Z",
+        domain="web_pom", candidate_sha="sha-rev", evidence_digest="f" * 64,
+    )
+    assert rev_rep.status == "none_usable"
+    assert rev_rep.revoked_used == 0
+    assert rev_rep.usable_digests == ()
+    assert rev_rep.dropped_digests == (dig,)
+    assert rev_rep.preserved_receipts == 1
+
+
+def test_m46_boundary_local_only_and_empty_statuses(tmp_path: Path) -> None:
+    """M46 boundary: receive-disabled keeps local_only mode; empty status list yields none_usable."""
+    card = _card("web_pom")
+    dig = nb.card_digest(card)
+    inbox = ni.QuarantineInbox(tmp_path / "inbox_m46_bnd", project_scope="proj-bnd")
+    _stage(inbox, card)
+    pol = np_mod.SharingPolicy("community", True, False, 1, "9001", "github")
+    cursor = np_mod.FeedCursor("community", "9001", "web_pom", 1, "chk-1")
+    st = na.admit_locally(card, "p", cursor, policy=pol, inbox=inbox, recipe_runner=lambda _c: True, now_utc="2026-12-25T04:00:00Z")
+
+    priv = np_mod.resolve_sharing_policy(None)
+    local_rep = na.reevaluate_admitted_lessons(
+        [st], policy=priv, inbox=inbox, now_utc="2026-12-25T05:00:00Z",
+        domain="web_pom", candidate_sha="s", evidence_digest="a" * 64,
+    )
+    assert local_rep.status == "local_only"
+    assert local_rep.revoked_used == 0
+    assert local_rep.usable_digests == ()
+    assert local_rep.dropped_digests == (dig,)
+
+    empty_rep = na.reevaluate_admitted_lessons(
+        [], policy=pol, inbox=inbox, now_utc="2026-12-25T05:00:00Z",
+        domain="web_pom", candidate_sha="s", evidence_digest="a" * 64,
+    )
+    assert empty_rep.status == "none_usable"
+    assert empty_rep.revoked_used == 0
+    assert empty_rep.usable_digests == ()
+    assert empty_rep.dropped_digests == ()
+    assert inbox.list_historical_receipts() == ()
+    # Fresh inbox with no stored cursor (sequence=0) still rejects non-positive/bool sequence
+    fresh_inbox = ni.QuarantineInbox(tmp_path / "inbox_m46_fresh", project_scope="proj-fresh")
+    assert fresh_inbox.is_stale_replay("community", "9001", "web_pom", 0) is True
+    assert fresh_inbox.is_stale_replay("community", "9001", "web_pom", True) is True  # type: ignore[arg-type]
+    assert fresh_inbox.is_stale_replay("community", "9001", "web_pom", 1) is False
+
+
+def test_m46_resilience_clear_all_preserves_historical_receipts_and_revocations(tmp_path: Path) -> None:
+    """M46 resilience: opt-out clear_all deletes cache/cursors while preserving receipts and revocations."""
+    card = _card("web_pom")
+    dig = nb.card_digest(card)
+    inbox = ni.QuarantineInbox(tmp_path / "inbox_m46_res", project_scope="proj-res")
+    _stage(inbox, card)
+    inbox.save_cursor(np_mod.FeedCursor("community", "9001", "web_pom", 3, "chk-3"))
+    inbox.record_historical_receipt({"receipt_id": "rcpt-keep", "lesson_digest": dig, "event": "withdrawn"})
+    inbox.apply_revocations([dig])
+    inbox.clear_all()
+    assert inbox.list_quarantined() == ()
+    assert inbox.load_cursor("community", "9001", "web_pom").sequence == 0
+    assert inbox.revoked_digests() == {dig}
+    receipts = inbox.list_historical_receipts()
+    assert len(receipts) == 1
+    assert receipts[0]["receipt_id"] == "rcpt-keep"

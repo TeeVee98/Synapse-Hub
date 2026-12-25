@@ -83,6 +83,7 @@ class QuarantineInbox:
         self._revoked_file = self.root_dir / "revoked.json"
         self._cards_file = self.root_dir / "quarantine.json"
         self._cursors_file = self.root_dir / "cursors.json"
+        self._receipts_file = self.root_dir / "historical_receipts.json"
 
     def revoked_digests(self) -> set[str]:
         if not self._revoked_file.is_file():
@@ -191,3 +192,22 @@ class QuarantineInbox:
             data = {}
         data[key] = asdict(cursor)
         _atomic_write_json(self._cursors_file, data)
+
+    def record_historical_receipt(self, receipt: Mapping[str, Any]) -> None:
+        """Append an immutable historical admission/withdrawal receipt preserved across clear_all."""
+        current = list(self.list_historical_receipts())
+        current.append(dict(receipt))
+        _atomic_write_json(self._receipts_file, current)
+
+    def list_historical_receipts(self) -> tuple[dict[str, Any], ...]:
+        if not self._receipts_file.is_file():
+            return ()
+        raw = json.loads(self._receipts_file.read_text(encoding="utf-8"))
+        return tuple(r for r in raw if isinstance(r, dict)) if isinstance(raw, list) else ()
+
+    def is_stale_replay(self, audience: str, repository_id: str, domain: str, sequence: int) -> bool:
+        """Return True when an incoming release sequence falls behind the stored cursor."""
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            return True
+        cur = self.load_cursor(audience, repository_id, domain)
+        return cur.sequence > 0 and sequence < cur.sequence

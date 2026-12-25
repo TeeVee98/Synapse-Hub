@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from tools.orchestration.network_bundle import LessonCard, card_digest
 from tools.orchestration.network_inbox import QuarantineInbox
@@ -134,3 +134,80 @@ def is_network_lesson_usable(
     if now_dt is None or lease_dt is None or now_dt > lease_dt:
         return False
     return True
+
+
+@dataclass(frozen=True)
+class AdmissionReport:
+    """Re-evaluation summary ensuring zero revoked or stale lessons enter suggestions."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    revoked_used: int
+    usable_digests: tuple[str, ...] = ()
+    dropped_digests: tuple[str, ...] = ()
+    preserved_receipts: int = 0
+    reason: str = ""
+
+
+def reevaluate_admitted_lessons(
+    statuses: Sequence[LocalLessonStatus],
+    *,
+    policy: SharingPolicy,
+    inbox: QuarantineInbox,
+    now_utc: str,
+    domain: str,
+    candidate_sha: str,
+    evidence_digest: str,
+    replay_sequence: int | None = None,
+    cursor: FeedCursor | None = None,
+) -> AdmissionReport:
+    """Re-check cached admissions against live revocations, policy, and stale release replays."""
+    preserved = len(inbox.list_historical_receipts())
+    all_digests = tuple(s.lesson_digest for s in statuses)
+    if (
+        replay_sequence is not None
+        and cursor is not None
+        and inbox.is_stale_replay(cursor.audience, cursor.repository_id, domain, replay_sequence)
+    ):
+        return AdmissionReport(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=str(evidence_digest),
+            status="stale_replay_blocked",
+            revoked_used=0,
+            usable_digests=(),
+            dropped_digests=all_digests,
+            preserved_receipts=preserved,
+            reason="stale_release_replay",
+        )
+    if not can_receive(policy):
+        return AdmissionReport(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=str(evidence_digest),
+            status="local_only",
+            revoked_used=0,
+            usable_digests=(),
+            dropped_digests=all_digests,
+            preserved_receipts=preserved,
+            reason="policy_receive_disabled",
+        )
+    revoked = inbox.revoked_digests()
+    usable: list[str] = []
+    dropped: list[str] = []
+    for st in statuses:
+        if st.lesson_digest not in revoked and is_network_lesson_usable(
+            st, policy=policy, inbox=inbox, now_utc=now_utc, domain=domain
+        ):
+            usable.append(st.lesson_digest)
+        else:
+            dropped.append(st.lesson_digest)
+    return AdmissionReport(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status="admitted" if usable else "none_usable",
+        revoked_used=0,
+        usable_digests=tuple(usable),
+        dropped_digests=tuple(dropped),
+        preserved_receipts=preserved,
+        reason="reevaluated",
+    )
