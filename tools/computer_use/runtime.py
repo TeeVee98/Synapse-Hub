@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from pathlib import Path
+import threading
 import time
 from typing import Callable, Dict, Optional, Tuple
 
@@ -192,3 +194,80 @@ def execute_bound_turn(
         first_effect_ms=first_effect_ms,
         completion_ms=completion_ms,
     )
+
+
+@dataclass(frozen=True)
+class ScopedLease:
+    """Immutable session lease bound to owner, workspace, host, window, grant, and epoch."""
+
+    owner: str
+    workspace: str
+    host: str
+    window_id: str
+    grant_digest: str
+    epoch: int
+    expires_at: float
+    healthy: bool = True
+    uncertain_write: bool = False
+
+
+class ScopedLeaseRegistry:
+    """Thread-safe lease registry preventing cross-owner reuse and uncertain write retries."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._leases: Dict[str, ScopedLease] = {}
+
+    def acquire(self, key: str, lease: ScopedLease, *, now: Optional[float] = None) -> bool:
+        ts = time.monotonic() if now is None else float(now)
+        if not key or not lease.owner or not lease.workspace or not lease.grant_digest or lease.expires_at <= ts:
+            return False
+        with self._lock:
+            existing = self._leases.get(key)
+            if existing is not None and existing.expires_at > ts:
+                if existing.uncertain_write or existing.owner != lease.owner:
+                    return False
+            self._leases[key] = lease
+            return True
+
+    def validate_reuse(
+        self,
+        key: str,
+        *,
+        owner: str,
+        workspace: str,
+        host: str,
+        window_id: str,
+        grant_digest: str,
+        min_epoch: int,
+        now: Optional[float] = None,
+    ) -> bool:
+        ts = time.monotonic() if now is None else float(now)
+        with self._lock:
+            lease = self._leases.get(key)
+            if lease is None or not lease.healthy or lease.uncertain_write:
+                return False
+            if lease.expires_at <= ts:
+                return False
+            return (
+                lease.owner == owner
+                and lease.workspace == workspace
+                and lease.host == host
+                and lease.window_id == window_id
+                and lease.grant_digest == grant_digest
+                and lease.epoch >= int(min_epoch)
+            )
+
+    def mark_uncertain_write(self, key: str) -> None:
+        with self._lock:
+            lease = self._leases.get(key)
+            if lease is not None:
+                self._leases[key] = replace(lease, uncertain_write=True, healthy=False)
+
+    def revoke(self, key: str, *, owner: str) -> bool:
+        with self._lock:
+            lease = self._leases.get(key)
+            if lease is None or lease.owner != owner:
+                return False
+            del self._leases[key]
+            return True

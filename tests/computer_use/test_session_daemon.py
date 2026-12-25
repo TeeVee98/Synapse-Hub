@@ -362,3 +362,137 @@ def test_process_health_probe_uses_handle_without_signaling(monkeypatch):
         assert session_daemon._windows_pid_alive(42, inaccessible, last_error=lambda: 5) is True
         assert session_daemon._windows_pid_alive(42, inaccessible, last_error=lambda: 87) is False
         inaccessible.CloseHandle.assert_not_called()
+
+
+def test_m41_positive_negative_boundary_resilience_scoped_lease() -> None:
+    """M41: ScopedLease binds owner/workspace/host/window/grant/epoch and forbids cross-owner or uncertain retries."""
+    from dataclasses import FrozenInstanceError
+    import time
+    import pytest
+    from tools.computer_use import runtime
+    from tools.computer_use.session_daemon import WarmBrowserSessionState
+
+    assert hasattr(runtime, "ScopedLease")
+    assert hasattr(runtime, "ScopedLeaseRegistry")
+
+    now = time.monotonic()
+    reg = runtime.ScopedLeaseRegistry()
+    lease_a = runtime.ScopedLease(
+        owner="owner-a",
+        workspace="/ws/a",
+        host="local-mac",
+        window_id="win-1",
+        grant_digest="sha256:aaa",
+        epoch=2,
+        expires_at=now + 60.0,
+        healthy=True,
+    )
+    # Positive: acquire and reuse within exact same authorization boundary + WarmBrowserSessionState hook
+    assert reg.acquire("sess-1", lease_a, now=now) is True
+    assert reg.validate_reuse(
+        "sess-1",
+        owner="owner-a",
+        workspace="/ws/a",
+        host="local-mac",
+        window_id="win-1",
+        grant_digest="sha256:aaa",
+        min_epoch=2,
+        now=now + 1.0,
+    ) is True
+
+    ws = WarmBrowserSessionState(state_file=None, token="", driver_factory=_fake_driver_factory)
+    assert ws.bind_scoped_lease(lease_a, now=now) is True
+    assert ws.can_reuse_scoped_lease(
+        owner="owner-a",
+        workspace="/ws/a",
+        host="local-mac",
+        window_id="win-1",
+        grant_digest="sha256:aaa",
+        min_epoch=2,
+        now=now + 1.0,
+    ) is True
+    with pytest.raises(FrozenInstanceError):
+        lease_a.owner = "evil"  # type: ignore[misc]
+
+    # Negative: two-client race rejects second owner; cross-owner/revoke blocked
+    lease_b = runtime.ScopedLease(
+        owner="owner-b",
+        workspace="/ws/a",
+        host="local-mac",
+        window_id="win-1",
+        grant_digest="sha256:bbb",
+        epoch=3,
+        expires_at=now + 60.0,
+        healthy=True,
+    )
+    assert reg.acquire("sess-1", lease_b, now=now + 1.0) is False
+    assert reg.validate_reuse(
+        "sess-1",
+        owner="owner-b",
+        workspace="/ws/a",
+        host="local-mac",
+        window_id="win-1",
+        grant_digest="sha256:aaa",
+        min_epoch=2,
+        now=now + 1.0,
+    ) is False
+    assert reg.revoke("sess-1", owner="owner-b") is False
+    assert reg.revoke("sess-1", owner="owner-a") is True
+    assert reg.validate_reuse(
+        "sess-1",
+        owner="owner-a",
+        workspace="/ws/a",
+        host="local-mac",
+        window_id="win-1",
+        grant_digest="sha256:aaa",
+        min_epoch=2,
+        now=now + 1.0,
+    ) is False
+
+    # Boundary: expired deadline, mismatched workspace/host/window/grant, stale epoch, unhealthy
+    assert reg.acquire("sess-2", lease_a, now=now) is True
+    for kw in (
+        {"now": now + 61.0},
+        {"workspace": "/ws/b"},
+        {"host": "other-host"},
+        {"window_id": "win-2"},
+        {"grant_digest": "sha256:xxx"},
+        {"min_epoch": 3},
+    ):
+        base = {
+            "owner": "owner-a",
+            "workspace": "/ws/a",
+            "host": "local-mac",
+            "window_id": "win-1",
+            "grant_digest": "sha256:aaa",
+            "min_epoch": 2,
+            "now": now + 1.0,
+        }
+        base.update(kw)
+        assert reg.validate_reuse("sess-2", **base) is False
+
+    # Resilience: uncertain write / crash blocks retry until explicit revocation & fresh lease
+    assert reg.acquire("sess-3", lease_a, now=now) is True
+    reg.mark_uncertain_write("sess-3")
+    assert reg.validate_reuse(
+        "sess-3",
+        owner="owner-a",
+        workspace="/ws/a",
+        host="local-mac",
+        window_id="win-1",
+        grant_digest="sha256:aaa",
+        min_epoch=2,
+        now=now + 1.0,
+    ) is False
+    assert reg.acquire("sess-3", lease_a, now=now + 2.0) is False
+    assert reg.revoke("sess-3", owner="owner-a") is True
+    assert ws.revoke_scoped_lease(owner="owner-a") is True
+    assert ws.can_reuse_scoped_lease(
+        owner="owner-a",
+        workspace="/ws/a",
+        host="local-mac",
+        window_id="win-1",
+        grant_digest="sha256:aaa",
+        min_epoch=2,
+        now=now + 2.0,
+    ) is False
