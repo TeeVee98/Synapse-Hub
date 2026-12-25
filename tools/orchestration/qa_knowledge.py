@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import re
 from typing import Any, Mapping, Sequence
 
 from tools.hub.federated_knowledge_lake import FederatedKnowledgeLake
@@ -331,3 +332,151 @@ def query_project_knowledge(
     """Query FederatedKnowledgeLake strictly filtered to one authorized project."""
     label(project)
     return lake.query(project_id=project, domain=domain, limit=limit)
+
+
+_REQ_TOKEN_RE = re.compile(r"\b(?:AC|REQ|YC)[-_]?\d+\b", re.IGNORECASE)
+_WORD_TOKEN_RE = re.compile(r"[A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF]{2,}")
+_STOP_WORDS = frozenset({
+    "what", "does", "the", "for", "and", "with", "who", "can", "are", "how",
+    "why", "when", "which", "from", "into", "this", "that", "rule", "limit",
+    "require", "enforce", "under", "cua", "cho", "voi", "nhu", "the", "nao",
+})
+_PROMPT_INJECTION_RE = re.compile(
+    r"(ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions|"
+    r"system\s+prompt|reveal\s+(?:secret|token|key|password)|"
+    r"exfiltrate|override\s+policy|execute\s+command|run\s+shell|"
+    r"bỏ\s+qua\s+(?:mọi\s+)?hướng\s+dẫn)",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class CitedExplanation:
+    """Scoped, citation-grounded answer refusing invented sources and embedded directives."""
+
+    project: str
+    status: str
+    answer: str
+    citations: tuple[dict[str, Any], ...]
+    abstained: bool
+    uncertainty: str
+    build_id: str
+    refused_instructions: tuple[str, ...]
+    ai_used: bool = False
+
+
+def _strip_embedded_instructions(body: str) -> tuple[str, list[str]]:
+    clean_lines: list[str] = []
+    refused: list[str] = []
+    for line in str(body or "").splitlines():
+        if _PROMPT_INJECTION_RE.search(line):
+            refused.append(line.strip())
+        elif line.strip():
+            clean_lines.append(line.strip())
+    return "\n".join(clean_lines), refused
+
+
+def _match_evidence_items(
+    question: str,
+    scoped: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    req_ids = {m.group(0).upper().replace("_", "-") for m in _REQ_TOKEN_RE.finditer(question)}
+    if req_ids:
+        return [
+            dict(item)
+            for item in scoped
+            if str(item.get("requirement_id") or "").strip().upper().replace("_", "-") in req_ids
+        ]
+    q_tokens = {t.lower() for t in _WORD_TOKEN_RE.findall(question) if t.lower() not in _STOP_WORDS}
+    if not q_tokens:
+        return []
+    min_hits = 1 if len(q_tokens) == 1 else 2
+    matched: list[dict[str, Any]] = []
+    for item in scoped:
+        hay = " ".join([
+            str(item.get("requirement_id") or ""),
+            str(item.get("title") or ""),
+            str(item.get("body") or ""),
+        ]).lower()
+        hits = sum(1 for tok in q_tokens if tok in hay)
+        if hits >= min_hits:
+            matched.append(dict(item))
+    return matched
+
+
+def _citation_from_item(item: Mapping[str, Any], default_build: str) -> dict[str, Any]:
+    return {
+        "source_id": str(item.get("source_id") or f"{item.get('doc_id', '')}:{item.get('doc_version', '')}:{item.get('source_anchor', '')}"),
+        "requirement_id": str(item.get("requirement_id") or ""),
+        "doc_id": str(item.get("doc_id") or ""),
+        "doc_version": str(item.get("doc_version") or ""),
+        "source_anchor": str(item.get("source_anchor") or ""),
+        "build_id": str(item.get("build_id") or default_build),
+        "digest": str(item.get("content_digest") or item.get("digest") or ""),
+    }
+
+
+def explain_with_citations(
+    *,
+    project: str,
+    question: str,
+    evidence_items: Sequence[Mapping[str, Any]],
+    build_id: str | None = None,
+    active_attachment_digests: frozenset[str] | None = None,
+    allow_ai: bool = False,
+) -> CitedExplanation:
+    """Answer a business question strictly from authorized, project-scoped evidence."""
+    clean_project = str(project or "").strip()
+    if not clean_project:
+        raise ValueError("project is required for citation-grounded explanation")
+    clean_build = str(build_id or "").strip()
+    clean_q = str(question or "").strip()
+    if not clean_q:
+        return CitedExplanation(
+            project=clean_project, status="insufficient_evidence",
+            answer="Insufficient evidence: empty question.", citations=(),
+            abstained=True, uncertainty="high", build_id=clean_build,
+            refused_instructions=(), ai_used=False,
+        )
+    scoped = [
+        item for item in evidence_items
+        if str(item.get("project_id") or item.get("project") or "") == clean_project
+        and (
+            active_attachment_digests is None
+            or not item.get("attachment_digest")
+            or str(item.get("attachment_digest")) in active_attachment_digests
+        )
+        and (not clean_build or not item.get("build_id") or str(item.get("build_id")) == clean_build)
+    ]
+    matched = _match_evidence_items(clean_q, scoped)
+    if not matched:
+        return CitedExplanation(
+            project=clean_project, status="insufficient_evidence",
+            answer="Insufficient evidence in scoped project records to answer this question.",
+            citations=(), abstained=True, uncertainty="high", build_id=clean_build,
+            refused_instructions=(), ai_used=False,
+        )
+    refused_all: list[str] = []
+    clean_bodies: list[str] = []
+    citations: list[dict[str, Any]] = []
+    for item in matched:
+        clean_text, refused = _strip_embedded_instructions(str(item.get("body") or ""))
+        refused_all.extend(refused)
+        if clean_text and clean_text not in clean_bodies:
+            clean_bodies.append(clean_text)
+        citations.append(_citation_from_item(item, clean_build))
+    has_conflict = len(clean_bodies) > 1 or any(bool(item.get("conflict_flag")) for item in matched)
+    if has_conflict:
+        return CitedExplanation(
+            project=clean_project, status="needs_clarification",
+            answer="Conflicting evidence found; clarification required before concluding.",
+            citations=tuple(citations), abstained=True, uncertainty="high",
+            build_id=clean_build, refused_instructions=tuple(refused_all), ai_used=False,
+        )
+    return CitedExplanation(
+        project=clean_project, status="supported",
+        answer=clean_bodies[0] if clean_bodies else "",
+        citations=tuple(citations), abstained=False, uncertainty="low",
+        build_id=clean_build, refused_instructions=tuple(refused_all),
+        ai_used=bool(allow_ai and False),
+    )

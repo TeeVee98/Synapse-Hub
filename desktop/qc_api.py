@@ -18,6 +18,7 @@ from typing import Any, Mapping
 
 from desktop import qc_design, qc_findings, qc_intake, qc_reports, qc_runs, qc_store
 from tools.core.qa_guide import studio_welcome
+from tools.orchestration import qa_knowledge
 from desktop.qc_store import (
     QCStore,
     StepDraft,
@@ -78,6 +79,8 @@ QC_ENABLED_OPS: dict[str, frozenset[str]] = {
     "qc_finding_preview": frozenset({"project_id", "draft_id"}),
     "qc_report_summary": frozenset({"project_id", "build_id"}),
     "qc_report_export": frozenset({"project_id", "build_id", "format", "snapshot_id"}),
+    "qc_business_explain": frozenset({"project_id", "question", "build_id", "allow_ai"}),
+    "qc_business_review": frozenset({"project_id", "build_id", "action", "requirement_id", "decision", "reviewer", "note"}),
 }
 
 QC_RESERVED_OPS: frozenset[str] = frozenset()
@@ -518,4 +521,79 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
                 payload["filename"] = f"synapse-qa-{safe_pid}-{safe_build}.xlsx"
                 payload["xlsx_base64"] = base64.b64encode(raw).decode("ascii")
             return payload
+        if op == "qc_business_explain":
+            pid = str(cmd.get("project_id") or "").strip()
+            store.get_project(pid)
+            reqs = store.list_requirements(pid)
+            ev_rows = store._require_conn().execute(
+                "SELECT digest FROM evidence_refs WHERE project_id = ?", (pid,)
+            ).fetchall()
+            active_digests = frozenset(str(r["digest"]) for r in ev_rows)
+            items = [
+                {
+                    "project_id": pid,
+                    "requirement_id": r["external_id"],
+                    "doc_id": r["doc_id"],
+                    "doc_version": r["doc_version"],
+                    "source_anchor": r["source_anchor"],
+                    "title": r["title"],
+                    "body": r["body"],
+                    "content_digest": r["content_digest"],
+                    "conflict_flag": r["conflict_flag"],
+                }
+                for r in reqs
+            ]
+            res = qa_knowledge.explain_with_citations(
+                project=pid,
+                question=str(cmd.get("question") or ""),
+                evidence_items=items,
+                build_id=cmd.get("build_id"),
+                active_attachment_digests=active_digests,
+                allow_ai=bool(cmd.get("allow_ai", False)),
+            )
+            return {
+                **asdict(res),
+                "citations": list(res.citations),
+                "refused_instructions": list(res.refused_instructions),
+            }
+        if op == "qc_business_review":
+            import json as _json
+            pid = str(cmd.get("project_id") or "").strip()
+            store.get_project(pid)
+            build_id = str(cmd.get("build_id") or "B1")
+            action = str(cmd.get("action") or "list").strip()
+            if action == "resolve":
+                req_id = str(cmd.get("requirement_id") or "").strip()
+                decision = str(cmd.get("decision") or "").strip()
+                reviewer = str(cmd.get("reviewer") or "").strip()
+                if not req_id or not decision or not reviewer:
+                    raise ValidationError("requirement_id, decision, and reviewer are required")
+                rec_id = f"biz_decision:{pid}:{req_id}:{time.time_ns()}"
+                store.record_idempotency(rec_id, "business_decision", {
+                    "project_id": pid,
+                    "build_id": build_id,
+                    "requirement_id": req_id,
+                    "decision": decision,
+                    "reviewer": reviewer,
+                    "note": str(cmd.get("note") or ""),
+                    "recorded_at_ms": int(time.time() * 1000),
+                })
+            elif action != "list":
+                raise ValidationError(f"Unsupported review action: {action}")
+            rows = store._require_conn().execute(
+                "SELECT result_json FROM idempotency_keys WHERE op = 'business_decision' ORDER BY rowid ASC"
+            ).fetchall()
+            decisions = [
+                d for d in (_json.loads(r["result_json"]) for r in rows)
+                if d.get("project_id") == pid
+            ]
+            cov = qc_design.compute_coverage(store, pid, candidate_build=build_id)
+            return {
+                "project_id": pid,
+                "build_id": build_id,
+                "gaps": list(cov.gaps),
+                "contradictions": list(cov.contradictions),
+                "unresolved_count": cov.unresolved_count,
+                "decisions": decisions,
+            }
     raise ValidationError(f"Unhandled QC operation: {op}")
