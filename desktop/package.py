@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Native desktop packaging. Build tools are never required on the user's machine."""
 import argparse
+from dataclasses import dataclass, field
 import hashlib
 import json
 import os
@@ -614,6 +615,77 @@ def bundle_app(cli, args):
     if sys.platform == "darwin" and args.bundles == "app" and not os.environ.get("APPLE_SIGNING_IDENTITY"):
         seal_local_mac()
     write_distribution(args.bundles)
+
+
+_REQUIRED_OS_CHECKS = (
+    "clean_install", "upgrade", "deny_regrant", "offline_manual_run",
+    "export", "cancel", "rollback",
+)
+
+
+@dataclass(frozen=True)
+class OsCoverage:
+    """Cross-platform native qualification summary excluding WSL and mocked runs."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    qualified: int
+    hosts: dict[str, dict[str, object]] = field(default_factory=dict)
+    blocked_hosts: tuple[str, ...] = ()
+    hold_reasons: tuple[str, ...] = ()
+
+
+def evaluate_os_coverage(
+    host_reports: dict[str, object],
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+    required_hosts: tuple[str, ...] = ("windows_x64", "macos_arm64", "ubuntu_desktop"),
+) -> OsCoverage:
+    """Evaluate native host verification reports without letting WSL or mocks qualify."""
+    qualified = 0
+    blocked: list[str] = []
+    reasons: list[str] = []
+    summary: dict[str, dict[str, object]] = {}
+    for host in required_hosts:
+        raw = host_reports.get(host) if isinstance(host_reports, dict) else None
+        if raw is None:
+            blocked.append(host)
+            reasons.append(f"missing_host:{host}")
+            summary[host] = {"qualified": False, "reason": "missing_host"}
+            continue
+        if not isinstance(raw, dict):
+            blocked.append(host)
+            reasons.append(f"invalid_host_report:{host}")
+            summary[host] = {"qualified": False, "reason": "invalid_host_report"}
+            continue
+        if raw.get("native") is not True or raw.get("is_wsl") is True or raw.get("is_mock") is True:
+            blocked.append(host)
+            reasons.append(f"non_native_or_mock:{host}")
+            summary[host] = {"qualified": False, "reason": "non_native_or_mock"}
+            continue
+        missing = [chk for chk in _REQUIRED_OS_CHECKS if raw.get(chk) is not True]
+        if missing:
+            blocked.append(host)
+            reasons.append(f"missing_checks:{host}")
+            summary[host] = {"qualified": False, "reason": "missing_checks", "missing": missing}
+            continue
+        qualified += 1
+        summary[host] = {
+            "qualified": True,
+            "arch": str(raw.get("arch") or ""),
+            "display_server": str(raw.get("display_server") or ""),
+        }
+    return OsCoverage(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status="qualified" if not blocked else "hold",
+        qualified=qualified,
+        hosts=summary,
+        blocked_hosts=tuple(blocked),
+        hold_reasons=tuple(reasons),
+    )
 
 
 if __name__ == "__main__":

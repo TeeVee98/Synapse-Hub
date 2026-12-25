@@ -192,3 +192,123 @@ def test_m4_catalog_cache_first_dispatch_multi_app_and_wsl_env(monkeypatch):
     assert "--stream" in linux_src
     assert "shortcut" in linux_src
     assert "scroll" in linux_src
+
+
+def _full_host_report(*, arch: str = "x86_64", display_server: str = "win32", **extra):
+    return {
+        "arch": arch,
+        "display_server": display_server,
+        "native": True,
+        "is_wsl": False,
+        "is_mock": False,
+        "clean_install": True,
+        "upgrade": True,
+        "deny_regrant": True,
+        "offline_manual_run": True,
+        "export": True,
+        "cancel": True,
+        "rollback": True,
+        **extra,
+    }
+
+
+def test_m52_positive_platform_capability_and_full_os_coverage():
+    """M52 positive: qualified native hosts across Win x64, macOS arm64, Ubuntu pass OsCoverage."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from desktop import package as pkg
+
+    win = nd.classify_platform_capability("win32", arch="AMD64", display_server="win32")
+    mac = nd.classify_platform_capability("darwin", arch="arm64", display_server="cocoa")
+    lin_x11 = nd.classify_platform_capability("linux", arch="x86_64", display_server="x11")
+    assert win["status"] == "qualified" and win["qualified"] is True
+    assert mac["status"] == "qualified" and mac["qualified"] is True
+    assert lin_x11["status"] == "qualified" and lin_x11["qualified"] is True
+
+    cov = pkg.evaluate_os_coverage(
+        {
+            "windows_x64": _full_host_report(arch="AMD64", display_server="win32"),
+            "macos_arm64": _full_host_report(arch="arm64", display_server="cocoa"),
+            "ubuntu_desktop": _full_host_report(arch="x86_64", display_server="x11"),
+        },
+        candidate_sha="sha-52",
+        evidence_digest="e" * 64,
+    )
+    assert isinstance(cov, pkg.OsCoverage)
+    with pytest.raises(FrozenInstanceError):
+        cov.qualified = 9  # type: ignore[misc]
+    assert cov.status == "qualified"
+    assert cov.qualified == 3
+    assert cov.blocked_hosts == ()
+    assert cov.hold_reasons == ()
+
+
+def test_m52_negative_denied_permission_vs_unsupported_input_vs_wsl_and_mock():
+    """M52 negative: denied permission, unsupported input, WSL, and mocks cannot qualify native Desktop."""
+    from desktop import package as pkg
+
+    denied = nd.classify_platform_capability("darwin", arch="arm64", permission_denied=True)
+    unsup = nd.classify_platform_capability("linux", arch="x86_64", display_server="wayland", unsupported_input=True)
+    wsl = nd.classify_platform_capability("linux", arch="x86_64", is_wsl=True)
+    no_rt = nd.classify_platform_capability("win32", arch="AMD64", runtime_ready=False)
+
+    assert denied["status"] == "denied_permission" and denied["qualified"] is False
+    assert unsup["status"] == "unsupported_input" and unsup["qualified"] is False
+    assert wsl["status"] == "wsl_not_native" and wsl["qualified"] is False
+    assert no_rt["status"] == "blocked_runtime" and no_rt["qualified"] is False
+    assert denied["status"] != unsup["status"]
+
+    cov = pkg.evaluate_os_coverage(
+        {
+            "windows_x64": _full_host_report(is_mock=True),
+            "macos_arm64": _full_host_report(deny_regrant=False),
+            "ubuntu_desktop": _full_host_report(is_wsl=True, display_server="wayland"),
+        },
+        candidate_sha="sha-neg",
+        evidence_digest="f" * 64,
+    )
+    assert cov.status == "hold"
+    assert cov.qualified == 0
+    assert set(cov.blocked_hosts) == {"windows_x64", "macos_arm64", "ubuntu_desktop"}
+    assert "non_native_or_mock:windows_x64" in cov.hold_reasons
+    assert "missing_checks:macos_arm64" in cov.hold_reasons
+    assert "non_native_or_mock:ubuntu_desktop" in cov.hold_reasons
+
+
+def test_m52_boundary_empty_reports_and_partial_host_coverage():
+    """M52 boundary: empty reports or missing required hosts yield hold with explicit missing host reasons."""
+    from desktop import package as pkg
+
+    empty = pkg.evaluate_os_coverage({}, candidate_sha="s", evidence_digest="0" * 64)
+    assert empty.status == "hold"
+    assert empty.qualified == 0
+    assert set(empty.blocked_hosts) == {"windows_x64", "macos_arm64", "ubuntu_desktop"}
+    assert "missing_host:windows_x64" in empty.hold_reasons
+
+    partial = pkg.evaluate_os_coverage(
+        {"windows_x64": _full_host_report(arch="AMD64", display_server="win32")},
+        candidate_sha="s",
+        evidence_digest="1" * 64,
+    )
+    assert partial.status == "hold"
+    assert partial.qualified == 1
+    assert set(partial.blocked_hosts) == {"macos_arm64", "ubuntu_desktop"}
+
+
+def test_m52_resilience_unknown_os_and_non_mapping_host_report():
+    """M52 resilience: unknown display server or malformed host entry fails closed without crashing."""
+    from desktop import package as pkg
+
+    res = nd.classify_platform_capability("linux", arch="x86_64", display_server="unknown")
+    assert res["status"] == "qualified" and res["display_server"] == "unknown"
+
+    cov = pkg.evaluate_os_coverage(
+        {"windows_x64": "not-a-dict"},  # type: ignore[dict-item]
+        candidate_sha="s",
+        evidence_digest="2" * 64,
+        required_hosts=("windows_x64",),
+    )
+    assert cov.status == "hold"
+    assert cov.qualified == 0
+    assert cov.blocked_hosts == ("windows_x64",)
+    assert "invalid_host_report:windows_x64" in cov.hold_reasons

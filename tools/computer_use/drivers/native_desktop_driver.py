@@ -1043,3 +1043,37 @@ class NativeDesktopDriver:
         if capture_screenshot and ok and verb != "screenshot":
             self._capture_shot()
         return self._receipt(verb, target, value, mode, ok, t0, err_code)
+
+
+def classify_platform_capability(
+    os_name: str,
+    *,
+    arch: str,
+    display_server: str = "",
+    is_wsl: bool = False,
+    permission_denied: bool = False,
+    unsupported_input: bool = False,
+    runtime_ready: bool = True,
+) -> Dict[str, Any]:
+    """Distinguish denied permission, unsupported input, WSL, missing runtime, and qualified native hosts."""
+    clean_os = str(os_name or "").strip().lower()
+    clean_arch = str(arch or "").strip()
+    clean_disp = str(display_server or "").strip().lower() or clean_os
+    if is_wsl is True:
+        status, qualified, reason = "wsl_not_native", False, "WSL cannot qualify native Linux Desktop"
+    elif permission_denied is True:
+        status, qualified, reason = "denied_permission", False, "OS permission denied"
+    elif unsupported_input is True:
+        status, qualified, reason = "unsupported_input", False, "Input mechanism unsupported on display server"
+    elif runtime_ready is not True:
+        status, qualified, reason = "blocked_runtime", False, "Required native runtime missing"
+    else:
+        status, qualified, reason = "qualified", True, "Native capability available"
+    return {
+        "os_name": clean_os,
+        "arch": clean_arch,
+        "display_server": clean_disp,
+        "status": status,
+        "qualified": qualified,
+        "reason": reason,
+    }
