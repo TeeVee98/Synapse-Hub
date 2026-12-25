@@ -892,7 +892,9 @@ function forgetComputerUse(){
 }
 const names={agy_cli:"Antigravity",codex_cli:"Codex",claude_cli:"Claude Code",gemini_cli:"Gemini CLI",ollama_local:"Ollama"};
 let paused=false,lastRunError=false,activeRunSeq=0,stopInFlight=false;
-let lastRunMetrics={ttfa_ms:null,step_ms:null,phase:"",provider_used:"",action_mode:"",waiting_reason:"",resume_available:false};
+let lastRunMetrics={ttfa_ms:null,plan_ms:null,first_action_ms:null,verify_ms:null,ipc_ms:null,total_ms:null,step_ms:null,phase:"",provider_used:"",action_mode:"",waiting_reason:"",outcome:"",resume_available:false};
+const terminalRunSeqs=new Set();
+let lastRunSeq=0;
 function formatElapsedSec(started){
   return (Math.max(0,performance.now()-started)/1000).toFixed(1)+" s";
 }
@@ -1358,11 +1360,14 @@ async function submitTurn(tab,state){
     state.live=body.mode==="drive";state.replayId="";exportable=false;
   }
   activeRunSeq++;
+  lastRunSeq=activeRunSeq;
   emptyPolls=0;paused=false;lastRunError=false;
-  lastRunMetrics={ttfa_ms:null,step_ms:null,phase:chat?"phaseWorking":"desktopPlanning",provider_used:body.backend||"",action_mode:"",waiting_reason:"",resume_available:false};
+  lastRunMetrics={ttfa_ms:null,plan_ms:null,first_action_ms:null,verify_ms:null,ipc_ms:null,total_ms:null,step_ms:null,phase:chat?"phaseWorking":"desktopPlanning",provider_used:body.backend||"",action_mode:"",waiting_reason:"",outcome:"",resume_available:false};
   running=tab;redraw();
   try{
+    const ipcT0=performance.now();
     await studio(chat?"chat":"run",body,{allow_ai:!!provider,allow_browser:!chat});
+    lastRunMetrics.ipc_ms=Math.max(0,performance.now()-ipcT0);
     if(state.draft===body.goal)state.draft="";
     await events();
   }catch(err){running="";redraw();reportError(err)}
@@ -1376,8 +1381,11 @@ function formatLiveMetrics(){
   if(lastRunMetrics.resume_available)parts.push("resume");
   if(validMs(lastRunMetrics.ipc_ms))parts.push("IPC "+ms(lastRunMetrics.ipc_ms));
   if(validMs(lastRunMetrics.ttfa_ms))parts.push("TTFA "+ms(lastRunMetrics.ttfa_ms));
+  if(validMs(lastRunMetrics.plan_ms))parts.push("Plan "+ms(lastRunMetrics.plan_ms));
+  if(validMs(lastRunMetrics.first_action_ms))parts.push("1st "+ms(lastRunMetrics.first_action_ms));
   if(validMs(lastRunMetrics.step_ms))parts.push(t("step_done")+" "+ms(lastRunMetrics.step_ms));
   if(validMs(lastRunMetrics.verify_ms))parts.push(t("verified")+" "+ms(lastRunMetrics.verify_ms));
+  if(validMs(lastRunMetrics.total_ms))parts.push("Total "+ms(lastRunMetrics.total_ms));
   return parts.join(" · ");
 }
 function updateProgressIncremental(){
@@ -1402,6 +1410,8 @@ async function events(){
     for(const e of result.events){
       if(e.event==="chat_reset")continue;
       if(e.run_seq!=null&&e.run_seq!==activeRunSeq)continue;
+      const evSeq=e.run_seq??activeRunSeq;
+      if(evSeq<lastRunSeq||terminalRunSeqs.has(evSeq))continue;
       const isQuota=e.quota_exhausted===true||e.error_code==="CU_E010_QUOTA_EXHAUSTED"||e.reason==="quota_exhausted";
       const state=e.chat?chatState:runState;
       e.live=state.live;state.log.push(e);
@@ -1413,12 +1423,23 @@ async function events(){
       else if(e.execution_mode)lastRunMetrics.action_mode=String(e.execution_mode);
       if(e.waiting_reason!=null)lastRunMetrics.waiting_reason=String(e.waiting_reason);
       if(typeof e.resume_available==="boolean")lastRunMetrics.resume_available=e.resume_available;
-      if(e.plan_ms!=null)lastRunMetrics.ttfa_ms=e.plan_ms;
-      if(e.act_ms!=null||e.latency_ms!=null)lastRunMetrics.step_ms=e.act_ms??e.latency_ms;
+      if(e.ttfa_ms!=null)lastRunMetrics.ttfa_ms=e.ttfa_ms;
+      if(e.plan_ms!=null)lastRunMetrics.plan_ms=e.plan_ms;
+      if(e.first_action_ms!=null)lastRunMetrics.first_action_ms=e.first_action_ms;
+      if(e.verify_ms!=null)lastRunMetrics.verify_ms=e.verify_ms;
+      if(e.ipc_ms!=null)lastRunMetrics.ipc_ms=e.ipc_ms;
+      if(e.total_ms!=null)lastRunMetrics.total_ms=e.total_ms;
+      if(e.outcome)lastRunMetrics.outcome=String(e.outcome);
+      if(e.act_ms!=null||e.latency_ms!=null){
+        const stepVal=e.act_ms??e.latency_ms;
+        lastRunMetrics.step_ms=stepVal;
+        if(lastRunMetrics.first_action_ms==null)lastRunMetrics.first_action_ms=stepVal;
+      }
       if(e.event==="paused"){paused=true;lastRunMetrics.phase="paused"}
       if(e.event==="resumed"){paused=false;lastRunMetrics.phase="phaseWorking"}
       if(e.event==="error"||e.event==="stopped"||isQuota){
         lastRunError=true;
+        if(e.event==="error"||e.event==="stopped")terminalRunSeqs.add(evSeq);
         if(isQuota){
           lastRunMetrics.waiting_reason=e.waiting_reason||"quota_exhausted";
           if(typeof e.resume_available!=="boolean")lastRunMetrics.resume_available=true;
@@ -1426,7 +1447,7 @@ async function events(){
         }
       }
       if(e.event==="needs_human"){pending=e;needFullRedraw=true;if(active!=="computer")toast(t("needs_human"),true)}
-      if(e.event==="done"&&!isQuota){exportable=e.exportable;lastRunError=false;paused=false}
+      if(e.event==="done"&&!isQuota){exportable=e.exportable;lastRunError=false;paused=false;terminalRunSeqs.add(evSeq)}
       // Incremental append avoids rebuilding composer DOM on every event (<10ms update).
       const feed=$(e.chat?"chatFeed":"computerFeed");
       if(feed&&!needFullRedraw){

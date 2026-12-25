@@ -157,6 +157,17 @@ class Run:
     testcase: Optional[str]
 
 
+@dataclass(frozen=True)
+class RunView:
+    """Sanitized live execution timing and outcome snapshot exposed to Studio."""
+
+    run_seq: int
+    phase: str
+    first_action_ms: Optional[float]
+    verify_ms: Optional[float]
+    outcome: str
+
+
 class ChatState:
     """One launch capability, one active worker, one bounded replay buffer."""
 
@@ -173,6 +184,8 @@ class ChatState:
         self.condition = threading.Condition()
         self.events: deque[tuple[int, Payload]] = deque(maxlen=512)
         self.seq = 0
+        self.run_seq = 0
+        self._run_view = RunView(0, "idle", None, None, "pending")
         self.worker: Optional[threading.Thread] = None
         self.switch = CuKillSwitch()
         self.pause_event = threading.Event()
@@ -196,6 +209,10 @@ class ChatState:
         if self.preference.is_file() and not self.preference.is_symlink():
             if self.preference.read_bytes() == b"vi":
                 self.language = "vi"
+
+    def run_view(self) -> RunView:
+        with self.condition:
+            return self._run_view
 
     def publish(self, event: str, **fields: object) -> None:
         with self.condition:
@@ -515,9 +532,24 @@ class ChatState:
                 final_ref[0] = dict(data)
                 return
             fields: Payload = {k: data[k] for k in ("turn", "step", "action", "target", "ok", "latency_ms",
-                      "act_ms", "observe_ms", "plan_ms", "total_ms", "ai_calls", "execution_mode", "tree_hash",
+                      "act_ms", "observe_ms", "plan_ms", "ttfa_ms", "first_action_ms", "verify_ms", "ipc_ms",
+                      "total_ms", "ai_calls", "execution_mode", "tree_hash", "turn_clocks", "outcome", "run_seq",
                       "screenshot", "evidence_chain_valid", "network_errors", "console_errors",
                       "elements", "steps", "compiler", "mode", "stage", "reason", "goal") if k in data}
+            if event == "step_done" and self._run_view.first_action_ms is None:
+                raw_act = fields.get("act_ms", fields.get("latency_ms"))
+                if isinstance(raw_act, (int, float)) and not isinstance(raw_act, bool) and raw_act >= 0:
+                    self._run_view = RunView(
+                        self.run_seq,
+                        str(fields.get("stage") or "acting"),
+                        float(raw_act),
+                        self._run_view.verify_ms,
+                        self._run_view.outcome,
+                    )
+            elif event == "verified":
+                raw_ver = fields.get("verify_ms")
+                ver_val = float(raw_ver) if isinstance(raw_ver, (int, float)) and not isinstance(raw_ver, bool) and raw_ver >= 0 else self._run_view.verify_ms
+                self._run_view = RunView(self.run_seq, "verified", self._run_view.first_action_ms, ver_val, self._run_view.outcome)
             if event == "session_start":
                 fields["backend"] = run.source
                 resolved = data["backend"]
