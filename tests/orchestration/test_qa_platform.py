@@ -576,3 +576,188 @@ def test_tc19_m23c_keep_comparable_trials_together(tmp_path: Path) -> None:
     assert plan_ci[0]["cases"][0]["stability"] == "suspected_flaky"
     assert hist_ci["cases"][0]["state"] == "suspected_flaky"
 
+
+def test_m22_positive_mandatory_floor_and_full_default(tmp_path: Path) -> None:
+    from dataclasses import FrozenInstanceError
+    from tools.orchestration import qa_policy
+
+    for name in ("test_smoke.py", "test_recovery.py", "test_contract.py", "test_perm.py", "test_sev.py", "test_opt_hit.py", "test_opt_skip.py"):
+        sample(tmp_path, name, f"def {name[:-3]}() -> None: assert True")
+    all_files = [
+        "tests/test_smoke.py",
+        "tests/test_recovery.py",
+        "tests/test_contract.py",
+        "tests/test_perm.py",
+        "tests/test_sev.py",
+        "tests/test_opt_hit.py",
+        "tests/test_opt_skip.py",
+    ]
+    pol = qa_policy.RegressionFloorPolicy(
+        project="proj-a",
+        env="staging",
+        role="qa",
+        candidate_sha="sha22",
+        budget_ms=1000,
+        smoke_tests=("tests/test_smoke.py",),
+        recovery_tests=("tests/test_recovery.py",),
+        contract_consumers=("tests/test_contract.py",),
+        permission_tests=("tests/test_perm.py",),
+        high_severity_failures=("tests/test_sev.py",),
+        changed_permissions=True,
+    )
+    with pytest.raises(FrozenInstanceError):
+        pol.role = "mut"  # type: ignore[misc]
+
+    # Default keeps full run even when all floor metadata is present
+    dec_default = qa_policy.evaluate_regression_floor(
+        pol,
+        all_files,
+        durations_ms={f: 100 for f in all_files},
+        impact_set={"fallback_full_suite": False, "selected_tests": ["tests/test_opt_hit.py"]},
+    )
+    assert dec_default.full_suite_enforced is True
+    assert dec_default.excluded_files == ()
+    assert dec_default.required == 5
+    assert dec_default.candidate_sha == "sha22"
+    assert len(dec_default.evidence_digest) == 64
+    with pytest.raises(FrozenInstanceError):
+        dec_default.status = "mut"  # type: ignore[misc]
+
+    # Explicit opt-in reduction retains all 5 mandatory + impacted optional, excludes untouched optional
+    dec_red = qa_policy.evaluate_regression_floor(
+        pol,
+        all_files,
+        durations_ms={f: 100 for f in all_files},
+        impact_set={"fallback_full_suite": False, "selected_tests": ["tests/test_opt_hit.py"]},
+        allow_reduction=True,
+    )
+    assert dec_red.full_suite_enforced is False
+    assert dec_red.reduction_blocked is False
+    assert dec_red.mandatory_files == tuple(sorted([
+        "tests/test_smoke.py", "tests/test_recovery.py", "tests/test_contract.py",
+        "tests/test_perm.py", "tests/test_sev.py",
+    ]))
+    assert dec_red.optional_files == ("tests/test_opt_hit.py",)
+    assert dec_red.excluded_files == ("tests/test_opt_skip.py",)
+    assert dec_red.pinned_reasons["tests/test_perm.py"] == ("changed_permission",)
+    assert dec_red.pinned_reasons["tests/test_smoke.py"] == ("smoke",)
+    assert dec_red.pinned_reasons["tests/test_recovery.py"] == ("recovery",)
+    assert dec_red.pinned_reasons["tests/test_contract.py"] == ("contract_consumer",)
+    assert dec_red.pinned_reasons["tests/test_sev.py"] == ("high_severity_failure",)
+    assert dec_red.status == "scoped"
+
+    # changed_permissions=False does not pin permission_tests automatically
+    pol_no_perm = qa_policy.RegressionFloorPolicy(
+        project="proj-a", env="staging", role="qa", candidate_sha="sha22",
+        permission_tests=("tests/test_perm.py",), changed_permissions=False,
+    )
+    dec_np = qa_policy.evaluate_regression_floor(pol_no_perm, ["tests/test_perm.py"], impact_set={"fallback_full_suite": False, "selected_tests": []}, allow_reduction=True)
+    assert dec_np.mandatory_files == ()
+    assert dec_np.excluded_files == ("tests/test_perm.py",)
+
+    # qa_platform.plan_regression_scope defaults to full suite and changed_permissions=False
+    scoped = qa.plan_regression_scope(
+        tmp_path, ["tests"], ["tests/test_opt_hit.py"],
+        env="staging", role="qa", candidate_sha="sha22", budget_ms=1000,
+        floor_inputs={"smoke_tests": ["tests/test_smoke.py"], "high_severity_failures": ["tests/test_sev.py"], "permission_tests": ["tests/test_perm.py"]},
+        durations_ms={f: 100 for f in all_files},
+    )
+    assert scoped["floor"]["full_suite_enforced"] is True
+    assert scoped["floor"]["required"] == 2
+    assert "tests/test_perm.py" not in scoped["floor"]["mandatory_files"]
+    assert len(scoped["ordered_plan"]) == 7
+    assert scoped["candidate_sha"] == "sha22"
+    assert len(scoped["evidence_digest"]) == 64
+
+
+def test_m22_negative_missing_role_env_or_fallback_blocks_reduction() -> None:
+    from tools.orchestration import qa_policy
+
+    files = ["tests/test_a.py", "tests/test_b.py"]
+    no_role = qa_policy.RegressionFloorPolicy(project="p", env="staging", role="", candidate_sha="s1", smoke_tests=("tests/test_a.py",))
+    dec_role = qa_policy.evaluate_regression_floor(no_role, files, impact_set={"fallback_full_suite": False, "selected_tests": []}, allow_reduction=True)
+    assert dec_role.reduction_blocked is True
+    assert dec_role.full_suite_enforced is True
+    assert "missing_role" in dec_role.block_reasons
+    assert dec_role.excluded_files == ()
+
+    no_env = qa_policy.RegressionFloorPolicy(project="p", env="", role="qa", candidate_sha="s1", smoke_tests=("tests/test_a.py",))
+    dec_env = qa_policy.evaluate_regression_floor(no_env, files, impact_set={"fallback_full_suite": False, "selected_tests": []}, allow_reduction=True)
+    assert dec_env.reduction_blocked is True
+    assert "missing_env" in dec_env.block_reasons
+
+    full_ok = qa_policy.RegressionFloorPolicy(project="p", env="ci", role="qa", candidate_sha="s1", smoke_tests=("tests/test_a.py",))
+    dec_fb = qa_policy.evaluate_regression_floor(full_ok, files, impact_set={"fallback_full_suite": True, "fallback_reason": "missing_graph"}, allow_reduction=True)
+    assert dec_fb.reduction_blocked is True
+    assert dec_fb.full_suite_enforced is True
+    assert "impact_fallback:missing_graph" in dec_fb.block_reasons
+
+
+def test_m22_boundary_overbudget_and_zero_budget_keep_mandatory_floor() -> None:
+    from tools.orchestration import qa_policy
+
+    files = ["tests/test_m1.py", "tests/test_m2.py", "tests/test_opt.py"]
+    pol_over = qa_policy.RegressionFloorPolicy(
+        project="p", env="ci", role="qa", candidate_sha="b1", budget_ms=250,
+        smoke_tests=("tests/test_m1.py",), recovery_tests=("tests/test_m2.py",),
+    )
+    dec_over = qa_policy.evaluate_regression_floor(
+        pol_over, files,
+        durations_ms={"tests/test_m1.py": 200, "tests/test_m2.py": 150, "tests/test_opt.py": 50},
+        impact_set={"fallback_full_suite": False, "selected_tests": ["tests/test_opt.py"]},
+        allow_reduction=True,
+    )
+    assert dec_over.mandatory_files == ("tests/test_m1.py", "tests/test_m2.py")
+    assert dec_over.budget_overrun is True
+    assert dec_over.mandatory_duration_ms == 350
+    assert dec_over.overrun_ms == 100
+    assert dec_over.status == "overrun"
+    assert dec_over.optional_files == ()
+
+    pol_zero = qa_policy.RegressionFloorPolicy(
+        project="p", env="ci", role="qa", candidate_sha="b1", budget_ms=0,
+        smoke_tests=("tests/test_m1.py",),
+    )
+    dec_zero = qa_policy.evaluate_regression_floor(
+        pol_zero, files,
+        durations_ms={"tests/test_m1.py": 100, "tests/test_m2.py": 100, "tests/test_opt.py": 100},
+        impact_set={"fallback_full_suite": False, "selected_tests": []},
+        allow_reduction=True,
+    )
+    assert dec_zero.status == "blocked_zero_budget"
+    assert dec_zero.reduction_blocked is True
+    assert dec_zero.budget_overrun is True
+    assert "zero_budget" in dec_zero.block_reasons
+    assert dec_zero.mandatory_files == ("tests/test_m1.py",)
+
+    # Empty candidate set keeps zero required and valid digest
+    dec_empty = qa_policy.evaluate_regression_floor(pol_over, [], allow_reduction=False)
+    assert dec_empty.required == 0
+    assert dec_empty.mandatory_files == ()
+    assert len(dec_empty.evidence_digest) == 64
+
+
+def test_m22_resilience_digest_binding_and_negative_budget(tmp_path: Path) -> None:
+    from tools.orchestration import qa_policy
+
+    files = ["tests/test_a.py"]
+    p1 = qa_policy.RegressionFloorPolicy(project="p", env="ci", role="qa", candidate_sha="c1", budget_ms=500, smoke_tests=("tests/test_a.py",))
+    p2 = qa_policy.RegressionFloorPolicy(project="p", env="ci", role="qa", candidate_sha="c2", budget_ms=500, smoke_tests=("tests/test_a.py",))
+    p3 = qa_policy.RegressionFloorPolicy(project="p", env="staging", role="qa", candidate_sha="c1", budget_ms=500, smoke_tests=("tests/test_a.py",))
+    d1 = qa_policy.evaluate_regression_floor(p1, files)
+    d2 = qa_policy.evaluate_regression_floor(p2, files)
+    d3 = qa_policy.evaluate_regression_floor(p3, files)
+    assert len({d1.evidence_digest, d2.evidence_digest, d3.evidence_digest}) == 3
+
+    p_neg = qa_policy.RegressionFloorPolicy(project="p", env="ci", role="qa", candidate_sha="c1", budget_ms=-10, smoke_tests=("tests/test_a.py",))
+    d_neg = qa_policy.evaluate_regression_floor(p_neg, files, allow_reduction=True)
+    assert d_neg.status == "blocked_zero_budget"
+    assert d_neg.reduction_blocked is True
+
+    sample(tmp_path, "test_a.py", "def test_a() -> None: assert True")
+    res = qa.plan_regression_scope(tmp_path, ["tests"], [], env="ci", role="qa", candidate_sha="c1", allow_reduction=True)
+    assert res["impact"]["status"] == "no_changes"
+    assert res["floor"]["full_suite_enforced"] is False
+    assert res["selected_files"] == []
+    assert res["ordered_plan"] == []
+

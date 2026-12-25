@@ -660,6 +660,67 @@ def build_change_impact_set(
     }
 
 
+def plan_regression_scope(
+    root: Path,
+    paths: list[str],
+    changed: list[Any],
+    *,
+    env: str | None = None,
+    role: str = "",
+    candidate_sha: str = "",
+    budget_ms: int | None = None,
+    allow_reduction: bool = False,
+    floor_inputs: dict[str, Any] | None = None,
+    durations_ms: dict[str, int] | None = None,
+) -> Record:
+    """Compose M21 ImpactSet, M22 RegressionFloor, and ranking order (full suite default)."""
+    from tools.orchestration import qa_policy
+
+    resolved_root = Path(root).resolve()
+    eff_sha = candidate_sha or _resolve_revision(resolved_root)
+    impact = build_change_impact_set(resolved_root, paths, changed, candidate_sha=eff_sha, env=env)
+    fi = floor_inputs or {}
+    pol = qa_policy.RegressionFloorPolicy(
+        project=canonical_project_id(resolved_root),
+        env=env or "",
+        role=role,
+        candidate_sha=eff_sha,
+        budget_ms=budget_ms,
+        smoke_tests=tuple(str(x) for x in fi.get("smoke_tests", ())),
+        recovery_tests=tuple(str(x) for x in fi.get("recovery_tests", ())),
+        contract_consumers=tuple(str(x) for x in fi.get("contract_consumers", ())),
+        permission_tests=tuple(str(x) for x in fi.get("permission_tests", ())),
+        high_severity_failures=tuple(str(x) for x in fi.get("high_severity_failures", ())),
+        changed_permissions=bool(fi.get("changed_permissions", False)),
+    )
+    floor = qa_policy.evaluate_regression_floor(
+        pol,
+        impact["candidate_inventory"],
+        durations_ms=durations_ms,
+        impact_set=impact,
+        allow_reduction=allow_reduction,
+    )
+    selected_set = set(floor.mandatory_files) | set(floor.optional_files)
+    ordered_full = plan(resolved_root, paths, changed, env=env)
+    ordered_selected = [item for item in ordered_full if item["path"] in selected_set]
+    return {
+        "candidate_sha": eff_sha,
+        "evidence_digest": floor.evidence_digest,
+        "status": floor.status,
+        "impact": impact,
+        "floor": {
+            **asdict(floor),
+            "mandatory_files": list(floor.mandatory_files),
+            "optional_files": list(floor.optional_files),
+            "excluded_files": list(floor.excluded_files),
+            "block_reasons": list(floor.block_reasons),
+            "pinned_reasons": {k: list(v) for k, v in floor.pinned_reasons.items()},
+        },
+        "selected_files": sorted(selected_set),
+        "ordered_plan": ordered_selected,
+    }
+
+
 def plan(root: Path, paths: list[str], changed: list[str], *, env: str | None = None) -> list[Record]:
     """Order the full selection using project impact and the latest result per file and case."""
     eff_env = _validate_env(env)

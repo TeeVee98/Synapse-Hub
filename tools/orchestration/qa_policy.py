@@ -746,3 +746,191 @@ def policy_from_dict(raw: Mapping[str, Any]) -> ReleasePolicy:
         min_mutation_score=float(raw.get("min_mutation_score", 80.0)),
         policy_pack_digest=str(raw.get("policy_pack_digest", "")),
     )
+
+
+@dataclass(frozen=True)
+class RegressionFloorPolicy:
+    """Mandatory regression floor rules evaluated strictly before any ranking step."""
+
+    project: str
+    env: str
+    role: str
+    candidate_sha: str = ""
+    budget_ms: int | None = None
+    default_full_suite: bool = True
+    smoke_tests: tuple[str, ...] = ()
+    recovery_tests: tuple[str, ...] = ()
+    contract_consumers: tuple[str, ...] = ()
+    permission_tests: tuple[str, ...] = ()
+    high_severity_failures: tuple[str, ...] = ()
+    changed_permissions: bool = False
+
+
+@dataclass(frozen=True)
+class RegressionFloorDecision:
+    """Deterministic RegressionFloor output binding mandatory floor and budget status."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    required: int
+    mandatory_files: tuple[str, ...]
+    optional_files: tuple[str, ...]
+    excluded_files: tuple[str, ...]
+    pinned_reasons: dict[str, tuple[str, ...]]
+    full_suite_enforced: bool
+    reduction_blocked: bool
+    block_reasons: tuple[str, ...]
+    budget_ms: int | None
+    mandatory_duration_ms: int
+    budget_overrun: bool
+    overrun_ms: int
+
+
+def _collect_pinned_floor(
+    policy: RegressionFloorPolicy,
+    candidates: set[str],
+) -> dict[str, tuple[str, ...]]:
+    buckets: list[tuple[str, tuple[str, ...]]] = [
+        ("high_severity_failure", policy.high_severity_failures),
+        ("contract_consumer", policy.contract_consumers),
+        ("recovery", policy.recovery_tests),
+        ("smoke", policy.smoke_tests),
+    ]
+    if policy.changed_permissions:
+        buckets.insert(0, ("changed_permission", policy.permission_tests))
+    reasons: dict[str, list[str]] = {}
+    for reason, items in buckets:
+        for raw in items:
+            norm = str(raw).strip().replace("\\", "/")
+            if norm in candidates:
+                reasons.setdefault(norm, [])
+                if reason not in reasons[norm]:
+                    reasons[norm].append(reason)
+    return {k: tuple(v) for k, v in sorted(reasons.items())}
+
+
+def _floor_block_reasons(
+    policy: RegressionFloorPolicy,
+    impact_set: Mapping[str, Any] | None,
+) -> tuple[str, ...]:
+    blocks: list[str] = []
+    if not str(policy.role or "").strip():
+        blocks.append("missing_role")
+    if not str(policy.env or "").strip():
+        blocks.append("missing_env")
+    if impact_set and impact_set.get("fallback_full_suite"):
+        fb_reason = str(impact_set.get("fallback_reason") or "unknown").strip()
+        blocks.append(f"impact_fallback:{fb_reason}")
+    if policy.budget_ms is not None and policy.budget_ms <= 0:
+        blocks.append("zero_budget")
+    return tuple(blocks)
+
+
+def _select_optional_under_budget(
+    ordered_candidates: Sequence[str],
+    mandatory_set: set[str],
+    impact_set: Mapping[str, Any] | None,
+    dur_map: Mapping[str, int],
+    budget_ms: int | None,
+    overrun: bool,
+) -> tuple[str, ...]:
+    impact_selected = {
+        str(f).strip().replace("\\", "/")
+        for f in (impact_set.get("selected_tests") or ())
+    } if impact_set else set()
+    eligible = sorted(f for f in ordered_candidates if f not in mandatory_set and f in impact_selected)
+    if budget_ms is None:
+        return tuple(eligible)
+    if overrun:
+        return ()
+    remaining = budget_ms - sum(max(0, int(dur_map.get(f, 0))) for f in mandatory_set)
+    picked: list[str] = []
+    for f in eligible:
+        cost = max(0, int(dur_map.get(f, 0)))
+        if cost <= remaining:
+            picked.append(f)
+            remaining -= cost
+    return tuple(picked)
+
+
+def evaluate_regression_floor(
+    policy: RegressionFloorPolicy,
+    candidate_files: Sequence[str],
+    *,
+    durations_ms: Mapping[str, int] | None = None,
+    impact_set: Mapping[str, Any] | None = None,
+    allow_reduction: bool = False,
+) -> RegressionFloorDecision:
+    """Pin mandatory regression floor before ranking; keep full suite as default."""
+    ordered_candidates = sorted({str(f).strip().replace("\\", "/") for f in candidate_files if str(f).strip()})
+    cand_set = set(ordered_candidates)
+    pinned = _collect_pinned_floor(policy, cand_set)
+    mandatory = tuple(sorted(pinned))
+    mandatory_set = set(mandatory)
+    dur_map = durations_ms or {}
+    mandatory_dur = sum(max(0, int(dur_map.get(f, 0))) for f in mandatory)
+    blocks = _floor_block_reasons(policy, impact_set)
+    zero_budget = policy.budget_ms is not None and policy.budget_ms <= 0
+    overrun = False
+    overrun_ms = 0
+    if policy.budget_ms is not None:
+        overrun = zero_budget or mandatory_dur > policy.budget_ms
+        overrun_ms = mandatory_dur if zero_budget else max(0, mandatory_dur - policy.budget_ms)
+
+    enforce_full = (not allow_reduction) or bool(blocks)
+    if enforce_full:
+        optional = tuple(f for f in ordered_candidates if f not in mandatory_set)
+        excluded: tuple[str, ...] = ()
+    else:
+        optional = _select_optional_under_budget(ordered_candidates, mandatory_set, impact_set, dur_map, policy.budget_ms, overrun)
+        opt_set = set(optional)
+        excluded = tuple(f for f in ordered_candidates if f not in mandatory_set and f not in opt_set)
+
+    if zero_budget and allow_reduction:
+        status = "blocked_zero_budget"
+    elif blocks and allow_reduction:
+        status = "blocked_full_suite"
+    elif overrun:
+        status = "overrun"
+    elif enforce_full:
+        status = "full_suite"
+    else:
+        status = "scoped"
+
+    payload = {
+        "project": policy.project,
+        "env": policy.env,
+        "role": policy.role,
+        "candidate_sha": policy.candidate_sha,
+        "budget_ms": policy.budget_ms,
+        "allow_reduction": bool(allow_reduction),
+        "mandatory_files": list(mandatory),
+        "optional_files": list(optional),
+        "excluded_files": list(excluded),
+        "pinned_reasons": {k: list(v) for k, v in pinned.items()},
+        "block_reasons": list(blocks),
+        "status": status,
+        "mandatory_duration_ms": mandatory_dur,
+        "overrun_ms": overrun_ms,
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+    return RegressionFloorDecision(
+        candidate_sha=policy.candidate_sha,
+        evidence_digest=digest,
+        status=status,
+        required=len(mandatory),
+        mandatory_files=mandatory,
+        optional_files=optional,
+        excluded_files=excluded,
+        pinned_reasons=pinned,
+        full_suite_enforced=enforce_full,
+        reduction_blocked=bool(blocks) and bool(allow_reduction),
+        block_reasons=blocks if allow_reduction else (),
+        budget_ms=policy.budget_ms,
+        mandatory_duration_ms=mandatory_dur,
+        budget_overrun=overrun,
+        overrun_ms=overrun_ms,
+    )
