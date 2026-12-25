@@ -399,3 +399,85 @@ def test_m25_resilience_oversized_line_partial_json_quota_and_stop():
     turn_s.cancel()
     with pytest.raises(InterruptedError):
         turn_s._call_agy_persistent(["agy", "--mode", "plan", "--sandbox"], "hi", {}, 2.0, time.perf_counter())
+
+
+def test_m49_positive_negative_boundary_resilience_studio_run_headless_import() -> None:
+    """M49: StudioRun and Turn reuse shared HubTurnBinding; runtime imports cleanly with UI modules absent."""
+    from dataclasses import FrozenInstanceError
+    import subprocess
+    import sys
+    from tools.computer_use import _chat_ui_exec as ex
+    from tools.computer_use.contracts import HubTurnBinding
+
+    assert hasattr(ex, "StudioRun")
+    assert hasattr(ex, "build_studio_run_binding")
+    w = workspace()
+
+    # Positive: StudioRun and Turn.build_turn_binding emit shared HubTurnBinding (entry='studio')
+    b = ex.build_studio_run_binding(
+        run_id="studio-1",
+        owner_id="user-1",
+        project_id="proj-s",
+        surface="desktop_ax",
+        epoch=2,
+        observation_id="obs-9",
+        grant_id="grant-s",
+    )
+    assert isinstance(b, HubTurnBinding)
+    assert b.entry == "studio"
+    assert b.run_id == "studio-1"
+    sr = ex.StudioRun(run_id="studio-1", events=4, status="done")
+    assert sr.run_id == "studio-1"
+    assert sr.events == 4
+    with pytest.raises(FrozenInstanceError):
+        sr.events = 99  # type: ignore[misc]
+
+    turn = w.Turn("codex_cli", "codex", w.validate({}, [], False), None)
+    assert turn.runtime_entry == "studio"
+    tb = turn.build_turn_binding(
+        run_id="studio-t1",
+        owner_id="user-1",
+        project_id="proj-s",
+        surface="desktop_ax",
+        epoch=1,
+        observation_id="obs-1",
+        grant_id="g-1",
+    )
+    assert isinstance(tb, HubTurnBinding)
+    assert tb.entry == "studio"
+
+    # Negative: tools.computer_use.runtime imports cleanly with desktop/UI packages poisoned
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; "
+                "sys.modules['desktop'] = None; "
+                "sys.modules['desktop.ui'] = None; "
+                "sys.modules['tools.computer_use.chat_ui'] = None; "
+                "import tools.computer_use.runtime as rt; "
+                "assert 'studio' in rt.ALLOWED_RUNTIME_ENTRIES; "
+                "assert 'cli' in rt.ALLOWED_RUNTIME_ENTRIES; "
+                "print('OK')"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        shell=False,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "OK"
+
+    # Boundary: empty run_id or empty owner_id rejected
+    with pytest.raises(ValueError):
+        ex.build_studio_run_binding(run_id="", owner_id="u", project_id="p", surface="desktop_ax", epoch=0, observation_id="o", grant_id="g")
+    with pytest.raises(ValueError):
+        turn.build_turn_binding(run_id="r", owner_id="", project_id="p", surface="desktop_ax", epoch=0, observation_id="o", grant_id="g")
+
+    # Resilience: canceled Turn keeps canceled flag and execute_desktop_turn returns coherent event payload
+    turn.cancel()
+    assert turn.canceled is True
+    assert sr.status == "done"

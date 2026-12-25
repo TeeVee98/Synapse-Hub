@@ -21,7 +21,7 @@ import time
 from typing import Any, Callable, Deque, List, Mapping, Optional, Sequence, Tuple
 
 from tools.computer_use.codex_session import PlannerLease
-from tools.computer_use.contracts import PlannerBackend
+from tools.computer_use.contracts import ExecutionSurface, HubTurnBinding, PlannerBackend
 from tools.computer_use.planner_cli import (
     CliRunnerFn,
     LIVE_TURN_OUTPUT_SCHEMA,
@@ -428,6 +428,7 @@ class Turn:
         self._codex_thread_id: Optional[str] = None
         self._codex_dir: Optional[tempfile.TemporaryDirectory[str]] = None
         self.active_planner_lease: Optional[PlannerLease] = None
+        self.runtime_entry: str = "studio"
         self.last_telemetry: dict[str, object] = {}
         self._last_ttfa_ms: float = 0.0
         self._last_tokens_in: int = 0
@@ -438,6 +439,31 @@ class Turn:
         """Bind one validated scoped PlannerLease to this turn lifecycle."""
         with self.lock:
             self.active_planner_lease = lease
+
+    def build_turn_binding(
+        self,
+        *,
+        run_id: str,
+        owner_id: str,
+        project_id: str,
+        surface: ExecutionSurface,
+        epoch: int,
+        observation_id: str,
+        grant_id: str,
+    ) -> HubTurnBinding:
+        """Project this Studio Turn onto the shared HubTurnBinding contract."""
+        if not run_id.strip() or not owner_id.strip():
+            raise ValueError("Turn run_id and owner_id are required")
+        return HubTurnBinding(
+            run_id=run_id.strip(),
+            entry=self.runtime_entry,
+            owner_id=owner_id.strip(),
+            project_id=project_id.strip(),
+            surface=surface,
+            epoch=int(epoch),
+            observation_id=observation_id.strip(),
+            grant_id=grant_id.strip(),
+        )
 
     def cancel(self) -> None:
         with self.lock:

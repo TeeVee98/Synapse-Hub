@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import json
 import logging
 from pathlib import Path
@@ -15,6 +16,7 @@ import secrets
 import sys
 from typing import Any, Callable, Optional
 
+from tools.computer_use.contracts import ExecutionSurface, HubTurnBinding
 from tools.computer_use.drivers import native_desktop_driver, paint_plan
 from tools.computer_use.evidence_collector import EvidenceVerdict, evaluate_evidence_verdict
 from tools.computer_use.fast_compiler import RouteTrace
@@ -24,6 +26,40 @@ from tools.computer_use.live_operator import run_autonomous_qa_session
 from tools.orchestration.qa_event_stream import QaEventStream
 
 _LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class StudioRun:
+    """Immutable run receipt emitted by the Studio adapter over the shared runtime."""
+
+    run_id: str
+    events: int
+    status: str = "done"
+
+
+def build_studio_run_binding(
+    *,
+    run_id: str,
+    owner_id: str,
+    project_id: str,
+    surface: ExecutionSurface,
+    epoch: int,
+    observation_id: str,
+    grant_id: str,
+) -> HubTurnBinding:
+    """Build a validated shared HubTurnBinding tagged for the Studio adapter."""
+    if not run_id.strip() or not owner_id.strip():
+        raise ValueError("Studio run_id and owner_id are required")
+    return HubTurnBinding(
+        run_id=run_id.strip(),
+        entry="studio",
+        owner_id=owner_id.strip(),
+        project_id=project_id.strip(),
+        surface=surface,
+        epoch=int(epoch),
+        observation_id=observation_id.strip(),
+        grant_id=grant_id.strip(),
+    )
 
 
 def build_instant_route_trace(action_kind: str, *, ok: bool) -> RouteTrace:
