@@ -2122,5 +2122,61 @@ try {
  const m49Overflow=await m49Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  assert.equal(m49Overflow,false);
  await m49Page.close();
+ // Hub v9.9.0 M51: Accessibility, polite status announcer, offline help, Escape modal focus restore, and usability view.
+ const m51Page=await browser.newPage({viewport:{width:1150,height:776}});
+ m51Page.setDefaultTimeout(3500);
+ await m51Page.addInitScript(()=>{
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     if(action==="project_run")return {ok:true,status:"disabled",opt_in:false,disabled:true,verdict:"HOLD",reason:"trial_hold_offline_only"};
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_import_preview","qc_case_list","qc_case_save","qc_run_start","qc_run_list","qc_suite_list"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_m51_a",name:"Alpha",revision:1}]};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_run_list")return {runs:[]};
+     throw Error("Unexpected M51 op "+op);
+   }}};
+ });
+ await m51Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await m51Page.locator("#qcOfflineHelpBtn").waitFor({state:"visible"});
+ // Polite live status announcer exists and updates cleanly
+ const announcerAttrs=await m51Page.evaluate(()=>{
+   const n=document.getElementById("qcStatusAnnouncer");
+   return n?{role:n.getAttribute("role"),live:n.getAttribute("aria-live")}:null;
+ });
+ assert.deepEqual(announcerAttrs,{role:"status",live:"polite"});
+ await m51Page.evaluate(()=>{window.qcAnnounceStatus("Draft saved");});
+ assert.match(await m51Page.locator("#qcStatusAnnouncer").textContent(),/Draft saved/);
+ // Bilingual offline help toggles with keyboard and exposes restore-to-retest short path
+ await m51Page.locator("#qcOfflineHelpBtn").focus();
+ await m51Page.keyboard.press("Enter");
+ await m51Page.locator("#qcOfflineHelpPanel").waitFor({state:"visible"});
+ assert.match(await m51Page.locator("#qcOfflineHelpPanel").innerText(),/retest|kh\u00f4i ph\u1ee5c|restore/i);
+ await m51Page.keyboard.press("Escape");
+ await m51Page.waitForFunction(()=>document.getElementById("qcOfflineHelpPanel")?.hidden===true);
+ // Usability view contract stays pending without real field observation
+ const uView=await m51Page.evaluate(()=>window.qcUsabilityTrialView());
+ assert.equal(uView.status,"pending_field_observation");
+ assert.equal(uView.independent,0);
+ assert.equal(typeof uView.candidate_sha,"string");
+ assert.equal(typeof uView.evidence_digest,"string");
+ // Modal focus restoration via Escape
+ await m51Page.evaluate(()=>{
+   const trigger=document.getElementById("qcOfflineHelpBtn");
+   trigger.focus();
+   window.__qcLastModalTrigger=trigger;
+   const modal=document.getElementById("modal");
+   modal.replaceChildren(document.createTextNode("Focus trap check"));
+   modal.showModal();
+ });
+ await m51Page.keyboard.press("Escape");
+ await m51Page.waitForFunction(()=>!document.getElementById("modal")?.open);
+ const activeId=await m51Page.evaluate(()=>document.activeElement?.id||"");
+ assert.equal(activeId,"qcOfflineHelpBtn");
+ const m51Overflow=await m51Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ assert.equal(m51Overflow,false);
+ await m51Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}

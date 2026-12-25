@@ -78,6 +78,7 @@ async function populateManualQueue(host){
     renderGuidedCycleCard(host,project,runs,current);
     renderSyncControlCard(host,project,current);
     renderNetworkDecisionCard(host,project,current);
+    renderOfflineHelpBar(host);
     studio("catalog").then(({runtime})=>{
       if(current()&&runtime?.missing_count)setup.textContent=t("reviewBindings")+" "+t("optionalAccess");
     }).catch(()=>{if(current())setup.textContent=t("reviewBindings")});
@@ -379,6 +380,76 @@ function renderNetworkDecisionCard(host,project,current){
   card.append(head,el("div","line",provChip),info,controls);
   syncNetUI();
   host.append(card);
+}
+
+function ensureStatusAnnouncer(){
+  let node=$("qcStatusAnnouncer");
+  if(!node){
+    node=el("div","");
+    node.id="qcStatusAnnouncer";
+    node.setAttribute("role","status");
+    node.setAttribute("aria-live","polite");
+    node.setAttribute("aria-atomic","true");
+    node.style.cssText="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;";
+    document.body.append(node);
+  }
+  const modal=$("modal");
+  if(modal&&!modal.dataset.qcFocusBound){
+    modal.dataset.qcFocusBound="1";
+    modal.addEventListener("close",()=>{
+      const trigger=window.__qcLastModalTrigger;
+      window.__qcLastModalTrigger=null;
+      if(trigger&&trigger.isConnected&&typeof trigger.focus==="function"){
+        trigger.focus();
+      }
+    });
+  }
+  return node;
+}
+window.qcAnnounceStatus=function(message){
+  const node=ensureStatusAnnouncer();
+  node.textContent=String(message||"");
+};
+window.qcUsabilityTrialView=function(){
+  return {
+    candidate_sha:"",
+    evidence_digest:"",
+    status:"pending_field_observation",
+    independent:0,
+  };
+};
+function renderOfflineHelpBar(host){
+  ensureStatusAnnouncer();
+  host.querySelectorAll("#qcOfflineHelpWrap").forEach(node=>node.remove());
+  const wrap=el("div","queueCard");
+  wrap.id="qcOfflineHelpWrap";
+  wrap.style.gridColumn="1 / -1";
+  const btn=el("button","quiet",m33Text("Offline Help & Shortcuts","H\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn & ph\u00edm t\u1eaft"));
+  btn.id="qcOfflineHelpBtn";
+  btn.type="button";
+  btn.setAttribute("aria-expanded","false");
+  btn.setAttribute("aria-controls","qcOfflineHelpPanel");
+  const panel=el("div","line",m33Text(
+    "Restore -> Retest path: Open backup -> Verify build -> Select failed case -> Retest on new build. Press Escape to close dialogs and return focus.",
+    "L\u1ed9 tr\u00ecnh kh\u00f4i ph\u1ee5c -> ki\u1ec3m th\u1eed l\u1ea1i: M\u1edf sao l\u01b0u -> X\u00e1c minh b\u1ea3n d\u1ef1ng -> Ch\u1ecdn ca l\u1ed7i -> Retest tr\u00ean b\u1ea3n m\u1edbi. Nh\u1ea5n Escape \u0111\u1ec3 \u0111\u00f3ng h\u1ed9p tho\u1ea1i v\u00e0 tr\u1ea3 ti\u00eau \u0111i\u1ec3m."
+  ));
+  panel.id="qcOfflineHelpPanel";
+  panel.hidden=true;
+  const setOpen=open=>{
+    panel.hidden=!open;
+    btn.setAttribute("aria-expanded",open?"true":"false");
+    window.qcAnnounceStatus(open?m33Text("Offline help opened","\u0110\u00e3 m\u1edf h\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn"):m33Text("Offline help closed","\u0110\u00e3 \u0111\u00f3ng h\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn"));
+  };
+  btn.onclick=()=>setOpen(panel.hidden);
+  wrap.addEventListener("keydown",ev=>{
+    if(ev.key==="Escape"&&!panel.hidden){
+      ev.preventDefault();
+      setOpen(false);
+      btn.focus();
+    }
+  });
+  wrap.append(btn,panel);
+  host.append(wrap);
 }
 
 function m33Text(en,vi){return language==="vi"?vi:en;}

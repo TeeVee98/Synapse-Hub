@@ -71,21 +71,25 @@
       return;
     }
     const modal = $("modal");
+    window.__qcLastModalTrigger = document.activeElement;
     const form = el("form");
     const heading = el("h2", "", t("discardEditsTitle"));
     heading.id = "modalTitle";
     const close = button("", () => {
       modal.close();
+      window.qcAnnounceStatus?.(t("keepEditing"));
       if (onCancel) onCancel();
     }, "icon", "close");
     close.setAttribute("aria-label", t("close"));
     const keepBtn = button("keepEditing", () => {
       modal.close();
+      window.qcAnnounceStatus?.(t("keepEditing"));
       if (onCancel) onCancel();
     }, "quiet");
     const discardBtn = button("discardChanges", () => {
       runUI.dirty = false;
       modal.close();
+      window.qcAnnounceStatus?.(t("discardChanges"));
       onProceed();
     }, "primary");
     form.append(
