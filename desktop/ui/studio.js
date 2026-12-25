@@ -303,9 +303,13 @@ function renderSkills(){
   const field=input("search",{value:skillFilter,placeholder:t("findSkill"),required:false});
   field.setAttribute("aria-label",t("findSkill"));
   const grid=el("div","skillList scroll"), count=chip("");
+  const limitHint=hint(t("skillLimitReached"));
+  limitHint.id="skillLimitHint";
+  limitHint.hidden=true;
   const update=()=>{
     count.textContent=t("selected")+" "+chosen.size+"/4";
-    for(const b of grid.children){
+    limitHint.hidden=chosen.size<4;
+    for(const b of grid.querySelectorAll("button.skill")){
       b.setAttribute("aria-pressed",String(chosen.has(b.dataset.skill)));
       b.disabled=chosen.size>=4&&!chosen.has(b.dataset.skill);
     }
@@ -314,23 +318,34 @@ function renderSkills(){
     skillFilter=field.value;
     const matches=catalog.skills.filter(s=>[s.id,s.domain,s.summary,skillName(s)].join(" ").toLowerCase().includes(skillFilter.trim().toLowerCase()));
     grid.replaceChildren(...matches.map(s=>{
+      const title=skillName(s);
       const b=button("",()=>{
         if(chosen.has(s.id))chosen.delete(s.id);
         else if(chosen.size<4)chosen.add(s.id);
         update();
       },"skill");
       b.dataset.skill=s.id;
-      b.append(el("small","line",icon("skills"),s.domain.replace(/^\d+-/,"").replaceAll("-"," ")),el("strong","",skillName(s)),el("span","",language==="vi"?s.id:s.summary));
+      b.append(
+        el("small","line",icon("skills"),s.domain.replace(/^\d+-/,"").replaceAll("-"," ")),
+        el("strong","",title),
+        el("span","",s.summary||s.id),
+        title!==s.id?el("code","skillId",s.id):null
+      );
       return b;
     }));
     update();
-    if(!matches.length)grid.append(hint(t("emptySkills")));
+    if(!matches.length){
+      const clearBtn=button("clearSearch",()=>{field.value="";populate();field.focus();},"quiet");
+      clearBtn.id="clearSkillSearch";
+      grid.append(el("div","empty",hint(t("emptySkills")),clearBtn));
+    }
   };
   field.oninput=populate;populate();
   $("skills").replaceChildren(el("div","title",el("div","",el("h1","",t("skills")+" · "+catalog.skills.length),hint(t("skillHint"))),
     button("skillApply",()=>applySkills("chat"),"primary","chat")),
     el("div","line skillSearch",el("label","search",icon("search"),field),count,
-      button("reset",()=>{chosen.clear();update()},"quiet"),el("span","spacer"),button("skillRun",()=>applySkills("computer"),"","computer")),grid);
+      button("reset",()=>{chosen.clear();update()},"quiet"),el("span","spacer"),button("skillRun",()=>applySkills("computer"),"","computer")),
+    limitHint,grid);
 }
 function selector(key,pairs,value,change){
   const field=el("select");

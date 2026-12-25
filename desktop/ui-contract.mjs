@@ -1484,5 +1484,79 @@ try {
    await checkS9Count("#qcSubSuites",count);
  }
  await s9Page.close();
+ // Studio Phase A M10: Skill cards sized to content across 0/1/52/60 skills, EN/VI, light/dark, 840x610 & 1150x776; 4-skill limit & clear search.
+ const s10Raw=JSON.parse(fs.readFileSync(path.join(here,"..","skills_index.json"),"utf8"));
+ const s10Base=(s10Raw.skills||s10Raw).slice(0,52).map(s=>({
+   id:s.id,domain:s.domain||"01-web-automation",summary:s.description||s.summary||s.id
+ }));
+ while(s10Base.length<60){
+   const k=s10Base.length+1;
+   s10Base.push({id:"extra-skill-"+k,domain:"09-workflow",summary:"Extra workflow skill "+k+" — Kiểm tra độ cao thẻ kỹ năng tiếng Việt có dấu dài"});
+ }
+ for(const count of [0,1,52,60]){
+   const s10Page=await browser.newPage({viewport:{width:840,height:610}});
+   s10Page.setDefaultTimeout(3000);
+   await s10Page.addInitScript(({list})=>{
+     window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+       if(action==="studio"){
+         if(input.op==="catalog")return {skills:list,sources:[{id:"codex_cli",installed:true},{id:"deterministic_only",installed:true}]};
+         return {ok:true};
+       }
+       if(input?.op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+       if(input?.op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:[]};
+       return {ok:true};
+     }}};
+   },{list:s10Base.slice(0,count)});
+   await s10Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+   await s10Page.addScriptTag({content:LAYOUT_SENSOR_JS});
+   await s10Page.locator("#tab-skills").click();
+   if(count===0){
+     await s10Page.locator("#skills .skillList").waitFor({state:"visible"});
+     assert.equal(await s10Page.locator("#skills .skill").count(),0);
+     await s10Page.close();
+     continue;
+   }
+   await s10Page.locator("#skills .skill").first().waitFor({state:"visible"});
+   for(const vp of [{width:840,height:610},{width:1150,height:776}]){
+     await s10Page.setViewportSize(vp);
+     for(const [langBtn,scheme] of [["#vi","dark"],["#en","light"]]){
+       await s10Page.emulateMedia({colorScheme:scheme});
+       await s10Page.locator(langBtn).click();
+       const geom=await s10Page.evaluate(()=>{
+         const list=document.querySelector("#skills .skillList");
+         if(list)list.scrollTop=list.scrollHeight;
+         const cards=document.querySelectorAll("#skills .skill");
+         return {
+           n:cards.length,
+           clipped:window.probeCardClipping(cards),
+           overlaps:window.probeRectOverlap(cards),
+           scrollOk:list?(list.scrollTop>=0):false,
+         };
+       });
+       assert.equal(geom.n,count,`skills count mismatch ${vp.width} ${langBtn}`);
+       assert.equal(geom.clipped.length,0,`clipped skill cards count=${count} ${vp.width} ${langBtn}/${scheme}: ${JSON.stringify(geom.clipped.slice(0,3))}`);
+       assert.equal(geom.overlaps.length,0,`overlapping skill cards count=${count} ${vp.width} ${langBtn}/${scheme}: ${JSON.stringify(geom.overlaps.slice(0,3))}`);
+     }
+   }
+   if(count>=52){
+     await s10Page.locator("#en").click();
+     // Reset selection first in case previous tests had state (fresh page so empty)
+     const cards=s10Page.locator("#skills button.skill");
+     for(let i=0;i<4;i++)await cards.nth(i).click();
+     assert.equal(await s10Page.locator("#skillLimitHint").isVisible(),true,"#skillLimitHint must be visible at 4 selected skills");
+     assert.match(await s10Page.locator("#skillLimitHint").innerText(),/Maximum of 4 skills selected/);
+     assert.equal(await cards.nth(4).isDisabled(),true,"5th skill must be disabled when 4 selected");
+     await cards.nth(0).click();
+     assert.equal(await cards.nth(4).isDisabled(),false,"5th skill must re-enable after deselecting 1");
+     assert.equal(await s10Page.locator("#skillLimitHint").isVisible(),false,"#skillLimitHint must hide when <4 selected");
+     const search=s10Page.locator('#skills input[type="search"]');
+     await search.fill("zzz_no_match_xyz");
+     await s10Page.locator("#clearSkillSearch").waitFor({state:"visible"});
+     assert.match(await s10Page.locator("#clearSkillSearch").innerText(),/Clear search/);
+     await s10Page.locator("#clearSkillSearch").click();
+     assert.equal(await s10Page.locator("#skills button.skill").count(),count,"Clear search must restore all skills");
+   }
+   await s10Page.close();
+ }
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
