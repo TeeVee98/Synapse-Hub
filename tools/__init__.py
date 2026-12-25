@@ -14,7 +14,7 @@ contrib, manual, reasoning, runtime, alm, ai, dashboard, catalogs) without
 requiring a stale hardcoded tool map.
 """
 
-__version__ = "9.1.2"
+__version__ = "10.0.0"
 __author__ = "Thế Vị (@TeeVee98)"
 
 import os
