@@ -424,7 +424,28 @@ const EN = {
   "networkOptIn": "Shared lessons remain off until you opt in",
   "releaseReady": "Release recommendation: Ready",
   "releaseHold": "Release recommendation: Hold",
-  "releaseDenied": "Release recommendation: Denied"
+  "releaseDenied": "Release recommendation: Denied",
+  "coverageUntested": "Not linked / untested",
+  "coverageProposed": "Draft linked (unapproved)",
+  "coverageReviewed": "Approved (not run on build)",
+  "coverageStale": "Stale link (requirement changed)",
+  "coveragePassedUnconfirmed": "Passed (evidence unconfirmed)",
+  "oraclePresent": "Expected result defined",
+  "noLinkedCases": "No linked cases",
+  "requirementSaved": "Saved requirement {id}",
+  "suiteSaved": "Saved suite {name}",
+  "caseName": "Test case name",
+  "addStep": "Add step",
+  "priorityLabel": "Priority",
+  "finishAttempt": "Finish attempt",
+  "clearSearch": "Clear search",
+  "skillLimitReached": "Maximum of 4 skills selected. Deselect one to add another.",
+  "backToList": "Back to list",
+  "splitReset": "Reset pane width",
+  "evidenceUnconfirmed": "Evidence unconfirmed",
+  "discardEditsTitle": "Discard unsaved edits?",
+  "buildLabel": "Build",
+  "stepListLabel": "Test steps"
 };
 
 // The generated Vietnamese dictionary loads after this script.

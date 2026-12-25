@@ -288,3 +288,62 @@ def test_m1_cli_verify_engine_and_distribution_manifest(tmp_path, monkeypatch):
     launcher_file = launcher_dir / ("Start-Studio-Release.cmd" if os.name == "nt" else "Start-Studio-Release")
     assert launcher_file.is_file()
     assert "SYNAPSE_HUB_" not in launcher_file.read_text(encoding="utf-8")
+
+
+def test_studio_m3_phase_a_vocabulary_placeholders_duplicates_and_diacritics():
+    """Studio Phase A M3: verify EN/VI key parity, matching placeholders, zero duplicate VI keys, and UTF-8 No BOM."""
+    import re
+    from desktop import package
+
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    en_path = repo_root / "desktop/ui/en.js"
+    vi_path = repo_root / "desktop/strings.vi.md"
+    assert not en_path.read_bytes().startswith(b"\xef\xbb\xbf")
+    assert not vi_path.read_bytes().startswith(b"\xef\xbb\xbf")
+
+    en_text = en_path.read_text(encoding="utf-8")
+    vi_text = vi_path.read_text(encoding="utf-8")
+
+    # Parse EN object literals conservatively via regex for quoted key/value pairs
+    en_entries = dict(re.findall(r'^\s*"([A-Za-z0-9_]+)"\s*:\s*"((?:\\.|[^"\\])*)"', en_text, re.MULTILINE))
+    vi_rows = re.findall(r"^\|\s*([A-Za-z0-9_]+)\s*\|\s*(.+?)\s*\|\s*$", vi_text, re.MULTILINE)
+    vi_keys = [k for k, _ in vi_rows if k != "Key"]
+    assert len(vi_keys) == len(set(vi_keys)), f"Duplicate VI keys found: {[k for k in vi_keys if vi_keys.count(k) > 1]}"
+    vi_entries = {k: v for k, v in vi_rows if k != "Key"}
+
+    required_m3 = (
+        "coverageUntested",
+        "coverageProposed",
+        "coverageReviewed",
+        "coverageStale",
+        "coveragePassedUnconfirmed",
+        "oraclePresent",
+        "noLinkedCases",
+        "requirementSaved",
+        "suiteSaved",
+        "caseName",
+        "addStep",
+        "priorityLabel",
+        "finishAttempt",
+        "clearSearch",
+        "skillLimitReached",
+        "backToList",
+        "splitReset",
+        "evidenceUnconfirmed",
+        "discardEditsTitle",
+        "buildLabel",
+        "stepListLabel",
+    )
+    for key in required_m3:
+        assert key in en_entries and en_entries[key].strip(), f"Missing EN key: {key}"
+        assert key in vi_entries and vi_entries[key].strip(), f"Missing VI key: {key}"
+        assert any(ord(ch) > 127 for ch in vi_entries[key]), f"VI key lacks diacritics: {key}={vi_entries[key]!r}"
+
+    # Verify placeholder parity across every shared key
+    ph_re = re.compile(r"\{[a-zA-Z0-9_]+\}")
+    for key, en_val in en_entries.items():
+        if key in vi_entries:
+            assert set(ph_re.findall(en_val)) == set(ph_re.findall(vi_entries[key])), f"Placeholder mismatch for {key}"
+    assert "{id}" in en_entries["requirementSaved"] and "{id}" in vi_entries["requirementSaved"]
+    assert "{name}" in en_entries["suiteSaved"] and "{name}" in vi_entries["suiteSaved"]
+    assert package.validate_locale_parity(en_path, vi_path) == []

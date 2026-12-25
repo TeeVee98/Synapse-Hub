@@ -489,3 +489,24 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | releaseReady | Khuyến nghị phát hành: Sẵn sàng |
 | releaseHold | Khuyến nghị phát hành: Tạm giữ |
 | releaseDenied | Khuyến nghị phát hành: Từ chối |
+| coverageUntested | Chưa liên kết / chưa kiểm thử |
+| coverageProposed | Đã liên kết ca nháp (chưa duyệt) |
+| coverageReviewed | Đã duyệt (chưa chạy trên bản dựng) |
+| coverageStale | Liên kết cũ (yêu cầu đã thay đổi) |
+| coveragePassedUnconfirmed | Đạt (bằng chứng chưa xác nhận) |
+| oraclePresent | Đã có kết quả mong đợi |
+| noLinkedCases | Chưa có ca liên kết |
+| requirementSaved | Đã lưu yêu cầu {id} |
+| suiteSaved | Đã lưu bộ kiểm thử {name} |
+| caseName | Tên ca kiểm thử |
+| addStep | Thêm bước |
+| priorityLabel | Độ ưu tiên |
+| finishAttempt | Kết thúc lượt thử |
+| clearSearch | Xóa tìm kiếm |
+| skillLimitReached | Đã chọn tối đa 4 kỹ năng. Bỏ chọn một kỹ năng để thêm kỹ năng khác. |
+| backToList | Quay lại danh sách |
+| splitReset | Đặt lại độ rộng cột |
+| evidenceUnconfirmed | Bằng chứng chưa xác nhận |
+| discardEditsTitle | Bỏ các thay đổi chưa lưu? |
+| buildLabel | Bản dựng |
+| stepListLabel | Các bước kiểm thử |
