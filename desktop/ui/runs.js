@@ -593,7 +593,7 @@
       saveStepBtn.id = "qcSaveStepBtn";
 
       const hasPending = steps.some((s) => s.verdict === "pending");
-      const finishBtn = button("apply", async () => {
+      const finishBtn = button("finishAttempt", async () => {
         try {
           await invoke({
             op: "qc_run_finish",
@@ -638,7 +638,9 @@
       const summaryBtn = button("exportSummary", () => openSummaryModal(run), "quiet");
       summaryBtn.id = "qcRunSummaryBtn";
 
-      const controls = el("div", "controls", pauseBtn, summaryBtn);
+      const secondary = el("div", "controlsSecondary", pauseBtn, summaryBtn);
+      const primary = el("div", "controlsPrimary", saveStepBtn, finishBtn);
+      const controls = el("div", "controls controlsSplit", secondary, primary);
       const files = el("div","scopeNote");
       for (const item of att.evidence || []) {
         files.append(chip(item.origin + " · " + item.digest.slice(0,12), "badgeMuted"));
@@ -674,7 +676,7 @@
           } catch (error) { toast(t("unavailable"),true); }
         }, "quiet");
         list.id = "qcFindings";
-        controls.append(list);
+        secondary.append(list);
       }
       if (att.result === "failed" || att.result === "blocked") {
         const bugBtn = button("bugDraft", async () => {
@@ -712,21 +714,20 @@
           }
         }, "quiet");
         bugBtn.id = "qcBugDraftBtn";
-        controls.append(bugBtn);
+        secondary.append(bugBtn);
         const retestBtn = button("retestCase", () => openRetestModal(run, att), "");
         retestBtn.id = "qcRetestBtn";
         retestBtn.disabled = run.status === "paused";
-        controls.append(retestBtn);
+        secondary.append(retestBtn);
       }
       if (window.qcCasesState?.enabled) {
-        controls.append(
+        secondary.append(
           button("testCases", () => {
             window.qcCasesState.selectedCaseId = att.case_id;
             switchTab("cases");
           }, "quiet")
         );
       }
-      controls.append(el("span", "spacer"), saveStepBtn, finishBtn);
 
       const caseAttempts = run.attempts.filter((x) => x.case_id === att.case_id);
       const lineage = caseAttempts.length > 1

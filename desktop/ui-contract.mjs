@@ -1558,5 +1558,80 @@ try {
    }
    await s10Page.close();
  }
+ // Studio Phase A M11: Manual run controls split primary/secondary, Finish attempt label, no overlaps/clipping, toast does not overlap controls.
+ const s11Page=await browser.newPage({viewport:{width:840,height:610}});
+ s11Page.setDefaultTimeout(3000);
+ await s11Page.addInitScript(()=>{
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_case_list","qc_case_save","qc_suite_list","qc_run_list","qc_run_start","qc_run_step","qc_run_finish","qc_run_retest","qc_run_attach","qc_run_summary","qc_finding_list","qc_finding_save"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_s11",name:"ManualProj",revision:1}]};
+     if(op==="qc_case_list")return {cases:[{project_id:"p_s11",case_id:"TC-11",revision:1,row_version:1,status:"approved",title:"Checkout flow",steps:[{ordinal:1,action:"Pay",expected:"Done"}]}]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_finding_list")return {findings:[]};
+     if(op==="qc_run_list")return {runs:[
+       {run_id:"r_active",project_id:"p_s11",build_id:"B1",environment:"staging",status:"active",attempts:[
+         {attempt_id:"att_act",case_id:"TC-11",case_revision:1,title:"Checkout flow",build_id:"B1",result:"failed",row_version:1,steps:[{ordinal:1,action:"Pay",expected:"Done",actual:"500",verdict:"failed",reason:"Server 500"}]},
+         {attempt_id:"att_ret",parent_id:"att_act",case_id:"TC-11",case_revision:1,title:"Checkout flow",build_id:"B2",result:"pending",row_version:1,steps:[{ordinal:1,action:"Pay",expected:"Done",actual:"",verdict:"pending",reason:""}]}
+       ]},
+       {run_id:"r_paused",project_id:"p_s11",build_id:"B1",environment:"staging",status:"paused",attempts:[
+         {attempt_id:"att_pau",case_id:"TC-11",case_revision:1,title:"Checkout flow",build_id:"B1",result:"pending",row_version:1,steps:[{ordinal:1,action:"Pay",expected:"Done",actual:"",verdict:"pending",reason:""}]}
+       ]},
+       {run_id:"r_done",project_id:"p_s11",build_id:"B1",environment:"staging",status:"finished",attempts:[
+         {attempt_id:"att_fin",case_id:"TC-11",case_revision:1,title:"Checkout flow",build_id:"B1",result:"passed",row_version:2,steps:[{ordinal:1,action:"Pay",expected:"Done",actual:"OK",verdict:"passed",reason:""}]}
+       ]}
+     ]};
+     throw Error("Unexpected S11 op "+op);
+   }}};
+ });
+ await s11Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await s11Page.addScriptTag({content:LAYOUT_SENSOR_JS});
+ await s11Page.locator("#tab-runs").waitFor({state:"visible"});
+ await s11Page.locator("#tab-runs").click();
+ const checkS11State=async(labelName,expectedFinish)=>{
+   const res=await s11Page.evaluate(()=>{
+     const notice=document.getElementById("notice");
+     const prevHidden=notice.hidden, prevText=notice.textContent;
+     notice.textContent="Saved test step successfully";
+     notice.hidden=false;
+     const art=document.querySelector("#runs article");
+     if(art)art.scrollTop=art.scrollHeight;
+     const btns=[...document.querySelectorAll("#runs .controls button")];
+     const artRect=art?.getBoundingClientRect();
+     const overlaps=window.probeRectOverlap(btns);
+     const noticeOverlaps=window.probeRectOverlap([notice,...btns]).filter(h=>h.a==="notice"||h.b==="notice");
+     const clippedBtns=btns.filter(b=>b.scrollWidth>b.clientWidth+2).map(b=>b.id||b.textContent);
+     const outsideBtns=btns.filter(b=>artRect&&b.getBoundingClientRect().right>artRect.right+1.5).map(b=>b.id||b.textContent);
+     const hasPrimary=Boolean(document.querySelector("#runs .controls .controlsPrimary"));
+     const hasSecondary=Boolean(document.querySelector("#runs .controls .controlsSecondary"));
+     const finishText=document.getElementById("qcFinishAttemptBtn")?.textContent?.trim()||"";
+     notice.hidden=prevHidden;notice.textContent=prevText;
+     return {overlaps,noticeOverlaps,clippedBtns,outsideBtns,hasPrimary,hasSecondary,finishText,btnCount:btns.length};
+   });
+   assert.equal(res.finishText,expectedFinish,`${labelName} #qcFinishAttemptBtn label mismatch`);
+   assert.equal(res.hasPrimary,true,`${labelName} missing .controlsPrimary`);
+   assert.equal(res.hasSecondary,true,`${labelName} missing .controlsSecondary`);
+   assert.equal(res.overlaps.length,0,`${labelName} overlapping controls: ${JSON.stringify(res.overlaps)}`);
+   assert.equal(res.outsideBtns.length,0,`${labelName} buttons overflow article right edge: ${JSON.stringify(res.outsideBtns)}`);
+   assert.equal(res.clippedBtns.length,0,`${labelName} buttons clip text horizontally: ${JSON.stringify(res.clippedBtns)}`);
+   assert.equal(res.noticeOverlaps.length,0,`${labelName} #notice overlaps manual controls: ${JSON.stringify(res.noticeOverlaps)}`);
+ };
+ await s11Page.locator("#qcFinishAttemptBtn").waitFor({state:"visible"});
+ await checkS11State("active-failed-en","Finish attempt");
+ await s11Page.locator("#vi").click();
+ await checkS11State("active-failed-vi","Kết thúc lượt thử");
+ await s11Page.locator("#en").click();
+ // Retest attempt in active run
+ await s11Page.locator("#runs aside button.item").nth(1).click();
+ await checkS11State("retest-en","Finish attempt");
+ // Paused run
+ await s11Page.locator("#qcRunSelect").selectOption("r_paused");
+ await checkS11State("paused-en","Finish attempt");
+ // Finished run
+ await s11Page.locator("#qcRunSelect").selectOption("r_done");
+ await checkS11State("finished-en","Finish attempt");
+ await s11Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
