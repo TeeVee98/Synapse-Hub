@@ -1050,3 +1050,209 @@ def test_m6_resilience_broken_jsonl_evidence_file_fails_closed(tmp_path: Path) -
     col = CuEvidenceCollector(output_dir=good_dir, session_id="m6-test")
     col.record_action(action_id="s1", action="click", selector="#ok", value="", mode="drive", surface="desktop_ax", ok=True, latency_ms=1.0)
     assert exec_mod.verify_desktop_evidence_dir(good_dir) is True
+
+
+def test_m22_positive_visual_decision_prefers_semantic_and_verifies_visual_bound() -> None:
+    """Positive: prefers DOM/AX when covered; uses SafeCrop + fresh bounds + independent proof on uncovered surfaces."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from tools.computer_use.grounding.visual_healer_bridge import build_safe_crop
+
+    op = _load_operator()
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    assert hasattr(op, "VisualDecision")
+    assert hasattr(op, "resolve_visual_decision")
+    assert hasattr(op, "filter_supported_actions")
+
+    crop = build_safe_crop(
+        frame_id=12,
+        masked_pixels=b"\x10\x20\x30\xff" * 4,
+        mask_verified=True,
+        consent_id="consent-v",
+        region={"x": 0, "y": 0, "width": 2, "height": 2},
+        geometry_hash="geom-v",
+        scope_id="ws-v",
+        now_ns=100,
+        ttl_ns=500,
+    )
+
+    # Covered DOM/AX always wins over visual pixels
+    sem = op.resolve_visual_decision(
+        semantic_available=True,
+        safe_crop=crop,
+        fresh_frame_id=12,
+        fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(15.0, 25.0),
+        target_box=(10.0, 20.0, 40.0, 30.0),
+        now_ns=150,
+        active_consent_id="consent-v",
+    )
+    assert isinstance(sem, op.VisualDecision)
+    assert sem.route == "semantic_dom_ax"
+    assert sem.effect == "semantic_preferred"
+    with pytest.raises(FrozenInstanceError):
+        sem.route = "hack"  # type: ignore[misc]
+
+    # Uncovered canvas/icon-only control with valid crop, bounds, and verified effect
+    ve_ok = op.VerifiedEffect(action_id="va1", expected="value", actual_hash="h2", verified=True, status="verified")
+    vis = op.resolve_visual_decision(
+        semantic_available=False,
+        safe_crop=crop,
+        fresh_frame_id=12,
+        fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(15.0, 25.0),
+        target_box=(10.0, 20.0, 40.0, 30.0),
+        now_ns=150,
+        active_consent_id="consent-v",
+        effect_verified=ve_ok,
+        negotiated_actions=("mouse_click", "observe"),
+    )
+    assert vis.route == "visual_bound"
+    assert vis.consented is True
+    assert vis.effect == "verified"
+    assert len(vis.target_hash) == 16
+
+    # Planner prompt accepts sanitized safe_crop_handle metadata (no raw pixels)
+    prompt = pc._build_fenced_prompt(
+        "Click icon",
+        {"surface": "desktop_ax", "app": "CanvasApp", "window_bound": True},
+        (),
+        safe_crop_handle={
+            "frame_id": crop.frame_id,
+            "masked_digest": crop.masked_digest,
+            "bounds_hash": crop.bounds_hash,
+            "consent_id": crop.consent_id,
+            "mask_verified": True,
+        },
+    )
+    assert "<SAFE_CROP_HANDLE>" in prompt
+    assert crop.masked_digest in prompt
+
+    # Supported actions filtered to negotiated mask
+    ro = op.filter_supported_actions(0b0001)
+    assert "observe" in ro and "mouse_click" not in ro
+
+
+def test_m22_negative_blocks_assertion_challenge_ambiguity_and_unverified_pixels() -> None:
+    """Negative: refuses assertion healing, challenges, ambiguity, unverified pixels, and unconsented handles."""
+    import pytest
+    from tools.computer_use.grounding.visual_healer_bridge import build_safe_crop
+
+    op = _load_operator()
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    crop = build_safe_crop(
+        frame_id=5,
+        masked_pixels=b"\x01\x02\x03\xff" * 4,
+        mask_verified=True,
+        consent_id="c1",
+        region={"x": 0, "y": 0, "width": 2, "height": 2},
+        geometry_hash="g1",
+        scope_id="s1",
+        now_ns=10,
+        ttl_ns=100,
+    )
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        touches_assertion=True,
+    ).route == "blocked_assertion"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        challenge_present=True,
+    ).route == "needs_human"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        ambiguous=True,
+    ).effect == "ambiguous_target"
+
+    ve_fail = op.VerifiedEffect(action_id="a1", expected="screen_change", actual_hash="h", verified=False, status="unverified_no_change")
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        effect_verified=ve_fail,
+    ).effect == "unverified_rejected"
+
+    with pytest.raises(ValueError, match="mask_verified|consent"):
+        pc._build_fenced_prompt(
+            "Click icon",
+            {"surface": "desktop_ax", "app": "CanvasApp"},
+            (),
+            safe_crop_handle={"frame_id": 1, "masked_digest": "abc", "bounds_hash": "b1", "consent_id": "", "mask_verified": False},
+        )
+
+
+def test_m22_boundary_moved_target_stale_frame_out_of_box_and_missing_cap() -> None:
+    """Boundary: stale frame, moved target, missing pixels, out-of-box point, and missing capability fail safely."""
+    from tools.computer_use.grounding.visual_healer_bridge import build_safe_crop
+
+    op = _load_operator()
+    crop = build_safe_crop(
+        frame_id=5,
+        masked_pixels=b"\x01\x02\x03\xff" * 4,
+        mask_verified=True,
+        consent_id="c1",
+        region={"x": 0, "y": 0, "width": 2, "height": 2},
+        geometry_hash="g1",
+        scope_id="s1",
+        now_ns=10,
+        ttl_ns=100,
+    )
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=None, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+    ).effect == "pixels_unavailable_or_unconsented"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=6, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+    ).route == "reobserve"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        moving_target_moved=True,
+    ).route == "reobserve"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(50.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+    ).effect == "out_of_target_bounds"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        negotiated_actions=("observe",),
+    ).route == "blocked_capability"
+
+
+def test_m22_resilience_plan_next_live_turn_forwards_safe_crop_handle_metadata_only() -> None:
+    """Resilience: plan_next_live_turn validates and fences safe_crop_handle without passing raw pixel bytes."""
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    seen: list[str] = []
+
+    def _runner(_argv, prompt, _env, _timeout):
+        seen.append(prompt)
+        return '{"steps":[{"surface":"desktop_ax","action":"observe","target":"canvas"}],"done":false,"summary":"ok"}'
+
+    res = pc.plan_next_live_turn(
+        "Inspect canvas",
+        {"surface": "desktop_ax", "app": "CanvasApp", "window_bound": True},
+        backend="codex_cli",
+        safe_crop_handle={
+            "frame_id": 42,
+            "masked_digest": "deadbeef" * 8,
+            "bounds_hash": "0123456789abcdef",
+            "consent_id": "consent-z",
+            "mask_verified": True,
+        },
+        runner=_runner,
+    )
+    assert res.steps[0].action == "observe"
+    assert "<SAFE_CROP_HANDLE>" in seen[0]
+    assert "deadbeef" * 8 in seen[0]

@@ -36,13 +36,18 @@ from tools.computer_use.drivers.native_desktop_driver import (
 )
 from tools.computer_use.evidence_collector import CuEvidenceCollector
 from tools.computer_use.fast_compiler import try_compile_deterministic_turn
-from tools.computer_use.grounding.visual_healer_bridge import propose_visual_ax_heal
+from tools.computer_use.grounding.visual_healer_bridge import (
+    SafeCrop,
+    is_safe_crop_valid,
+    propose_visual_ax_heal,
+)
 from tools.computer_use.killswitch import CuKillSwitch
 from tools.computer_use.planner_cli import CliRunnerFn, plan_next_live_turn
 from tools.computer_use.policy_guard import (
     MAX_BOUNDED_SEQUENCE_STEPS,
     evaluate_cu_policy,
     is_low_risk_sequence_step,
+    resolve_negotiated_actions,
 )
 from tools.computer_use.surface_router import select_execution_surface
 from tools.computer_use.testcase_executor import (
@@ -65,6 +70,80 @@ _SUPPORTED_DESKTOP_ACTIONS = frozenset({
     "mouse_click", "mouse_drag", "draw_strokes", "draw", "wait", "screenshot",
     "open_url", "clear_overlay",
 })
+
+
+@dataclass(frozen=True)
+class VisualDecision:
+    """Typed visual fallback decision bound to fresh frame, consent, and independent proof."""
+
+    frame_id: int
+    target_hash: str
+    route: str
+    consented: bool
+    effect: str
+
+
+def filter_supported_actions(capability_mask: Optional[int]) -> frozenset[str]:
+    """Bind operator allowlist strictly to end-to-end negotiated driver capabilities."""
+    if capability_mask is None:
+        return _SUPPORTED_DESKTOP_ACTIONS
+    return _SUPPORTED_DESKTOP_ACTIONS & frozenset(resolve_negotiated_actions(capability_mask))
+
+
+def resolve_visual_decision(
+    *,
+    semantic_available: bool,
+    safe_crop: Optional[SafeCrop],
+    fresh_frame_id: int,
+    fresh_bounds_hash: str,
+    proposed_point: Optional[Tuple[float, float]],
+    target_box: Optional[Tuple[float, float, float, float]],
+    now_ns: int,
+    active_consent_id: str,
+    ambiguous: bool = False,
+    touches_assertion: bool = False,
+    challenge_present: bool = False,
+    effect_verified: Optional[VerifiedEffect] = None,
+    moving_target_moved: bool = False,
+    negotiated_actions: Tuple[str, ...] = (),
+) -> VisualDecision:
+    """Prefer DOM/AX authority; gate visual fallback on SafeCrop, fresh hit region, and proof."""
+    target_sig = f"{fresh_frame_id}|{fresh_bounds_hash}|{proposed_point}|{target_box}"
+    target_hash = hashlib.sha256(target_sig.encode("utf-8")).hexdigest()[:16]
+    consented = bool(
+        safe_crop is not None
+        and is_safe_crop_valid(
+            safe_crop,
+            now_ns=now_ns,
+            expected_bounds_hash=fresh_bounds_hash,
+            active_consent_id=active_consent_id,
+        )
+    )
+    if touches_assertion:
+        return VisualDecision(fresh_frame_id, target_hash, "blocked_assertion", consented, "forbidden_assertion_mutation")
+    if challenge_present:
+        return VisualDecision(fresh_frame_id, target_hash, "needs_human", consented, "challenge_blocked")
+    if semantic_available:
+        return VisualDecision(fresh_frame_id, target_hash, "semantic_dom_ax", consented, "semantic_preferred")
+    if safe_crop is None or not consented:
+        return VisualDecision(fresh_frame_id, target_hash, "needs_human", False, "pixels_unavailable_or_unconsented")
+    if ambiguous:
+        return VisualDecision(fresh_frame_id, target_hash, "needs_human", consented, "ambiguous_target")
+    if safe_crop.frame_id != fresh_frame_id or moving_target_moved:
+        return VisualDecision(fresh_frame_id, target_hash, "reobserve", consented, "stale_or_moved_target")
+    if negotiated_actions and "mouse_click" not in negotiated_actions and "click" not in negotiated_actions:
+        return VisualDecision(fresh_frame_id, target_hash, "blocked_capability", consented, "unsupported_driver_capability")
+    if proposed_point is None or target_box is None:
+        return VisualDecision(fresh_frame_id, target_hash, "reobserve", consented, "out_of_target_bounds")
+    px, py = proposed_point
+    bx, by, bw, bh = target_box
+    if bw <= 0.0 or bh <= 0.0 or px < bx or px >= bx + bw or py < by or py >= by + bh:
+        return VisualDecision(fresh_frame_id, target_hash, "reobserve", consented, "out_of_target_bounds")
+    if effect_verified is None:
+        return VisualDecision(fresh_frame_id, target_hash, "visual_bound", consented, "pending_verification")
+    if effect_verified.verified:
+        return VisualDecision(fresh_frame_id, target_hash, "visual_bound", consented, "verified")
+    return VisualDecision(fresh_frame_id, target_hash, "visual_bound", consented, "unverified_rejected")
 
 
 @dataclass(frozen=True)
