@@ -609,8 +609,37 @@
       el("div", "line", runUI.subview === "manual" ? startBtn : null)
     );
 
+    const cycleBar = el("div", "scopeNote");
+    cycleBar.id = "qcCycleBar";
+    const evTotal = runUI.runs.reduce(
+      (sum, r) => sum + (r.attempts || []).reduce((a, it) => a + (it.evidence?.length || 0), 0),
+      0
+    );
+    const activeProj = runUI.projects.find((p) => p.project_id === runUI.projectId);
+    let cycStage = "plan";
+    let cycStatus = "offline_ready";
+    if (runUI.projectId) {
+      try {
+        const rawDraft = localStorage.getItem(`synapse.guidedCycle.${runUI.projectId}`);
+        const parsed = rawDraft ? JSON.parse(rawDraft) : null;
+        if (parsed && typeof parsed === "object") {
+          if (parsed.stage) cycStage = String(parsed.stage);
+          if (parsed.status) cycStatus = String(parsed.status);
+        }
+      } catch (_) {
+        // Ignore unavailable localStorage in restricted contexts
+      }
+    }
+    cycleBar.append(
+      chip(
+        `${activeProj ? qcRunProjectLabel(activeProj) : t("activeProject")} · ${cycStage} · ${cycStatus}`,
+        "badgeMuted"
+      ),
+      chip(`${language === "vi" ? "B\u1eb1ng ch\u1ee9ng l\u01b0u gi\u1eef" : "Retained evidence"}: ${evTotal}`, "badgeMuted")
+    );
+
     if (runUI.subview === "regression") {
-      host.replaceChildren(toolbar, subnav, renderRegressionSubview());
+      host.replaceChildren(toolbar, subnav, cycleBar, renderRegressionSubview());
       host.style.overflowY = "auto";
       host.style.minHeight = "0";
       return;
@@ -621,6 +650,7 @@
       host.replaceChildren(
         toolbar,
         subnav,
+        cycleBar,
         el("div", "card empty", icon("runs"), hint(t("stateEmpty")))
       );
       return;
@@ -918,7 +948,7 @@
       );
     }
 
-    host.replaceChildren(toolbar, subnav, el("div", "split", left, right));
+    host.replaceChildren(toolbar, subnav, cycleBar, el("div", "split", left, right));
   }
 
   const origTranslate = translate;

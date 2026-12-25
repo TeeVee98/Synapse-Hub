@@ -1872,5 +1872,78 @@ try {
  await m25Page.waitForFunction(()=>!document.getElementById("qcRegPageInfo"));
  assert.equal(await m25Page.locator("#qcRegChoiceFull").getAttribute("aria-checked"),"true");
  await m25Page.close();
+ // Hub v9.6.0 M33: Studio guided cycle card, offline manual journey, reload recovery, decline, escalation, project-switch wipe, and Runs cycle bar.
+ const m33Page=await browser.newPage({viewport:{width:1150,height:776}});
+ m33Page.setDefaultTimeout(3500);
+ await m33Page.addInitScript(()=>{
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     if(action==="project_run"){
+       if(localStorage.getItem("m33.mock.offline")==="1")throw Error("offline");
+       window.m33Ops=(window.m33Ops||[]).concat([input]);
+       if(input.op==="project-cycle-status"){
+         const st=localStorage.getItem("m33.mock.status")||"interrupted";
+         return {ok:true,cycle_id:"cyc_m33",status:st,stage:st==="completed"?"evaluate_gate":"execute",cursor:st==="completed"?6:1,recoverable:true,error:"",candidate_sha:"c".repeat(40),evidence_digest:"e".repeat(64)};
+       }
+       if(input.op==="project-cycle-resume"){
+         localStorage.setItem("m33.mock.status","running");
+         return {ok:true,cycle_id:"cyc_m33",status:"running",stage:"review",cursor:2,recoverable:true,error:"",candidate_sha:"c".repeat(40),evidence_digest:"e".repeat(64)};
+       }
+       return {ok:true,status:"paused",stage:"execute",cursor:1,recoverable:true,error:""};
+     }
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_import_preview","qc_case_list","qc_case_save","qc_run_start","qc_run_list","qc_suite_list"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_m33_a",name:"Alpha",revision:1},{project_id:"p_m33_b",name:"Beta",revision:1}]};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_run_list"){
+       if(input.project_id==="p_m33_b")return {runs:[]};
+       return {runs:[{run_id:"r_m33",project_id:"p_m33_a",build_id:"B1",environment:"staging",status:"active",attempts:[{attempt_id:"att_1",case_id:"TC-1",case_revision:1,title:"Login check",build_id:"B1",result:"failed",parent_id:null,reason:"mismatch",evidence:[{origin:"manual",digest:"d".repeat(64),access_ref:"ev_1.sealed"}],steps:[{ordinal:1,action:"Sign in",expected:"OK",actual:"500",verdict:"failed"}]}]}]};
+     }
+     throw Error("Unexpected M33 op "+op);
+   }}};
+ });
+ await m33Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await m33Page.locator("#qcGuidedCycleCard").waitFor({state:"visible"});
+ assert.match(await m33Page.locator("#qcCycleEvidenceCount").innerText(),/1/);
+ await m33Page.locator("#qcCycleRecoveryBanner").waitFor({state:"visible"});
+ // Edit preview and force page reload to verify recovery
+ await m33Page.locator("#qcCyclePreviewInput").fill("Review B1 login regression before B2");
+ await m33Page.reload();
+ await m33Page.locator("#qcGuidedCycleCard").waitFor({state:"visible"});
+ assert.equal(await m33Page.locator("#qcCyclePreviewInput").inputValue(),"Review B1 login regression before B2");
+ await m33Page.locator("#qcCycleRecoveryBanner").waitFor({state:"visible"});
+ // Decline next step keeps preview AND retained evidence intact
+ await m33Page.locator("#qcCycleDeclineBtn").click();
+ assert.equal(await m33Page.locator("#qcCyclePreviewInput").inputValue(),"Review B1 login regression before B2");
+ assert.match(await m33Page.locator("#qcCycleEvidenceCount").innerText(),/1/);
+ // Approve next step advances cycle cleanly
+ await m33Page.locator("#qcCycleApproveBtn").click();
+ await m33Page.waitForFunction(()=>/review/i.test(document.getElementById("qcCycleNextStep")?.innerText||""));
+ assert.match(await m33Page.locator("#qcCycleEvidenceCount").innerText(),/1/);
+ // Uncertain result offers human escalation
+ await m33Page.evaluate(()=>{localStorage.setItem("m33.mock.status","uncertain_effect");});
+ await m33Page.reload();
+ await m33Page.locator("#qcCycleEscalateBtn").waitFor({state:"visible"});
+ await m33Page.locator("#qcCycleEscalateBtn").click();
+ await m33Page.waitForFunction(()=>/escalat|chuy\u1ec3n ng\u01b0\u1eddi/i.test(document.getElementById("qcCycleStatusChip")?.innerText||""));
+ // Switch to Runs tab and verify compact #qcCycleBar + project switch wipes Alpha's preview
+ await m33Page.locator("#tab-runs").click();
+ await m33Page.locator("#qcCycleBar").waitFor({state:"visible"});
+ await m33Page.locator("#qcRunProjectSelect").selectOption("p_m33_b");
+ await m33Page.locator("#tab-dashboard").click();
+ await m33Page.locator("#qcGuidedCycleCard").waitFor({state:"visible"});
+ assert.doesNotMatch(await m33Page.locator("#qcCyclePreviewInput").inputValue(),/Review B1 login regression/);
+ // Offline manual-only journey (project_run throws, zero AI providers) still works cleanly
+ await m33Page.evaluate(()=>{localStorage.setItem("m33.mock.offline","1");localStorage.removeItem("m33.mock.status");});
+ await m33Page.reload();
+ await m33Page.locator("#qcGuidedCycleCard").waitFor({state:"visible"});
+ assert.match(await m33Page.locator("#qcCycleEvidenceCount").innerText(),/1/);
+ await m33Page.locator("#qcCyclePreviewInput").fill("Offline manual note");
+ assert.equal(await m33Page.locator("#qcCyclePreviewInput").inputValue(),"Offline manual note");
+ const m33Overflow=await m33Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ assert.equal(m33Overflow,false);
+ await m33Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}

@@ -75,6 +75,7 @@ async function populateManualQueue(host){
     guide.id="qcGuide";
     host.querySelectorAll("#qcGuide,[data-m6-queue]").forEach(node=>node.remove());
     host.prepend(guide);
+    renderGuidedCycleCard(host,project,runs,current);
     studio("catalog").then(({runtime})=>{
       if(current()&&runtime?.missing_count)setup.textContent=t("reviewBindings")+" "+t("optionalAccess");
     }).catch(()=>{if(current())setup.textContent=t("reviewBindings")});
@@ -102,8 +103,138 @@ function clearBusinessReview(){
   const badge=$("qcBusinessScopeChip");if(badge)badge.textContent="";
   const reqInp=$("qcResolveReqInput");if(reqInp)reqInp.value="";
   const decInp=$("qcResolveDecisionInput");if(decInp)decInp.value="";
+  const cycCard=$("qcGuidedCycleCard");if(cycCard)cycCard.remove();
 }
 window.qcClearBusinessReview=clearBusinessReview;
+
+function m33Text(en,vi){return language==="vi"?vi:en;}
+function guidedCycleStorageKey(pid){return pid?`synapse.guidedCycle.${pid}`:"";}
+function readGuidedCycleDraft(pid){
+  const key=guidedCycleStorageKey(pid);
+  if(!key)return {};
+  try{
+    const raw=localStorage.getItem(key);
+    const parsed=raw?JSON.parse(raw):{};
+    return parsed&&typeof parsed==="object"?parsed:{};
+  }catch(_){return {};}
+}
+function writeGuidedCycleDraft(pid,patch){
+  const key=guidedCycleStorageKey(pid);
+  if(!key)return;
+  try{
+    const next={...readGuidedCycleDraft(pid),...patch};
+    localStorage.setItem(key,JSON.stringify(next));
+  }catch(_){/* storage quota or private mode */}
+}
+async function invokeProjectCycle(payload){
+  const fn=window.__TAURI__?.core?.invoke;
+  if(typeof fn!=="function")return null;
+  try{return await fn("project_run",{input:payload});}
+  catch(_){return null;}
+}
+function renderGuidedCycleCard(host,project,runs,current){
+  host.querySelectorAll("#qcGuidedCycleCard").forEach(node=>node.remove());
+  const pid=project?.project_id||"";
+  const retainedCount=(runs||[]).reduce((sum,r)=>sum+(r.attempts||[]).reduce((a,t)=>a+(t.evidence?.length||0),0),0);
+  const saved=readGuidedCycleDraft(pid);
+  const state={
+    status:saved.status||"manual_ready",
+    stage:saved.stage||"plan",
+    cycleId:saved.cycleId||("cyc_"+(pid||"local")),
+    preview:typeof saved.preview==="string"?saved.preview:"",
+  };
+  const card=el("div","queueCard");
+  card.id="qcGuidedCycleCard";
+  card.dataset.projectId=pid;
+  card.style.gridColumn="1 / -1";
+  const statusChip=chip("", "badgeMuted");
+  statusChip.id="qcCycleStatusChip";
+  const nextChip=chip("", "badgeMuted");
+  nextChip.id="qcCycleNextStep";
+  const evChip=chip(`${m33Text("Retained evidence","B\u1eb1ng ch\u1ee9ng l\u01b0u gi\u1eef")}: ${retainedCount}`,"badgeMuted");
+  evChip.id="qcCycleEvidenceCount";
+  const head=el("div","queueHead",el("b","",m33Text("Guided Cycle","Chu tr\u00ecnh c\u00f3 h\u01b0\u1edbng d\u1eabn")),statusChip);
+  const goal=hint(`${m33Text("Goal","M\u1ee5c ti\u00eau")}: ${project?.name||m33Text("Offline manual verification","Ki\u1ec3m th\u1eed th\u1ee7 c\u00f4ng ngo\u1ea1i tuy\u1ebfn")}`);
+  const meta=el("div","line",nextChip,evChip);
+  const recovery=hint(m33Text("Cycle interrupted — review saved preview and resume safely.","Chu tr\u00ecnh b\u1ecb gi\u00e1n \u0111o\u1ea1n — ki\u1ec3m tra b\u1ea3n xem tr\u01b0\u1edbc v\u00e0 ti\u1ebfp t\u1ee5c an to\u00e0n."));
+  recovery.id="qcCycleRecoveryBanner";
+  recovery.style.display="none";
+  const previewInput=Object.assign(el("textarea"),{
+    id:"qcCyclePreviewInput",
+    rows:2,
+    maxLength:4000,
+    value:state.preview,
+    placeholder:m33Text("Editable cycle preview and review notes","B\u1ea3n xem tr\u01b0\u1edbc chu tr\u00ecnh c\u00f3 th\u1ec3 ch\u1ec9nh s\u1eeda"),
+  });
+  previewInput.style.width="100%";
+  previewInput.style.boxSizing="border-box";
+  previewInput.oninput=()=>{
+    state.preview=previewInput.value;
+    writeGuidedCycleDraft(pid,{preview:state.preview});
+  };
+  const statusLabel=s=>{
+    if(s==="escalated_to_human")return m33Text("Escalated to human","Chuy\u1ec3n ng\u01b0\u1eddi x\u1eed l\u00fd");
+    if(s==="uncertain_effect")return m33Text("Uncertain effect","K\u1ebft qu\u1ea3 ch\u01b0a ch\u1eafc ch\u1eafn");
+    if(s==="interrupted")return m33Text("Interrupted","B\u1ecb gi\u00e1n \u0111o\u1ea1n");
+    if(s==="paused")return m33Text("Paused","T\u1ea1m d\u1eebng");
+    if(s==="running")return m33Text("Running","\u0110ang ch\u1ea1y");
+    return m33Text("Offline ready","S\u1eb5n s\u00e0ng ngo\u1ea1i tuy\u1ebfn");
+  };
+  const approveBtn=el("button","primary",m33Text("Approve Next Step","Ph\u00ea duy\u1ec7t b\u01b0\u1edbc ti\u1ebfp"));
+  approveBtn.id="qcCycleApproveBtn";
+  approveBtn.type="button";
+  const declineBtn=el("button","",m33Text("Decline Next Step","T\u1eeb ch\u1ed1i b\u01b0\u1edbc ti\u1ebfp"));
+  declineBtn.id="qcCycleDeclineBtn";
+  declineBtn.type="button";
+  const escalateBtn=el("button","quiet",m33Text("Escalate to Human","Chuy\u1ec3n ng\u01b0\u1eddi x\u1eed l\u00fd"));
+  escalateBtn.id="qcCycleEscalateBtn";
+  escalateBtn.type="button";
+  const syncUI=()=>{
+    statusChip.textContent=statusLabel(state.status);
+    nextChip.textContent=`${m33Text("Next step","B\u01b0\u1edbc ti\u1ebfp")}: ${state.stage}`;
+    const showRecovery=["interrupted","paused","uncertain_effect"].includes(state.status);
+    recovery.style.display=showRecovery?"":"none";
+    escalateBtn.style.display=["uncertain_effect","blocked","interrupted"].includes(state.status)?"":"none";
+  };
+  approveBtn.onclick=async()=>{
+    if(!current())return;
+    const res=await invokeProjectCycle({
+      op:"project-cycle-resume",
+      cycle_id:state.cycleId,
+      request_id:`ui-${pid}-${Date.now()}`,
+    });
+    if(!current())return;
+    state.status=res?.ok?String(res.status||"running"):"running";
+    state.stage=res?.ok?String(res.stage||"review"):"review";
+    writeGuidedCycleDraft(pid,{status:state.status,stage:state.stage,preview:previewInput.value});
+    syncUI();
+  };
+  declineBtn.onclick=()=>{
+    if(!current())return;
+    state.status="paused";
+    writeGuidedCycleDraft(pid,{status:state.status,stage:state.stage,preview:previewInput.value});
+    syncUI();
+  };
+  escalateBtn.onclick=()=>{
+    if(!current())return;
+    state.status="escalated_to_human";
+    writeGuidedCycleDraft(pid,{status:state.status,stage:state.stage,preview:previewInput.value});
+    syncUI();
+  };
+  const actions=el("div","actionsRow",approveBtn,declineBtn,escalateBtn);
+  card.append(head,goal,meta,recovery,previewInput,actions);
+  syncUI();
+  host.append(card);
+  if(pid){
+    invokeProjectCycle({op:"project-cycle-status",cycle_id:state.cycleId}).then(remote=>{
+      if(!current()||!remote||!remote.ok)return;
+      state.status=String(remote.status||state.status);
+      state.stage=String(remote.stage||state.stage);
+      state.cycleId=String(remote.cycle_id||state.cycleId);
+      syncUI();
+    });
+  }
+}
 
 async function refreshBusinessReview(projectId,buildId="B1"){
   const panel=$("qcBusinessReview");
