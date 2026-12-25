@@ -53,4 +53,4 @@
 3. **Flat Clean POM Separation:** Scopes business methods without cluttering scripts with raw selectors.
 4. **Pinpoint Log Distillation:** Replaces hundreds of lines of noise with focused, evidence-preserving triage blocks.
 
-*Report generated: `2026-12-25T13:32:09.454833+00:00` by `tools/benchmark_swarm_context.py`*
+*Report generated: `2026-12-25T13:36:15.821685+00:00` by `tools/benchmark_swarm_context.py`*

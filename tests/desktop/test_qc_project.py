@@ -326,11 +326,12 @@ def test_m2_platform_browser_and_helper_detection_and_size_boundary(tmp_path, mo
     })
     assert diag_sz["python"] == "matched"
 
-    # Windows Chrome detection via PROGRAMFILES
+    # Windows Chrome detection via PROGRAMFILES (stub shutil.which since py3.14 accesses _winapi when sys.platform == 'win32')
     pf = tmp_path / "pf"
     chrome_win = pf / "Google/Chrome/Application/chrome.exe"
     chrome_win.parent.mkdir(parents=True)
     chrome_win.write_bytes(b"chrome")
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(workspace.sys, "platform", "win32")
     assert workspace.runtime_capabilities({"PROGRAMFILES": str(pf)})["browser"] == "detected"
     assert workspace.runtime_capabilities({"PROGRAMFILES": str(tmp_path / "empty_pf")})["browser"] == "missing"
