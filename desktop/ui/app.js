@@ -116,6 +116,12 @@ function selectQCProject(projectId){
 function selectQCBuild(build){
   if(build!==qcScope.build){qcScope.build=build;qcScope.epoch++}
 }
+window.addEventListener("beforeunload",e=>{
+  if(window.qcCasesState?.dirty||window.qcRunDirty?.()){
+    e.preventDefault();
+    e.returnValue="";
+  }
+});
 let reportSequence=0;
 async function renderReportsEvidencePanel(){
   const host=$("reports");

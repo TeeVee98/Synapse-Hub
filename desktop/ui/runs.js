@@ -56,6 +56,43 @@
     runUI.dirty = false;
     return true;
   }
+  function qcRunProjectLabel(p) {
+    const matches = runUI.projects.filter((x) => x.name === p.name);
+    return matches.length > 1 ? `${p.name} #${p.project_id.slice(-4)}` : p.name;
+  }
+  function confirmLeaveManualDraft(onProceed, onCancel) {
+    if (!runUI.dirty) {
+      onProceed();
+      return;
+    }
+    const modal = $("modal");
+    const form = el("form");
+    const heading = el("h2", "", t("discardEditsTitle"));
+    heading.id = "modalTitle";
+    const close = button("", () => {
+      modal.close();
+      if (onCancel) onCancel();
+    }, "icon", "close");
+    close.setAttribute("aria-label", t("close"));
+    const keepBtn = button("keepEditing", () => {
+      modal.close();
+      if (onCancel) onCancel();
+    }, "quiet");
+    const discardBtn = button("discardChanges", () => {
+      runUI.dirty = false;
+      modal.close();
+      onProceed();
+    }, "primary");
+    form.append(
+      el("div", "between", heading, close),
+      hint(t("discardEdits")),
+      el("div", "controls", keepBtn, discardBtn)
+    );
+    form.onsubmit = (e) => e.preventDefault();
+    modal.replaceChildren(form);
+    modal.classList.remove("wide");
+    if (!modal.open) modal.showModal();
+  }
 
   async function refreshRunsData(preferredProjectId) {
     const ticket = ++runSequence;
@@ -114,7 +151,10 @@
       toast(t("stateEmpty"), true);
       return;
     }
-    if (!leaveStep()) return;
+    confirmLeaveManualDraft(() => _showStartRunDialog());
+  }
+
+  function _showStartRunDialog() {
     const buildField = input("text", { value: qcScope.build || "B1", maxLength: 40 });
     const envField = input("text", { value: "staging", maxLength: 40 });
     const target = el("select");
@@ -372,12 +412,17 @@
     projSelect.setAttribute("aria-label", t("activeProject"));
     options(
       projSelect,
-      runUI.projects.length ? runUI.projects.map((p) => [p.project_id, p.name]) : [["", t("stateEmpty")]],
+      runUI.projects.length ? runUI.projects.map((p) => [p.project_id, qcRunProjectLabel(p)]) : [["", t("stateEmpty")]],
       runUI.projectId
     );
     projSelect.onchange = () => {
-      if (selectQCProject(projSelect.value)) refreshRunsData(projSelect.value);
-      else projSelect.value = runUI.projectId;
+      const next = projSelect.value;
+      projSelect.value = runUI.projectId;
+      confirmLeaveManualDraft(() => {
+        if (selectQCProject(next)) refreshRunsData(next);
+      }, () => {
+        projSelect.value = runUI.projectId;
+      });
     };
 
     const subnav = el("div", "subnav");
@@ -423,12 +468,13 @@
     const leftList = el("div", "scroll");
     for (const item of run.attempts) {
       const b = button("", () => {
-        if (!leaveStep()) return;
-        selectQCBuild(item.build_id || undefined);
-        runUI.selectedAttemptId = item.attempt_id;
-        runUI.selectedOrdinal = item.steps?.[0]?.ordinal || 1;
-        syncDraftFromStep(item);
-        renderRunsView();
+        confirmLeaveManualDraft(() => {
+          selectQCBuild(item.build_id || undefined);
+          runUI.selectedAttemptId = item.attempt_id;
+          runUI.selectedOrdinal = item.steps?.[0]?.ordinal || 1;
+          syncDraftFromStep(item);
+          renderRunsView();
+        });
       }, "item");
       b.setAttribute("aria-current", String(att && item.attempt_id === att.attempt_id));
       b.replaceChildren(
@@ -449,14 +495,17 @@
     runSelect.setAttribute("aria-label", t("manualTesting"));
     options(runSelect, runUI.runs.map(r => [r.run_id, [r.build_id,r.environment,r.run_id.slice(-5)].join(" · ")]), run.run_id);
     runSelect.onchange = () => {
-      if (!leaveStep()) { runSelect.value = run.run_id; return; }
-      runUI.selectedRunId = runSelect.value;
-      const next = currentRun().attempts[0];
-      runUI.selectedAttemptId = next.attempt_id;
-      runUI.selectedOrdinal = next.steps[0]?.ordinal || 1;
-      selectQCBuild(next.build_id || currentRun().build_id);
-      syncDraftFromStep(next);
-      renderRunsView();
+      const nextId = runSelect.value;
+      runSelect.value = run.run_id;
+      confirmLeaveManualDraft(() => {
+        runUI.selectedRunId = nextId;
+        const next = currentRun().attempts[0];
+        runUI.selectedAttemptId = next.attempt_id;
+        runUI.selectedOrdinal = next.steps[0]?.ordinal || 1;
+        selectQCBuild(next.build_id || currentRun().build_id);
+        syncDraftFromStep(next);
+        renderRunsView();
+      }, () => { runSelect.value = run.run_id; });
     };
     const left = el(
       "aside",
@@ -474,10 +523,11 @@
       const stepTabs = el("div", "subnav");
       for (const s of steps) {
         const sb = button("", () => {
-          if (!leaveStep()) return;
-          runUI.selectedOrdinal = s.ordinal;
-          syncDraftFromStep(att);
-          renderRunsView();
+          confirmLeaveManualDraft(() => {
+            runUI.selectedOrdinal = s.ordinal;
+            syncDraftFromStep(att);
+            renderRunsView();
+          });
         });
         sb.append(`${t("stepOrdinal")} ${s.ordinal} · ${verdictLabel(s.verdict)}`);
         if (activeStep && s.ordinal === activeStep.ordinal) sb.setAttribute("aria-current", "page");
@@ -576,10 +626,11 @@
       }
       updateActions();
 
-      const pauseBtn = button(run.status === "paused" ? "resume" : "pause", async () => {
-        if (!leaveStep()) return;
-        await invoke({ op: run.status === "paused" ? "qc_run_resume" : "qc_run_pause", run_id: run.run_id });
-        await refreshRunsData(runUI.projectId);
+      const pauseBtn = button(run.status === "paused" ? "resume" : "pause", () => {
+        confirmLeaveManualDraft(async () => {
+          await invoke({ op: run.status === "paused" ? "qc_run_resume" : "qc_run_pause", run_id: run.run_id });
+          await refreshRunsData(runUI.projectId);
+        });
       }, "quiet");
       pauseBtn.id = run.status === "paused" ? "qcResumeRunBtn" : "qcPauseRunBtn";
 

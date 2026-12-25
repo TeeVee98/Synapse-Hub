@@ -1297,5 +1297,79 @@ try {
  await s6Page.getByRole("button",{name:"Discard"}).click();
  assert.equal(await s6Page.locator("#qcCaseTitle").inputValue(),"");
  await s6Page.close();
+ // Studio Phase A M7: Same-name QC project disambiguation, modal draft guard (no bare confirm), locale switch & beforeunload.
+ const s7Page=await browser.newPage({viewport:{width:1150,height:776}});
+ s7Page.setDefaultTimeout(3000);
+ await s7Page.addInitScript(()=>{
+   window.s7ConfirmCalls=0;
+   window.confirm=()=>{window.s7ConfirmCalls++;return true;};
+   window.s7ReleaseOld=null;
+   window.s7DelayProj1=false;
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_case_list","qc_suite_list","qc_run_list","qc_run_start","qc_run_step","qc_run_finish"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_aaa1",name:"Checkout",revision:1},{project_id:"p_bbb2",name:"Checkout",revision:1}]};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_run_list"){
+       if(input.project_id==="p_aaa1"){
+         const payload={runs:[{run_id:"r_a",project_id:"p_aaa1",build_id:"B1",environment:"staging",status:"active",attempts:[{attempt_id:"att_a1",case_id:"TC-A1",case_revision:1,title:"ProjA Case1",build_id:"B1",result:"pending",row_version:1,steps:[{ordinal:1,action:"Act 1",expected:"Exp 1",actual:"",verdict:"pending",reason:""},{ordinal:2,action:"Act 2",expected:"Exp 2",actual:"",verdict:"pending",reason:""}]}]}]};
+         if(window.s7DelayProj1){return new Promise(resolve=>{window.s7ReleaseOld=()=>resolve(payload);});}
+         return payload;
+       }
+       return {runs:[{run_id:"r_b",project_id:"p_bbb2",build_id:"B1",environment:"staging",status:"active",attempts:[{attempt_id:"att_b1",case_id:"TC-B1",case_revision:1,title:"ProjB Case1",build_id:"B1",result:"pending",row_version:1,steps:[{ordinal:1,action:"Act B",expected:"Exp B",actual:"",verdict:"pending",reason:""}]}]}]};
+     }
+     throw Error("Unexpected S7 op "+op);
+   }}};
+ });
+ await s7Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await s7Page.locator("#tab-runs").waitFor({state:"visible"});
+ await s7Page.locator("#tab-runs").click();
+ await s7Page.locator("#qcRunProjectSelect").waitFor({state:"visible"});
+ const s7Opts=await s7Page.locator("#qcRunProjectSelect option").allInnerTexts();
+ assert.ok(s7Opts.some(x=>x.includes("Checkout #aaa1")),"Missing disambiguated Checkout #aaa1: "+JSON.stringify(s7Opts));
+ assert.ok(s7Opts.some(x=>x.includes("Checkout #bbb2")),"Missing disambiguated Checkout #bbb2: "+JSON.stringify(s7Opts));
+ // Edit manual step actual result -> dirty=true
+ await s7Page.locator("#qcActualInput").fill("Observed error 502");
+ // Switching language preserves dirty manual draft
+ await s7Page.locator("#vi").click();
+ assert.equal(await s7Page.locator("#qcActualInput").inputValue(),"Observed error 502");
+ assert.equal(await s7Page.evaluate(()=>window.qcRunsUI.dirty),true);
+ await s7Page.locator("#en").click();
+ assert.equal(await s7Page.locator("#qcActualInput").inputValue(),"Observed error 502");
+ // beforeunload blocks when dirty
+ const unloadDirty=await s7Page.evaluate(()=>{
+   const ev=new Event("beforeunload",{cancelable:true});
+   Object.defineProperty(ev,"returnValue",{writable:true,value:undefined});
+   window.dispatchEvent(ev);
+   return ev.defaultPrevented;
+ });
+ assert.equal(unloadDirty,true,"beforeunload must guard dirty manual edits");
+ // Switching step opens modal guard (NOT bare window.confirm)
+ await s7Page.locator("#runs article .subnav button").nth(1).click();
+ await s7Page.locator("dialog[open]").waitFor({state:"visible"});
+ assert.equal(await s7Page.evaluate(()=>window.s7ConfirmCalls),0,"Must use modal dialog instead of bare confirm()");
+ await s7Page.getByRole("button",{name:"Keep editing"}).click();
+ assert.equal(await s7Page.locator("#qcActualInput").inputValue(),"Observed error 502");
+ // Discard changes proceeds cleanly
+ await s7Page.locator("#runs article .subnav button").nth(1).click();
+ await s7Page.getByRole("button",{name:"Discard"}).click();
+ await s7Page.waitForFunction(()=>window.qcRunsUI.selectedOrdinal===2);
+ // Delayed response from project A cannot overwrite project B
+ const s7RaceOk=await s7Page.evaluate(async()=>{
+   window.s7DelayProj1=true;
+   const slowA=window.qcRefreshRuns("p_aaa1");
+   await new Promise(r=>setTimeout(r,20));
+   window.s7DelayProj1=false;
+   await window.qcRefreshRuns("p_bbb2");
+   window.s7ReleaseOld?.();
+   await slowA;
+   return document.getElementById("runs")?.innerText||"";
+ });
+ assert.match(s7RaceOk,/ProjB Case1/);
+ assert.doesNotMatch(s7RaceOk,/ProjA Case1/);
+ await s7Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
