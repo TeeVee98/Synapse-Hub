@@ -72,6 +72,23 @@ final class WindowCaptureSession {
         return "\(displayId):\(originX):\(originY):\(width)x\(height)@\(scaleStr)"
     }
 
+    static func mapLiveNorm999ToPixel(
+        x: Double,
+        y: Double,
+        width: Int,
+        height: Int
+    ) -> (Double, Double)? {
+        guard width > 0, height > 0,
+              x.isFinite, y.isFinite,
+              x >= 0.0, x <= 999.0,
+              y >= 0.0, y <= 999.0 else {
+            return nil
+        }
+        let px = (x / 999.0) * Double(width - 1)
+        let py = (y / 999.0) * Double(height - 1)
+        return (px, py)
+    }
+
     static func computeTileHashes(pixels: [UInt8], width: Int, height: Int) -> [UInt64] {
         let cols = (width + tileSize - 1) / tileSize
         let rows = (height + tileSize - 1) / tileSize

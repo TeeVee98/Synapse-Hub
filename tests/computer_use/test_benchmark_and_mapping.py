@@ -549,3 +549,177 @@ def test_m2_cli_resilience_live_flag_reports_blocked_honestly() -> None:
     assert payload["cohort_summary"]["provider_invoked_count"] == 0
     assert payload["cohort_summary"]["blocked_count"] == 1
     assert payload["cohort_summary"]["completed_latency_ms"]["sample_count"] == 0
+
+
+def test_m20_positive_hit_point_live_norm999_endpoints_crop_padding_and_retina() -> None:
+    """Positive: preserves norm1000, maps Live 0..999 on 3840x2160 to 3839x2159, inverts scale/crop/padding/origin."""
+    from dataclasses import FrozenInstanceError
+
+    cmap = _load_map()
+    assert hasattr(cmap, "HitPoint")
+    assert hasattr(cmap, "map_live_point_to_global")
+
+    # 3840x2160 Live endpoint (999, 999) MUST resolve to exact (3839.0, 2159.0)
+    end_pt = cmap.map_live_point_to_global(
+        999,
+        999,
+        coord_space="live_norm999",
+        display_id="DISP-4K",
+        display_bounds=(0, 0, 3840, 2160),
+        frame_size=(3840, 2160),
+        scale=1.0,
+        expected_geometry_hash="g1",
+        actual_geometry_hash="g1",
+    )
+    assert isinstance(end_pt, cmap.HitPoint)
+    assert end_pt.display_id == "DISP-4K"
+    assert end_pt.logical_x == 3839.0
+    assert end_pt.logical_y == 2159.0
+    assert len(end_pt.transform_hash) == 16
+    with pytest.raises(FrozenInstanceError):
+        end_pt.logical_x = 0.0  # type: ignore[misc]
+
+    # Four corners on fractional Retina scale 1.5x with negative secondary display origin
+    corners = [
+        (0, 0, -1920.0, -1080.0),
+        (999, 0, -1920.0 + (1200 - 1) / 1.5, -1080.0),
+        (0, 999, -1920.0, -1080.0 + (900 - 1) / 1.5),
+        (999, 999, -1920.0 + (1200 - 1) / 1.5, -1080.0 + (900 - 1) / 1.5),
+    ]
+    for lx, ly, exp_x, exp_y in corners:
+        pt = cmap.map_live_point_to_global(
+            lx,
+            ly,
+            coord_space="live_norm999",
+            display_id="DISP-NEG",
+            display_bounds=(-1920, -1080, 1920, 1080),
+            frame_size=(1200, 900),
+            scale=1.5,
+            window_origin=(0.0, 0.0),
+        )
+        assert pt.logical_x == pytest.approx(exp_x, abs=0.01)
+        assert pt.logical_y == pytest.approx(exp_y, abs=0.01)
+
+    # Crop + padding inversion on moved window
+    cropped_pt = cmap.map_live_point_to_global(
+        500,
+        500,
+        coord_space="pixels",
+        display_id="DISP-MAIN",
+        display_bounds=(0, 0, 1920, 1080),
+        frame_size=(1000, 1000),
+        scale=2.0,
+        crop_box=(200.0, 100.0, 800.0, 800.0),
+        padding=(100.0, 100.0, 100.0, 100.0),
+        window_origin=(50.0, 40.0),
+    )
+    # unpadded = (400, 400) inside content (800, 800) -> crop (600, 500) -> /2 = (300, 250) -> + origin = (350, 290)
+    assert cropped_pt.logical_x == pytest.approx(350.0, abs=0.5)
+    assert cropped_pt.logical_y == pytest.approx(290.0, abs=0.5)
+
+    # Existing norm1000 helper remains intact
+    gx, gy = cmap.map_screenshot_to_global(
+        500, 500, screenshot_size=(1000, 1000), display_bounds=(0, 0, 1000, 1000), coord_space="norm1000"
+    )
+    assert (gx, gy) == (500, 500)
+
+
+def test_m20_negative_rejects_nan_inf_out_of_frame_and_obsolete_geometry() -> None:
+    """Negative: rejects NaN, Inf, bool, out-of-frame coords, letterbox hits, and stale geometry before clamping."""
+    cmap = _load_map()
+
+    for bad_xy in ((float("nan"), 10), (10, float("inf")), (float("-inf"), 10), (True, 10), (-1, 10), (1000, 10), (10, 1000)):
+        with pytest.raises(ValueError):
+            cmap.map_live_point_to_global(
+                bad_xy[0],  # type: ignore[arg-type]
+                bad_xy[1],
+                coord_space="live_norm999",
+                display_id="D1",
+                display_bounds=(0, 0, 1920, 1080),
+                frame_size=(1920, 1080),
+            )
+
+    # Obsolete geometry hash rejected
+    with pytest.raises(ValueError, match="geometry|obsolete|stale"):
+        cmap.map_live_point_to_global(
+            100,
+            100,
+            coord_space="live_norm999",
+            display_id="D1",
+            display_bounds=(0, 0, 1920, 1080),
+            frame_size=(1920, 1080),
+            expected_geometry_hash="old-geom",
+            actual_geometry_hash="new-geom",
+        )
+
+    # Pixel click inside padding rejected (never clamped into window!)
+    with pytest.raises(ValueError, match="padding|frame"):
+        cmap.map_live_point_to_global(
+            5,
+            500,
+            coord_space="pixels",
+            display_id="D1",
+            display_bounds=(0, 0, 1920, 1080),
+            frame_size=(1000, 1000),
+            padding=(20.0, 20.0, 20.0, 20.0),
+        )
+
+    # Moved window pushing point outside display bounds rejected
+    with pytest.raises(ValueError, match="display|bounds"):
+        cmap.map_live_point_to_global(
+            999,
+            999,
+            coord_space="live_norm999",
+            display_id="D1",
+            display_bounds=(0, 0, 1000, 1000),
+            frame_size=(800, 800),
+            window_origin=(500.0, 500.0),
+        )
+
+
+def test_m20_boundary_invalid_scale_padding_display_id_and_norm1000_bounds() -> None:
+    """Boundary: rejects non-positive scale, excessive padding, empty display_id, and out-of-range pixels/norm1000."""
+    cmap = _load_map()
+
+    with pytest.raises(ValueError, match="scale"):
+        cmap.map_live_point_to_global(
+            0, 0, display_id="D1", display_bounds=(0, 0, 800, 600), frame_size=(800, 600), scale=0.0
+        )
+    with pytest.raises(ValueError, match="display_id"):
+        cmap.map_live_point_to_global(
+            0, 0, display_id="  ", display_bounds=(0, 0, 800, 600), frame_size=(800, 600)
+        )
+    with pytest.raises(ValueError, match="padding"):
+        cmap.map_live_point_to_global(
+            0, 0, coord_space="pixels", display_id="D1", display_bounds=(0, 0, 800, 600), frame_size=(100, 100), padding=(60.0, 0.0, 60.0, 0.0)
+        )
+    with pytest.raises(ValueError, match="out-of-frame|bounds"):
+        cmap.map_live_point_to_global(
+            1001, 0, coord_space="norm1000", display_id="D1", display_bounds=(0, 0, 800, 600), frame_size=(800, 600)
+        )
+    with pytest.raises(ValueError, match="out-of-frame|bounds"):
+        cmap.map_live_point_to_global(
+            800, 0, coord_space="pixels", display_id="D1", display_bounds=(0, 0, 800, 600), frame_size=(800, 600)
+        )
+    with pytest.raises(ValueError, match="coord_space"):
+        cmap.map_live_point_to_global(
+            0, 0, coord_space="bad", display_id="D1", display_bounds=(0, 0, 800, 600), frame_size=(800, 600)  # type: ignore[arg-type]
+        )
+
+
+def test_m20_resilience_swift_live_norm999_helper_matches_python() -> None:
+    """Resilience: WindowCapture.swift declares matching Live 0..999 endpoint math for 3840x2160."""
+    win_src = REPO_ROOT / "desktop" / "mac" / "WindowCapture.swift"
+    text = win_src.read_text(encoding="utf-8")
+    assert "mapLiveNorm999ToPixel" in text
+    assert "999.0" in text
+    cmap = _load_map()
+    pt = cmap.map_live_point_to_global(
+        0, 0, coord_space="live_norm999", display_id="D1", display_bounds=(0, 0, 3840, 2160), frame_size=(3840, 2160)
+    )
+    assert (pt.logical_x, pt.logical_y) == (0.0, 0.0)
+    # Different window origin produces distinct transform_hash
+    pt_moved = cmap.map_live_point_to_global(
+        0, 0, coord_space="live_norm999", display_id="D1", display_bounds=(0, 0, 3840, 2160), frame_size=(3840, 2160), window_origin=(10.0, 20.0)
+    )
+    assert pt.transform_hash != pt_moved.transform_hash
