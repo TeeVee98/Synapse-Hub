@@ -215,6 +215,10 @@ enum LiveHelperEntry {
             print(HelperState.selfTestStopJSON())
             return
         }
+        if CommandLine.arguments.contains("--self-test-panel") {
+            print(LivePanelController.selfTestPanelJSON())
+            return
+        }
         let state = HelperState()
         while let line = readLine(strippingNewline: true) {
             if line.utf8.count > maxControlBytes {

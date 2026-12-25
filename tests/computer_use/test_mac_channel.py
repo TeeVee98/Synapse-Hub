@@ -36,6 +36,9 @@ def _swift_sources_and_frameworks() -> Tuple[List[Path], List[str]]:
     if win_src.is_file():
         sources.append(win_src)
         frameworks.append("ScreenCaptureKit")
+    panel_src = MAC_DIR / "LivePanel.swift"
+    if panel_src.is_file():
+        sources.append(panel_src)
     return sources, frameworks
 
 
@@ -611,3 +614,84 @@ def test_m27_resilience_disarm_and_stop_barrier_snapshot() -> None:
     assert ks.last_stop_barrier.held_count == 0
     ks.disarm()
     assert ks.is_disarmed is True
+
+
+def test_m30_native_live_panel_nonactivating_capture_exclusion_and_swift_mutation() -> None:
+    """M30 Mandatory Native Gate: compiles LivePanel.swift, checks capture exclusion & focus return, kills Swift mutants >=80%."""
+    panel_src = MAC_DIR / "LivePanel.swift"
+    assert panel_src.is_file(), f"Missing Swift panel module: {panel_src}"
+    if sys.platform != "darwin":
+        pytest.skip("Native macOS Swift gate requires darwin")
+
+    def _run_panel_assertions(binary: Path) -> Tuple[bool, str]:
+        proc = subprocess.run(  # nosec B603
+            [str(binary), "--self-test-panel"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            shell=False,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return False, proc.stderr or f"rc={proc.returncode}"
+        try:
+            data = json.loads(proc.stdout)
+        except ValueError as exc:
+            return False, f"invalid_json:{exc}"
+        for key in (
+            "hidden_in_capture",
+            "nonactivating_panel",
+            "focus_not_stolen",
+            "focus_returned_after_input",
+            "click_through_toggled",
+            "ghost_pointer_visible",
+            "human_takeover_hides_pointer",
+            "reduced_motion_respected",
+            "stale_command_cleared_on_teardown",
+        ):
+            if data.get(key) is not True:
+                return False, f"failed:{key}={data.get(key)}"
+        return True, "ok"
+
+    mutants = [
+        {
+            "id": "M30-CRITICAL-ALLOW-PANEL-CAPTURE",
+            "find": "var hiddenInCapture: Bool = true",
+            "replace": "var hiddenInCapture: Bool = false",
+        },
+        {
+            "id": "M30-CRITICAL-STEAL-FOCUS",
+            "find": "let nonActivating: Bool = true",
+            "replace": "let nonActivating: Bool = false",
+        },
+        {
+            "id": "M30-SKIP-FOCUS-RETURN",
+            "find": "focusOwner = previousFocusOwner",
+            "replace": "// mutant forgot to give back keys",
+        },
+        {
+            "id": "M30-KEEP-POINTER-ON-TAKEOVER",
+            "find": "pointerVisible = false",
+            "replace": "pointerVisible = true",
+        },
+        {
+            "id": "M30-RETAIN-STALE-COMMAND",
+            "find": "pendingActionLabel = \"\"",
+            "replace": "// mutant retained stale command on teardown",
+        },
+    ]
+    srcs, fws = _swift_sources_and_frameworks()
+    receipt = run_swift_mutation_suite(
+        milestone="M30",
+        sources=srcs,
+        target_source=panel_src,
+        mutants=mutants,
+        run_assertions=_run_panel_assertions,
+        frameworks=fws,
+        threshold=80.0,
+    )
+    assert receipt["passed"] is True, receipt
+    assert float(receipt["score"]) >= 80.0
+    for row in receipt["ledger"]:  # type: ignore[union-attr]
+        if str(row["id"]).startswith("M30-CRITICAL"):
+            assert row["status"] == "KILLED", row
