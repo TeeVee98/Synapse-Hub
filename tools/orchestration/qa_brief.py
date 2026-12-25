@@ -413,3 +413,76 @@ def compare_weeks(
         metrics=metrics,
         source="verified_weekly_scan",
     )
+
+
+@dataclass(frozen=True)
+class BuildComparisonBrief:
+    """Immutable comparison of test dispositions across two builds."""
+
+    prior_build_id: str
+    current_build_id: str
+    prior_passed: int
+    prior_failed: int
+    prior_blocked: int
+    current_passed: int
+    current_failed: int
+    current_blocked: int
+    newly_failing: tuple[str, ...]
+    newly_passing: tuple[str, ...]
+    persistent_failures: tuple[str, ...]
+    headline: str
+
+
+def _tally_build_attempts(rows: Any) -> tuple[int, int, int, dict[str, str]]:
+    passed = 0
+    failed = 0
+    blocked = 0
+    latest: dict[str, str] = {}
+    for row in rows or ():
+        if not isinstance(row, dict):
+            continue
+        verdict = str(row.get("result") or row.get("outcome") or "").strip().lower()
+        cid = str(row.get("case_id") or "").strip()
+        if verdict == "passed":
+            passed += 1
+        elif verdict == "failed":
+            failed += 1
+        elif verdict == "blocked":
+            blocked += 1
+        if cid and verdict:
+            latest[cid] = verdict
+    return passed, failed, blocked, latest
+
+
+def compare_build_snapshots(
+    prior_attempts: Any,
+    current_attempts: Any,
+    *,
+    prior_build_id: str,
+    current_build_id: str,
+) -> BuildComparisonBrief:
+    """Compare prior and current build attempt dispositions without mutating inputs."""
+    p_pass, p_fail, p_blk, p_map = _tally_build_attempts(prior_attempts)
+    c_pass, c_fail, c_blk, c_map = _tally_build_attempts(current_attempts)
+    newly_failing = tuple(sorted(cid for cid, v in c_map.items() if v == "failed" and p_map.get(cid) != "failed"))
+    newly_passing = tuple(sorted(cid for cid, v in c_map.items() if v == "passed" and p_map.get(cid) in ("failed", "blocked")))
+    persistent = tuple(sorted(cid for cid, v in c_map.items() if v == "failed" and p_map.get(cid) == "failed"))
+    headline = (
+        f"{prior_build_id}->{current_build_id}: passed {p_pass}->{c_pass}, "
+        f"failed {p_fail}->{c_fail}, blocked {p_blk}->{c_blk}, "
+        f"new_fail={len(newly_failing)}, new_pass={len(newly_passing)}, persistent={len(persistent)}"
+    )
+    return BuildComparisonBrief(
+        prior_build_id=str(prior_build_id),
+        current_build_id=str(current_build_id),
+        prior_passed=p_pass,
+        prior_failed=p_fail,
+        prior_blocked=p_blk,
+        current_passed=c_pass,
+        current_failed=c_fail,
+        current_blocked=c_blk,
+        newly_failing=newly_failing,
+        newly_passing=newly_passing,
+        persistent_failures=persistent,
+        headline=headline,
+    )

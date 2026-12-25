@@ -8,31 +8,38 @@ invokes a test runner, and never implies release authorization.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 import io
 import re
 from typing import Any, Mapping, Sequence
+from xml.etree import ElementTree
 from xml.sax.saxutils import escape as xml_escape
 import zipfile
 
 from desktop import qc_findings, qc_runs
 from desktop.qc_store import QCStore, ValidationError, WorkScope
+from tools.orchestration import qa_brief
 
 MAX_EXPORT_BYTES = 524_288
 _FORMULA_PREFIXES = ("=", "+", "-", "@")
 _XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_SAFE_FORMULA_RE = re.compile(r"^=[A-Z0-9_(),.:+\-*/\s]+$")
+_FORBIDDEN_FORMULA_TOKENS = ("CMD", "SHELL", "HYPERLINK", "WEBSERVICE", "IMPORT", "EXEC", "CALL", "DDE", "EVAL")
 
 __all__ = [
     "MAX_EXPORT_BYTES",
     "ReportSlice",
+    "BuildReport",
+    "ReleaseEvidencePackage",
     "neutralize_cell",
     "excel_export_capability",
     "verify_export_receipt",
     "compose_report_summary",
     "export_report_markdown",
     "export_report_xlsx",
+    "build_release_evidence_package",
 ]
 
 
@@ -362,3 +369,257 @@ def export_report_xlsx(summary: Mapping[str, Any], *, max_bytes: int = MAX_EXPOR
     if len(data) > max_bytes:
         raise ValueError(f"XLSX export exceeds byte limit ({len(data)} > {max_bytes})")
     return data
+
+
+@dataclass(frozen=True)
+class BuildReport:
+    """Immutable reconciled release evidence package bound to one snapshot."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    reconciled: bool
+    snapshot_id: str
+    project_id: str
+    build_id: str
+    r96_decision: str
+    counts: Mapping[str, int]
+    unexecuted_approved: tuple[str, ...]
+    unresolved_findings: tuple[str, ...]
+    retest_links: tuple[dict[str, Any], ...]
+    failure_groups: Mapping[str, list[dict[str, Any]]]
+    build_comparison: dict[str, Any] | None
+    markdown: str
+    xlsx_bytes: bytes
+    discrepancies: tuple[str, ...]
+
+
+ReleaseEvidencePackage = BuildReport
+
+
+def _is_safe_trusted_formula(formula: str) -> bool:
+    if not isinstance(formula, str):
+        return False
+    stripped = formula.strip()
+    upper = stripped.upper()
+    if not _SAFE_FORMULA_RE.fullmatch(upper):
+        return False
+    return not any(tok in upper for tok in _FORBIDDEN_FORMULA_TOKENS)
+
+
+def _reconcile_exports(counts: Mapping[str, int], md_text: str, xlsx_bytes: bytes) -> tuple[str, ...]:
+    """Independently parse Markdown and XLSX exports and compare every disposition count."""
+    discrepancies: list[str] = []
+    expected_denom = int(counts.get("passed", 0)) + int(counts.get("failed", 0))
+    expected_ratio = f"{int(counts.get('passed', 0))}/{expected_denom}" if expected_denom > 0 else "unknown"
+    field_map = (
+        ("Passed", str(int(counts.get("passed", 0)))),
+        ("Failed", str(int(counts.get("failed", 0)))),
+        ("Blocked", str(int(counts.get("blocked", 0)))),
+        ("Skipped", str(int(counts.get("skipped", 0)))),
+        ("Running", str(int(counts.get("running", 0)))),
+        ("Pending", str(int(counts.get("pending", 0)))),
+        ("Denominator", str(expected_denom)),
+        ("Pass Ratio", expected_ratio),
+    )
+    for label, exp_val in field_map:
+        md_label = "Denominator (passed + failed)" if label == "Denominator" else label
+        match = re.search(rf"^\|\s*{re.escape(md_label)}\s*\|\s*([^|]+?)\s*\|$", md_text, re.M)
+        if not match or match.group(1).strip() != exp_val:
+            actual = match.group(1).strip() if match else "missing"
+            discrepancies.append(f"markdown:{label}:{actual}!={exp_val}")
+    try:
+        with zipfile.ZipFile(io.BytesIO(xlsx_bytes), "r") as zf:
+            root = ElementTree.fromstring(zf.read("xl/worksheets/sheet1.xml"))
+    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, ValueError, OSError):
+        discrepancies.append("xlsx:unreadable_archive")
+        return tuple(discrepancies)
+    xl_vals: dict[str, str] = {}
+    for row in root.findall(".//{*}row"):
+        cells = ["".join(c.itertext()) for c in row]
+        if len(cells) >= 3:
+            xl_vals[cells[1]] = cells[2]
+    for label, exp_val in field_map:
+        if xl_vals.get(label) != exp_val:
+            discrepancies.append(f"xlsx:{label}:{xl_vals.get(label, 'missing')}!={exp_val}")
+    return tuple(discrepancies)
+
+
+def _inject_trusted_formulas(
+    base_xlsx: bytes,
+    trusted_formulas: Mapping[str, str],
+    *,
+    max_bytes: int,
+) -> bytes:
+    """Append explicit allowlisted formula cells to sheet1.xml without relaxing untrusted neutralization."""
+    for label, formula in trusted_formulas.items():
+        if not _is_safe_trusted_formula(formula):
+            raise ValueError(f"Unsafe trusted formula for {label}")
+    with zipfile.ZipFile(io.BytesIO(base_xlsx), "r") as zin:
+        root_xml = zin.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        row_nums = [int(m) for m in re.findall(r'<row r="(\d+)">', root_xml)]
+        next_row = (max(row_nums) if row_nums else 1) + 1
+        extra_rows: list[str] = []
+        for idx, (label, formula) in enumerate(trusted_formulas.items()):
+            r_num = next_row + idx
+            safe_label = _XML_CTRL_RE.sub("", neutralize_cell(label))
+            body = xml_escape(formula.strip()[1:])
+            extra_rows.append(
+                f'<row r="{r_num}">'
+                f'<c r="A{r_num}" t="inlineStr"><is><t xml:space="preserve">TrustedFormula</t></is></c>'
+                f'<c r="B{r_num}" t="inlineStr"><is><t xml:space="preserve">{xml_escape(safe_label)}</t></is></c>'
+                f'<c r="C{r_num}"><f>{body}</f></c>'
+                f'<c r="D{r_num}" t="inlineStr"><is><t xml:space="preserve">trusted_formula</t></is></c>'
+                "</row>"
+            )
+        patched_xml = root_xml.replace("</sheetData>", "".join(extra_rows) + "</sheetData>", 1)
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                payload = patched_xml.encode("utf-8") if item.filename == "xl/worksheets/sheet1.xml" else zin.read(item.filename)
+                zout.writestr(item, payload)
+    result = out.getvalue()
+    if len(result) > max_bytes:
+        raise ValueError(f"XLSX export exceeds byte limit ({len(result)} > {max_bytes})")
+    return result
+
+
+def build_release_evidence_package(
+    store: QCStore,
+    project_id: str,
+    *,
+    build_id: str,
+    candidate_sha: str,
+    prior_build_id: str | None = None,
+    expected_snapshot_id: str | None = None,
+    r96_decision: str = "HOLD",
+    trusted_formulas: Mapping[str, str] | None = None,
+    max_bytes: int = MAX_EXPORT_BYTES,
+) -> BuildReport:
+    """Join immutable snapshot, failures, risks, retests, unexecuted cases, and reconciled exports."""
+    snap = report_snapshot(store, StudioScope(project_id, build_id))
+    if expected_snapshot_id is not None and snap.snapshot_id != expected_snapshot_id:
+        raise ValidationError("stale snapshot: report data changed after preview")
+    conn = store._require_conn()
+    att_rows = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT attempt_id, run_id, case_id, case_revision, parent_id, result, reason, build_id "
+            "FROM attempts WHERE project_id=? AND build_id=? ORDER BY created_at ASC, rowid ASC",
+            (project_id, build_id),
+        ).fetchall()
+    ]
+    counts = dict.fromkeys(("passed", "failed", "blocked", "skipped", "pending", "running"), 0)
+    retest_links: list[dict[str, Any]] = []
+    fail_entries: list[dict[str, Any]] = []
+    executed_cases: set[str] = set()
+    for row in att_rows:
+        res = str(row["result"])
+        counts[res] = counts.get(res, 0) + 1
+        executed_cases.add(str(row["case_id"]))
+        if row["parent_id"]:
+            retest_links.append({
+                "attempt_id": row["attempt_id"],
+                "parent_id": row["parent_id"],
+                "case_id": row["case_id"],
+                "build_id": row["build_id"],
+                "result": res,
+            })
+        if res in ("failed", "blocked"):
+            fail_entries.append({
+                "case_id": row["case_id"],
+                "error": row["reason"] or res,
+                "origin": "manual",
+                "build_id": build_id,
+            })
+    approved_rows = conn.execute(
+        "SELECT DISTINCT case_id FROM case_revisions WHERE project_id=? AND status='approved' ORDER BY case_id ASC",
+        (project_id,),
+    ).fetchall()
+    unexecuted_approved = tuple(sorted(str(r["case_id"]) for r in approved_rows if str(r["case_id"]) not in executed_cases))
+    draft_rows = conn.execute(
+        "SELECT draft_id FROM defect_drafts WHERE project_id=? AND status!='resolved' ORDER BY draft_id ASC",
+        (project_id,),
+    ).fetchall()
+    unresolved_findings = tuple(str(r["draft_id"]) for r in draft_rows)
+    failure_groups = qc_findings.group_compatible_failures(fail_entries) if fail_entries else {}
+    comparison: dict[str, Any] | None = None
+    if prior_build_id:
+        prior_rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT case_id, result FROM attempts WHERE project_id=? AND build_id=?",
+                (project_id, prior_build_id),
+            ).fetchall()
+        ]
+        brief = qa_brief.compare_build_snapshots(
+            prior_rows, att_rows, prior_build_id=prior_build_id, current_build_id=build_id
+        )
+        comparison = {
+            **asdict(brief),
+            "newly_failing": list(brief.newly_failing),
+            "newly_passing": list(brief.newly_passing),
+            "persistent_failures": list(brief.persistent_failures),
+        }
+    base_md = export_report_markdown(snap.summary, max_bytes=max_bytes)
+    extra_lines = [
+        "",
+        "## Release Evidence Package",
+        f"- Snapshot ID: {snap.snapshot_id}",
+        f"- R96 Decision: {neutralize_cell(r96_decision)}",
+        f"- Unexecuted Approved Cases: {', '.join(unexecuted_approved) if unexecuted_approved else 'none'}",
+        f"- Unresolved Findings: {', '.join(unresolved_findings) if unresolved_findings else 'none'}",
+        f"- Retest Links: {len(retest_links)}",
+    ]
+    if comparison is not None:
+        extra_lines.append(f"- Build Comparison: {neutralize_cell(comparison['headline'])}")
+    md_text = base_md + "\n".join(extra_lines) + "\n"
+    if len(md_text.encode("utf-8")) > max_bytes:
+        raise ValueError(f"Export exceeds byte limit ({len(md_text.encode('utf-8'))} > {max_bytes})")
+    xlsx_bytes = export_report_xlsx(snap.summary, max_bytes=max_bytes)
+    if trusted_formulas:
+        xlsx_bytes = _inject_trusted_formulas(xlsx_bytes, trusted_formulas, max_bytes=max_bytes)
+    discrepancies = _reconcile_exports(counts, md_text, xlsx_bytes)
+    reconciled = len(discrepancies) == 0
+    decision_clean = str(r96_decision or "HOLD").strip().upper() or "HOLD"
+    status = (
+        "ready"
+        if decision_clean == "ALLOW" and reconciled and not unresolved_findings and not unexecuted_approved
+        else "hold"
+    )
+    ev_raw = json.dumps(
+        {
+            "candidate_sha": str(candidate_sha),
+            "project_id": project_id,
+            "build_id": build_id,
+            "snapshot_id": snap.snapshot_id,
+            "r96_decision": decision_clean,
+            "counts": counts,
+            "reconciled": reconciled,
+            "discrepancies": list(discrepancies),
+            "md_sha256": hashlib.sha256(md_text.encode("utf-8")).hexdigest(),
+            "xlsx_sha256": hashlib.sha256(xlsx_bytes).hexdigest(),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return BuildReport(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=hashlib.sha256(ev_raw).hexdigest(),
+        status=status,
+        reconciled=reconciled,
+        snapshot_id=snap.snapshot_id,
+        project_id=project_id,
+        build_id=build_id,
+        r96_decision=decision_clean,
+        counts=counts,
+        unexecuted_approved=unexecuted_approved,
+        unresolved_findings=unresolved_findings,
+        retest_links=tuple(retest_links),
+        failure_groups=failure_groups,
+        build_comparison=comparison,
+        markdown=md_text,
+        xlsx_bytes=xlsx_bytes,
+        discrepancies=discrepancies,
+    )
