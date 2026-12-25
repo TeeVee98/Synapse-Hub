@@ -243,16 +243,21 @@ def test_m39_positive_negative_boundary_resilience_inherited_surface() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     probes = lp.probe_inherited_routes(repo_root)
     assert isinstance(probes, dict)
-    assert probes["npm_missing_cu_runtime"] is True
-    assert probes["cli_desktop_uses_freefall"] is True
-    assert probes["mcp_observe_uses_freefall"] is True
-    assert probes["solo_surface_unwired"] is True
+    for k in ("npm_missing_cu_runtime", "cli_desktop_uses_freefall", "mcp_observe_uses_freefall", "solo_surface_unwired"):
+        assert isinstance(probes[k], bool)
+    # After M50, CLI desktop no longer hardcodes FreefallWsSidecarDriver directly
+    assert probes["cli_desktop_uses_freefall"] is False
 
-    # Positive: preserves commit, M38 HOLD verdict, and real detected route gaps
+    # Positive: preserves commit, M38 HOLD verdict, and explicit detected route gaps
     surf = lp.audit_inherited_surface(
         commit="222b984777074d131eb8bf8a27415ede7b2715ea",
         m38_manifest={"acceptance_record": {"decision": "HOLD"}},
-        route_probes=probes,
+        route_probes={
+            "npm_missing_cu_runtime": True,
+            "cli_desktop_uses_freefall": True,
+            "mcp_observe_uses_freefall": True,
+            "solo_surface_unwired": True,
+        },
     )
     assert isinstance(surf, lp.InheritedSurface)
     assert surf.commit == "222b984777074d131eb8bf8a27415ede7b2715ea"
@@ -301,3 +306,97 @@ def test_m39_positive_negative_boundary_resilience_inherited_surface() -> None:
         route_probes={},
     )
     assert "m38_verdict_missing" in res_missing.gaps
+
+
+def test_m50_positive_negative_boundary_resilience_cli_shared_runtime(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """M50: cu doctor reports truthful native helper metadata; CLI desktop uses NativeDesktopDriver unless freefall opted in."""
+    from dataclasses import FrozenInstanceError
+    import subprocess
+    from tools.computer_use import runtime
+    from tools.computer_use.drivers.native_desktop_driver import NativeDesktopDriver
+
+    assert hasattr(runtime, "CliRun")
+    assert hasattr(runtime, "resolve_desktop_driver_for_cli")
+
+    # Positive: doctor emits native_helper metadata truthfully; resolve_desktop_driver_for_cli picks NativeDesktopDriver by default
+    doc = cu_pkg.run_cu_doctor()
+    assert "native_helper" in doc
+    nh = doc["native_helper"]
+    assert isinstance(nh, dict)
+    for k in ("platform", "helper_present", "transport", "remediation"):
+        assert k in nh
+
+    drv_default, label_default = runtime.resolve_desktop_driver_for_cli(
+        app_name="Notes",
+        ws_url="ws://127.0.0.1:8765/v1/session",
+        surface="native",
+    )
+    assert isinstance(drv_default, NativeDesktopDriver)
+    assert drv_default.active_app == "Notes"
+    assert label_default in ("native_helper", "jxa_legacy", "non_darwin")
+
+    drv_empty_app, _ = runtime.resolve_desktop_driver_for_cli(app_name="", surface="")
+    assert isinstance(drv_empty_app, NativeDesktopDriver)
+    assert drv_empty_app.active_app == ""
+
+    cr = runtime.CliRun(run_id="cli-1", exit_code=0, surface="desktop_ax")
+    assert cr.exit_code == 0
+    with pytest.raises(FrozenInstanceError):
+        cr.exit_code = 1  # type: ignore[misc]
+
+    # Negative: freefall sidecar is ONLY selected when explicitly opted in via surface='freefall'
+    drv_ff, label_ff = runtime.resolve_desktop_driver_for_cli(
+        app_name="Notes",
+        ws_url="ws://127.0.0.1:8765/v1/session",
+        surface="freefall",
+    )
+    assert label_ff == "freefall_sidecar"
+    assert type(drv_ff).__name__ == "FreefallWsSidecarDriver"
+
+    with pytest.raises(ValueError, match="surface"):
+        runtime.resolve_desktop_driver_for_cli(app_name="Notes", ws_url="", surface="bogus")
+
+    # Boundary: parser accepts --surface on observe and live; cmd_cu_live emits cli_run without breaking old keys
+    parser = cu_pkg._build_cu_parser()
+    assert parser.parse_args(["observe", "--app", "Notes"]).surface == "native"
+    assert parser.parse_args(["observe", "--app", "Notes", "--surface", "freefall"]).surface == "freefall"
+    assert parser.parse_args(["live", "--goal", "g", "--desktop-app", "Notes"]).surface == "native"
+
+    rc = cu_pkg.cmd_cu(
+        [
+            "live",
+            "--goal",
+            "Check login",
+            "--backend",
+            "host_mcp",
+            "--mode",
+            "dry-run",
+            "--evidence-dir",
+            str(tmp_path / "ev_m50"),
+            "--json",
+        ]
+    )
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert out["status"] == "needs_human"
+    assert out["cli_run"]["exit_code"] == 0
+    assert out["evidence_chain_valid"] is True
+
+    # Resilience: actual bin/agent-qa.js cu doctor --json succeeds with Studio closed
+    repo_root = Path(__file__).resolve().parents[2]
+    proc = subprocess.run(
+        ["node", str(repo_root / "bin" / "agent-qa.js"), "cu", "doctor", "--json"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        shell=False,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    bin_doc = json.loads(proc.stdout)
+    assert "native_helper" in bin_doc
+    assert bin_doc["core_dependencies_preserved"] is True

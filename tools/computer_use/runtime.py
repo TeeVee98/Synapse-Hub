@@ -315,3 +315,32 @@ def run_operator_via_runtime(
     if not postcondition_verified:
         return VerifiedRun(run_id=bound.run_id, status="needs_observation", effects=passed, verified=False)
     return VerifiedRun(run_id=bound.run_id, status="verified", effects=passed, verified=True)
+
+
+@dataclass(frozen=True)
+class CliRun:
+    """Immutable CLI invocation summary referencing the shared runtime surface."""
+
+    run_id: str
+    exit_code: int
+    surface: str = ""
+
+
+def resolve_desktop_driver_for_cli(
+    *,
+    app_name: str,
+    ws_url: str = "ws://127.0.0.1:8765/v1/session",
+    surface: str = "native",
+    timeout_s: float = 2.0,
+) -> Tuple[object, str]:
+    """Select NativeDesktopDriver by default; choose Freefall sidecar only on explicit opt-in."""
+    clean_surface = (surface or "native").strip().lower()
+    if clean_surface not in ("native", "freefall"):
+        raise ValueError(f"Unsupported desktop CLI surface: {surface!r}")
+    if clean_surface == "freefall":
+        from tools.computer_use.drivers.freefall_ws_driver import FreefallWsSidecarDriver
+        return FreefallWsSidecarDriver(ws_url=ws_url, timeout_s=timeout_s), "freefall_sidecar"
+    from tools.computer_use.drivers.native_desktop_driver import NativeDesktopDriver
+    drv = NativeDesktopDriver(active_app=app_name or "")
+    label = drv.select_transport_label(has_native_helper=False, use_freefall_sidecar=False)
+    return drv, label
