@@ -69,3 +69,17 @@ def test_optional_packaging_cli_resilience_pyproject_utf8_no_bom() -> None:
     assert isinstance(project, dict)
     assert project["name"] == "synapse-hub"
     assert project["requires-python"] == ">=3.10"
+
+
+def test_m54_optional_packaging_js_and_swift_closure_inventory() -> None:
+    """M54: Verify JS bridge helpers and macOS Swift sources exist for compact offline closure."""
+    for rel in (
+        "tools/computer_use/drivers/playwright_bridge.mjs",
+        "tools/browser_helpers.js",
+        "tools/network_signature.js",
+        "desktop/mac/LiveHelper.swift",
+        "desktop/mac/AXSession.swift",
+        "desktop/mac/WindowCapture.swift",
+        "desktop/mac/LivePanel.swift",
+    ):
+        assert (REPO_ROOT / rel).is_file(), f"Missing closure asset: {rel}"

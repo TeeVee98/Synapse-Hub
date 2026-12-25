@@ -303,3 +303,66 @@ def test_m92_npm_tarball_ships_network_signature_excludes_hub_and_status_offline
         )
         assert smoke.returncode == 0, f"{smoke.stdout}\n{smoke.stderr}"
         assert smoke.stdout.strip() == "OK"
+
+
+def test_m54_package_budget_and_staged_cu_payload_fit():
+    """M54: Verify current tarball fits P2 limits, compact CU+Swift payload fits under P2, and omitted CU fails exit 2."""
+    import io
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from packaging_support import (
+        P2_MAX_FILES,
+        P2_MAX_PACKED_BYTES,
+        P2_MAX_UNPACKED_BYTES,
+        PackageBudget,
+        _install_npm_tarball_isolated,
+        measure_npm_tarball_budget,
+    )
+
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
+        tarball = _pack_npm_tarball(pack_dir)
+        budget = measure_npm_tarball_budget(tarball)
+        assert isinstance(budget, PackageBudget)
+        assert budget.compressed <= P2_MAX_PACKED_BYTES
+        assert budget.unpacked <= P2_MAX_UNPACKED_BYTES
+        assert budget.files <= P2_MAX_FILES
+        with pytest.raises(FrozenInstanceError):
+            budget.files = 999  # type: ignore[misc]
+
+        # Measure staged stdlib tar.xz closure of tools/computer_use + desktop/mac/*.swift + lossless JSON compaction
+        root = Path(REPO_ROOT)
+        cu_files = sorted(p for p in (root / "tools" / "computer_use").rglob("*") if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith(".pyc"))
+        swift_files = sorted(p for p in (root / "desktop" / "mac").glob("*.swift") if p.is_file())
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:xz", preset=9) as tf:
+            for p in cu_files + swift_files:
+                data = p.read_bytes()
+                info = tarfile.TarInfo(name=p.relative_to(root).as_posix())
+                info.size = len(data)
+                info.mtime = 0
+                info.mode = 0o644
+                tf.addfile(info, io.BytesIO(data))
+        xz_len = len(buf.getvalue())
+        json_savings = 0
+        for rel in ("tools/tools_schema.json", "tools/core/cli_specs.json", "tools/TOOL_CATALOG.json", "skills_manifest.json", "skills_index.json", "models_manifest.json"):
+            fp = root / rel
+            orig = fp.read_bytes()
+            comp = json.dumps(json.loads(orig), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            json_savings += len(orig) - len(comp)
+        assert budget.files + 2 <= P2_MAX_FILES
+        assert budget.unpacked - json_savings + xz_len + 12_000 <= P2_MAX_UNPACKED_BYTES
+
+        # Negative consumer probe: pre-M55 omitted-payload tarball exits 2 on cu doctor --json
+        _install_npm_tarball_isolated(tarball, client_dir)
+        installed_cli = Path(client_dir) / "node_modules" / "@teevee98" / "synapse-hub" / "tools" / "core" / "cli.py"
+        probe = subprocess.run(
+            [sys.executable, "-S", str(installed_cli), "cu", "doctor", "--json"],
+            cwd=client_dir,
+            env={**os.environ, "PYTHONPATH": ""},
+            capture_output=True,
+            encoding="utf-8",
+            text=True,
+            timeout=30,
+        )
+        assert probe.returncode == 2
+        assert "tools.computer_use" in probe.stderr
