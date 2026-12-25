@@ -531,3 +531,202 @@ def test_w5_02a_frozen_dtos_canonical_json_and_evidence_ref_sanitization(tmp_pat
     # Empty refs and redacted refs are both dropped while clean refs stay intact
     cleaned = qa_issues.sanitize_evidence_refs(["", "   ", "run:r1/case:c1", "ghp_1234567890abcdef123456"])
     assert cleaned == ("run:r1/case:c1",)
+
+
+def test_m35_positive_tracker_intent_preview_submit_and_legacy_lookup(tmp_path: Path) -> None:
+    """M35 positive: offline preview makes zero remote writes; submit converges; legacy link retained."""
+    qa_issues = _issues()
+    sandbox = _FakeJiraSandbox()
+    try:
+        client = JiraClient(
+            JiraConfig(
+                base_url=sandbox.base_url,
+                email="qa-bot@example.test",
+                api_token="sandbox-token-value",
+                project_key="DEMO",
+            )
+        )
+        preview_desc = client.preview_request(
+            "/rest/api/2/issue",
+            method="POST",
+            data={"fields": {"summary": "Bearer secret-tok-123"}},
+        )
+        assert preview_desc["offline"] is True
+        assert preview_desc["method"] == "POST"
+        assert preview_desc["endpoint"] == "/rest/api/2/issue"
+        assert sandbox.create_calls == 0 and sandbox.search_calls == 0
+
+        adapter = qa_issues.JiraDefectAdapter(client)
+        assert adapter.destination_id == "jira:DEMO"
+        policy = qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO", max_retries=2)
+        ev = _make_event(
+            qa_issues,
+            event_id="m35-ev-1",
+            evidence_refs=("run:r1/allowed.png", "run:r1/private.har"),
+            summary="Checkout failure token=supersecret123",
+        )
+        intent = qa_issues.build_tracker_intent(
+            ev,
+            policy,
+            destination="jira:DEMO",
+            action="create",
+            candidate_sha="abc1234",
+            evidence_digest="d" * 64,
+            evidence_allowlist=("run:r1/allowed.png",),
+        )
+        assert isinstance(intent, qa_issues.TrackerIntent)
+        with pytest.raises(FrozenInstanceError):
+            intent.status = "submitted"  # type: ignore[misc]
+        assert intent.offline_preview is True
+        assert intent.status == "preview_only"
+        assert intent.candidate_sha == "abc1234"
+        assert intent.evidence_digest == "d" * 64
+        assert intent.withheld_fields == ("run:r1/private.har",)
+        assert "run:r1/allowed.png" in intent.fields["description"]
+        assert "run:r1/private.har" not in intent.fields["description"]
+        assert "supersecret123" not in json.dumps(intent.fields)
+        assert intent.correlation_token == qa_issues.scoped_correlation_token(
+            "alpha", "jira:DEMO", intent.fingerprint, "create"
+        )
+        assert qa_issues.TrackerIntent("s", "d", "p", "fp", "alpha", "jira:DEMO", "create", "t", {}).offline_preview is True
+        assert sandbox.create_calls == 0 and sandbox.search_calls == 0
+
+        store = qa_issues.DefectIssueStore(tmp_path)
+        unapproved = store.submit_intent(intent, policy, adapter, sleep_fn=lambda _: None)
+        assert unapproved.state == "preview_only" and unapproved.issue_key is None
+        assert unapproved.occurrence_count == 1
+        assert sandbox.create_calls == 0 and sandbox.search_calls == 0
+
+        # Pre-seed legacy Jira issue carrying only the legacy correlation_token label
+        legacy_tok = qa_issues.correlation_token("alpha", intent.fingerprint)
+        sandbox.issues["DEMO-90"] = {
+            "key": "DEMO-90",
+            "fields": {"project": {"key": "DEMO"}, "labels": ["synapse-hub", legacy_tok], "status": {"name": "Open"}},
+        }
+        assert client.lookup_by_label("DEMO", legacy_tok) == "DEMO-90"
+        assert adapter.lookup(intent) == "DEMO-90"
+
+        linked = store.submit_intent(intent, policy, adapter, approved=True, sleep_fn=lambda _: None)
+        assert linked.issue_key == "DEMO-90" and linked.state == "open"
+        assert sandbox.create_calls == 0
+        # Repeated approved submit reuses cached link without calling lookup again
+        searches_before = sandbox.search_calls
+        linked_again = store.submit_intent(intent, policy, adapter, approved=True, sleep_fn=lambda _: None)
+        assert linked_again.issue_key == "DEMO-90" and linked_again.project == "alpha"
+        assert sandbox.search_calls == searches_before
+    finally:
+        sandbox.close()
+
+
+def test_m35_negative_rate_limit_timeout_and_permission_loss(tmp_path: Path) -> None:
+    """M35 negative: 429 retries, timeout-after-create reconciles, 401/403 records auth_failed."""
+    qa_issues = _issues()
+    sandbox = _FakeJiraSandbox()
+    try:
+        adapter = _make_adapter(sandbox, project_key="DEMO")
+        policy = qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO", max_retries=2, base_backoff_s=0.01)
+        store = qa_issues.DefectIssueStore(tmp_path)
+        sleeps: list[float] = []
+
+        # 429 throttle followed by success converges to one link
+        sandbox.throttle_remaining = 1
+        sandbox.throttle_status = 429
+        ev_rl = _make_event(qa_issues, event_id="m35-rl", component="orders", frame_hash="fh-rl")
+        intent_rl = qa_issues.build_tracker_intent(ev_rl, policy, destination="jira:DEMO", candidate_sha="sha1")
+        link_rl = store.submit_intent(intent_rl, policy, adapter, approved=True, sleep_fn=sleeps.append)
+        assert link_rl.issue_key == "DEMO-1" and link_rl.state == "open"
+        assert sleeps == [0.01]
+
+        # Timeout after creation reconciles to the created key without duplicate POST
+        sandbox.drop_first_create_response = True
+        ev_to = _make_event(qa_issues, event_id="m35-to", component="refund", frame_hash="fh-to")
+        intent_to = qa_issues.build_tracker_intent(ev_to, policy, destination="jira:DEMO", candidate_sha="sha1")
+        link_to = store.submit_intent(intent_to, policy, adapter, approved=True, sleep_fn=lambda _: None)
+        assert link_to.issue_key == "DEMO-2" and link_to.state == "open"
+        # Repeat submit stays converged on DEMO-2
+        repeat_to = store.submit_intent(intent_to, policy, adapter, approved=True, sleep_fn=lambda _: None)
+        assert repeat_to.issue_key == "DEMO-2"
+        assert sandbox.create_calls == 2
+
+        # Permission loss (403) surfaces auth_failed and does not crash
+        sandbox.auth_status = 403
+        ev_auth = _make_event(qa_issues, event_id="m35-auth", component="admin", frame_hash="fh-auth")
+        intent_auth = qa_issues.build_tracker_intent(ev_auth, policy, destination="jira:DEMO", candidate_sha="sha1")
+        link_auth = store.submit_intent(intent_auth, policy, adapter, approved=True, sleep_fn=lambda _: None)
+        assert link_auth.state == "auth_failed" and link_auth.issue_key is None
+    finally:
+        sandbox.close()
+
+
+def test_m35_boundary_scoped_correlation_distinguishes_project_dest_action(tmp_path: Path) -> None:
+    """M35 boundary: correlation scopes by project, destination, occurrence, and action; cross-project rejected."""
+    qa_issues = _issues()
+    fp = qa_issues.occurrence_fingerprint("alpha", "checkout", "fh-1", "pay")
+    t_jira = qa_issues.scoped_correlation_token("alpha", "jira:DEMO", fp, "create")
+    t_gh = qa_issues.scoped_correlation_token("alpha", "github:org/repo", fp, "create")
+    t_comment = qa_issues.scoped_correlation_token("alpha", "jira:DEMO", fp, "comment")
+    t_beta = qa_issues.scoped_correlation_token("beta", "jira:DEMO", fp, "create")
+    assert len({t_jira, t_gh, t_comment, t_beta}) == 4
+    assert t_jira != qa_issues.correlation_token("alpha", fp)
+    assert t_jira.startswith("synapse-occ-")
+
+    default_act = qa_issues.build_tracker_intent(
+        _make_event(qa_issues, event_id="m35-blank-act"),
+        qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO"),
+        destination="jira:DEMO",
+        action="   ",
+    )
+    assert default_act.action == "create"
+    comment_act = qa_issues.build_tracker_intent(
+        _make_event(qa_issues, event_id="m35-comment-act"),
+        qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO"),
+        destination="jira:DEMO",
+        action="Comment",
+    )
+    assert comment_act.action == "comment"
+
+    zero_retry_store = qa_issues.DefectIssueStore(tmp_path)
+    sandbox = _FakeJiraSandbox()
+    try:
+        zero_pol = qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO", max_retries=0)
+        z_link = zero_retry_store.submit_intent(comment_act, zero_pol, _make_adapter(sandbox, "DEMO"), approved=True)
+        assert z_link.issue_key == "DEMO-1"
+    finally:
+        sandbox.close()
+
+    with pytest.raises(ValueError, match="destination"):
+        qa_issues.build_tracker_intent(
+            _make_event(qa_issues, event_id="m35-empty-dest"),
+            qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO"),
+            destination="   ",
+        )
+    with pytest.raises(ValueError, match="Cross-project"):
+        qa_issues.build_tracker_intent(
+            _make_event(qa_issues, event_id="m35-xp", project="beta"),
+            qa_issues.DefectPolicy(project="alpha", jira_project_key="DEMO"),
+            destination="jira:DEMO",
+        )
+
+
+def test_m35_contract_tracker_adapter_protocol_and_offline_client_preview() -> None:
+    """M35 contract: JiraDefectAdapter conforms to TrackerAdapter and client preview accepts empty body."""
+    qa_issues = _issues()
+    cfg = JiraConfig(base_url="https://jira.example.test", email="a@b.test", api_token="tok", project_key="QA")
+    client = JiraClient(cfg)
+    preview = client.preview_request("/rest/api/2/search?jql=project=QA", method="GET")
+    assert preview == {
+        "offline": True,
+        "method": "GET",
+        "endpoint": "/rest/api/2/search?jql=project=QA",
+        "base_url": "https://jira.example.test",
+        "has_payload": False,
+    }
+    adapter = qa_issues.JiraDefectAdapter(client)
+    assert isinstance(adapter, qa_issues.TrackerAdapter)
+    assert adapter.preview(
+        qa_issues.build_tracker_intent(
+            _make_event(qa_issues, event_id="m35-c1"),
+            qa_issues.DefectPolicy(project="alpha", jira_project_key="QA"),
+            destination="jira:QA",
+        )
+    )["offline"] is True

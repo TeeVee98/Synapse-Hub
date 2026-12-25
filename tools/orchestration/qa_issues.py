@@ -15,8 +15,7 @@ import re
 import tempfile
 import threading
 import time
-from typing import Any, Callable, Mapping, Sequence
-from urllib.parse import quote
+from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
 from tools.contrib.jira_sync import JiraClient
 from tools.orchestration.qa_diagnosis import Diagnosis, Triage
@@ -96,6 +95,36 @@ class OccurrenceEvent:
     summary: str = ""
 
 
+@dataclass(frozen=True)
+class TrackerIntent:
+    """Offline previewable intent binding project, destination, occurrence, and action."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    fingerprint: str
+    project: str
+    destination: str
+    action: str
+    correlation_token: str
+    fields: Mapping[str, Any]
+    withheld_fields: tuple[str, ...] = ()
+    offline_preview: bool = True
+
+
+@runtime_checkable
+class TrackerAdapter(Protocol):
+    """Minimal preview, lookup, submit, read, and transition boundary for issue trackers."""
+
+    @property
+    def destination_id(self) -> str: ...
+    def preview(self, intent: TrackerIntent) -> dict[str, Any]: ...
+    def lookup(self, intent: TrackerIntent) -> str | None: ...
+    def submit(self, intent: TrackerIntent) -> str: ...
+    def get_issue(self, issue_key: str) -> dict[str, Any]: ...
+    def transition_issue(self, issue_key: str, target_name: str) -> str: ...
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -148,6 +177,55 @@ def correlation_token(project: str, fingerprint: str) -> str:
     """Return the Jira label token used for idempotent remote reconciliation."""
     digest = hashlib.sha256(f"{label(project)}:{fingerprint}".encode("utf-8")).hexdigest()[:20]
     return f"{_TOKEN_PREFIX}{digest}"
+
+
+def scoped_correlation_token(project: str, destination: str, fingerprint: str, action: str = "create") -> str:
+    """Return correlation token scoped by project, destination, occurrence, and action."""
+    seed = f"{label(project)}|{destination.strip().lower()}|{fingerprint.strip()}|{action.strip().lower()}"
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:20]
+    return f"{_TOKEN_PREFIX}{digest}"
+
+
+def build_tracker_intent(
+    event: OccurrenceEvent,
+    policy: DefectPolicy,
+    *,
+    destination: str,
+    action: str = "create",
+    candidate_sha: str = "",
+    evidence_digest: str = "",
+    evidence_allowlist: Sequence[str] | None = None,
+) -> TrackerIntent:
+    """Construct an offline redacted TrackerIntent without issuing any remote write."""
+    dest = str(destination or "").strip()
+    if not dest:
+        raise ValueError("destination is required")
+    if event.project != policy.project:
+        raise ValueError(f"Cross-project occurrence '{event.project}' rejected for policy '{policy.project}'")
+    fp = occurrence_fingerprint(event.project, event.component, event.frame_hash, event.step_token)
+    tok = scoped_correlation_token(event.project, dest, fp, action)
+    clean_refs = sanitize_evidence_refs(event.evidence_refs)
+    withheld: list[str] = []
+    if evidence_allowlist is not None:
+        allowed_set = {str(r).strip() for r in evidence_allowlist if str(r).strip()}
+        permitted_refs = tuple(r for r in clean_refs if r in allowed_set)
+        withheld = [r for r in clean_refs if r not in allowed_set]
+    else:
+        permitted_refs = clean_refs
+    fields = _build_jira_fields(event, policy, tok, permitted_refs)
+    return TrackerIntent(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status="preview_only",
+        fingerprint=fp,
+        project=event.project,
+        destination=dest,
+        action=action.strip().lower() or "create",
+        correlation_token=tok,
+        fields=fields,
+        withheld_fields=tuple(withheld),
+        offline_preview=True,
+    )
 
 
 def redact_text(text: str) -> str:
@@ -228,15 +306,35 @@ class JiraDefectAdapter:
     def __init__(self, client: JiraClient) -> None:
         self.client = client
 
+    @property
+    def destination_id(self) -> str:
+        return f"jira:{self.client.config.project_key}"
+
+    def preview(self, intent: TrackerIntent) -> dict[str, Any]:
+        """Return an offline Jira create preview descriptor."""
+        return self.client.preview_request(
+            "/rest/api/2/issue",
+            method="POST",
+            data={"fields": dict(intent.fields)},
+        )
+
+    def lookup(self, intent: TrackerIntent) -> str | None:
+        """Look up by scoped token first, then legacy token to retain legacy Jira links."""
+        found = self.search_by_correlation(self.client.config.project_key, intent.correlation_token)
+        if found:
+            return found
+        legacy = correlation_token(intent.project, intent.fingerprint)
+        if legacy != intent.correlation_token:
+            return self.search_by_correlation(self.client.config.project_key, legacy)
+        return None
+
+    def submit(self, intent: TrackerIntent) -> str:
+        """Submit a pre-approved TrackerIntent to Jira."""
+        return self.create_defect(intent.fields)
+
     def search_by_correlation(self, project_key: str, token: str) -> str | None:
         """Search Jira by correlation label token and return the first matching issue key."""
-        jql = quote(f'project = "{project_key}" AND labels = "{token}"')
-        res = self.client.request(f"/rest/api/2/search?jql={jql}&fields=labels,status", method="GET")
-        issues = res.get("issues") or []
-        if not issues:
-            return None
-        key = issues[0].get("key")
-        return str(key) if key else None
+        return self.client.lookup_by_label(project_key, token)
 
     def create_defect(self, fields: Mapping[str, Any]) -> str:
         """Create one Jira defect from pre-mapped, redacted fields."""
@@ -310,6 +408,38 @@ def _reconcile_after_ambiguous(
     except Exception:
         return None, "reconcile_required"
     return (found, "open") if found else (None, "reconcile_required")
+
+
+def _deliver_intent(
+    intent: TrackerIntent,
+    policy: DefectPolicy,
+    adapter: TrackerAdapter,
+    sleep_fn: Callable[[float], None],
+) -> tuple[str | None, str]:
+    attempts = max(1, int(policy.max_retries))
+    for attempt in range(attempts):
+        try:
+            found = adapter.lookup(intent)
+            if found:
+                return found, "open"
+            return adapter.submit(intent), "open"
+        except Exception as exc:
+            code = _http_code(exc)
+            if code in _AUTH_CODES:
+                return None, "auth_failed"
+            if code in _THROTTLE_CODES:
+                if attempt + 1 < attempts:
+                    sleep_fn(policy.base_backoff_s * (2 ** attempt))
+                    continue
+                return None, "queued"
+            if _is_ambiguous_transport_error(exc):
+                try:
+                    reconciled = adapter.lookup(intent)
+                except Exception:
+                    reconciled = None
+                return (reconciled, "open") if reconciled else (None, "reconcile_required")
+            raise
+    return None, "queued"
 
 
 def _deliver_create(
@@ -556,3 +686,47 @@ class DefectIssueStore:
                     self._save_links(links)
                 counts["linked" if issue_key else state] += 1
         return counts
+
+    def submit_intent(
+        self,
+        intent: TrackerIntent,
+        policy: DefectPolicy,
+        adapter: TrackerAdapter,
+        *,
+        approved: bool = False,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> IssueLink:
+        """Preview or idempotently submit a TrackerIntent through the unified tracker boundary."""
+        if intent.project != policy.project:
+            raise ValueError(f"Cross-project intent '{intent.project}' rejected for policy '{policy.project}'")
+        if not approved:
+            return IssueLink(
+                fingerprint=intent.fingerprint,
+                issue_key=None,
+                state="preview_only",
+                project=intent.project,
+                correlation_token=intent.correlation_token,
+                outbox_status="preview_only",
+                occurrence_count=1,
+                updated_utc=_utc_now(),
+            )
+        with self._fp_lock(intent.fingerprint):
+            existing = self.get_link(intent.fingerprint)
+            if existing is not None and existing.project == intent.project and existing.issue_key:
+                return existing
+            issue_key, state = _deliver_intent(intent, policy, adapter, sleep_fn)
+            with self._guard:
+                links = self._load_links()
+                link = IssueLink(
+                    fingerprint=intent.fingerprint,
+                    issue_key=issue_key,
+                    state=state,
+                    project=intent.project,
+                    correlation_token=intent.correlation_token,
+                    outbox_status=("linked" if issue_key else state),
+                    occurrence_count=1,
+                    updated_utc=_utc_now(),
+                )
+                links[intent.fingerprint] = link
+                self._save_links(links)
+                return link

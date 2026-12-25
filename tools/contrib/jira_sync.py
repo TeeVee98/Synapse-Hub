@@ -35,6 +35,7 @@ from tools.core.safe_xml import safe_parse
 from typing import Dict, Any, List, Optional
 import urllib.request
 import urllib.error
+from urllib.parse import quote
 
 tools._configure_utf8()
 
@@ -181,6 +182,31 @@ class JiraClient:
     def get_issue(self, issue_key: str) -> Dict[str, Any]:
         """Fetches issue details by key."""
         return self.request(f"/rest/api/2/issue/{issue_key}?expand=names,renderedFields")
+
+    def preview_request(
+        self,
+        endpoint: str,
+        method: str = "GET",
+        data: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Build an offline request descriptor without issuing any HTTP call."""
+        return {
+            "offline": True,
+            "method": str(method).upper(),
+            "endpoint": str(endpoint),
+            "base_url": self.config.base_url,
+            "has_payload": bool(data),
+        }
+
+    def lookup_by_label(self, project_key: str, label: str) -> Optional[str]:
+        """Search Jira by project key and label token, returning first matching key."""
+        jql = quote(f'project = "{project_key}" AND labels = "{label}"')
+        res = self.request(f"/rest/api/2/search?jql={jql}&fields=labels,status", method="GET")
+        issues = res.get("issues") or []
+        if not issues:
+            return None
+        key = issues[0].get("key")
+        return str(key) if key else None
 
     def create_issue(
         self,
