@@ -136,8 +136,11 @@ body.rail-collapsed .railHead{flex-direction:column;justify-content:center;gap:2
 .badgeMuted{background:var(--wash);color:var(--muted);border:1px solid var(--line)}
 .highContrastRing:focus-visible,#assistantDrawer button:focus-visible,#globalScope select:focus-visible,.queueCard button:focus-visible,.subnav button:focus-visible,#toggleRail:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 @media(prefers-contrast:more){
- :root{--line:#7f93a3;--border:#4a5d6c}
- button,.card{border-width:1.5px}
+ :root{--line:#5e7282;--border:#2d404f}
+ button,.card,textarea,input,select{border-width:1.5px}
+}
+@media(prefers-contrast:more) and (prefers-color-scheme:dark){
+ :root{--line:#8ea2b3;--border:#b0c3d2}
 }
 @media(prefers-reduced-motion:reduce){
  #assistantDrawer,.splitResizer{transition:none!important;animation:none!important}

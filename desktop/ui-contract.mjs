@@ -1371,5 +1371,47 @@ try {
  assert.match(s7RaceOk,/ProjB Case1/);
  assert.doesNotMatch(s7RaceOk,/ProjA Case1/);
  await s7Page.close();
+ // Studio Phase A M8: Contrast >= 3:1 for --border vs --panel (light & dark), spacing tokens, and global textarea rules.
+ const s8Page=await browser.newPage({viewport:{width:1150,height:776}});
+ s8Page.setDefaultTimeout(3000);
+ await s8Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ const checkContrast=async(scheme)=>{
+   await s8Page.emulateMedia({colorScheme:scheme});
+   return s8Page.evaluate(()=>{
+     const probe=document.createElement("div");
+     const ta=document.createElement("textarea");
+     ta.value="Kiểm thử tiếng Việt có dấu";
+     document.body.append(probe,ta);
+     const rootCs=getComputedStyle(document.documentElement);
+     const parseRgb=s=>{const m=s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);return m?[+m[1],+m[2],+m[3]]:null;};
+     const lum=([r,g,b])=>{const c=[r,g,b].map(v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);});return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];};
+     const ratio=(a,b)=>{const l1=lum(a),l2=lum(b);return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);};
+     probe.style.color="var(--border)";
+     const borderRgb=parseRgb(getComputedStyle(probe).color);
+     probe.style.color="var(--panel)";
+     const panelRgb=parseRgb(getComputedStyle(probe).color);
+     const taCs=getComputedStyle(ta);
+     const out={
+       sp2:rootCs.getPropertyValue("--sp-2").trim(),
+       sp4:rootCs.getPropertyValue("--sp-4").trim(),
+       borderContrast:borderRgb&&panelRgb?ratio(borderRgb,panelRgb):0,
+       taBorderStyle:taCs.borderTopStyle,
+       taBorderWidth:parseFloat(taCs.borderTopWidth)||0,
+       taRadius:parseFloat(taCs.borderTopLeftRadius)||0,
+     };
+     probe.remove();ta.remove();
+     return out;
+   });
+ };
+ for(const scheme of ["light","dark"]){
+   const s8=await checkContrast(scheme);
+   assert.equal(s8.sp2,"8px",scheme+" missing --sp-2=8px");
+   assert.equal(s8.sp4,"16px",scheme+" missing --sp-4=16px");
+   assert.ok(s8.borderContrast>=3.0,`${scheme} --border vs --panel contrast too low: ${s8.borderContrast.toFixed(2)}`);
+   assert.equal(s8.taBorderStyle,"solid",scheme+" textarea border style must be solid");
+   assert.ok(s8.taBorderWidth>=1,scheme+" textarea border width must be >=1px");
+   assert.ok(s8.taRadius>=6,scheme+" textarea border radius must be >=6px");
+ }
+ await s8Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
