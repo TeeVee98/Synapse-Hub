@@ -841,3 +841,214 @@ def test_m32_resilience_cycle_view_serialization_and_restart_persistence(tmp_pat
     })
     assert via_worker["ok"] is True and via_worker["candidate_sha"] == "caf\u00e9"
     assert via_worker["evidence_digest"] == raw_dig
+
+
+def test_m41_positive_connector_preview_offline_and_dispatch_authorized(tmp_path):
+    """M41 positive: preview makes zero network calls; confirmed dispatch returns DispatchReceipt."""
+    import hashlib
+    import json
+    from desktop import qc_project
+
+    proj = tmp_path / "proj-m41"
+    proj.mkdir()
+    body = {"title": "Payment crash café", "description": "Stack trace redacted"}
+    preview = qc_project.project_worker({
+        "op": "project-connector-preview",
+        "project_root": str(proj),
+        "adapter": "github",
+        "operation": "create",
+        "destination": "github:acme/qa",
+        "account": "qa-bot",
+        "candidate_sha": "sha-41",
+        "evidence_digest": "e" * 64,
+        "payload": body,
+    })
+    assert preview["status"] == "preview_only"
+    assert preview["pending"] is False
+    assert preview["candidate_sha"] == "sha-41"
+    assert preview["evidence_digest"] == "e" * 64
+    assert preview["reconcile_required"] is False
+    assert qc_project.DispatchReceipt("c", "e", "s", False).reconcile_required is False
+    with pytest.raises(Exception):
+        qc_project.DispatchReceipt("c", "e", "s", False).status = "x"  # type: ignore[misc]
+    expected_dig = hashlib.sha256(
+        json.dumps(
+            {"adapter": "github", "operation": "create", "destination": "github:acme/qa", "account": "qa-bot", "payload": body},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    assert preview["payload_digest"] == expected_dig
+
+    called: list[dict] = []
+
+    def fake_adapter(req: dict) -> dict:
+        called.append(req)
+        return {"remote_id": "acme/qa#41", "status": "dispatched"}
+
+    rcpt = qc_project._dispatch_connector_worker({
+        "op": "project-connector-dispatch",
+        "project_root": str(proj),
+        "adapter": "github",
+        "operation": "create",
+        "destination": "github:acme/qa",
+        "account": "qa-bot",
+        "candidate_sha": "sha-41",
+        "evidence_digest": "e" * 64,
+        "confirmed": True,
+        "payload_digest": expected_dig,
+        "payload": body,
+    }, adapter_fn=fake_adapter)
+    assert isinstance(rcpt, qc_project.DispatchReceipt)
+    assert rcpt.status == "dispatched"
+    assert rcpt.remote_id == "acme/qa#41"
+    assert rcpt.pending is False
+    assert rcpt.reconcile_required is False
+    assert len(called) == 1
+
+    # Status and withdraw ops
+    st = qc_project.project_worker({
+        "op": "project-connector-status",
+        "project_root": str(proj),
+        "payload_digest": expected_dig,
+    })
+    assert st["status"] == "dispatched" and st["remote_id"] == "acme/qa#41"
+
+
+def test_m41_negative_grant_refusal_substitution_and_credential_in_payload(tmp_path):
+    """M41 negative: missing consent, payload substitution, unknown adapter, or raw credential rejected."""
+    from desktop import qc_project
+
+    proj = tmp_path / "proj-m41-neg"
+    proj.mkdir()
+    body = {"title": "Bug", "description": "Clean"}
+    preview = qc_project.project_worker({
+        "op": "project-connector-preview",
+        "project_root": str(proj),
+        "adapter": "jira",
+        "operation": "create",
+        "destination": "jira:DEMO",
+        "account": "qa-bot",
+        "payload": body,
+    })
+    # Missing consent
+    denied = qc_project.project_worker({
+        "op": "project-connector-dispatch",
+        "project_root": str(proj),
+        "adapter": "jira",
+        "operation": "create",
+        "destination": "jira:DEMO",
+        "account": "qa-bot",
+        "confirmed": False,
+        "payload_digest": preview["payload_digest"],
+        "payload": body,
+    })
+    assert denied["status"] == "denied" and denied["reason"] == "consent_required"
+
+    # Payload substitution rejected
+    sub = qc_project.project_worker({
+        "op": "project-connector-dispatch",
+        "project_root": str(proj),
+        "adapter": "jira",
+        "operation": "create",
+        "destination": "jira:DEMO",
+        "account": "qa-bot",
+        "confirmed": True,
+        "payload_digest": preview["payload_digest"],
+        "payload": {"title": "Tampered!", "description": "Clean"},
+    })
+    assert sub["status"] == "rejected" and sub["reason"] == "payload_digest_mismatch"
+
+    # Raw credentials in payload rejected (adapter resolves creds outside offline vault)
+    for key in ("token", "api_token", "password", "secret", "pat"):
+        cred_body = {"title": "Bug", key: "raw-val"}
+        cred_prev = qc_project.project_worker({
+            "op": "project-connector-preview",
+            "project_root": str(proj),
+            "adapter": "jira",
+            "operation": "create",
+            "destination": "jira:DEMO",
+            "account": "qa-bot",
+            "payload": cred_body,
+        })
+        assert cred_prev["status"] == "rejected" and cred_prev["reason"] == "credentials_forbidden_in_payload"
+
+    # Disallowed adapter rejected
+    bad_ad = qc_project.project_worker({
+        "op": "project-connector-preview",
+        "project_root": str(proj),
+        "adapter": "evil",
+        "operation": "create",
+        "destination": "evil:x",
+        "account": "qa-bot",
+        "payload": body,
+    })
+    assert bad_ad["status"] == "rejected" and bad_ad["reason"] == "unsupported_adapter"
+
+
+def test_m41_boundary_post_dispatch_cancellation_and_withdraw(tmp_path):
+    """M41 boundary: cancellation after dispatch marks pending=True and reconcile_required=True; withdraw works."""
+    from desktop import qc_project
+
+    proj = tmp_path / "proj-m41-bnd"
+    proj.mkdir()
+    body = {"title": "Timeout test"}
+    preview = qc_project.project_worker({
+        "op": "project-connector-preview",
+        "project_root": str(proj),
+        "adapter": "gitlab",
+        "operation": "create",
+        "destination": "gitlab:gl.local/a/b",
+        "account": "qa-bot",
+        "payload": body,
+    })
+
+    def cancel_after_send(_req: dict) -> dict:
+        raise TimeoutError("cancelled after dispatch")
+
+    cancelled = qc_project._dispatch_connector_worker({
+        "op": "project-connector-dispatch",
+        "project_root": str(proj),
+        "adapter": "gitlab",
+        "operation": "create",
+        "destination": "gitlab:gl.local/a/b",
+        "account": "qa-bot",
+        "confirmed": True,
+        "payload_digest": preview["payload_digest"],
+        "payload": body,
+    }, adapter_fn=cancel_after_send)
+    assert cancelled.status == "reconcile_required"
+    assert cancelled.pending is True
+    assert cancelled.reconcile_required is True
+
+    # Withdraw queued/pending dispatch cleanly
+    wd = qc_project.project_worker({
+        "op": "project-connector-withdraw",
+        "project_root": str(proj),
+        "payload_digest": preview["payload_digest"],
+    })
+    assert wd["status"] == "withdrawn" and wd["pending"] is False
+
+
+def test_m41_resilience_invalid_root_and_hub_python_injection_rejected(tmp_path):
+    """M41 resilience: fake root or hub_python injection returns recoverable error dict."""
+    from desktop import qc_project
+
+    proj = tmp_path / "proj-m41-res"
+    proj.mkdir()
+    r1 = qc_project.project_worker({"op": "project-connector-preview", "project_root": "relative/bad"})
+    assert r1["status"] == "rejected" and r1["reason"] == "invalid_project_root" and r1["pending"] is False
+    # Nested credential inside list rejected
+    nested = qc_project.project_worker({
+        "op": "project-connector-preview",
+        "project_root": str(proj),
+        "adapter": "jira",
+        "operation": "create",
+        "destination": "jira:DEMO",
+        "account": "qa-bot",
+        "payload": {"items": [{"secret": "nested-val"}]},
+    })
+    assert nested["status"] == "rejected" and nested["reason"] == "credentials_forbidden_in_payload"
+    r2 = qc_project.project_worker({"op": "project-connector-preview", "project_root": str(proj), "hub_python": "/evil/python"})
+    assert r2["status"] == "rejected" and r2["reason"] == "invalid_project_root"
+    r3 = qc_project.project_worker({"op": "project-connector-status", "project_root": str(proj), "payload_digest": "missing"})
+    assert r3["status"] == "not_found"

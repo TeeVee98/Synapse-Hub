@@ -296,6 +296,145 @@ def project_quality_projection(project_root: Path, *, run_id: str | None = None)
         "brief": brief_summary,
     }
 
+_ALLOWED_CONNECTOR_ADAPTERS = frozenset({"jira", "github", "gitlab"})
+_FORBIDDEN_CREDENTIAL_KEYS = frozenset({"token", "api_token", "password", "passwd", "secret", "pat", "authorization"})
+_CONNECTOR_STATE_REL = ".synapse/runtime/connector_dispatch.json"
+
+
+@dataclass(frozen=True)
+class DispatchReceipt:
+    """Immutable receipt for authorized connector preview, dispatch, status, or withdraw."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    pending: bool
+    adapter: str = ""
+    operation: str = ""
+    destination: str = ""
+    payload_digest: str = ""
+    remote_id: str = ""
+    reconcile_required: bool = False
+    reason: str = ""
+
+
+def _dispatch_connector_to_dict(rcpt: DispatchReceipt) -> dict[str, Any]:
+    return {
+        "candidate_sha": rcpt.candidate_sha,
+        "evidence_digest": rcpt.evidence_digest,
+        "status": rcpt.status,
+        "pending": rcpt.pending,
+        "adapter": rcpt.adapter,
+        "operation": rcpt.operation,
+        "destination": rcpt.destination,
+        "payload_digest": rcpt.payload_digest,
+        "remote_id": rcpt.remote_id,
+        "reconcile_required": rcpt.reconcile_required,
+        "reason": rcpt.reason,
+    }
+
+
+def _connector_payload_digest(adapter: str, operation: str, destination: str, account: str, body: Any) -> str:
+    raw = json.dumps(
+        {
+            "adapter": adapter,
+            "operation": operation,
+            "destination": destination,
+            "account": account,
+            "payload": body if isinstance(body, dict) else {},
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _has_raw_credentials(obj: Any) -> bool:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).strip().lower() in _FORBIDDEN_CREDENTIAL_KEYS:
+                return True
+            if _has_raw_credentials(v):
+                return True
+    elif isinstance(obj, list):
+        return any(_has_raw_credentials(x) for x in obj)
+    return False
+
+
+def _load_connector_state(root: Path) -> dict[str, Any]:
+    path = root / _CONNECTOR_STATE_REL
+    if not path.is_file():
+        return {}
+    loaded = json.loads(path.read_text(encoding="utf-8"))
+    return dict(loaded) if isinstance(loaded, dict) else {}
+
+
+def _save_connector_state(root: Path, data: dict[str, Any]) -> None:
+    path = root / _CONNECTOR_STATE_REL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True), encoding="utf-8")
+
+
+def _dispatch_connector_worker(
+    payload: dict[str, Any],
+    *,
+    adapter_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+) -> DispatchReceipt:
+    """Route allowlisted project-connector-* operations enforcing consent, digest, and credential isolation."""
+    raw_root = payload.get("project_root")
+    cand = str(payload.get("candidate_sha") or "")
+    ev_dig = str(payload.get("evidence_digest") or "")
+    if not isinstance(raw_root, str) or "hub_python" in payload:
+        return DispatchReceipt(cand, ev_dig, "rejected", False, reason="invalid_project_root")
+    root = Path(raw_root)
+    if not root.is_absolute() or not root.is_dir() or root.is_symlink():
+        return DispatchReceipt(cand, ev_dig, "rejected", False, reason="invalid_project_root")
+    op = str(payload.get("op") or "")
+    state = _load_connector_state(root)
+    if op == "project-connector-status":
+        dig = str(payload.get("payload_digest") or "")
+        row = state.get(dig)
+        if not isinstance(row, dict):
+            return DispatchReceipt(cand, ev_dig, "not_found", False, payload_digest=dig, reason="unknown_dispatch")
+        return DispatchReceipt(**row)
+    if op == "project-connector-withdraw":
+        dig = str(payload.get("payload_digest") or "")
+        rcpt = DispatchReceipt(cand, ev_dig, "withdrawn", False, payload_digest=dig, reason="user_withdrawn")
+        state[dig] = _dispatch_connector_to_dict(rcpt)
+        _save_connector_state(root, state)
+        return rcpt
+    adapter = str(payload.get("adapter") or "").strip().lower()
+    operation = str(payload.get("operation") or "").strip().lower()
+    destination = str(payload.get("destination") or "").strip()
+    account = str(payload.get("account") or "").strip()
+    body = payload.get("payload") if isinstance(payload.get("payload"), dict) else {}
+    if adapter not in _ALLOWED_CONNECTOR_ADAPTERS:
+        return DispatchReceipt(cand, ev_dig, "rejected", False, adapter=adapter, reason="unsupported_adapter")
+    if _has_raw_credentials(body):
+        return DispatchReceipt(cand, ev_dig, "rejected", False, adapter=adapter, reason="credentials_forbidden_in_payload")
+    dig = _connector_payload_digest(adapter, operation, destination, account, body)
+    if op == "project-connector-preview":
+        return DispatchReceipt(cand, ev_dig, "preview_only", False, adapter, operation, destination, dig, reason="offline_preview")
+    if op != "project-connector-dispatch":
+        return DispatchReceipt(cand, ev_dig, "rejected", False, adapter=adapter, reason="unsupported_operation")
+    if payload.get("confirmed") is not True:
+        return DispatchReceipt(cand, ev_dig, "denied", False, adapter, operation, destination, dig, reason="consent_required")
+    if payload.get("payload_digest") != dig:
+        return DispatchReceipt(cand, ev_dig, "rejected", False, adapter, operation, destination, dig, reason="payload_digest_mismatch")
+    if adapter_fn is None:
+        rcpt = DispatchReceipt(cand, ev_dig, "blocked_sandbox", True, adapter, operation, destination, dig, reconcile_required=False, reason="unprovisioned_adapter")
+    else:
+        try:
+            res = adapter_fn({"adapter": adapter, "operation": operation, "destination": destination, "account": account, "payload": body})
+            rcpt = DispatchReceipt(cand, ev_dig, str(res.get("status") or "dispatched"), False, adapter, operation, destination, dig, str(res.get("remote_id") or ""), False, "dispatched")
+        except Exception:
+            rcpt = DispatchReceipt(cand, ev_dig, "reconcile_required", True, adapter, operation, destination, dig, "", True, "cancelled_or_timeout_after_dispatch")
+    state[dig] = _dispatch_connector_to_dict(rcpt)
+    _save_connector_state(root, state)
+    return rcpt
+
+
 def _dispatch_cycle_worker(payload: dict[str, Any]) -> dict[str, Any]:
     """Handle allowlisted project-cycle-* commands returning recoverable, grant-free dicts."""
     from tools.orchestration import qa_cycle
@@ -345,6 +484,8 @@ def project_worker(payload: dict[str, Any]) -> dict[str, Any]:
     op = payload.get("op")
     if isinstance(op, str) and op.startswith("project-cycle-"):
         return _dispatch_cycle_worker(payload)
+    if isinstance(op, str) and op.startswith("project-connector-"):
+        return _dispatch_connector_to_dict(_dispatch_connector_worker(payload))
     root = Path(payload["project_root"])
     if not root.is_absolute() or not root.is_dir() or root.is_symlink():
         raise ValueError("Invalid project")

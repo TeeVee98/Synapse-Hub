@@ -247,6 +247,173 @@ pub fn revoke_cycle_grant(grants: &CycleGrants, grant_id: &str) -> Result<Value,
     }))
 }
 
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectorGrantEnvelope {
+    pub grant_id: String,
+    pub project_root: PathBuf,
+    pub adapter: String,
+    pub operation: String,
+    pub destination: String,
+    pub account: String,
+    pub payload_digest: String,
+    pub scope_digest: String,
+    pub expires_at_ms: u64,
+    pub consumed: bool,
+    pub revoked: bool,
+}
+
+#[derive(Default)]
+pub struct ConnectorGrants(pub Mutex<std::collections::HashMap<String, ConnectorGrantEnvelope>>);
+
+#[allow(dead_code)]
+fn is_allowed_connector_adapter(adapter: &str) -> bool {
+    matches!(adapter, "jira" | "github" | "gitlab")
+}
+
+#[allow(dead_code)]
+pub fn compute_connector_scope_digest(
+    project_root: &Path,
+    adapter: &str,
+    operation: &str,
+    destination: &str,
+    account: &str,
+    payload_digest: &str,
+) -> String {
+    let raw = format!(
+        "{}|{}|{}|{}|{}|{}",
+        project_root.to_string_lossy(),
+        adapter,
+        operation,
+        destination,
+        account,
+        payload_digest
+    );
+    crate::qc::sha256_hex(raw.as_bytes())
+}
+
+#[allow(dead_code, clippy::too_many_arguments)]
+pub fn issue_connector_grant(
+    grants: &ConnectorGrants,
+    project_root: &Path,
+    adapter: &str,
+    operation: &str,
+    destination: &str,
+    account: &str,
+    payload_digest: &str,
+    ttl_ms: u64,
+    now_ms: u64,
+) -> Result<Value, String> {
+    let canonical = validate_project_path(project_root)?;
+    if !is_allowed_connector_adapter(adapter)
+        || operation.trim().is_empty()
+        || destination.trim().is_empty()
+        || account.trim().is_empty()
+        || !is_hex_digest(payload_digest)
+        || ttl_ms == 0
+        || ttl_ms > 3_600_000
+    {
+        return Err("invalid".into());
+    }
+    let scope_digest = compute_connector_scope_digest(
+        &canonical,
+        adapter,
+        operation,
+        destination,
+        account,
+        payload_digest,
+    );
+    let grant_id = format!("cn_{}", &next_cycle_grant_id(now_ms)[3..]);
+    let expires_at_ms = now_ms.checked_add(ttl_ms).ok_or("invalid")?;
+    let env = ConnectorGrantEnvelope {
+        grant_id: grant_id.clone(),
+        project_root: canonical,
+        adapter: adapter.to_owned(),
+        operation: operation.to_owned(),
+        destination: destination.to_owned(),
+        account: account.to_owned(),
+        payload_digest: payload_digest.to_owned(),
+        scope_digest: scope_digest.clone(),
+        expires_at_ms,
+        consumed: false,
+        revoked: false,
+    };
+    grants.0.lock().map_err(|_| "busy")?.insert(grant_id.clone(), env);
+    Ok(serde_json::json!({
+        "grant_id": grant_id,
+        "adapter": adapter,
+        "operation": operation,
+        "payload_digest": payload_digest,
+        "status": "granted",
+        "scope_digest": scope_digest,
+    }))
+}
+
+#[allow(dead_code)]
+pub fn verify_connector_grant_at(
+    grants: &ConnectorGrants,
+    req: &Value,
+    now_ms: u64,
+    consume: bool,
+) -> Result<Value, String> {
+    let grant_id = req["grant_id"].as_str().ok_or("denied")?;
+    let root_str = req["project_root"].as_str().ok_or("denied")?;
+    let adapter = req["adapter"].as_str().ok_or("denied")?;
+    let operation = req["operation"].as_str().ok_or("denied")?;
+    let destination = req["destination"].as_str().ok_or("denied")?;
+    let account = req["account"].as_str().ok_or("denied")?;
+    let payload_digest = req["payload_digest"].as_str().ok_or("denied")?;
+    let claimed_scope = req["scope_digest"].as_str().ok_or("denied")?;
+    let canonical = validate_project_path(Path::new(root_str))?;
+    let computed_scope = compute_connector_scope_digest(
+        &canonical,
+        adapter,
+        operation,
+        destination,
+        account,
+        payload_digest,
+    );
+    let mut guard = grants.0.lock().map_err(|_| "busy")?;
+    let env = guard.get_mut(grant_id).ok_or("denied")?;
+    if env.revoked || env.consumed || now_ms >= env.expires_at_ms {
+        return Err("denied".into());
+    }
+    if env.project_root != canonical
+        || env.adapter != adapter
+        || env.operation != operation
+        || env.destination != destination
+        || env.account != account
+        || env.payload_digest != payload_digest
+        || env.scope_digest != claimed_scope
+        || env.scope_digest != computed_scope
+    {
+        return Err("denied".into());
+    }
+    if consume {
+        env.consumed = true;
+    }
+    Ok(serde_json::json!({
+        "grant_id": env.grant_id,
+        "adapter": env.adapter,
+        "operation": env.operation,
+        "payload_digest": env.payload_digest,
+        "status": "authorized",
+        "scope_digest": env.scope_digest,
+    }))
+}
+
+#[allow(dead_code)]
+pub fn revoke_connector_grant(grants: &ConnectorGrants, grant_id: &str) -> Result<Value, String> {
+    let mut guard = grants.0.lock().map_err(|_| "busy")?;
+    let env = guard.get_mut(grant_id).ok_or("denied")?;
+    env.revoked = true;
+    Ok(serde_json::json!({
+        "grant_id": env.grant_id,
+        "status": "revoked",
+        "scope_digest": env.scope_digest,
+    }))
+}
+
 #[derive(Default)]
 pub struct ProjectRunner(pub Mutex<Option<Child>>, Mutex<Option<Value>>);
 
@@ -325,6 +492,10 @@ pub fn is_allowed_project_op(op: &str) -> bool {
             | "project-cycle-status"
             | "project-cycle-pause"
             | "project-cycle-resume"
+            | "project-connector-preview"
+            | "project-connector-dispatch"
+            | "project-connector-status"
+            | "project-connector-withdraw"
     )
 }
 
@@ -360,6 +531,13 @@ pub fn authorize_project(input: &Value, granted: Option<&Path>) -> bool {
             .as_str()
             .is_some_and(is_hex_digest);
         return confirmed && scope_ok;
+    }
+    if op == "project-connector-dispatch" {
+        let confirmed = input["confirmed"].as_bool() == Some(true);
+        let digest_ok = input["payload_digest"]
+            .as_str()
+            .is_some_and(is_hex_digest);
+        return confirmed && digest_ok;
     }
     true
 }
@@ -602,6 +780,113 @@ mod tests {
             "scope_digest": sdig2
         });
         assert!(verify_cycle_grant_at(&grants, &req2, now + 1, false).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn m41_connector_grant_binds_adapter_operation_payload_and_revocation() {
+        let base = std::env::temp_dir().join(format!(
+            "synapse-m41-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let proj = base.join("proj");
+        std::fs::create_dir_all(&proj).unwrap();
+        let grants = ConnectorGrants::default();
+        let p_dig = "1".repeat(64);
+        let now = 2_000_000u64;
+
+        // Allowed ops and authorize_project consent checks
+        assert!(is_allowed_project_op("project-connector-preview"));
+        assert!(is_allowed_project_op("project-connector-dispatch"));
+        assert!(is_allowed_project_op("project-connector-status"));
+        assert!(is_allowed_project_op("project-connector-withdraw"));
+        assert!(!authorize_project(
+            &json!({"op": "project-connector-dispatch", "project_root": proj.to_string_lossy(), "confirmed": false, "payload_digest": p_dig}),
+            Some(&proj)
+        ));
+        assert!(!authorize_project(
+            &json!({"op": "project-connector-dispatch", "project_root": proj.to_string_lossy(), "confirmed": true, "payload_digest": "short"}),
+            Some(&proj)
+        ));
+        assert!(authorize_project(
+            &json!({"op": "project-connector-dispatch", "project_root": proj.to_string_lossy(), "confirmed": true, "payload_digest": p_dig}),
+            Some(&proj)
+        ));
+        assert!(authorize_project(
+            &json!({"op": "project-connector-preview", "project_root": proj.to_string_lossy()}),
+            Some(&proj)
+        ));
+
+        // Disallowed adapter, relative path, and junction escape rejected
+        assert!(issue_connector_grant(&grants, &proj, "unknown", "create", "jira:DEMO", "qa", &p_dig, 60_000, now).is_err());
+        assert!(issue_connector_grant(&grants, Path::new("rel/p"), "jira", "create", "jira:DEMO", "qa", &p_dig, 60_000, now).is_err());
+        #[cfg(windows)]
+        {
+            let junc = base.join("junc-m41");
+            let status = Command::new("cmd")
+                .args(["/C", "mklink", "/J", &junc.to_string_lossy(), &proj.to_string_lossy()])
+                .output();
+            if status.is_ok_and(|o| o.status.success()) {
+                assert!(issue_connector_grant(&grants, &junc, "jira", "create", "jira:DEMO", "qa", &p_dig, 60_000, now).is_err());
+                let _ = std::fs::remove_dir(&junc);
+            }
+        }
+
+        // Valid grant issued and verified
+        let issued = issue_connector_grant(
+            &grants, &proj, "github", "create", "github:acme/qa", "qa-bot", &p_dig, 60_000, now
+        ).unwrap();
+        let gid = issued["grant_id"].as_str().unwrap().to_owned();
+        let sdig = issued["scope_digest"].as_str().unwrap().to_owned();
+        let base_req = json!({
+            "grant_id": gid,
+            "project_root": proj.to_string_lossy(),
+            "adapter": "github",
+            "operation": "create",
+            "destination": "github:acme/qa",
+            "account": "qa-bot",
+            "payload_digest": p_dig,
+            "scope_digest": sdig
+        });
+
+        // Adapter mismatch, operation mismatch, payload substitution, expiry rejected
+        let mut bad_ad = base_req.clone();
+        bad_ad["adapter"] = json!("gitlab");
+        assert!(verify_connector_grant_at(&grants, &bad_ad, now + 1, false).is_err());
+        let mut bad_op = base_req.clone();
+        bad_op["operation"] = json!("close");
+        assert!(verify_connector_grant_at(&grants, &bad_op, now + 1, false).is_err());
+        let mut bad_pay = base_req.clone();
+        bad_pay["payload_digest"] = json!("2".repeat(64));
+        assert!(verify_connector_grant_at(&grants, &bad_pay, now + 1, false).is_err());
+        assert!(verify_connector_grant_at(&grants, &base_req, now + 60_000, false).is_err());
+
+        // Single-use consume succeeds once; replay rejected
+        assert_eq!(verify_connector_grant_at(&grants, &base_req, now + 10, true).unwrap()["status"], "authorized");
+        assert!(verify_connector_grant_at(&grants, &base_req, now + 11, true).is_err());
+
+        // Revocation rejects unconsumed grant
+        let issued2 = issue_connector_grant(
+            &grants, &proj, "gitlab", "create", "gitlab:gl.local/a/b", "qa-bot", &p_dig, 60_000, now
+        ).unwrap();
+        let gid2 = issued2["grant_id"].as_str().unwrap().to_owned();
+        let sdig2 = issued2["scope_digest"].as_str().unwrap().to_owned();
+        assert_eq!(revoke_connector_grant(&grants, &gid2).unwrap()["status"], "revoked");
+        let req2 = json!({
+            "grant_id": gid2,
+            "project_root": proj.to_string_lossy(),
+            "adapter": "gitlab",
+            "operation": "create",
+            "destination": "gitlab:gl.local/a/b",
+            "account": "qa-bot",
+            "payload_digest": p_dig,
+            "scope_digest": sdig2
+        });
+        assert!(verify_connector_grant_at(&grants, &req2, now + 1, false).is_err());
 
         let _ = std::fs::remove_dir_all(&base);
     }
