@@ -349,3 +349,82 @@ def test_m15_native_ax_session_reorder_masking_and_swift_mutation() -> None:
     for row in receipt["ledger"]:  # type: ignore[union-attr]
         if str(row["id"]).startswith("M15-CRITICAL"):
             assert row["status"] == "KILLED", row
+
+
+def test_m17_native_hands_gestures_release_and_swift_mutation() -> None:
+    """M17 Mandatory Native Gate: validates bounded gesture ack, letGo release, duplicate guard, and Swift mutation >=80%."""
+    ax_src = MAC_DIR / "AXSession.swift"
+    helper_src = MAC_DIR / "LiveHelper.swift"
+    if sys.platform != "darwin":
+        pytest.skip("Native macOS Swift gate requires darwin")
+
+    def _run_hands_assertions(binary: Path) -> Tuple[bool, str]:
+        proc = subprocess.run(  # nosec B603
+            [str(binary), "--self-test-hands"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            shell=False,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return False, proc.stderr or f"rc={proc.returncode}"
+        try:
+            data = json.loads(proc.stdout)
+        except ValueError as exc:
+            return False, f"invalid_json:{exc}"
+        if data.get("held_after_cancel") != 0:
+            return False, f"stuck_inputs:{data.get('held_after_cancel')}"
+        if data.get("duplicate_action_rejected") is not True:
+            return False, "duplicate_action_accepted"
+        if data.get("human_pointer_preserved") is not True:
+            return False, "pointer_stolen_from_human"
+        if data.get("non_fixture_write_blocked") is not True:
+            return False, "non_fixture_write_allowed"
+        if data.get("out_of_scope_blocked") is not True:
+            return False, "out_of_scope_allowed"
+        if data.get("ack_ok") is not True:
+            return False, "ack_missing"
+        return True, "ok"
+
+    mutants = [
+        {
+            "id": "M17-CRITICAL-NO-RELEASE",
+            "find": "heldKeys.removeAll(); heldModifiers.removeAll(); mouseButtonHeld = false",
+            "replace": "// mutant skipped release path",
+        },
+        {
+            "id": "M17-CRITICAL-ALLOW-DUP-ACTION",
+            "find": "if executedActionIds.contains(actionId) { return nil }",
+            "replace": "// mutant allowed duplicate action ID",
+        },
+        {
+            "id": "M17-STEAL-HUMAN-POINTER",
+            "find": "if hypot(currentPointer.x - lastAgentPointer.x, currentPointer.y - lastAgentPointer.y) > 2.0 { return false }",
+            "replace": "// mutant overwrote human pointer",
+        },
+        {
+            "id": "M17-ALLOW-PROD-WRITE",
+            "find": "guard syntheticFixtureMode else { return nil }",
+            "replace": "// mutant allowed non-fixture write",
+        },
+        {
+            "id": "M17-SKIP-VISIBILITY-CHECK",
+            "find": "guard visible && hitTestOk && inScope else { return nil }",
+            "replace": "// mutant skipped final OS boundary check",
+        },
+    ]
+    receipt = run_swift_mutation_suite(
+        milestone="M17",
+        sources=[helper_src, ax_src],
+        target_source=ax_src,
+        mutants=mutants,
+        run_assertions=_run_hands_assertions,
+        frameworks=["AppKit", "ApplicationServices"],
+        threshold=80.0,
+    )
+    assert receipt["passed"] is True, receipt
+    assert float(receipt["score"]) >= 80.0
+    for row in receipt["ledger"]:  # type: ignore[union-attr]
+        if str(row["id"]).startswith("M17-CRITICAL"):
+            assert row["status"] == "KILLED", row

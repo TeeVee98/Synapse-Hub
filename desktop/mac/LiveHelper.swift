@@ -157,6 +157,10 @@ enum LiveHelperEntry {
             print(AXSession.selfTestJSON())
             return
         }
+        if CommandLine.arguments.contains("--self-test-hands") {
+            print(NativeHandsController.selfTestJSON())
+            return
+        }
         let state = HelperState()
         while let line = readLine(strippingNewline: true) {
             if line.utf8.count > maxControlBytes {

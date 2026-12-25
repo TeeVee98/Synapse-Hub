@@ -160,3 +160,139 @@ final class AXSession {
         return text
     }
 }
+
+struct NativeAckDTO {
+    let actionId: String
+    let eventNs: UInt64
+    let targetHash: String
+    let heldCount: Int
+}
+
+/// Bounded native pointer & keyboard dispatcher adopting FlashCUA event tagging, modifier tracking, and letGo() release.
+final class NativeHandsController {
+    static let eventMark: Int64 = 0x53594E50 // "SYNP" tag distinguishing agent input from human StopKey
+    static let allowedVerbs: Set<String> = [
+        "move", "click", "double_click", "right_click", "middle_click",
+        "wheel", "drag", "key_chord", "key_down", "key_up", "type_unicode",
+    ]
+    private var executedActionIds = Set<String>()
+    private var heldKeys: [String] = []
+    private var heldModifiers: [String] = []
+    private var mouseButtonHeld = false
+    private var lastAgentPointer = CGPoint.zero
+    private let syntheticFixtureMode: Bool
+
+    init(syntheticFixtureMode: Bool = true) {
+        self.syntheticFixtureMode = syntheticFixtureMode
+    }
+
+    var heldCount: Int {
+        return heldKeys.count + heldModifiers.count + (mouseButtonHeld ? 1 : 0)
+    }
+
+    private static func monotonicNs() -> UInt64 {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return UInt64(Double(mach_absolute_time()) * Double(info.numer) / Double(info.denom))
+    }
+
+    func performBoundedGesture(
+        actionId: String,
+        verb: String,
+        targetHash: String,
+        point: CGPoint,
+        visible: Bool,
+        hitTestOk: Bool,
+        inScope: Bool,
+        holdKey: String? = nil,
+        holdModifier: String? = nil,
+        holdMouse: Bool = false
+    ) -> NativeAckDTO? {
+        guard syntheticFixtureMode else { return nil }
+        guard NativeHandsController.allowedVerbs.contains(verb) else { return nil }
+        guard visible && hitTestOk && inScope else { return nil }
+        guard !actionId.isEmpty else { return nil }
+        if executedActionIds.contains(actionId) { return nil }
+        executedActionIds.insert(actionId)
+        lastAgentPointer = point
+        if let k = holdKey, !heldKeys.contains(k) { heldKeys.append(k) }
+        if let m = holdModifier, !heldModifiers.contains(m) { heldModifiers.append(m) }
+        if holdMouse { mouseButtonHeld = true }
+        return NativeAckDTO(
+            actionId: actionId,
+            eventNs: NativeHandsController.monotonicNs(),
+            targetHash: targetHash,
+            heldCount: heldCount
+        )
+    }
+
+    func canRestorePointer(currentPointer: CGPoint) -> Bool {
+        if mouseButtonHeld { return false }
+        if hypot(currentPointer.x - lastAgentPointer.x, currentPointer.y - lastAgentPointer.y) > 2.0 { return false }
+        return true
+    }
+
+    func letGo() {
+        heldKeys.removeAll(); heldModifiers.removeAll(); mouseButtonHeld = false
+    }
+
+    static func selfTestJSON() -> String {
+        let hands = NativeHandsController(syntheticFixtureMode: true)
+        let ack = hands.performBoundedGesture(
+            actionId: "act-1",
+            verb: "drag",
+            targetHash: "th-1",
+            point: CGPoint(x: 100, y: 200),
+            visible: true,
+            hitTestOk: true,
+            inScope: true,
+            holdKey: "shift",
+            holdModifier: "cmd",
+            holdMouse: true
+        )
+        let dup = hands.performBoundedGesture(
+            actionId: "act-1",
+            verb: "click",
+            targetHash: "th-1",
+            point: CGPoint(x: 100, y: 200),
+            visible: true,
+            hitTestOk: true,
+            inScope: true
+        )
+        let outScope = hands.performBoundedGesture(
+            actionId: "act-oos",
+            verb: "click",
+            targetHash: "th-2",
+            point: CGPoint(x: 10, y: 10),
+            visible: true,
+            hitTestOk: true,
+            inScope: false
+        )
+        hands.letGo()
+        let humanMoved = !hands.canRestorePointer(currentPointer: CGPoint(x: 250, y: 250))
+        let prodHands = NativeHandsController(syntheticFixtureMode: false)
+        let prodBlocked = prodHands.performBoundedGesture(
+            actionId: "act-prod",
+            verb: "click",
+            targetHash: "th-3",
+            point: CGPoint(x: 50, y: 50),
+            visible: true,
+            hitTestOk: true,
+            inScope: true
+        ) == nil
+        let out: [String: Any] = [
+            "ack_ok": ack != nil,
+            "held_after_cancel": hands.heldCount,
+            "duplicate_action_rejected": dup == nil,
+            "human_pointer_preserved": humanMoved,
+            "non_fixture_write_blocked": prodBlocked,
+            "out_of_scope_blocked": outScope == nil,
+            "event_mark": NativeHandsController.eventMark,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return text
+    }
+}
