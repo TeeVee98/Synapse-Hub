@@ -565,15 +565,110 @@ def _score_plan_with_model(
     return items
 
 
+def _validate_changed_inputs(root: Path, changed: list[str]) -> tuple[set[str], list[str]]:
+    from tools.core.test_impact import normalize_change_inventory, validate_relative_change_path
+
+    if not changed:
+        return set(), []
+    entries = normalize_change_inventory(changed)
+    raw_paths: list[str] = []
+    impacted: set[str] = set()
+    for entry in entries:
+        clean = validate_relative_change_path(entry.path)
+        raw_paths.append(clean)
+        resolved = confined(root, clean)
+        impacted.add(resolved.relative_to(root).as_posix())
+        if entry.old_path:
+            raw_paths.append(validate_relative_change_path(entry.old_path))
+    return impacted, sorted(set(raw_paths))
+
+
+def _load_project_trace_links(root: Path, *, env: str | None = None) -> dict[str, list[str]]:
+    import sqlite3
+    from contextlib import closing
+
+    db_path = qa_history.index_path(root)
+    if not db_path.is_file():
+        return {}
+    proj_id = canonical_project_id(root)
+    try:
+        with closing(sqlite3.connect(str(db_path), timeout=5.0)) as db:
+            rows = qa_history.query_business_trace_edges_db(db, project=proj_id, env=env)
+    except (OSError, sqlite3.Error, ValueError):
+        return {}
+    links: dict[str, list[str]] = {}
+    for row in rows:
+        prov = str(row.get("provenance") or "").strip().replace("\\", "/")
+        cid = str(row.get("case_id") or "").strip().replace("\\", "/")
+        if not prov or not cid:
+            continue
+        links.setdefault(prov, [])
+        if cid not in links[prov]:
+            links[prov].append(cid)
+    return links
+
+
+def build_change_impact_set(
+    root: Path,
+    paths: list[str],
+    changed: list[Any],
+    *,
+    base_rev: str = "",
+    candidate_sha: str = "",
+    env: str | None = None,
+    trace_links: dict[str, list[str]] | None = None,
+) -> Record:
+    """Build a project-scoped ImpactSet unioning graph matches and reviewed business trace edges."""
+    from tools.core.test_impact import build_impact_inventory
+
+    eff_env = _validate_env(env)
+    resolved_root = Path(root).resolve()
+    candidates = _files(resolved_root, paths)
+    merged_links: dict[str, list[str]] = _load_project_trace_links(resolved_root, env=eff_env)
+    if trace_links:
+        for src, targets in trace_links.items():
+            key = str(src).strip().replace("\\", "/")
+            bucket = merged_links.setdefault(key, [])
+            for tgt in targets:
+                norm_tgt = str(tgt).strip().replace("\\", "/")
+                if norm_tgt and norm_tgt not in bucket:
+                    bucket.append(norm_tgt)
+    inv = build_impact_inventory(
+        str(resolved_root),
+        changed,
+        base_rev=base_rev,
+        candidate_sha=candidate_sha or _resolve_revision(resolved_root),
+        trace_links=merged_links,
+        all_tests=candidates,
+    )
+    selected_tests = sorted(set(inv.direct_tests) | set(inv.indirect_tests) | set(inv.trace_tests))
+    return {
+        "base_rev": inv.base_rev,
+        "candidate_sha": inv.candidate_sha,
+        "status": inv.status,
+        "evidence_digest": inv.evidence_digest,
+        "unmatched": len(inv.unmatched_changes),
+        "unmatched_changes": list(inv.unmatched_changes),
+        "entries": [asdict(e) for e in inv.entries],
+        "direct_tests": list(inv.direct_tests),
+        "indirect_tests": list(inv.indirect_tests),
+        "trace_tests": list(inv.trace_tests),
+        "selected_tests": selected_tests,
+        "candidate_inventory": candidates,
+        "fallback_full_suite": inv.fallback_full_suite,
+        "fallback_reason": inv.fallback_reason,
+    }
+
+
 def plan(root: Path, paths: list[str], changed: list[str], *, env: str | None = None) -> list[Record]:
     """Order the full selection using project impact and the latest result per file and case."""
     eff_env = _validate_env(env)
     selected = _files(root, paths)
-    impacted = {confined(root, name).relative_to(root).as_posix() for name in changed}
-    if impacted:
+    impacted, lookup_paths = _validate_changed_inputs(root, changed)
+    if lookup_paths:
         from tools.core.test_impact import get_impacted_test_files
         try:
-            impacted.update(get_impacted_test_files(sorted(impacted), str(root)))
+            impacted.update(get_impacted_test_files(lookup_paths, str(root)))
         except (AttributeError, TypeError, ValueError, KeyError) as exc:
             raise ValueError("Invalid impact graph. Check graphify-out/graph.json.") from exc
     prior: dict[str, tuple[str, str, str]] = {}

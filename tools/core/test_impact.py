@@ -31,12 +31,15 @@ except ImportError:
 
 import os
 import sys
+import hashlib
 import json
 import glob
 import re
 import argparse
 import subprocess
-from typing import Any, List, Optional, Dict
+from dataclasses import asdict, dataclass
+from pathlib import PurePosixPath
+from typing import Any, List, Mapping, Optional, Dict, Sequence, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -360,6 +363,314 @@ def get_impacted_test_files(target_files: List[str], repo_root: Optional[str] = 
 
     return sorted(list(impacted_files))
 
+
+
+_DEP_MANIFEST_NAMES = frozenset({
+    "pyproject.toml",
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "cargo.toml",
+    "cargo.lock",
+    "pipfile",
+    "pipfile.lock",
+    "poetry.lock",
+    "uv.lock",
+})
+_VALID_CHANGE_TYPES = frozenset({"modified", "added", "deleted", "renamed", "dependency", "business"})
+_BUSINESS_EXTS = frozenset({".md", ".feature", ".xlsx", ".csv", ".txt", ".rst"})
+
+
+@dataclass(frozen=True)
+class ChangeEntry:
+    """Normalized relative change entry participating in an ImpactInventory."""
+
+    path: str
+    change_type: str
+    old_path: str = ""
+
+
+@dataclass(frozen=True)
+class ImpactInventory:
+    """Immutable direct/indirect/trace impact set with reasoned full-suite fallback."""
+
+    base_rev: str
+    candidate_sha: str
+    entries: Tuple[ChangeEntry, ...]
+    direct_tests: Tuple[str, ...]
+    indirect_tests: Tuple[str, ...]
+    trace_tests: Tuple[str, ...]
+    unmatched_changes: Tuple[str, ...]
+    fallback_full_suite: bool
+    fallback_reason: str
+    evidence_digest: str
+    status: str
+
+
+def validate_relative_change_path(raw: str) -> str:
+    """Validate and POSIX-normalize a repository-relative change path."""
+    if not isinstance(raw, str):
+        raise ValueError("Change path must be a string")
+    text = raw.strip()
+    if not text or any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        raise ValueError("Change path must be non-empty printable text")
+    if text.startswith("-"):
+        raise ValueError(f"Invalid change path flag prefix: {text}")
+    norm = text.replace("\\", "/")
+    if norm.startswith("/") or re.match(r"^[A-Za-z]:", norm):
+        raise ValueError(f"Absolute change path is rejected: {text}")
+    parts = norm.split("/")
+    if any(p == ".." for p in parts):
+        raise ValueError(f"Parent traversal in change path is rejected: {text}")
+    cleaned = str(PurePosixPath(norm))
+    if not cleaned or cleaned in (".", ".."):
+        raise ValueError(f"Invalid relative change path: {text}")
+    return cleaned
+
+
+def _classify_change_type(path: str, explicit: str = "") -> str:
+    name = PurePosixPath(path).name.lower()
+    if name in _DEP_MANIFEST_NAMES or (name.startswith("requirements") and name.endswith(".txt")):
+        return "dependency"
+    if explicit in _VALID_CHANGE_TYPES:
+        return explicit
+    ext = PurePosixPath(path).suffix.lower()
+    if ext in _BUSINESS_EXTS:
+        return "business"
+    return "modified"
+
+
+def _normalize_single_change(item: Any) -> ChangeEntry:
+    old_path = ""
+    explicit = ""
+    if isinstance(item, ChangeEntry):
+        path = validate_relative_change_path(item.path)
+        old_path = validate_relative_change_path(item.old_path) if item.old_path else ""
+        explicit = item.change_type
+    elif isinstance(item, Mapping):
+        raw_path = item.get("path")
+        if not isinstance(raw_path, str):
+            raise ValueError("Change record requires string 'path'")
+        path = validate_relative_change_path(raw_path)
+        if item.get("old_path"):
+            old_path = validate_relative_change_path(str(item["old_path"]))
+        explicit = str(item.get("change_type") or "").strip().lower()
+        if old_path and not explicit:
+            explicit = "renamed"
+    elif isinstance(item, str) and " -> " in item:
+        left, right = item.split(" -> ", 1)
+        old_path = validate_relative_change_path(left)
+        path = validate_relative_change_path(right)
+        explicit = "renamed"
+    elif isinstance(item, str):
+        path = validate_relative_change_path(item)
+    else:
+        raise ValueError("Unsupported change inventory item")
+    return ChangeEntry(path=path, change_type=_classify_change_type(path, explicit), old_path=old_path)
+
+
+def normalize_change_inventory(
+    changes: Sequence[Any],
+    *,
+    base_rev: str = "",
+    candidate_sha: str = "",
+) -> List[ChangeEntry]:
+    """Normalize string/rename/dict change records into validated ChangeEntry objects."""
+    _ = (base_rev, candidate_sha)
+    out: Dict[Tuple[str, str, str], ChangeEntry] = {}
+    for item in changes:
+        entry = _normalize_single_change(item)
+        out[(entry.path, entry.change_type, entry.old_path)] = entry
+    return [out[k] for k in sorted(out)]
+
+
+def _is_test_node_path(file_path: str) -> bool:
+    norm = file_path.replace("\\", "/")
+    return (
+        "Scripts/" in norm
+        or "tests/" in norm
+        or "Test Cases/" in norm
+        or norm.endswith(("_test.py", ".spec.ts", ".test.ts", ".groovy"))
+    )
+
+
+def _compute_direct_indirect(
+    graph_data: Mapping[str, Any],
+    lookup_paths: Sequence[str],
+    allowed_tests: set[str],
+) -> Tuple[set[str], set[str], set[str]]:
+    nodes_raw = graph_data.get("nodes")
+    edges_raw = graph_data.get("edges")
+    if not isinstance(nodes_raw, list) or not isinstance(edges_raw, list):
+        raise ValueError("invalid_graph")
+    nodes = {n["id"]: n for n in nodes_raw if isinstance(n, Mapping) and "id" in n}
+    callers: Dict[Any, set[Any]] = {}
+    for edge in edges_raw:
+        if not isinstance(edge, Mapping):
+            raise ValueError("invalid_graph")
+        tgt = edge.get("target")
+        src = edge.get("source")
+        callers.setdefault(tgt, set()).add(src)
+
+    direct: set[str] = set()
+    indirect: set[str] = set()
+    matched_paths: set[str] = set()
+    for lp in lookup_paths:
+        target_ids = set()
+        class_name = os.path.splitext(os.path.basename(lp))[0]
+        if _is_test_node_path(lp) and (not allowed_tests or lp in allowed_tests):
+            direct.add(lp)
+            matched_paths.add(lp)
+        for n_id, node in nodes.items():
+            n_file = str(node.get("file") or "").replace("\\", "/")
+            if lp in n_file or n_id == class_name or node.get("label") == class_name:
+                target_ids.add(n_id)
+        if not target_ids:
+            continue
+        direct_callers = set()
+        for tid in target_ids:
+            direct_callers.update(callers.get(tid, set()))
+        visited = set(target_ids)
+        queue = list(direct_callers)
+        hops = {cid: 1 for cid in direct_callers}
+        while queue:
+            curr = queue.pop(0)
+            if curr in visited:
+                continue
+            visited.add(curr)
+            depth = hops.get(curr, 1)
+            n_file = str(nodes.get(curr, {}).get("file") or "").replace("\\", "/")
+            if n_file and _is_test_node_path(n_file) and (not allowed_tests or n_file in allowed_tests):
+                matched_paths.add(lp)
+                if depth == 1:
+                    direct.add(n_file)
+                else:
+                    indirect.add(n_file)
+            for parent in callers.get(curr, set()):
+                if parent not in visited:
+                    hops[parent] = depth + 1
+                    queue.append(parent)
+    indirect.difference_update(direct)
+    return direct, indirect, matched_paths
+
+
+def _collect_trace_matches(
+    entries: Sequence[ChangeEntry],
+    trace_links: Mapping[str, Sequence[str]] | None,
+    allowed: set[str],
+) -> Tuple[set[str], set[str]]:
+    if not trace_links:
+        return set(), set()
+    norm_links = {
+        validate_relative_change_path(k): [validate_relative_change_path(v) for v in vals]
+        for k, vals in trace_links.items()
+    }
+    trace_all: set[str] = set()
+    matched: set[str] = set()
+    for entry in entries:
+        keys = (entry.path, entry.old_path) if entry.old_path else (entry.path,)
+        for k in keys:
+            linked = norm_links.get(k)
+            if not linked:
+                continue
+            matched.add(entry.path)
+            trace_all.update(t for t in linked if not allowed or t in allowed)
+    return trace_all, matched
+
+
+def build_impact_inventory(
+    repo_root: str,
+    changes: Sequence[Any],
+    *,
+    base_rev: str = "",
+    candidate_sha: str = "",
+    trace_links: Mapping[str, Sequence[str]] | None = None,
+    all_tests: Sequence[str] | None = None,
+    graph_data: Mapping[str, Any] | None = None,
+) -> ImpactInventory:
+    """Compute a deterministic ImpactInventory with direct/indirect/trace union and fallback."""
+    entries = normalize_change_inventory(changes, base_rev=base_rev, candidate_sha=candidate_sha)
+    allowed = {validate_relative_change_path(t) for t in (all_tests or ())}
+    if not entries:
+        digest = hashlib.sha256(
+            json.dumps(
+                {"base_rev": base_rev, "candidate_sha": candidate_sha, "entries": [], "status": "no_changes"},
+                sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+            ).encode("utf-8")
+        ).hexdigest()
+        return ImpactInventory(
+            base_rev=base_rev, candidate_sha=candidate_sha, entries=(),
+            direct_tests=(), indirect_tests=(), trace_tests=(), unmatched_changes=(),
+            fallback_full_suite=False, fallback_reason="", evidence_digest=digest, status="no_changes",
+        )
+
+    direct_all: set[str] = set()
+    indirect_all: set[str] = set()
+    trace_all, matched_changes = _collect_trace_matches(entries, trace_links, allowed)
+
+    loaded_graph = graph_data if graph_data is not None else load_graph(repo_root)
+    code_paths = [e.path for e in entries if e.change_type != "business"]
+    code_lookups = [p for e in entries if e.change_type != "business" for p in ((e.path, e.old_path) if e.old_path else (e.path,))]
+    graph_error = ""
+    graph_empty = False
+    if code_lookups:
+        try:
+            g_direct, g_indirect, g_matched = _compute_direct_indirect(loaded_graph, code_lookups, allowed)
+            graph_empty = not loaded_graph.get("nodes")
+            direct_all.update(g_direct)
+            indirect_all.update(g_indirect)
+            matched_changes.update(
+                e.path for e in entries if e.path in g_matched or (e.old_path and e.old_path in g_matched)
+            )
+        except ValueError:
+            graph_error = "invalid_graph"
+
+    unmatched = tuple(sorted(e.path for e in entries if e.path not in matched_changes))
+    has_dep = any(e.change_type == "dependency" for e in entries)
+    has_unmatched_del = any(e.change_type == "deleted" and e.path in unmatched for e in entries)
+    fallback_reason = ""
+    if graph_error:
+        fallback_reason = graph_error
+    elif has_dep:
+        fallback_reason = "dependency_change"
+    elif has_unmatched_del:
+        fallback_reason = "deleted_unknown_dependents"
+    elif code_paths and graph_empty:
+        fallback_reason = "missing_graph"
+    elif unmatched:
+        fallback_reason = "unmatched_changes"
+
+    fallback = bool(fallback_reason)
+    status = "fallback_full_suite" if fallback else "scoped"
+    payload = {
+        "base_rev": base_rev,
+        "candidate_sha": candidate_sha,
+        "entries": [asdict(e) for e in entries],
+        "direct_tests": sorted(direct_all),
+        "indirect_tests": sorted(indirect_all),
+        "trace_tests": sorted(trace_all),
+        "unmatched_changes": list(unmatched),
+        "fallback_full_suite": fallback,
+        "fallback_reason": fallback_reason,
+        "status": status,
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+    return ImpactInventory(
+        base_rev=base_rev,
+        candidate_sha=candidate_sha,
+        entries=tuple(entries),
+        direct_tests=tuple(sorted(direct_all)),
+        indirect_tests=tuple(sorted(indirect_all)),
+        trace_tests=tuple(sorted(trace_all)),
+        unmatched_changes=unmatched,
+        fallback_full_suite=fallback,
+        fallback_reason=fallback_reason,
+        evidence_digest=digest,
+        status=status,
+    )
 
 
 def main() -> int:
