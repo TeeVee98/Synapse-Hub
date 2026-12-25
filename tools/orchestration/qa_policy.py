@@ -5,7 +5,7 @@
 """Deterministic release-policy evaluator and decision bindings (v8.0.0 M49)."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -933,4 +933,127 @@ def evaluate_regression_floor(
         mandatory_duration_ms=mandatory_dur,
         budget_overrun=overrun,
         overrun_ms=overrun_ms,
+    )
+
+
+def _canonical_sha256(payload: Mapping[str, Any]) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+@dataclass(frozen=True)
+class SupportContract:
+    """Frozen v10.0.0 release support surface bound to one candidate SHA (M56)."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    enabled_count: int
+    policy_version: str = "v10.0.0"
+    required_capabilities: tuple[str, ...] = ()
+    optional_capabilities: tuple[str, ...] = ()
+    supported_platforms: tuple[str, ...] = ()
+    supported_providers: tuple[str, ...] = ()
+    manual_mode_guaranteed: bool = True
+    frozen_digest: str = ""
+    hold_reasons: tuple[str, ...] = ()
+
+
+def freeze_support_contract(
+    candidate_sha: str,
+    *,
+    required_capabilities: Sequence[str],
+    optional_capabilities: Sequence[str] = (),
+    supported_platforms: Sequence[str] = (),
+    supported_providers: Sequence[str] = (),
+    adoption_decision: Mapping[str, Any] | Any = None,
+    manual_mode_guaranteed: bool = True,
+) -> SupportContract:
+    """Freeze required vs optional capabilities before acceptance measurement."""
+    from tools.orchestration.qa_workflow_bridge import compute_support_surface_binding
+
+    sha = str(candidate_sha or "").strip()
+    req = tuple(sorted({str(x).strip() for x in required_capabilities if str(x).strip()}))
+    opt = tuple(sorted({str(x).strip() for x in optional_capabilities if str(x).strip() and str(x).strip() not in req}))
+    plats = tuple(sorted({str(x).strip() for x in supported_platforms if str(x).strip()}))
+    provs = tuple(sorted({str(x).strip() for x in supported_providers if str(x).strip()}))
+    reasons: list[str] = []
+    if not sha:
+        reasons.append("missing_candidate_sha")
+    if not req:
+        reasons.append("empty_required_capabilities")
+    if not manual_mode_guaranteed:
+        reasons.append("manual_mode_not_guaranteed")
+    if adoption_decision is not None:
+        ad_status = adoption_decision.get("status") if isinstance(adoption_decision, Mapping) else getattr(adoption_decision, "status", "")
+        if str(ad_status).lower() == "suspend":
+            reasons.append("adoption_suspended")
+    frozen = compute_support_surface_binding(sha, req, opt, plats)
+    status = "hold" if reasons else "frozen"
+    ev_dig = _canonical_sha256({"frozen_digest": frozen, "status": status, "reasons": reasons, "providers": list(provs)})
+    return SupportContract(
+        candidate_sha=sha,
+        evidence_digest=ev_dig,
+        status=status,
+        enabled_count=len(req) + len(opt),
+        required_capabilities=req,
+        optional_capabilities=opt,
+        supported_platforms=plats,
+        supported_providers=provs,
+        manual_mode_guaranteed=bool(manual_mode_guaranteed),
+        frozen_digest=frozen,
+        hold_reasons=tuple(reasons),
+    )
+
+
+def verify_support_contract(
+    contract: SupportContract,
+    *,
+    observed_required: Mapping[str, bool],
+    candidate_sha: str,
+    proposed_required: Sequence[str] | None = None,
+) -> SupportContract:
+    """Verify frozen contract without permitting post-measurement scope reclassification."""
+    sha = str(candidate_sha or "").strip()
+    reasons: list[str] = list(contract.hold_reasons)
+    if sha != contract.candidate_sha:
+        reasons.append("candidate_sha_mismatch")
+    if not contract.manual_mode_guaranteed and "manual_mode_not_guaranteed" not in reasons:
+        reasons.append("manual_mode_not_guaranteed")
+    failed = [cap for cap in contract.required_capabilities if observed_required.get(cap) is not True]
+    for cap in failed:
+        reasons.append(f"required_failed:{cap}")
+    reclassified = False
+    if proposed_required is not None:
+        prop_set = {str(x).strip() for x in proposed_required if str(x).strip()}
+        dropped = sorted(set(contract.required_capabilities) - prop_set)
+        if dropped:
+            reclassified = True
+            reasons.append("post_measurement_reclassification_rejected")
+    dedup = tuple(dict.fromkeys(reasons))
+    if reclassified:
+        status = "rejected_scope_alteration"
+    elif dedup:
+        status = "hold"
+    else:
+        status = "verified"
+    ev_dig = _canonical_sha256({
+        "frozen_digest": contract.frozen_digest,
+        "candidate_sha": sha,
+        "status": status,
+        "reasons": list(dedup),
+    })
+    return SupportContract(
+        candidate_sha=contract.candidate_sha,
+        evidence_digest=ev_dig,
+        status=status,
+        enabled_count=contract.enabled_count,
+        policy_version=contract.policy_version,
+        required_capabilities=contract.required_capabilities,
+        optional_capabilities=contract.optional_capabilities,
+        supported_platforms=contract.supported_platforms,
+        supported_providers=contract.supported_providers,
+        manual_mode_guaranteed=contract.manual_mode_guaranteed,
+        frozen_digest=contract.frozen_digest,
+        hold_reasons=dedup,
     )

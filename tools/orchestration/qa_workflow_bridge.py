@@ -487,3 +487,20 @@ def reconcile_stage_intent(
             return {"action": "commit_observed", "replay_allowed": False, "output_digest": observed_effect_digest}
         return {"action": "hold_uncertain", "replay_allowed": False, "output_digest": ""}
     return {"action": "dispatch", "replay_allowed": True, "output_digest": ""}
+
+
+def compute_support_surface_binding(
+    candidate_sha: str,
+    required_capabilities: Iterable[str],
+    optional_capabilities: Iterable[str],
+    platforms: Iterable[str],
+) -> str:
+    """Compute canonical SHA-256 digest binding frozen v10.0.0 support surface to one candidate."""
+    payload = {
+        "candidate_sha": str(candidate_sha or "").strip(),
+        "required_capabilities": sorted({str(x).strip() for x in required_capabilities if str(x).strip()}),
+        "optional_capabilities": sorted({str(x).strip() for x in optional_capabilities if str(x).strip()}),
+        "platforms": sorted({str(x).strip() for x in platforms if str(x).strip()}),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()

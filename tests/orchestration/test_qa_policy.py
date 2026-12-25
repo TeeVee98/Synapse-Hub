@@ -649,3 +649,61 @@ def test_w5_02b_frozen_dtos_canonical_digests_and_utc_parsing() -> None:
         + b'","exception_id":"EXC-1","expires_utc":"' + _NOW.encode("ascii")
         + b'","reason_code":"missing_environment","target":"staging"}'
     )
+
+
+def test_m56_support_contract_freeze_verify_and_reclassification_guard() -> None:
+    from dataclasses import FrozenInstanceError
+    from tools.orchestration import qa_policy as qp
+    from tools.orchestration.qa_workflow_bridge import compute_support_surface_binding
+
+    frozen = qp.freeze_support_contract(
+        _SHA,
+        required_capabilities=("manual_offline", "report_export"),
+        optional_capabilities=("computer_use", "manual_offline"),
+        supported_platforms=("windows_x64", "macos_arm64"),
+        supported_providers=("codex_cli",),
+    )
+    assert frozen.status == "frozen"
+    assert frozen.enabled_count == 3
+    assert frozen.optional_capabilities == ("computer_use",)
+    assert frozen.frozen_digest == compute_support_surface_binding(
+        _SHA, ("manual_offline", "report_export"), ("computer_use",), ("windows_x64", "macos_arm64"),
+    )
+    with pytest.raises(FrozenInstanceError):
+        frozen.status = "verified"  # type: ignore[misc]
+
+    ok = qp.verify_support_contract(
+        frozen,
+        observed_required={"manual_offline": True, "report_export": True},
+        candidate_sha=_SHA,
+    )
+    assert ok.status == "verified"
+    assert ok.hold_reasons == ()
+
+    # Negative: dropping a failed required capability post-measurement is rejected
+    reclass = qp.verify_support_contract(
+        frozen,
+        observed_required={"manual_offline": True, "report_export": False},
+        candidate_sha=_SHA,
+        proposed_required=("manual_offline",),
+    )
+    assert reclass.status == "rejected_scope_alteration"
+    assert "post_measurement_reclassification_rejected" in reclass.hold_reasons
+    assert "required_failed:report_export" in reclass.hold_reasons
+
+    # Negative: candidate SHA drift keeps contract on hold
+    drift = qp.verify_support_contract(
+        frozen,
+        observed_required={"manual_offline": True, "report_export": True},
+        candidate_sha="0" * 40,
+    )
+    assert drift.status == "hold"
+    assert "candidate_sha_mismatch" in drift.hold_reasons
+
+    # Boundary: empty capabilities, lost manual mode, and suspended AdoptionDecision
+    empty = qp.freeze_support_contract("", required_capabilities=(), manual_mode_guaranteed=False, adoption_decision={"status": "suspend"})
+    assert empty.status == "hold"
+    assert "missing_candidate_sha" in empty.hold_reasons
+    assert "empty_required_capabilities" in empty.hold_reasons
+    assert "manual_mode_not_guaranteed" in empty.hold_reasons
+    assert "adoption_suspended" in empty.hold_reasons
