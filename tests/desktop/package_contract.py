@@ -382,7 +382,6 @@ def test_m29_positive_negative_boundary_resilience_panel_copy_parity():
 def test_m34_positive_negative_boundary_resilience_bundle_receipt(tmp_path):
     """M34: verifies BundleReceipt, full 4-module Swift helper staging, usage keys, smoke check, and no user overwrite."""
     from dataclasses import FrozenInstanceError
-    import json
     import plistlib
     from desktop import package
 

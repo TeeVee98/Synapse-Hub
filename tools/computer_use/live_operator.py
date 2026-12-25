@@ -31,9 +31,9 @@ from tools.computer_use.drivers.live_browser_driver import (
 )
 from tools.computer_use.drivers.native_desktop_driver import (
     BoundTarget,
-    FreshState,
+    FreshState as FreshState,
     NativeDesktopDriver,
-    await_fresh_state,
+    await_fresh_state as await_fresh_state,
     revalidate_bound_target,
 )
 from tools.computer_use.evidence_collector import CuEvidenceCollector
@@ -46,8 +46,8 @@ from tools.computer_use.grounding.visual_healer_bridge import (
 from tools.computer_use.killswitch import CuKillSwitch
 from tools.computer_use.planner_cli import (
     CliRunnerFn,
-    PlannerContext,
-    build_planner_context,
+    PlannerContext as PlannerContext,
+    build_planner_context as build_planner_context,
     plan_next_live_turn,
 )
 from tools.computer_use.policy_guard import (
