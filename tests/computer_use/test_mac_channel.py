@@ -21,6 +21,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAC_DIR = REPO_ROOT / "desktop" / "mac"
 RECEIPTS_DIR = REPO_ROOT / ".synapse" / "runtime" / "live-parity" / "native_receipts"
+HUB_RECEIPTS_DIR = REPO_ROOT / ".synapse" / "runtime" / "hub-cu-live" / "native_receipts"
 
 
 def _load_channel():
@@ -695,3 +696,133 @@ def test_m30_native_live_panel_nonactivating_capture_exclusion_and_swift_mutatio
     for row in receipt["ledger"]:  # type: ignore[union-attr]
         if str(row["id"]).startswith("M30-CRITICAL"):
             assert row["status"] == "KILLED", row
+
+
+def _write_hub_swift_receipt(milestone: str, target_source: Path, mutants: List[Dict[str, str]], run_assertions: Callable[[Path], Tuple[bool, str]]) -> Dict[str, object]:
+    srcs, fws = _swift_sources_and_frameworks()
+    HUB_RECEIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    orig_text = target_source.read_text(encoding="utf-8")
+    ledger: List[Dict[str, object]] = []
+    killed = 0
+    for mut in mutants:
+        find_s, repl_s = mut["find"], mut["replace"]
+        assert find_s in orig_text, f"Mutant anchor missing for {mut['id']}: {find_s}"
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            mut_srcs: List[Path] = []
+            for src in srcs:
+                dst = td_path / src.name
+                text = src.read_text(encoding="utf-8")
+                if src.resolve() == target_source.resolve():
+                    text = text.replace(find_s, repl_s, 1)
+                dst.write_text(text, encoding="utf-8")
+                mut_srcs.append(dst)
+            bin_path = td_path / f"LiveHelper_{mut['id']}"
+            ok_c, err_c = compile_swift_sources(mut_srcs, bin_path, frameworks=fws)
+            if not ok_c:
+                ledger.append({"id": mut["id"], "status": "INVALID", "reason": err_c[:200]})
+                continue
+            ok_a, reason = run_assertions(bin_path)
+            if ok_a:
+                ledger.append({"id": mut["id"], "status": "SURVIVED", "reason": reason})
+            else:
+                killed += 1
+                ledger.append({"id": mut["id"], "status": "KILLED", "reason": reason})
+    applicable = sum(1 for r in ledger if r["status"] in ("KILLED", "SURVIVED"))
+    score = round((killed / applicable) * 100.0, 2) if applicable else 0.0
+    receipt: Dict[str, object] = {
+        "milestone": milestone,
+        "target_file": str(target_source.relative_to(REPO_ROOT)),
+        "target_hash": _sha256_file(target_source),
+        "applicable": applicable,
+        "killed": killed,
+        "score": score,
+        "threshold": 80.0,
+        "passed": applicable > 0 and score >= 80.0,
+        "ledger": ledger,
+    }
+    (HUB_RECEIPTS_DIR / f"{milestone}.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    return receipt
+
+
+def _probe_m42_binary(bin_path: Path) -> Tuple[bool, str]:
+    mc = _load_channel()
+    digest = _sha256_file(bin_path)
+    with mc.MacChannel(binary_path=bin_path, expected_sha256=digest, run_id="m42-run") as ch:
+        # Positive: isolated fixture returns pid, window_id, revision, masks secrets, flags duplicate labels
+        pos = ch.request("observe_ax", {
+            "grant_active": True, "fixture_mode": True, "production": False,
+            "pid": 500, "process_start": 1111, "window_id": "win-f1",
+            "controls": [
+                {"role": "AXButton", "label": "Save", "parent": "Bar", "value": "", "enabled": True},
+                {"role": "AXButton", "label": "Save", "parent": "Sheet", "value": "", "enabled": True},
+                {"role": "AXSecureTextField", "label": "Password", "parent": "Form", "value": "TOP_SECRET", "enabled": True},
+            ],
+        })
+        if pos.get("ok") is not True or pos.get("pid") != 500 or pos.get("window_id") != "win-f1":
+            return False, f"pos_bad:{pos}"
+        if int(pos.get("revision", 0)) < 1 or pos.get("production_evidence") is not False:
+            return False, f"pos_rev_or_prod:{pos}"
+        if "TOP_SECRET" in json.dumps(pos):
+            return False, "secret_leaked"
+        if not pos.get("ambiguous_labels"):
+            return False, f"dup_label_missing:{pos}"
+        # Negative: missing grant, self_test source, fabricated tree with production=True
+        no_grant = ch.request("observe_ax", {
+            "grant_active": False, "fixture_mode": True, "production": False,
+            "pid": 500, "process_start": 1111, "window_id": "win-f1",
+        })
+        if no_grant.get("ok") is not False or no_grant.get("error") != "ax_grant_required":
+            return False, f"no_grant_accepted:{no_grant}"
+        st_rej = ch.request("observe_ax", {
+            "grant_active": True, "source": "self_test",
+            "pid": 500, "process_start": 1111, "window_id": "win-f1",
+        })
+        if st_rej.get("ok") is not False or st_rej.get("error") != "self_test_rejected":
+            return False, f"self_test_accepted:{st_rej}"
+        fab_rej = ch.request("observe_ax", {
+            "grant_active": True, "production": True, "fixture_mode": False,
+            "pid": 500, "process_start": 1111, "window_id": "win-f1",
+            "controls": [{"role": "AXButton", "label": "Fake", "parent": "Root", "value": "", "enabled": True}],
+        })
+        if fab_rej.get("ok") is not False or fab_rej.get("error") != "fabricated_tree_rejected":
+            return False, f"fabricated_accepted:{fab_rej}"
+        # Boundary: invalid pid / empty window_id / pid reuse
+        bad_pid = ch.request("observe_ax", {
+            "grant_active": True, "fixture_mode": True, "production": False,
+            "pid": 0, "process_start": 1111, "window_id": "win-f1",
+        })
+        if bad_pid.get("ok") is not False:
+            return False, f"bad_pid_accepted:{bad_pid}"
+        reuse = ch.request("observe_ax", {
+            "grant_active": True, "fixture_mode": True, "production": False,
+            "pid": 500, "process_start": 9999, "window_id": "win-f1",
+            "controls": [{"role": "AXButton", "label": "Save", "parent": "Bar", "value": "", "enabled": True}],
+        })
+        if reuse.get("identity_changed") is not True:
+            return False, f"pid_reuse_not_flagged:{reuse}"
+    return True, "ok"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS Swift helper test")
+def test_m42_positive_negative_boundary_resilience_observe_ax_envelope(tmp_path: Path) -> None:
+    """M42: handleHelperEnvelope routes observe_ax to AXSession and rejects fabricated/self-test evidence."""
+    helper_src = MAC_DIR / "LiveHelper.swift"
+    srcs, fws = _swift_sources_and_frameworks()
+    bin_path = tmp_path / "LiveHelper_m42"
+    ok_c, err_c = compile_swift_sources(srcs, bin_path, frameworks=fws)
+    assert ok_c, f"swiftc failed: {err_c}"
+    ok, reason = _probe_m42_binary(bin_path)
+    assert ok, reason
+
+    # Resilience: real Swift mutation suite over LiveHelper observe_ax guards
+    mutants = [
+        {"id": "M42-SKIP-GRANT-CHECK", "find": "guard msg[\"grant_active\"] as? Bool == true else {", "replace": "guard true || (msg[\"grant_active\"] as? Bool == true) else {"},
+        {"id": "M42-ALLOW-SELFTEST", "find": "if (msg[\"source\"] as? String) == \"self_test\" {", "replace": "if false && ((msg[\"source\"] as? String) == \"self_test\") {"},
+        {"id": "M42-ALLOW-FABRICATED-PROD", "find": "if isProd && msg[\"controls\"] != nil {", "replace": "if false && isProd && msg[\"controls\"] != nil {"},
+        {"id": "M42-ALLOW-BAD-PID", "find": "guard pid > 0, !windowId.isEmpty else {", "replace": "guard pid >= 0, !windowId.isEmpty else {"},
+        {"id": "M42-DROP-PROD-FLAG", "find": "if !isProd && (msg[\"fixture_mode\"] as? Bool == true) {", "replace": "if false && (msg[\"fixture_mode\"] as? Bool == true) {"},
+    ]
+    receipt = _write_hub_swift_receipt("M42", helper_src, mutants, _probe_m42_binary)
+    assert receipt["passed"] is True, receipt
+    assert float(receipt["score"]) >= 80.0

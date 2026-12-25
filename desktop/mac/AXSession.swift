@@ -121,6 +121,75 @@ final class AXSession {
         boundWindow = nil
     }
 
+    func observeLiveWindow(pid: pid_t, processStart: UInt64, windowId: String) -> [String: Any] {
+        guard isTrusted(prompt: false) else {
+            return ["ok": false, "error": "ax_permission_denied", "trusted": false, "production_evidence": false]
+        }
+        guard pid > 0, !windowId.isEmpty else {
+            return ["ok": false, "error": "invalid_window_identity", "trusted": true, "production_evidence": false]
+        }
+        let appEl = AXUIElementCreateApplication(pid)
+        var focusedRef: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedRef)
+        guard err == .success, let winObj = focusedRef else {
+            return ["ok": false, "error": "ax_window_unavailable", "trusted": true, "production_evidence": false]
+        }
+        let winEl = winObj as! AXUIElement
+        var titleRef: CFTypeRef?
+        AXUIElementCopyAttributeValue(winEl, kAXTitleAttribute as CFString, &titleRef)
+        let title = (titleRef as? String) ?? ""
+        let win = AXWindowIdentity(pid: pid, processStart: processStart, windowId: windowId)
+        let changed = (boundWindow != nil && boundWindow != win)
+        bind(window: win)
+        eventId += 1
+        return [
+            "ok": true,
+            "pid": Int(pid),
+            "process_start": processStart,
+            "window_id": windowId,
+            "title": title,
+            "revision": eventId,
+            "identity_changed": changed,
+            "trusted": true,
+            "production_evidence": true,
+            "source": "macos_ax",
+        ]
+    }
+
+    func observeControlsEnvelope(
+        pid: pid_t,
+        processStart: UInt64,
+        windowId: String,
+        epoch: Int,
+        controls: [AXControlNode]
+    ) -> [String: Any] {
+        let win = AXWindowIdentity(pid: pid, processStart: processStart, windowId: windowId)
+        let changed = (boundWindow != nil && boundWindow != win)
+        bind(window: win)
+        let (dto, serialized) = snapshot(window: win, epoch: epoch, controls: controls)
+        var counts: [String: Int] = [:]
+        for item in serialized {
+            let lbl = (item["label"] as? String) ?? ""
+            if !lbl.isEmpty && lbl != "[REDACTED_PASSWORD_FIELD]" {
+                counts[lbl, default: 0] += 1
+            }
+        }
+        let ambiguous = counts.filter { $0.value > 1 }.map { $0.key }.sorted()
+        return [
+            "ok": true,
+            "pid": Int(pid),
+            "process_start": processStart,
+            "window_id": dto.windowId,
+            "revision": dto.eventId,
+            "identity_changed": changed,
+            "masked": dto.masked,
+            "nodes": serialized,
+            "ambiguous_labels": ambiguous,
+            "production_evidence": false,
+            "source": "isolated_fixture",
+        ]
+    }
+
     static func selfTestJSON() -> String {
         let sess = AXSession()
         let win = AXWindowIdentity(pid: 404, processStart: 10001, windowId: "win-alpha")

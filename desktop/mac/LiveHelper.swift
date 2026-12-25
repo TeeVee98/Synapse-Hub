@@ -25,6 +25,7 @@ final class HelperState {
     private var currentEpoch = 0
     private var stopped = false
     private var seenRequests = Set<String>()
+    let axSession = AXSession()
 
     func accept(epoch: Int, requestId: String, operation: String) -> (Bool, String) {
         lock.lock()
@@ -182,6 +183,46 @@ func handleHelperEnvelope(_ msg: [String: Any], state: HelperState) -> [String: 
             "request_id": reqId,
             "stopped": true,
         ]
+    case "observe_ax":
+        guard msg["grant_active"] as? Bool == true else {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "ax_grant_required"]
+        }
+        if (msg["source"] as? String) == "self_test" {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "self_test_rejected"]
+        }
+        let isProd = (msg["production"] as? Bool) ?? true
+        if isProd && msg["controls"] != nil {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "fabricated_tree_rejected"]
+        }
+        let pid = Int32(msg["pid"] as? Int ?? 0)
+        let procStart = UInt64(max(0, msg["process_start"] as? Int ?? 0))
+        let windowId = (msg["window_id"] as? String) ?? ""
+        guard pid > 0, !windowId.isEmpty else {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "invalid_window_identity"]
+        }
+        var obs: [String: Any]
+        if !isProd && (msg["fixture_mode"] as? Bool == true) {
+            var nodes: [AXControlNode] = []
+            for raw in (msg["controls"] as? [[String: Any]]) ?? [] {
+                nodes.append(AXControlNode(
+                    role: (raw["role"] as? String) ?? "",
+                    label: (raw["label"] as? String) ?? "",
+                    parent: (raw["parent"] as? String) ?? "",
+                    value: (raw["value"] as? String) ?? "",
+                    enabled: (raw["enabled"] as? Bool) ?? false
+                ))
+            }
+            obs = state.axSession.observeControlsEnvelope(pid: pid, processStart: procStart, windowId: windowId, epoch: epoch, controls: nodes)
+        } else {
+            obs = state.axSession.observeLiveWindow(pid: pid, processStart: procStart, windowId: windowId)
+        }
+        obs["version"] = protocolVersion
+        obs["run_id"] = runId
+        obs["epoch"] = epoch
+        obs["sequence"] = seq
+        obs["operation"] = op
+        obs["request_id"] = reqId
+        return obs
     default:
         return [
             "ok": false,
