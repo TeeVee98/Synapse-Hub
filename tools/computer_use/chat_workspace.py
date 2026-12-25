@@ -191,6 +191,26 @@ def validate(body: dict[str, object], models: list[Model], deterministic: bool) 
     return Options(model, effort, fast, tuple(selected))
 
 
+def is_meaningful_content_event(event: object) -> bool:
+    """Return True only for actual assistant content deltas/messages, never process or thread metadata."""
+    if not isinstance(event, dict):
+        return False
+    etype = str(event.get("type") or "")
+    ev = str(event.get("event") or "")
+    if etype == "item.agentMessage.delta":
+        return isinstance(event.get("delta"), str) and bool(event["delta"])
+    if etype == "item.completed" and isinstance(event.get("item"), dict):
+        item = event["item"]
+        return item.get("type") == "agent_message" and isinstance(item.get("text"), str) and bool(item["text"].strip())
+    if ev == "step_update" and isinstance(event.get("step_update"), dict):
+        su = event["step_update"]
+        return su.get("step_type") == "agent_response" and isinstance(su.get("text_delta"), str) and bool(su["text_delta"])
+    if ev == "result" and isinstance(event.get("result"), dict):
+        res = event["result"]
+        return res.get("status") == "SUCCESS" and isinstance(res.get("response"), str) and bool(res["response"].strip())
+    return False
+
+
 def reply_text(source: str, raw: str) -> str:
     if source not in ("codex_cli", "agy_cli") and raw.strip():
         return raw.strip()
@@ -442,8 +462,6 @@ class Turn:
                         _LOGGER.debug("Failed to read agy stderr: %s", exc)
                     self._classify_error(err_text)
                     raise ValueError("Provider stream ended unexpectedly")
-                if ttfa_ms == 0.0:
-                    ttfa_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                 stripped = line.strip()
                 if not stripped.startswith("{"):
                     continue
@@ -455,6 +473,8 @@ class Turn:
                     continue
                 if not isinstance(ev, dict):
                     continue
+                if ttfa_ms == 0.0 and is_meaningful_content_event(ev):
+                    ttfa_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                 if ev.get("event") == "error" or ev.get("type") == "error":
                     self._classify_error(json.dumps(ev))
                     raise ValueError("Provider returned error event")
@@ -569,8 +589,6 @@ class Turn:
                     child.kill()
                     child.wait(timeout=2)
                     raise subprocess.TimeoutExpired(args, timeout)
-                if self._last_ttfa_ms == 0.0:
-                    self._last_ttfa_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                 raw_lines.append(line)
                 stripped = line.strip()
                 if not stripped.startswith("{"):
@@ -583,6 +601,8 @@ class Turn:
                     continue
                 if not isinstance(ev, dict):
                     continue
+                if self._last_ttfa_ms == 0.0 and is_meaningful_content_event(ev):
+                    self._last_ttfa_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                 etype = ev.get("type")
                 if etype == "thread.started" and isinstance(ev.get("thread_id"), str):
                     self._codex_thread_id = ev["thread_id"]

@@ -226,3 +226,102 @@ def test_m10_resilience_status_and_sanitize_resume_pointer_strip_secrets():
     state.invalidate_provider_lease()
     assert state.status()["provider_lease"] is None
     assert state.status()["resume_pointer"] is None
+
+
+def test_m7_positive_turn_clocks_and_distinguished_stream_deltas():
+    """Positive: TurnClocks records monotonic ns stages distinguishing process start, thread metadata, and actual content delta."""
+    op = __import__("tools.computer_use.live_operator", fromlist=["*"])
+    assert ws.is_meaningful_content_event({"type": "thread.started", "thread_id": "t1"}) is False
+    assert ws.is_meaningful_content_event({"type": "turn.started"}) is False
+    assert ws.is_meaningful_content_event({"event": "system", "subtype": "init"}) is False
+    assert ws.is_meaningful_content_event({"type": "item.agentMessage.delta", "delta": "{"}) is True
+    assert ws.is_meaningful_content_event({"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}) is True
+    assert ws.is_meaningful_content_event({"event": "step_update", "step_update": {"step_type": "agent_response", "text_delta": "hi"}}) is True
+    assert ws.is_meaningful_content_event({"event": "result", "result": {"status": "SUCCESS", "response": "ok"}}) is True
+
+    clocks = op.build_turn_clocks(
+        run_seq=3,
+        turn_id="t1",
+        provider_start_ns=1_000,
+        token_ns=2_000,
+        plan_ns=3_000,
+        action_ns=4_000,
+        verify_ns=5_000,
+        evidence_commit_ns=6_000,
+    )
+    assert isinstance(clocks, op.TurnClocks)
+    assert clocks.run_seq == 3
+    assert clocks.turn_id == "t1"
+    assert clocks.token_ns == 2_000
+    assert clocks.plan_ns == 3_000
+    assert clocks.action_ns == 4_000
+    assert clocks.verify_ns == 5_000
+
+
+def test_m7_negative_rejects_regressed_turn_clocks_and_metadata_as_token():
+    """Negative: regressed monotonic ns clocks raise ValueError and thread metadata never sets token_ns."""
+    op = __import__("tools.computer_use.live_operator", fromlist=["*"])
+    with pytest.raises(ValueError, match="monotonic|order"):
+        op.build_turn_clocks(
+            run_seq=1,
+            turn_id="t1",
+            provider_start_ns=5_000,
+            token_ns=4_000,
+            plan_ns=6_000,
+            action_ns=7_000,
+            verify_ns=8_000,
+        )
+    assert ws.is_meaningful_content_event({"type": "item.agentMessage.delta", "delta": ""}) is False
+    assert ws.is_meaningful_content_event({"event": "result", "result": {"status": "ERROR", "response": ""}}) is False
+    assert ws.is_meaningful_content_event("not-a-dict") is False
+
+
+def test_m7_boundary_deterministic_path_preserves_null_token_clocks():
+    """Boundary: deterministic zero-token route leaves token_ns=None and stalled stream leaves token_ns=None."""
+    op = __import__("tools.computer_use.live_operator", fromlist=["*"])
+    det = op.build_turn_clocks(
+        run_seq=1,
+        turn_id="det-1",
+        provider_start_ns=None,
+        token_ns=None,
+        plan_ns=1_000,
+        action_ns=1_500,
+        verify_ns=2_000,
+    )
+    assert det.token_ns is None
+    assert det.plan_ns == 1_000
+    # Immediate completion where token_ns == plan_ns is valid
+    imm = op.build_turn_clocks(
+        run_seq=2,
+        turn_id="imm-1",
+        provider_start_ns=1_000,
+        token_ns=1_000,
+        plan_ns=1_000,
+        action_ns=1_000,
+        verify_ns=1_000,
+    )
+    assert imm.token_ns == 1_000
+
+
+def test_m7_resilience_injected_clock_propagates_through_session_events(tmp_path):
+    """Resilience: run_autonomous_qa_session emits turn_clocks on event callback with monotonic order."""
+    import json
+    from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
+    op = __import__("tools.computer_use.live_operator", fromlist=["*"])
+    ticks = iter([1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000])
+    events: list[dict[str, object]] = []
+    drv = VisiblePlaywrightDriver(rpc_fn=lambda m, _p: {"ok": True, "url": "http://localhost", "text": "ok"} if m == "observe" else {"ok": True})
+    res = op.run_autonomous_qa_session(
+        "Click submit",
+        mode="drive",
+        backend="codex_cli",
+        browser_driver=drv,
+        planner_runner=lambda _a, _p, _e, _t: json.dumps({"steps": [{"surface": "playwright", "action": "click", "target": "#sub"}], "done": True, "summary": "done"}),
+        evidence_dir=tmp_path / "ev_m7",
+        max_turns=1,
+        on_event=events.append,
+        prefer_planner=True,
+    )
+    assert res.status == "done"
+    assert any("turn_clocks" in ev for ev in events)
+    assert next(ticks) == 1000

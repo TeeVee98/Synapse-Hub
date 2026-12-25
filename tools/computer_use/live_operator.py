@@ -68,6 +68,61 @@ _SUPPORTED_DESKTOP_ACTIONS = frozenset({
 
 
 @dataclass(frozen=True)
+class TurnClocks:
+    """Monotonic nanosecond turn timeline separating start, content delta, plan, action, and verify."""
+
+    run_seq: int
+    turn_id: str
+    token_ns: Optional[int]
+    plan_ns: Optional[int]
+    action_ns: Optional[int]
+    verify_ns: Optional[int]
+    provider_start_ns: Optional[int] = None
+    evidence_commit_ns: Optional[int] = None
+
+
+def build_turn_clocks(
+    *,
+    run_seq: int,
+    turn_id: str,
+    provider_start_ns: Optional[int] = None,
+    token_ns: Optional[int] = None,
+    plan_ns: Optional[int] = None,
+    action_ns: Optional[int] = None,
+    verify_ns: Optional[int] = None,
+    evidence_commit_ns: Optional[int] = None,
+) -> TurnClocks:
+    """Validate monotonic order across all non-null stage clocks."""
+    ordered = [
+        ("provider_start_ns", provider_start_ns),
+        ("token_ns", token_ns),
+        ("plan_ns", plan_ns),
+        ("action_ns", action_ns),
+        ("verify_ns", verify_ns),
+        ("evidence_commit_ns", evidence_commit_ns),
+    ]
+    prev = -1
+    for name, val in ordered:
+        if val is None:
+            continue
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise ValueError(f"Clock '{name}' must be a non-negative integer ns")
+        if val < prev:
+            raise ValueError(f"Turn clocks must stay in monotonic order: '{name}' regressed")
+        prev = val
+    return TurnClocks(
+        run_seq=int(run_seq),
+        turn_id=str(turn_id),
+        token_ns=token_ns,
+        plan_ns=plan_ns,
+        action_ns=action_ns,
+        verify_ns=verify_ns,
+        provider_start_ns=provider_start_ns,
+        evidence_commit_ns=evidence_commit_ns,
+    )
+
+
+@dataclass(frozen=True)
 class VerifiedEffect:
     """Independent post-action effect verification outcome distinct from raw acknowledgement."""
 
@@ -286,6 +341,11 @@ class _SessionCtx:
         self.completed_step_labels: List[str] = []
         self.run_id = uuid.uuid4().hex[:12]
         self.session_t0 = time.perf_counter()
+        self.turn_provider_start_ns: Optional[int] = None
+        self.turn_token_ns: Optional[int] = None
+        self.turn_plan_ns: Optional[int] = None
+        self.turn_action_ns: Optional[int] = None
+        self.turn_verify_ns: Optional[int] = None
 
     def save_cp(self, status: str, obs_dict: Optional[Dict[str, object]] = None) -> None:
         if not isinstance(self.desktop_driver, NativeDesktopDriver):
@@ -409,6 +469,9 @@ def _plan_turn(ctx: _SessionCtx, planner_obs: Dict[str, object]) -> object:
         else None
     )
     if fast_plan is not None:
+        ctx.turn_provider_start_ns = None
+        ctx.turn_token_ns = None
+        ctx.turn_plan_ns = time.perf_counter_ns()
         _emit(
             ctx.on_event, "planned", turn=ctx.turns, steps=len(fast_plan.steps),
             done=fast_plan.done, summary=fast_plan.summary, compiler="deterministic_0tok",
@@ -417,12 +480,15 @@ def _plan_turn(ctx: _SessionCtx, planner_obs: Dict[str, object]) -> object:
     if ctx.native_desktop is not None:
         _emit(ctx.on_event, "planned", turn=ctx.turns, stage="desktopPlanning")
     plan_t0 = time.perf_counter()
+    ctx.turn_provider_start_ns = time.perf_counter_ns()
+    ctx.turn_token_ns = None
     ctx.ai_calls += 1
     plan = plan_next_live_turn(
         ctx.effective_goal, planner_obs, backend=ctx.backend, history=tuple(ctx.history),
         host_response=ctx.host_response, runner=ctx.planner_runner,
         timeout_s=120.0 if ctx.native_desktop is not None else 45.0,
     )
+    ctx.turn_plan_ns = time.perf_counter_ns()
     plan_ms = round((time.perf_counter() - plan_t0) * 1000.0, 2)
     _emit(
         ctx.on_event, "planned", turn=ctx.turns, steps=len(plan.steps),
@@ -642,6 +708,8 @@ def _execute_turn_step(
     if ctx.killswitch.check_state() is not None:
         return False, False, ctx.result("stopped")
     receipt_obj, target_used, ran_browser = _dispatch_step_driver(ctx, s, obs, policy.effective_mode, confirm, want_shot, idx)
+    if ctx.turn_action_ns is None:
+        ctx.turn_action_ns = time.perf_counter_ns()
     receipt: Any = receipt_obj
     if ctx.warm_session is None:
         ctx.collector.record_action(
@@ -703,11 +771,24 @@ def _post_batch_verify(ctx: _SessionCtx, plan: object, obs: Dict[str, object], r
         checked_els = checked.get("elements")
         _emit(ctx.on_event, "verified", turn=ctx.turns, elements=len(checked_els) if isinstance(checked_els, list) else 0, evidence_chain_valid=chain_ok)
     if p.done and turn_failed == 0:
+        ctx.turn_verify_ns = time.perf_counter_ns()
+        commit_ns = time.perf_counter_ns()
+        clocks = build_turn_clocks(
+            run_seq=ctx.turns,
+            turn_id=f"{ctx.run_id}-t{ctx.turns}",
+            provider_start_ns=ctx.turn_provider_start_ns,
+            token_ns=ctx.turn_token_ns,
+            plan_ns=ctx.turn_plan_ns,
+            action_ns=ctx.turn_action_ns,
+            verify_ns=ctx.turn_verify_ns,
+            evidence_commit_ns=commit_ns,
+        )
         ctx.save_cp("done", obs)
         _emit(
             ctx.on_event, "done", turns=ctx.turns, passed_steps=ctx.passed_steps,
             failed_steps=ctx.failed_steps, ai_calls=ctx.ai_calls,
             total_ms=round((time.perf_counter() - ctx.session_t0) * 1000.0, 2),
+            turn_clocks=asdict(clocks),
         )
         return ctx.result("done")
     if p.done and turn_failed > 0:
