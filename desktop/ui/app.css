@@ -88,6 +88,10 @@ h3{font-size:15px}
 .spacer{flex:1}
 .positive{color:var(--brand)}
 .info{display:flex;flex-direction:column;gap:10px}
+section>.info{flex:1;min-height:0;overflow:hidden}
+section>.info>:not(.card){flex-shrink:0}
+article>.info{flex:0 0 auto;overflow:visible}
+.card.scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
 #caseTitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;user-select:text}
 .errorbox{display:flex;flex-direction:column;min-height:84px;flex:1;border:1px solid var(--line);border-radius:10px;background:var(--wash);overflow:hidden}
 .errorbox .between{padding:4px 12px;color:var(--bad);background:var(--error);border-bottom:1px solid var(--line);font-size:13px;font-weight:620}
@@ -128,7 +132,7 @@ footer svg{width:13px;height:13px}
 .stat b{display:block;font-size:21px;font-weight:640}
 .stat small,td small{color:var(--muted);display:block}
 table{border-spacing:0;width:100%;font-size:13px;text-align:left}
-th{background:var(--wash);position:sticky;top:0;color:var(--muted);font-size:12px;font-weight:550;z-index:1}
+th{background:var(--wash);position:sticky;top:0;color:var(--muted);font-size:12px;font-weight:550;z-index:2}
 th,td{border-bottom:1px solid var(--line);padding:13px 16px}
 td:first-child{max-width:clamp(210px,33vw,600px)}
 td .ellipsis{display:block}

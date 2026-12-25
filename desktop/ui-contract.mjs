@@ -1413,5 +1413,76 @@ try {
    assert.ok(s8.taRadius>=6,scheme+" textarea border radius must be >=6px");
  }
  await s8Page.close();
+ // Studio Phase A M9: Single vertical scroll owner, reachable last row at 840x610 across 0/1/18/100 rows, sticky thead, return to first row.
+ const s9Page=await browser.newPage({viewport:{width:840,height:610}});
+ s9Page.setDefaultTimeout(3000);
+ await s9Page.addInitScript(()=>{
+   const makeReqs=n=>Array.from({length:n},(_,i)=>({
+     external_id:"AC-"+String(i+1).padStart(2,"0"),
+     title:"LONG_REQ_"+String(i+1).padStart(3,"0")+" Kiểm tra bảng dài với mã rất dài không tràn khung",
+     body:"Body "+i,doc_version:"1.0",source_anchor:"spec:"+(i+1),content_digest:"d_"+i,conflict_flag:false
+   }));
+   const makeCov=n=>({
+     designed:0,total:n,verified_passed:0,
+     design_ratio:n?"0/"+n:"unknown",verified_ratio:n?"0/"+n:"unknown",candidate_build:"B1",
+     rows:makeReqs(n).map(r=>({requirement_id:r.external_id,state:"untested",linked_cases:[],missing_oracle:false,content_digest:r.content_digest}))
+   });
+   window.s9Count=18;
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_requirement_list","qc_case_list","qc_case_save","qc_suite_list","qc_coverage_view"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_s9",name:"LongTableProj",revision:1}]};
+     if(op==="qc_requirement_list")return {requirements:makeReqs(window.s9Count)};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_suite_list")return {suites:Array.from({length:window.s9Count},(_,i)=>({suite_id:"suite_"+i,name:"Suite "+i,cases:[]}))};
+     if(op==="qc_coverage_view")return makeCov(window.s9Count);
+     throw Error("Unexpected S9 op "+op);
+   }}};
+ });
+ await s9Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await s9Page.addScriptTag({content:LAYOUT_SENSOR_JS});
+ await s9Page.locator("#tab-cases").waitFor({state:"visible"});
+ await s9Page.locator("#tab-cases").click();
+ // Helper to test a subview across 0, 1, 18, and 100 rows
+ const checkS9Count=async(subId,count)=>{
+   await s9Page.evaluate(async c=>{
+     window.s9Count=c;
+     await window.qcRefreshProjects("p_s9");
+   },count);
+   await s9Page.locator(subId).click();
+   if(count===0){
+     const hasEmpty=await s9Page.locator("#cases .card.empty").count();
+     assert.ok(hasEmpty>=1,`${subId} count=0 must show empty card`);
+     return;
+   }
+   await s9Page.locator("#cases tbody tr").first().waitFor({state:"visible"});
+   const res=await s9Page.evaluate(()=>{
+     const box=document.querySelector("#cases .card.scroll");
+     const rows=document.querySelectorAll("#cases tbody tr");
+     const last=window.probeLastRowReachable(box,rows[rows.length-1]);
+     const th=box?.querySelector("thead th");
+     const cr=box?.getBoundingClientRect();
+     const thTopOk=Boolean(th&&cr&&th.getBoundingClientRect().top<=cr.top+2.5);
+     if(box)box.scrollTop=0;
+     const first=rows[0]?.getBoundingClientRect();
+     const thBottom=th?.getBoundingClientRect().bottom||0;
+     const firstTopOk=Boolean(first&&cr&&first.top>=thBottom-2.5&&first.bottom<=cr.bottom+1.5);
+     return {last,thTopOk,firstTopOk,rowCount:rows.length,lastText:rows[rows.length-1]?.innerText||""};
+   });
+   assert.equal(res.rowCount,count,`${subId} expected ${count} rows`);
+   assert.equal(res.last.reachable,true,`${subId} count=${count} last row unreachable: ${JSON.stringify(res.last)}`);
+   assert.equal(res.thTopOk,true,`${subId} count=${count} sticky thead lost on scroll`);
+   assert.equal(res.firstTopOk,true,`${subId} count=${count} returning to row 1 failed`);
+   if(count===18)assert.match(res.lastText,/AC-18|Suite 17/);
+   if(count===100)assert.match(res.lastText,/AC-100|Suite 99/);
+ };
+ for(const count of [0,1,18,100]){
+   await checkS9Count("#qcSubReqs",count);
+   await checkS9Count("#qcSubCoverage",count);
+   await checkS9Count("#qcSubSuites",count);
+ }
+ await s9Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
