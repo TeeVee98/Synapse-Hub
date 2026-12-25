@@ -229,3 +229,75 @@ def test_warm_browser_mcp_tools_batch_policy_and_comment_gate(tmp_path: Path) ->
     parser = cu_pkg._build_cu_parser()
     assert parser.parse_args(["live", "--goal", "x", "--backend", "agy_cli"]).backend == "agy_cli"
     assert parser.parse_args(["live", "--goal", "x", "--backend", "auto"]).backend == "auto"
+
+
+def test_m39_positive_negative_boundary_resilience_inherited_surface() -> None:
+    """M39: reconcile inherited M1-M38 gaps with routing-only negative control."""
+    import dataclasses
+    from benchmarks.computer_use import live_parity as lp
+
+    assert hasattr(lp, "InheritedSurface")
+    assert hasattr(lp, "audit_inherited_surface")
+    assert hasattr(lp, "probe_inherited_routes")
+
+    repo_root = Path(__file__).resolve().parents[2]
+    probes = lp.probe_inherited_routes(repo_root)
+    assert isinstance(probes, dict)
+    assert probes["npm_missing_cu_runtime"] is True
+    assert probes["cli_desktop_uses_freefall"] is True
+    assert probes["mcp_observe_uses_freefall"] is True
+    assert probes["solo_surface_unwired"] is True
+
+    # Positive: preserves commit, M38 HOLD verdict, and real detected route gaps
+    surf = lp.audit_inherited_surface(
+        commit="222b984777074d131eb8bf8a27415ede7b2715ea",
+        m38_manifest={"acceptance_record": {"decision": "HOLD"}},
+        route_probes=probes,
+    )
+    assert isinstance(surf, lp.InheritedSurface)
+    assert surf.commit == "222b984777074d131eb8bf8a27415ede7b2715ea"
+    assert "m38_verdict_hold" in surf.gaps
+    assert "npm_missing_cu_runtime" in surf.gaps
+    assert "cli_desktop_uses_freefall" in surf.gaps
+    assert "mcp_observe_uses_freefall" in surf.gaps
+    assert "solo_surface_unwired" in surf.gaps
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        surf.commit = "deadbeef"  # type: ignore[misc]
+
+    # Negative: routing_only_pass=True without effect_verified MUST fail to clear gaps
+    neg = lp.audit_inherited_surface(
+        commit="222b984777074d131eb8bf8a27415ede7b2715ea",
+        m38_manifest={"acceptance_record": {"decision": "PASS"}},
+        route_probes={"effect_verified": False, "npm_missing_cu_runtime": False},
+        routing_only_pass=True,
+    )
+    assert "routing_only_unverified_effect" in neg.gaps
+
+    # Boundary: empty or malformed commit fails closed; empty probes with verified effect yields no route gap
+    with pytest.raises(ValueError):
+        lp.audit_inherited_surface(commit="", m38_manifest={}, route_probes={})
+    with pytest.raises(ValueError):
+        lp.audit_inherited_surface(commit="not-a-sha!", m38_manifest={}, route_probes={})
+    clean = lp.audit_inherited_surface(
+        commit="222b984777074d131eb8bf8a27415ede7b2715ea",
+        m38_manifest={"acceptance_record": {"decision": "PASS"}},
+        route_probes={"effect_verified": True},
+        routing_only_pass=False,
+    )
+    assert clean.gaps == ()
+
+    # Resilience: M38 FAIL/missing manifest preserved independently; duplicates collapsed
+    res_fail = lp.audit_inherited_surface(
+        commit="222b984777074d131eb8bf8a27415ede7b2715ea",
+        m38_manifest={"acceptance_record": {"decision": "FAIL"}},
+        route_probes={"cli_desktop_uses_freefall": True, "effect_verified": False},
+        routing_only_pass=True,
+    )
+    assert "m38_verdict_fail" in res_fail.gaps
+    assert len(res_fail.gaps) == len(set(res_fail.gaps))
+    res_missing = lp.audit_inherited_surface(
+        commit="222b984777074d131eb8bf8a27415ede7b2715ea",
+        m38_manifest={},
+        route_probes={},
+    )
+    assert "m38_verdict_missing" in res_missing.gaps

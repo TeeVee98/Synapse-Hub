@@ -48,3 +48,13 @@ Adopt **Branch C: Reuse Synapse Hub with a Persistent Native macOS Helper (`Live
 - **Positive:** Single Studio authority and QA evidence chain; native macOS responsiveness without JXA spawn overhead; strict zero-dependency core; cross-platform Windows/Linux parity preserved.
 - **Negative / Trade-offs:** Requires `swiftc` on macOS for helper compilation and macOS-specific native mutation tests (M15, M17, M19, M30) alongside Rust (`cargo test` at M31) and packaging smoke checks (M34).
 - **Rollback:** Apply reverse per-milestone patches (`git apply --reverse .synapse/runtime/live-parity/rollback/M<k>.patch`), withdraw affected helper capabilities to legacy reduced paths, keep installed user bundles untouched, and never restore expired grants or pending actions.
+
+## Continuation M39-M61: Shared Hub Computer Use Runtime
+
+- **Owner & Isolation:** Branch `feat/studio-live-parity` in the existing dedicated worktree only; single-agent sequential `/solo`; no parallel writers, merges, pushes, releases, or edits to `main`, `FlashCUA`, or `/Applications/Live.app`.
+- **Pinned Digests:**
+  - Original Studio v1 plan SHA-256: `86efd2115c57cf6ea5586a85eeb75fc5ffb23340d37ea1f3deb33346168d8251` (M1-M38 preserved; M38 recorded as `HOLD` in `.synapse/runtime/live-parity/acceptance.json`).
+  - Continuation plan SHA-256: `c7666fc44ea23b225228800d96355e67fb8bd9731e5c2e444312158341d766ba` (M39-M61 tracked separately under `.synapse/runtime/hub-cu-live/`).
+  - Extension baseline commit: `222b984777074d131eb8bf8a27415ede7b2715ea`.
+- **Authorization & Defaults:** Default `computer_use.enabled = false`, MCP live tools opt-in only, `/solo` never infers desktop authority from plans or titles, and npm packaging stays strictly inside existing P2 limits (`3,500,000` packed, `12,000,000` unpacked, `800` files) with zero new dependencies.
+- **Inherited Gaps Verified at M39:** `cli_desktop_uses_freefall`, `mcp_observe_uses_freefall`, `solo_surface_unwired`, `npm_missing_cu_runtime`, and `m38_verdict_hold`. Routing success alone cannot clear gaps without independent effect verification.

@@ -61,6 +61,62 @@ class AcceptanceRecord:
     decision: str
 
 
+@dataclass(frozen=True)
+class InheritedSurface:
+    """Immutable snapshot of inherited M1-M38 commit identity and open route gaps."""
+
+    commit: str
+    gaps: Tuple[str, ...]
+
+
+def probe_inherited_routes(repo_root: Path) -> Dict[str, bool]:
+    """Inspect real source files (read-only) to report active CLI, MCP, solo, and npm CU gaps."""
+    root = Path(repo_root)
+    cli_src = (root / "tools" / "computer_use" / "__init__.py").read_text(encoding="utf-8") if (root / "tools" / "computer_use" / "__init__.py").is_file() else ""
+    mcp_src = (root / "tools" / "mcp" / "mcp_cu_tools.py").read_text(encoding="utf-8") if (root / "tools" / "mcp" / "mcp_cu_tools.py").is_file() else ""
+    solo_cli_src = (root / "tools" / "orchestration" / "solo_cli.py").read_text(encoding="utf-8") if (root / "tools" / "orchestration" / "solo_cli.py").is_file() else ""
+    pkg_src = (root / "package.json").read_text(encoding="utf-8") if (root / "package.json").is_file() else ""
+    return {
+        "cli_desktop_uses_freefall": "FreefallWsSidecarDriver" in cli_src,
+        "mcp_observe_uses_freefall": "FreefallWsSidecarDriver" in mcp_src,
+        "solo_surface_unwired": "resolve_solo_execution_surface" not in solo_cli_src,
+        "npm_missing_cu_runtime": ("computer_use" not in pkg_src) and ("cu_payload" not in pkg_src),
+        "effect_verified": False,
+    }
+
+
+def audit_inherited_surface(
+    *,
+    commit: str,
+    m38_manifest: Mapping[str, Any],
+    route_probes: Mapping[str, Any],
+    routing_only_pass: bool = False,
+) -> InheritedSurface:
+    """Reconcile M1-M38 verdict and route probes without letting routing alone clear gaps."""
+    clean_commit = str(commit or "").strip()
+    if not clean_commit or not _SHA_HEX_RE.match(clean_commit):
+        raise ValueError(f"Invalid inherited commit SHA: {commit!r}")
+    gaps: List[str] = []
+    rec = m38_manifest.get("acceptance_record") if isinstance(m38_manifest, Mapping) else None
+    decision = str(rec.get("decision") or "").strip().upper() if isinstance(rec, Mapping) else ""
+    if not decision:
+        gaps.append("m38_verdict_missing")
+    elif decision != "PASS":
+        gaps.append(f"m38_verdict_{decision.lower()}")
+    for key in (
+        "cli_desktop_uses_freefall",
+        "mcp_observe_uses_freefall",
+        "solo_surface_unwired",
+        "npm_missing_cu_runtime",
+        "helper_unwired_ops",
+    ):
+        if route_probes.get(key) is True:
+            gaps.append(key)
+    if routing_only_pass and route_probes.get("effect_verified") is not True:
+        gaps.append("routing_only_unverified_effect")
+    return InheritedSurface(commit=clean_commit, gaps=tuple(dict.fromkeys(gaps)))
+
+
 def _validate_external_receipts(native_receipts: Mapping[str, Any]) -> List[str]:
     reasons: List[str] = []
     for key in REQUIRED_SWIFT_RECEIPTS:
