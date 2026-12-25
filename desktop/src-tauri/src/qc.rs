@@ -563,4 +563,23 @@ mod tests {
 
         let _ = fs::remove_dir_all(&base);
     }
+
+    #[test]
+    fn vault_never_accepts_cycle_or_process_execution_ops() {
+        for forbidden in [
+            "project-cycle-start",
+            "project-cycle-status",
+            "project-cycle-pause",
+            "project-cycle-resume",
+            "project-execute",
+            "project-plan",
+            "project-read",
+            "project-stop",
+            "shell_exec",
+            "run_command",
+            "spawn_process",
+        ] {
+            assert!(!is_allowed_qc_op(forbidden), "vault must reject {forbidden}");
+        }
+    }
 }

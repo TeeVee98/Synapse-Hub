@@ -18,6 +18,235 @@ pub const MAX_PROJECT_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
 #[derive(Default)]
 pub struct ProjectGrants(pub Mutex<Option<PathBuf>>);
 
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CycleGrantEnvelope {
+    pub grant_id: String,
+    pub project_root: PathBuf,
+    pub candidate_sha: String,
+    pub evidence_digest: String,
+    pub goal_digest: String,
+    pub manifest_digest: String,
+    pub max_attempts: u32,
+    pub allow_remediation: bool,
+    pub allow_defect_writes: bool,
+    pub scope_digest: String,
+    pub expires_at_ms: u64,
+    pub consumed: bool,
+    pub revoked: bool,
+}
+
+#[derive(Default)]
+pub struct CycleGrants(pub Mutex<std::collections::HashMap<String, CycleGrantEnvelope>>);
+
+static CYCLE_GRANT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[allow(dead_code)]
+fn is_hex_digest(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+#[allow(dead_code)]
+fn has_symlink_or_reparse(meta: &std::fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        return meta.file_attributes() & 0x0400 != 0;
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+#[allow(dead_code)]
+fn validate_project_path(project_root: &Path) -> Result<PathBuf, String> {
+    if project_root.as_os_str().is_empty() || !project_root.is_absolute() {
+        return Err("denied".into());
+    }
+    if project_root
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("denied".into());
+    }
+    let meta = std::fs::symlink_metadata(project_root).map_err(|_| "denied")?;
+    if has_symlink_or_reparse(&meta) || !meta.is_dir() {
+        return Err("denied".into());
+    }
+    project_root.canonicalize().map_err(|_| "denied".into())
+}
+
+#[allow(dead_code)]
+pub fn compute_cycle_scope_digest(
+    project_root: &Path,
+    candidate_sha: &str,
+    goal_digest: &str,
+    manifest_digest: &str,
+    max_attempts: u32,
+    allow_remediation: bool,
+    allow_defect_writes: bool,
+) -> String {
+    let raw = format!(
+        "{}|{}|{}|{}|{}|{}|{}",
+        project_root.to_string_lossy(),
+        candidate_sha,
+        goal_digest,
+        manifest_digest,
+        max_attempts,
+        allow_remediation,
+        allow_defect_writes
+    );
+    crate::qc::sha256_hex(raw.as_bytes())
+}
+
+#[allow(dead_code)]
+fn next_cycle_grant_id(now_ms: u64) -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let seq = CYCLE_GRANT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut h = RandomState::new().build_hasher();
+    h.write_u64(seq);
+    h.write_u64(now_ms);
+    let a = h.finish();
+    let mut h2 = RandomState::new().build_hasher();
+    h2.write_u64(a.rotate_left(13));
+    h2.write_u64(std::process::id() as u64);
+    format!("cg_{a:016x}{:016x}", h2.finish())
+}
+
+#[allow(dead_code, clippy::too_many_arguments)]
+pub fn issue_cycle_grant(
+    grants: &CycleGrants,
+    project_root: &Path,
+    candidate_sha: &str,
+    evidence_digest: &str,
+    goal_digest: &str,
+    manifest_digest: &str,
+    max_attempts: u32,
+    allow_remediation: bool,
+    allow_defect_writes: bool,
+    ttl_ms: u64,
+    now_ms: u64,
+) -> Result<Value, String> {
+    let canonical = validate_project_path(project_root)?;
+    if candidate_sha.trim().is_empty()
+        || !is_hex_digest(evidence_digest)
+        || !is_hex_digest(goal_digest)
+        || !is_hex_digest(manifest_digest)
+        || max_attempts == 0
+        || max_attempts > 10
+        || ttl_ms == 0
+        || ttl_ms > 3_600_000
+    {
+        return Err("invalid".into());
+    }
+    let scope_digest = compute_cycle_scope_digest(
+        &canonical,
+        candidate_sha,
+        goal_digest,
+        manifest_digest,
+        max_attempts,
+        allow_remediation,
+        allow_defect_writes,
+    );
+    let grant_id = next_cycle_grant_id(now_ms);
+    let expires_at_ms = now_ms.checked_add(ttl_ms).ok_or("invalid")?;
+    let env = CycleGrantEnvelope {
+        grant_id: grant_id.clone(),
+        project_root: canonical,
+        candidate_sha: candidate_sha.to_owned(),
+        evidence_digest: evidence_digest.to_owned(),
+        goal_digest: goal_digest.to_owned(),
+        manifest_digest: manifest_digest.to_owned(),
+        max_attempts,
+        allow_remediation,
+        allow_defect_writes,
+        scope_digest: scope_digest.clone(),
+        expires_at_ms,
+        consumed: false,
+        revoked: false,
+    };
+    grants.0.lock().map_err(|_| "busy")?.insert(grant_id.clone(), env);
+    Ok(serde_json::json!({
+        "grant_id": grant_id,
+        "candidate_sha": candidate_sha,
+        "evidence_digest": evidence_digest,
+        "status": "granted",
+        "scope_digest": scope_digest,
+    }))
+}
+
+#[allow(dead_code)]
+pub fn verify_cycle_grant_at(
+    grants: &CycleGrants,
+    req: &Value,
+    now_ms: u64,
+    consume: bool,
+) -> Result<Value, String> {
+    let grant_id = req["grant_id"].as_str().ok_or("denied")?;
+    let root_str = req["project_root"].as_str().ok_or("denied")?;
+    let candidate_sha = req["candidate_sha"].as_str().ok_or("denied")?;
+    let goal_digest = req["goal_digest"].as_str().ok_or("denied")?;
+    let manifest_digest = req["manifest_digest"].as_str().ok_or("denied")?;
+    let max_attempts = u32::try_from(req["max_attempts"].as_u64().ok_or("denied")?).map_err(|_| "denied")?;
+    let allow_remediation = req["allow_remediation"].as_bool().ok_or("denied")?;
+    let allow_defect_writes = req["allow_defect_writes"].as_bool().ok_or("denied")?;
+    let claimed_scope = req["scope_digest"].as_str().ok_or("denied")?;
+    let canonical = validate_project_path(Path::new(root_str))?;
+    let computed_scope = compute_cycle_scope_digest(
+        &canonical,
+        candidate_sha,
+        goal_digest,
+        manifest_digest,
+        max_attempts,
+        allow_remediation,
+        allow_defect_writes,
+    );
+    let mut guard = grants.0.lock().map_err(|_| "busy")?;
+    let env = guard.get_mut(grant_id).ok_or("denied")?;
+    if env.revoked || env.consumed || now_ms >= env.expires_at_ms {
+        return Err("denied".into());
+    }
+    if env.project_root != canonical
+        || env.candidate_sha != candidate_sha
+        || env.goal_digest != goal_digest
+        || env.manifest_digest != manifest_digest
+        || env.max_attempts != max_attempts
+        || env.allow_remediation != allow_remediation
+        || env.allow_defect_writes != allow_defect_writes
+        || env.scope_digest != claimed_scope
+        || env.scope_digest != computed_scope
+    {
+        return Err("denied".into());
+    }
+    if consume {
+        env.consumed = true;
+    }
+    Ok(serde_json::json!({
+        "grant_id": env.grant_id,
+        "candidate_sha": env.candidate_sha,
+        "evidence_digest": env.evidence_digest,
+        "status": "authorized",
+        "scope_digest": env.scope_digest,
+    }))
+}
+
+#[allow(dead_code)]
+pub fn revoke_cycle_grant(grants: &CycleGrants, grant_id: &str) -> Result<Value, String> {
+    let mut guard = grants.0.lock().map_err(|_| "busy")?;
+    let env = guard.get_mut(grant_id).ok_or("denied")?;
+    env.revoked = true;
+    Ok(serde_json::json!({
+        "grant_id": env.grant_id,
+        "candidate_sha": env.candidate_sha,
+        "evidence_digest": env.evidence_digest,
+        "status": "revoked",
+        "scope_digest": env.scope_digest,
+    }))
+}
+
 #[derive(Default)]
 pub struct ProjectRunner(pub Mutex<Option<Child>>, Mutex<Option<Value>>);
 
@@ -88,7 +317,14 @@ impl Drop for ProjectRunner {
 pub fn is_allowed_project_op(op: &str) -> bool {
     matches!(
         op,
-        "project-plan" | "project-read" | "project-execute" | "project-stop"
+        "project-plan"
+            | "project-read"
+            | "project-execute"
+            | "project-stop"
+            | "project-cycle-start"
+            | "project-cycle-status"
+            | "project-cycle-pause"
+            | "project-cycle-resume"
     )
 }
 
@@ -115,8 +351,15 @@ pub fn authorize_project(input: &Value, granted: Option<&Path>) -> bool {
         let confirmed = input["confirmed"].as_bool() == Some(true);
         let digest_ok = input["selection_digest"]
             .as_str()
-            .is_some_and(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()));
+            .is_some_and(is_hex_digest);
         return confirmed && digest_ok;
+    }
+    if matches!(op, "project-cycle-start" | "project-cycle-resume") {
+        let confirmed = input["confirmed"].as_bool() == Some(true);
+        let scope_ok = input["scope_digest"]
+            .as_str()
+            .is_some_and(is_hex_digest);
+        return confirmed && scope_ok;
     }
     true
 }
@@ -236,5 +479,130 @@ mod tests {
             Some(root)
         ));
         assert!(authorize_project(&json!({"op": "project-stop"}), None));
+    }
+
+    #[test]
+    fn m31_cycle_grant_binds_scope_budget_ttl_replay_revocation_and_paths() {
+        let base = std::env::temp_dir().join(format!(
+            "synapse-m31-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let proj = base.join("proj");
+        std::fs::create_dir_all(&proj).unwrap();
+        let grants = CycleGrants::default();
+        let goal = "a".repeat(64);
+        let manifest = "b".repeat(64);
+        let evidence = "c".repeat(64);
+        let now = 1_000_000u64;
+
+        // Allowed ops and authorize_project consent checks
+        assert!(is_allowed_project_op("project-cycle-start"));
+        assert!(is_allowed_project_op("project-cycle-status"));
+        assert!(is_allowed_project_op("project-cycle-pause"));
+        assert!(is_allowed_project_op("project-cycle-resume"));
+        assert!(!authorize_project(
+            &json!({"op": "project-cycle-start", "project_root": proj.to_string_lossy(), "confirmed": false, "scope_digest": goal}),
+            Some(&proj)
+        ));
+        assert!(authorize_project(
+            &json!({"op": "project-cycle-start", "project_root": proj.to_string_lossy(), "confirmed": true, "scope_digest": goal}),
+            Some(&proj)
+        ));
+        assert!(authorize_project(
+            &json!({"op": "project-cycle-status", "project_root": proj.to_string_lossy()}),
+            Some(&proj)
+        ));
+
+        // Empty path, relative path, and traversal rejected
+        assert!(issue_cycle_grant(&grants, Path::new(""), "cand", &evidence, &goal, &manifest, 2, false, false, 60_000, now).is_err());
+        assert!(issue_cycle_grant(&grants, Path::new("rel/path"), "cand", &evidence, &goal, &manifest, 2, false, false, 60_000, now).is_err());
+        assert!(issue_cycle_grant(&grants, &proj.join(".."), "cand", &evidence, &goal, &manifest, 2, false, false, 60_000, now).is_err());
+
+        // Symlink / junction escape rejected (Windows junction needs no admin privilege)
+        #[cfg(windows)]
+        {
+            let junc = base.join("junc-escape");
+            let status = Command::new("cmd")
+                .args(["/C", "mklink", "/J", &junc.to_string_lossy(), &proj.to_string_lossy()])
+                .output();
+            if status.is_ok_and(|o| o.status.success()) {
+                assert!(issue_cycle_grant(&grants, &junc, "cand", &evidence, &goal, &manifest, 2, false, false, 60_000, now).is_err());
+                let _ = std::fs::remove_dir(&junc);
+            }
+        }
+        #[cfg(unix)]
+        {
+            let link = base.join("sym-escape");
+            std::os::unix::fs::symlink(&proj, &link).unwrap();
+            assert!(issue_cycle_grant(&grants, &link, "cand", &evidence, &goal, &manifest, 2, false, false, 60_000, now).is_err());
+        }
+
+        // Valid grant issued and verified
+        let issued = issue_cycle_grant(
+            &grants, &proj, "cand-31", &evidence, &goal, &manifest, 2, false, false, 60_000, now
+        ).unwrap();
+        assert_eq!(issued["status"], "granted");
+        let gid = issued["grant_id"].as_str().unwrap().to_owned();
+        let scope_dig = issued["scope_digest"].as_str().unwrap().to_owned();
+        assert_eq!(scope_dig.len(), 64);
+
+        let base_req = json!({
+            "grant_id": gid,
+            "project_root": proj.to_string_lossy(),
+            "candidate_sha": "cand-31",
+            "goal_digest": goal,
+            "manifest_digest": manifest,
+            "max_attempts": 2,
+            "allow_remediation": false,
+            "allow_defect_writes": false,
+            "scope_digest": scope_dig
+        });
+
+        // Forged scope rejected
+        let mut forged = base_req.clone();
+        forged["goal_digest"] = json!("d".repeat(64));
+        assert!(verify_cycle_grant_at(&grants, &forged, now + 1, false).is_err());
+
+        // Altered budget rejected
+        let mut altered_budget = base_req.clone();
+        altered_budget["max_attempts"] = json!(3);
+        assert!(verify_cycle_grant_at(&grants, &altered_budget, now + 1, false).is_err());
+        let mut altered_rem = base_req.clone();
+        altered_rem["allow_remediation"] = json!(true);
+        assert!(verify_cycle_grant_at(&grants, &altered_rem, now + 1, false).is_err());
+
+        // Expired grant rejected
+        assert!(verify_cycle_grant_at(&grants, &base_req, now + 60_000, false).is_err());
+
+        // Single-use consume succeeds once; replay rejected
+        let ok = verify_cycle_grant_at(&grants, &base_req, now + 10, true).unwrap();
+        assert_eq!(ok["status"], "authorized");
+        assert!(verify_cycle_grant_at(&grants, &base_req, now + 11, true).is_err());
+
+        // Revocation rejects valid unconsumed grant
+        let issued2 = issue_cycle_grant(
+            &grants, &proj, "cand-31", &evidence, &goal, &manifest, 2, false, false, 60_000, now
+        ).unwrap();
+        let gid2 = issued2["grant_id"].as_str().unwrap().to_owned();
+        let sdig2 = issued2["scope_digest"].as_str().unwrap().to_owned();
+        let rev = revoke_cycle_grant(&grants, &gid2).unwrap();
+        assert_eq!(rev["status"], "revoked");
+        let req2 = json!({
+            "grant_id": gid2,
+            "project_root": proj.to_string_lossy(),
+            "candidate_sha": "cand-31",
+            "goal_digest": goal,
+            "manifest_digest": manifest,
+            "max_attempts": 2,
+            "allow_remediation": false,
+            "allow_defect_writes": false,
+            "scope_digest": sdig2
+        });
+        assert!(verify_cycle_grant_at(&grants, &req2, now + 1, false).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
