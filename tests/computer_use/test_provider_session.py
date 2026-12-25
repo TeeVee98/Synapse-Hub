@@ -668,6 +668,18 @@ def test_m47_positive_negative_boundary_resilience_bound_turn_and_resume_token()
 
     spawns: list[list[str]] = []
 
+    class _RespStream:
+        def __init__(self, rows: list[dict[str, object]]) -> None:
+            self._rows = rows
+            self._idx = 0
+
+        def readline(self, _limit: int = -1) -> str:
+            if self._idx >= len(self._rows):
+                return ""
+            line = json.dumps(self._rows[self._idx]) + "\n"
+            self._idx += 1
+            return line
+
     class _FakeProc:
         def __init__(self, responses: list[dict[str, object]]) -> None:
             self._responses = list(responses)
@@ -689,18 +701,6 @@ def test_m47_positive_negative_boundary_resilience_bound_turn_and_resume_token()
             _ = timeout
             self._rc = 0 if self._rc is None else self._rc
             return self._rc
-
-    class _RespStream:
-        def __init__(self, rows: list[dict[str, object]]) -> None:
-            self._rows = rows
-            self._idx = 0
-
-        def readline(self, _limit: int = -1) -> str:
-            if self._idx >= len(self._rows):
-                return ""
-            line = json.dumps(self._rows[self._idx]) + "\n"
-            self._idx += 1
-            return line
 
     reply_payload = json.dumps({
         "steps": [{"surface": "desktop_ax", "action": "click", "target": "@ax1", "value": "", "requires_confirmation": False}],
