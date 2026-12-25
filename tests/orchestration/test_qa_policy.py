@@ -649,3 +649,184 @@ def test_w5_02b_frozen_dtos_canonical_digests_and_utc_parsing() -> None:
         + b'","exception_id":"EXC-1","expires_utc":"' + _NOW.encode("ascii")
         + b'","reason_code":"missing_environment","target":"staging"}'
     )
+
+
+def test_m56_support_contract_freeze_verify_and_reclassification_guard() -> None:
+    from dataclasses import FrozenInstanceError
+    from tools.orchestration import qa_policy as qp
+    from tools.orchestration.qa_workflow_bridge import compute_support_surface_binding
+
+    frozen = qp.freeze_support_contract(
+        _SHA,
+        required_capabilities=("manual_offline", "report_export"),
+        optional_capabilities=("computer_use", "manual_offline"),
+        supported_platforms=("windows_x64", "macos_arm64"),
+        supported_providers=("codex_cli",),
+    )
+    assert frozen.status == "frozen"
+    assert frozen.enabled_count == 3
+    assert frozen.optional_capabilities == ("computer_use",)
+    assert frozen.frozen_digest == compute_support_surface_binding(
+        _SHA, ("manual_offline", "report_export"), ("computer_use",), ("windows_x64", "macos_arm64"),
+    )
+    with pytest.raises(FrozenInstanceError):
+        frozen.status = "verified"  # type: ignore[misc]
+
+    ok = qp.verify_support_contract(
+        frozen,
+        observed_required={"manual_offline": True, "report_export": True},
+        candidate_sha=_SHA,
+    )
+    assert ok.status == "verified"
+    assert ok.hold_reasons == ()
+
+    # Negative: dropping a failed required capability post-measurement is rejected
+    reclass = qp.verify_support_contract(
+        frozen,
+        observed_required={"manual_offline": True, "report_export": False},
+        candidate_sha=_SHA,
+        proposed_required=("manual_offline",),
+    )
+    assert reclass.status == "rejected_scope_alteration"
+    assert "post_measurement_reclassification_rejected" in reclass.hold_reasons
+    assert "required_failed:report_export" in reclass.hold_reasons
+
+    # Negative: candidate SHA drift keeps contract on hold
+    drift = qp.verify_support_contract(
+        frozen,
+        observed_required={"manual_offline": True, "report_export": True},
+        candidate_sha="0" * 40,
+    )
+    assert drift.status == "hold"
+    assert "candidate_sha_mismatch" in drift.hold_reasons
+
+    # Boundary: empty capabilities, lost manual mode, and suspended AdoptionDecision
+    empty = qp.freeze_support_contract("", required_capabilities=(), manual_mode_guaranteed=False, adoption_decision={"status": "suspend"})
+    assert empty.status == "hold"
+    assert "missing_candidate_sha" in empty.hold_reasons
+    assert "empty_required_capabilities" in empty.hold_reasons
+    assert "manual_mode_not_guaranteed" in empty.hold_reasons
+    assert "adoption_suspended" in empty.hold_reasons
+
+
+def test_m60_release_record_go_hold_and_separate_authorizations() -> None:
+    from dataclasses import FrozenInstanceError
+    from tools.orchestration import qa_policy as qp
+
+    def _all_receipts(sha: str) -> dict[str, dict[str, object]]:
+        return {
+            "BaselineReceipt": {"candidate_sha": sha, "status": "passed", "valid_rows": 100},
+            "ControlTrial": {"candidate_sha": sha, "status": "passed", "verified_tasks": 30},
+            "ReviewQueue": {"candidate_sha": sha, "status": "passed", "reviewed": 30},
+            "SelectionTrial": {"candidate_sha": sha, "status": "passed", "missed_critical": 0},
+            "BuildReport": {"candidate_sha": sha, "status": "passed", "reconciled": True},
+            "SyncReceiptView": {"candidate_sha": sha, "status": "passed", "disputed": 0},
+            "NetworkDecision": {"candidate_sha": sha, "status": "approved", "verdict": "ALLOW"},
+            "AdoptionDecision": {"candidate_sha": sha, "status": "continue", "continue_studio": True},
+            "RollbackDrill": {"candidate_sha": sha, "status": "passed", "recovery_minutes": 15},
+        }
+
+    ok = qp.build_release_record(
+        candidate_sha=_SHA,
+        receipts=_all_receipts(_SHA),
+        support_matrix={"windows_x64": "supported"},
+        owners={"qa_lead": "alice", "service_owner": "bob"},
+        qa_lead_approved=True,
+        service_owner_approved=True,
+        network_approved=False,
+        connector_approved=True,
+        rollback_ref="tag:v9.9.0",
+        verified_utc="2026-12-25T10:00:00Z",
+        expires_utc="2027-01-25T10:00:00Z",
+        follow_up_utc="2026-12-27T10:00:00Z",
+        waivers=("minor-doc-note",),
+        now_utc="2026-12-25T12:00:00Z",
+    )
+    assert ok.status == "ready"
+    assert ok.decision == "RECOMMEND_GO"
+    assert ok.authorized is True
+    assert ok.read_only is True
+    assert ok.network_authorized is False
+    assert ok.connector_authorized is True
+    with pytest.raises(FrozenInstanceError):
+        ok.authorized = False  # type: ignore[misc]
+
+    # Green receipts without human sign-offs MUST stay HOLD
+    no_sign = qp.build_release_record(
+        candidate_sha=_SHA,
+        receipts=_all_receipts(_SHA),
+        support_matrix={"windows_x64": "supported"},
+        owners={"qa_lead": "alice"},
+        qa_lead_approved=False,
+        service_owner_approved=False,
+        rollback_ref="tag:v9.9.0",
+        verified_utc="2026-12-25T10:00:00Z",
+        expires_utc="2027-01-25T10:00:00Z",
+        follow_up_utc="2026-12-27T10:00:00Z",
+        now_utc="2026-12-25T12:00:00Z",
+    )
+    assert no_sign.authorized is False and no_sign.decision == "HOLD"
+    assert "missing_qa_lead_approval" in no_sign.blockers
+    assert "missing_service_owner_approval" in no_sign.blockers
+
+    # Negative: AdoptionDecision HOLD + SHA mismatch + expired + explicit denial
+    hold_recs = _all_receipts(_SHA)
+    hold_recs["AdoptionDecision"] = {"candidate_sha": _SHA, "status": "hold"}
+    hold_recs["BuildReport"] = {"candidate_sha": "0" * 40, "status": "passed", "reconciled": False}
+    hold_recs["SelectionTrial"] = {"candidate_sha": _SHA, "status": "passed", "missed_critical": 1}
+    hold_recs["SyncReceiptView"] = {"candidate_sha": _SHA, "status": "passed", "disputed": 1}
+    hold_recs["RollbackDrill"] = {"candidate_sha": _SHA, "status": "passed", "recovery_minutes": 45}
+    held = qp.build_release_record(
+        candidate_sha=_SHA,
+        receipts=hold_recs,
+        support_matrix={"windows_x64": "supported"},
+        owners={"qa_lead": "alice"},
+        qa_lead_approved=True,
+        service_owner_approved=True,
+        rollback_ref="tag:v9.9.0",
+        verified_utc="2026-12-25T10:00:00Z",
+        expires_utc="2026-12-24T10:00:00Z",
+        follow_up_utc="2026-12-27T10:00:00Z",
+        now_utc="2026-12-25T12:00:00Z",
+    )
+    assert held.authorized is False and held.decision == "HOLD"
+    for b in (
+        "receipt_not_ready:AdoptionDecision",
+        "sha_mismatch:BuildReport",
+        "build_report_unreconciled",
+        "selection_missed_critical",
+        "sync_disputed_items",
+        "rollback_recovery_too_slow",
+        "release_record_expired",
+    ):
+        assert b in held.blockers
+
+    denied = qp.build_release_record(
+        candidate_sha=_SHA,
+        receipts=_all_receipts(_SHA),
+        support_matrix={"windows_x64": "supported"},
+        owners={"qa_lead": "alice"},
+        qa_lead_approved=True,
+        service_owner_approved=True,
+        rollback_ref="tag:v9.9.0",
+        verified_utc="2026-12-25T10:00:00Z",
+        expires_utc="2027-01-25T10:00:00Z",
+        follow_up_utc="2026-12-27T10:00:00Z",
+        explicit_denial=True,
+        now_utc="2026-12-25T12:00:00Z",
+    )
+    assert denied.authorized is False and denied.decision == "DENY" and denied.status == "denied"
+
+    # Boundary: empty receipts
+    empty = qp.build_release_record(
+        candidate_sha="",
+        receipts={},
+        support_matrix={},
+        owners={},
+        qa_lead_approved=False,
+        service_owner_approved=False,
+    )
+    assert empty.authorized is False and empty.decision == "HOLD"
+    assert "missing_receipt:BaselineReceipt" in empty.blockers
+    assert "missing_support_matrix" in empty.blockers
+    assert "missing_owners" in empty.blockers

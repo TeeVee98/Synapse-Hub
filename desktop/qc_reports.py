@@ -40,6 +40,7 @@ __all__ = [
     "export_report_markdown",
     "export_report_xlsx",
     "build_release_evidence_package",
+    "summarize_journey_proof",
 ]
 
 
@@ -656,3 +657,17 @@ def export_pilot_ledger_markdown(ledger: Any, *, max_bytes: int = MAX_EXPORT_BYT
     if len(encoded) > max_bytes:
         raise ValueError(f"Export exceeds byte limit ({len(encoded)} > {max_bytes})")
     return text
+
+
+def summarize_journey_proof(proof: Mapping[str, Any]) -> dict[str, Any]:
+    """Project an R100 JourneyProof mapping into a safe read-only summary payload."""
+    rows = proof.get("journeys") or ()
+    return {
+        "candidate_sha": str(proof.get("candidate_sha") or ""),
+        "evidence_digest": str(proof.get("evidence_digest") or ""),
+        "status": str(proof.get("status") or "hold"),
+        "completed": int(proof.get("completed") or 0),
+        "total_required": 3,
+        "hold_reasons": [str(r) for r in (proof.get("hold_reasons") or ())],
+        "journey_count": len(rows),
+    }

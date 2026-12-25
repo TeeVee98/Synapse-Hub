@@ -784,3 +784,63 @@ def test_m28_resilience_stage_intent_reconciliation_and_missing_cycle(tmp_path: 
             expected_worktree_digest=wt_dig, grant_digest="g" * 64,
             dispatcher=lambda st, iid: "x",
         )
+
+
+def test_m57_independent_e2e_exam_journey_proof() -> None:
+    from dataclasses import asdict, FrozenInstanceError
+    from tools.orchestration import qa_cycle as qc, qa_policy as qp
+
+    sha = "a" * 40
+    frozen = qp.freeze_support_contract(sha, required_capabilities=("manual_offline",))
+    verified = qp.verify_support_contract(frozen, observed_required={"manual_offline": True}, candidate_sha=sha)
+    ok_rows = [
+        {"journey": "manual_offline", "candidate_sha": sha, "status": "passed", "evidence_verified": True, "ai_required": False},
+        {"journey": "automation_interrupted_resume", "candidate_sha": sha, "status": "passed", "evidence_verified": True},
+        {"journey": "qa_lead_evidence_gap_retest", "candidate_sha": sha, "status": "passed", "evidence_verified": True},
+    ]
+    proof = qc.evaluate_independent_e2e_exam(verified, ok_rows, candidate_sha=sha)
+    assert proof.status == "passed"
+    assert proof.completed == 3
+    assert proof.hold_reasons == ()
+    with pytest.raises(FrozenInstanceError):
+        proof.completed = 0  # type: ignore[misc]
+
+    # Negative: wrong build, revoked grant, lost runner, critique disagreement, unverified evidence
+    bad_rows = [
+        {"journey": "manual_offline", "candidate_sha": sha, "status": "passed", "evidence_verified": True, "ai_required": True},
+        {"journey": "automation_interrupted_resume", "candidate_sha": "b" * 40, "status": "passed", "grant_revoked": True, "runner_lost_unrecovered": True, "evidence_verified": False},
+        {"journey": "qa_lead_evidence_gap_retest", "candidate_sha": sha, "status": "failed", "critique_disagreement": True, "evidence_verified": True},
+    ]
+    bad = qc.evaluate_independent_e2e_exam(frozen, bad_rows, candidate_sha=sha)
+    assert bad.status == "hold"
+    assert bad.completed == 0
+    for code in (
+        "support_contract_not_verified",
+        "manual_offline_required_ai",
+        "wrong_build:automation_interrupted_resume",
+        "grant_revoked:automation_interrupted_resume",
+        "runner_lost:automation_interrupted_resume",
+        "unverified_evidence:automation_interrupted_resume",
+        "critique_disagreement:qa_lead_evidence_gap_retest",
+        "journey_not_passed:qa_lead_evidence_gap_retest",
+    ):
+        assert code in bad.hold_reasons
+
+    # Boundary: empty journeys and partial 2/3
+    empty = qc.evaluate_independent_e2e_exam(verified, [], candidate_sha=sha)
+    assert empty.status == "hold" and empty.completed == 0
+    partial = qc.evaluate_independent_e2e_exam(verified, ok_rows[:2], candidate_sha=sha)
+    assert partial.status == "hold" and partial.completed == 2
+    assert "missing_journey:qa_lead_evidence_gap_retest" in partial.hold_reasons
+
+    # Verify desktop/qc_reports.py exports pure summarize_journey_proof cleanly (zero cryptography import)
+    import ast
+    from pathlib import Path as _Path
+
+    src = (_Path(__file__).resolve().parents[2] / "desktop" / "qc_reports.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    fn_nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "summarize_journey_proof"]
+    assert len(fn_nodes) == 1
+    assert [a.arg for a in fn_nodes[0].args.args] == ["proof"]
+    assert '"summarize_journey_proof"' in src
+    assert asdict(proof)["completed"] == 3

@@ -5,9 +5,10 @@
 """Durable closed-loop QA cycle orchestrator with restart recovery (v8.0.0 M50)."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -1016,3 +1017,97 @@ def cycle_command_resume(
     _save_view(resolved, resumed)
     _record_request(resolved, clean_req, "resume", clean_id, resumed)
     return resumed
+
+
+_R100_REQUIRED_JOURNEYS: tuple[str, ...] = (
+    "manual_offline",
+    "automation_interrupted_resume",
+    "qa_lead_evidence_gap_retest",
+)
+
+
+@dataclass(frozen=True)
+class JourneyProof:
+    """Immutable R100 independent end-to-end exam proof across 3 required journeys (M57)."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    completed: int
+    journeys: tuple[dict[str, Any], ...] = ()
+    hold_reasons: tuple[str, ...] = ()
+    support_contract_digest: str = ""
+
+
+def _exam_digest(payload: Mapping[str, Any]) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _check_single_journey(name: str, rec: Mapping[str, Any] | None, candidate_sha: str) -> tuple[bool, list[str]]:
+    if rec is None:
+        return False, [f"missing_journey:{name}"]
+    issues: list[str] = []
+    if str(rec.get("candidate_sha", "")).strip() != candidate_sha:
+        issues.append(f"wrong_build:{name}")
+    if rec.get("grant_revoked") is True:
+        issues.append(f"grant_revoked:{name}")
+    if rec.get("runner_lost_unrecovered") is True:
+        issues.append(f"runner_lost:{name}")
+    if rec.get("critique_disagreement") is True:
+        issues.append(f"critique_disagreement:{name}")
+    if rec.get("evidence_verified") is not True:
+        issues.append(f"unverified_evidence:{name}")
+    if name == "manual_offline" and rec.get("ai_required") is True:
+        issues.append("manual_offline_required_ai")
+    if str(rec.get("status", "")).lower() != "passed":
+        issues.append(f"journey_not_passed:{name}")
+    return not issues, issues
+
+
+def evaluate_independent_e2e_exam(
+    support_contract: Mapping[str, Any] | Any,
+    journey_records: Sequence[Mapping[str, Any]],
+    *,
+    candidate_sha: str,
+) -> JourneyProof:
+    """Evaluate the 3 unseen R100 journeys fail-closed against a verified SupportContract."""
+    sha = str(candidate_sha or "").strip()
+    sc_get = (lambda k, d="": support_contract.get(k, d)) if isinstance(support_contract, Mapping) else (lambda k, d="": getattr(support_contract, k, d))
+    sc_sha = str(sc_get("candidate_sha", "")).strip()
+    sc_status = str(sc_get("status", "")).lower()
+    sc_digest = str(sc_get("frozen_digest", "")).strip()
+    reasons: list[str] = []
+    if not sha or sha != sc_sha:
+        reasons.append("candidate_sha_mismatch")
+    if sc_status != "verified":
+        reasons.append("support_contract_not_verified")
+
+    by_name: dict[str, Mapping[str, Any]] = {}
+    for rec in journey_records:
+        if isinstance(rec, Mapping):
+            jname = str(rec.get("journey", "")).strip()
+            if jname:
+                by_name[jname] = rec
+
+    out_rows: list[dict[str, Any]] = []
+    completed = 0
+    for name in _R100_REQUIRED_JOURNEYS:
+        ok, j_issues = _check_single_journey(name, by_name.get(name), sha)
+        if ok:
+            completed += 1
+        reasons.extend(j_issues)
+        out_rows.append({"journey": name, "passed": ok, "issues": j_issues})
+
+    dedup = tuple(dict.fromkeys(reasons))
+    status = "passed" if not dedup and completed == len(_R100_REQUIRED_JOURNEYS) else "hold"
+    ev_dig = _exam_digest({"candidate_sha": sha, "support_contract_digest": sc_digest, "status": status, "completed": completed, "reasons": list(dedup)})
+    return JourneyProof(
+        candidate_sha=sha,
+        evidence_digest=ev_dig,
+        status=status,
+        completed=completed,
+        journeys=tuple(out_rows),
+        hold_reasons=dedup,
+        support_contract_digest=sc_digest,
+    )

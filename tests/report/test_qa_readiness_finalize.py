@@ -359,3 +359,72 @@ def test_standalone_script_bootstraps_repo_root_and_prints_help(
     assert exc_info.value.code == 0
     assert sys.path[0] == repo_root
     assert "--init-templates" in capsys.readouterr().out
+
+
+def test_m59_rollback_drill_and_manifest_supplement(tmp_path: Path) -> None:
+    from dataclasses import FrozenInstanceError
+    from tools.report.qa_readiness import evaluate_rollback_drill
+
+    sha = "e" * 40
+    ok_drill = {
+        "candidate_sha": sha,
+        "recovery_minutes": 18,
+        "kill_switches_verified": ["ai", "external_connectors", "knowledge_sharing", "new_ranking"],
+        "manual_qa_isolated": True,
+        "data_mismatches": 0,
+        "evidence_hashes_intact": True,
+        "incident_owner": "oncall-qa",
+        "support_route": "#synapse-ops",
+        "observation_window_hours": 48,
+    }
+    res = evaluate_rollback_drill(ok_drill, candidate_sha=sha)
+    assert res.status == "passed"
+    assert res.recovery_minutes == 18
+    assert res.hold_reasons == ()
+    with pytest.raises(FrozenInstanceError):
+        res.status = "hold"  # type: ignore[misc]
+
+    # Negative: recovery > 30, missing kill-switch, blocked manual QA, data mismatch, missing owner/window
+    bad = evaluate_rollback_drill(
+        {
+            "candidate_sha": "f" * 40,
+            "recovery_minutes": 45,
+            "kill_switches_verified": ["ai"],
+            "manual_qa_isolated": False,
+            "data_mismatches": 2,
+            "evidence_hashes_intact": False,
+            "incident_owner": "",
+            "support_route": "",
+            "observation_window_hours": 12,
+        },
+        candidate_sha=sha,
+    )
+    assert bad.status == "hold"
+    for r in (
+        "candidate_sha_mismatch",
+        "missing_kill_switch:external_connectors",
+        "manual_qa_not_isolated",
+        "recovery_exceeded_limit",
+        "data_mismatch_detected",
+        "evidence_hashes_unverified",
+        "missing_incident_owner",
+        "missing_support_route",
+        "observation_window_too_short",
+    ):
+        assert r in bad.hold_reasons
+
+    # Manifest attach preserves existing closure keys and supports dry_run
+    manifest = tmp_path / "readiness.json"
+    manifest.write_text(json.dumps({"existing_key": "keep_me"}), encoding="utf-8")
+    rc_dry, p_dry = qrf.attach_rollback_drill_supplement(manifest, drill=ok_drill, candidate_sha=sha, dry_run=True)
+    assert rc_dry == 0 and p_dry["updated"] is False
+    assert "rollback_drill_supplement" not in json.loads(manifest.read_text(encoding="utf-8"))
+
+    rc_ok, p_ok = qrf.attach_rollback_drill_supplement(manifest, drill=ok_drill, candidate_sha=sha, dry_run=False)
+    assert rc_ok == 0 and p_ok["updated"] is True
+    saved = json.loads(manifest.read_text(encoding="utf-8"))
+    assert saved["existing_key"] == "keep_me"
+    assert saved["rollback_drill_supplement"]["status"] == "passed"
+
+    rc_bad, p_bad = qrf.attach_rollback_drill_supplement(tmp_path / "missing.json", drill=ok_drill, candidate_sha=sha)
+    assert rc_bad == 2 and "invalid_manifest" in p_bad["error"]
