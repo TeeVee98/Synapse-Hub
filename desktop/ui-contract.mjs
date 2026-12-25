@@ -43,6 +43,165 @@ function resolvePython() {
 }
 
 const { chromium } = loadPlaywright();
+
+const LAYOUT_SENSOR_JS = `
+window.probeRectOverlap = function probeRectOverlap(els) {
+  const rects = [...(els || [])]
+    .filter(el => el && el.getBoundingClientRect)
+    .map(el => ({ id: el.id || el.textContent?.trim().slice(0, 24) || el.tagName, r: el.getBoundingClientRect() }))
+    .filter(item => item.r.width > 0.5 && item.r.height > 0.5);
+  const hits = [];
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i].r, b = rects[j].r;
+      const ix = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+      const iy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+      if (ix * iy > 1) hits.push({ a: rects[i].id, b: rects[j].id, area: Math.round(ix * iy) });
+    }
+  }
+  return hits;
+};
+window.probeCardClipping = function probeCardClipping(cards) {
+  const hits = [];
+  for (const card of [...(cards || [])]) {
+    if (!card || !card.getBoundingClientRect) continue;
+    const cr = card.getBoundingClientRect();
+    if (cr.width <= 0 || cr.height <= 0) continue;
+    let overflowPx = Math.max(0, card.scrollHeight - card.clientHeight);
+    for (const child of card.querySelectorAll("*")) {
+      const r = child.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) overflowPx = Math.max(overflowPx, r.bottom - cr.bottom);
+    }
+    if (overflowPx > 1) {
+      hits.push({ id: card.dataset?.skill || card.textContent?.trim().slice(0, 24) || card.tagName, overflowPx: Math.round(overflowPx) });
+    }
+  }
+  return hits;
+};
+window.probeLastRowReachable = function probeLastRowReachable(container, row) {
+  if (!container || !row) return { reachable: false, reason: "missing_element" };
+  const ov = getComputedStyle(container).overflowY;
+  const userScrollable = ov === "auto" || ov === "scroll";
+  if (userScrollable) {
+    container.scrollTop = container.scrollHeight;
+  }
+  const cr = container.getBoundingClientRect();
+  const rr = row.getBoundingClientRect();
+  const inContainer = rr.bottom <= cr.bottom + 1.5 && rr.top >= cr.top - 1.5;
+  const inViewport = rr.bottom <= window.innerHeight + 1.5;
+  return {
+    reachable: inContainer && inViewport,
+    userScrollable,
+    rowBottom: Math.round(rr.bottom),
+    containerBottom: Math.round(cr.bottom),
+    viewportHeight: window.innerHeight,
+    overflow: ov,
+  };
+};
+`;
+
+async function captureStudioPhaseAAudit(browser, stageDir, auditDir) {
+  fs.mkdirSync(auditDir, { recursive: true });
+  const skillsRaw = JSON.parse(fs.readFileSync(path.join(here, "..", "skills_index.json"), "utf8"));
+  const skillsList = (skillsRaw.skills || skillsRaw).slice(0, 52).map(s => ({
+    id: s.id,
+    domain: s.domain || "01-web-automation",
+    summary: s.description || s.summary || s.id,
+  }));
+  const reqs18 = Array.from({ length: 18 }, (_, i) => ({
+    external_id: "AC-" + String(i + 1).padStart(2, "0"),
+    title: "Requirement " + (i + 1) + " — Kiểm tra dữ liệu đầu vào hợp lệ",
+    body: "Verify behavior for requirement AC-" + (i + 1),
+    doc_version: "1.0",
+    source_anchor: "spec:" + (i + 1),
+    content_digest: "dig_" + (i + 1),
+    conflict_flag: false,
+  }));
+  const covRows18 = reqs18.map((r, i) => ({
+    requirement_id: r.external_id,
+    state: i === 0 ? "untested" : (i % 4 === 1 ? "proposed" : i % 4 === 2 ? "reviewed" : "stale"),
+    linked_cases: i === 0 ? [] : ["TC-" + String(i).padStart(2, "0")],
+    missing_oracle: i === 2,
+    content_digest: r.content_digest,
+  }));
+  const ctx = await browser.newContext({ viewport: { width: 840, height: 610 }, colorScheme: "dark" });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(4000);
+  await page.addInitScript(({ skillsList, reqs18, covRows18 }) => {
+    localStorage.setItem("language", "vi");
+    window.__TAURI__ = {
+      core: {
+        invoke: async (action, { input } = {}) => {
+          if (action === "studio") {
+            if (input.op === "catalog") return { skills: skillsList, sources: [{ id: "codex_cli", installed: true }, { id: "deterministic_only", installed: true }] };
+            return { ok: true };
+          }
+          const op = input?.op;
+          if (op === "view") return { enabled: true, level: "ok", used: 1024, limit: 268435456, observations: 12, archives: 1, projects: { "1": "Shop Demo" }, queue: { rows: [], sources: [1], total: 0, page_size: 100, page: 0, classified: 0, pending: 0, matches: 0, used: 1024 }, recent: [], reports: [], entries: [{ id: "e1", scope: 1, name: "junit.xml", kind: "junit", at: 1780000000 }] };
+          if (op === "qc_capabilities") return { offline_only: true, schema_version: 1, enabled_ops: ["qc_capabilities", "qc_project_list", "qc_project_save", "qc_requirement_list", "qc_requirement_save", "qc_case_list", "qc_case_save", "qc_case_approve", "qc_suite_list", "qc_suite_save", "qc_coverage_view", "qc_run_list", "qc_run_start", "qc_run_step", "qc_run_finish", "qc_run_retest", "qc_finding_list", "qc_finding_save", "qc_run_attach", "qc_run_summary", "qc_report_summary", "qc_report_export"] };
+          if (op === "qc_project_list") return { projects: [{ project_id: "p_audit", name: "Audit Demo", revision: 1 }] };
+          if (op === "qc_requirement_list") return { requirements: reqs18 };
+          if (op === "qc_case_list") return { cases: [{ project_id: "p_audit", case_id: "TC-01", revision: 1, row_version: 1, status: "approved", title: "Verify checkout", priority: "P0", preconditions: "", test_data: "", requirement_refs: ["AC-02"], steps: [{ ordinal: 1, action: "Click Pay", expected: "Receipt shown" }] }] };
+          if (op === "qc_suite_list") return { suites: [{ suite_id: "smoke", name: "Smoke", cases: [["TC-01", 1]] }] };
+          if (op === "qc_coverage_view") return { designed: 0, total: 18, verified_passed: 0, design_ratio: "0/18", verified_ratio: "0/18", candidate_build: "B1", rows: covRows18 };
+          if (op === "qc_run_list") return { runs: [{ run_id: "run_1", project_id: "p_audit", build_id: "B1", environment: "staging", status: "active", attempts: [{ attempt_id: "att_1", case_id: "TC-01", case_revision: 1, title: "Verify checkout", build_id: "B1", result: "failed", row_version: 1, steps: [{ ordinal: 1, action: "Click Pay", expected: "Receipt shown", actual: "500 error", verdict: "failed", reason: "Server error" }] }] }] };
+          if (op === "qc_finding_list") return { findings: [] };
+          if (op === "qc_report_summary") return { project_id: "p_audit", build_id: "B1", snapshot_id: "snap_1", manual: { pass_ratio: "0/1", denominator: 1, blocked: 0, skipped: 0 }, vault: { attached: false, observations: 0, sample_limit: 100 }, performance: { attached: false, samples: 0 }, stale_gaps: [] };
+          return { ok: true };
+        },
+      },
+    };
+  }, { skillsList, reqs18, covRows18 });
+  await page.goto(pathToFileURL(path.join(stageDir, "index.html")).href);
+  await page.addScriptTag({ content: LAYOUT_SENSOR_JS });
+  await page.locator("#tab-cases").waitFor({ state: "visible" });
+  const metrics = { capturedAt: new Date().toISOString(), viewport: { width: 840, height: 610 }, lang: "vi", scheme: "dark" };
+  // Skills 52 cards
+  await page.locator("#tab-skills").click();
+  await page.locator(".skill").first().waitFor({ state: "visible" });
+  metrics.skillsClipped = await page.evaluate(() => window.probeCardClipping(document.querySelectorAll(".skill")).length);
+  metrics.skillsCount = await page.locator(".skill").count();
+  await page.screenshot({ path: path.join(auditDir, "skills-vi-dark-840x610.png") });
+  // Cases split pane
+  await page.locator("#tab-cases").click();
+  await page.locator("#qcSubCases").click();
+  metrics.splitLeftPx = await page.evaluate(() => Math.round(document.querySelector("#cases aside")?.getBoundingClientRect().width || 0));
+  await page.screenshot({ path: path.join(auditDir, "cases-split-vi-dark-840x610.png") });
+  // Requirements 18 rows
+  await page.locator("#qcSubReqs").click();
+  metrics.reqsLastRow = await page.evaluate(() => {
+    const box = document.querySelector("#cases .card.scroll");
+    const rows = document.querySelectorAll("#cases tbody tr");
+    return window.probeLastRowReachable(box, rows[rows.length - 1]);
+  });
+  await page.screenshot({ path: path.join(auditDir, "requirements-vi-dark-840x610.png") });
+  // Coverage 18 rows + AC-01 false-positive check
+  await page.locator("#qcSubCoverage").click();
+  metrics.coverageLastRow = await page.evaluate(() => {
+    const box = document.querySelector("#cases .card.scroll");
+    const rows = document.querySelectorAll("#cases tbody tr");
+    return window.probeLastRowReachable(box, rows[rows.length - 1]);
+  });
+  metrics.ac01RowText = await page.locator("#cases tbody tr").first().innerText();
+  await page.screenshot({ path: path.join(auditDir, "coverage-vi-dark-840x610.png") });
+  // Manual runs controls overlap at 840x610
+  await page.locator("#tab-runs").click();
+  await page.locator("#qcFinishAttemptBtn").waitFor({ state: "visible" });
+  metrics.runsControlOverlaps = await page.evaluate(() => window.probeRectOverlap(document.querySelectorAll("#runs .controls button")).length);
+  await page.screenshot({ path: path.join(auditDir, "runs-vi-dark-840x610.png") });
+  // EN light skills & runs at 1150x776
+  await page.setViewportSize({ width: 1150, height: 776 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.locator("#en").click();
+  await page.locator("#tab-skills").click();
+  metrics.skillsClippedEnLight = await page.evaluate(() => window.probeCardClipping(document.querySelectorAll(".skill")).length);
+  await page.screenshot({ path: path.join(auditDir, "skills-en-light-1150x776.png") });
+  await page.locator("#tab-dashboard").click();
+  await page.screenshot({ path: path.join(auditDir, "dashboard-en-light-1150x776.png") });
+  fs.writeFileSync(path.join(auditDir, "metrics.json"), JSON.stringify(metrics, null, 2), "utf8");
+  await ctx.close();
+}
+
 const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "synapse-ui-contract-"));
 let browser;
 try {
@@ -898,5 +1057,35 @@ try {
  assert.equal(m14Res.stopsWhileInFlight,1,"Double-stop must emit only 1 IPC while in flight");
  assert.equal(m14Res.stopsAfterResolve,2,"Subsequent stop after completion must work");
  await m14Page.close();
+ // Studio Phase A M1: Reusable layout/scroll/overlap/card-clipping sensor self-tests & optional baseline capture.
+ const s1Page=await browser.newPage({viewport:{width:840,height:610}});
+ s1Page.setDefaultTimeout(3000);
+ await s1Page.setContent(`<!doctype html><html><body style="margin:0;height:610px;overflow:hidden">
+   <div id="overlapWrap" style="position:relative;height:60px">
+     <button id="ovA" style="position:absolute;left:10px;top:10px;width:120px;height:36px">Action A</button>
+     <button id="ovB" style="position:absolute;left:80px;top:10px;width:120px;height:36px">Action B</button>
+   </div>
+   <div id="clipWrap" style="height:40px;overflow:hidden">
+     <div id="clipCard" class="skill" style="box-sizing:border-box;display:flex;flex-direction:column;width:160px;height:36px;line-height:22px;padding:12px;overflow:hidden"><span>Title line one</span><span>Description line two wrapping past card bottom</span></div>
+   </div>
+   <div id="scrollBox" style="height:80px;overflow:hidden">
+     <div id="row1">Row 1</div>
+     <div id="rowLast" style="margin-top:160px">Row Last</div>
+   </div>
+ </body></html>`);
+ await s1Page.addScriptTag({ content: LAYOUT_SENSOR_JS });
+ const s1Probe=await s1Page.evaluate(()=>{
+   const overlaps=probeRectOverlap([document.getElementById("ovA"),document.getElementById("ovB")]);
+   const cardClips=probeCardClipping([document.getElementById("clipCard")]);
+   const lastReach=probeLastRowReachable(document.getElementById("scrollBox"),document.getElementById("rowLast"));
+   return {overlaps:overlaps.length,cardClips:cardClips.length,lastReach:lastReach.reachable};
+ });
+ assert.ok(s1Probe.overlaps>0,"Sensor must detect deliberately overlapped controls");
+ assert.ok(s1Probe.cardClips>0,"Sensor must detect deliberately clipped card content");
+ assert.equal(s1Probe.lastReach,false,"Sensor must detect unreachable last row");
+ await s1Page.close();
+ if(process.env.STUDIO_AUDIT_DIR){
+   await captureStudioPhaseAAudit(browser,stageDir,process.env.STUDIO_AUDIT_DIR);
+ }
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
