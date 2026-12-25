@@ -129,6 +129,103 @@ def classify_provider_failure(text: str) -> str:
 
 
 @dataclass(frozen=True)
+class PlannerContext:
+    """Compact warm-session observation context tied to an acknowledged base snapshot."""
+
+    base_id: str
+    scope_hash: str
+    full_required: bool
+    changed_count: int
+
+
+def _index_elements_by_ref(obs: Mapping[str, object]) -> Dict[str, Mapping[str, object]]:
+    raw = obs.get("elements")
+    if not isinstance(raw, list):
+        return {}
+    indexed: Dict[str, Mapping[str, object]] = {}
+    for item in raw:
+        if isinstance(item, Mapping):
+            ref = str(item.get("ref") or "").strip()
+            if ref:
+                indexed[ref] = item
+    return indexed
+
+
+def build_planner_context(
+    *,
+    goal: str,
+    scope_hash: str,
+    current_obs: Mapping[str, object],
+    acknowledged_base_id: str = "",
+    acknowledged_scope_hash: str = "",
+    acknowledged_obs: Optional[Mapping[str, object]] = None,
+    obligations: Tuple[str, ...] = (),
+    failed_attempts: Tuple[str, ...] = (),
+    restarted: bool = False,
+    resume_failed: bool = False,
+    redirected: bool = False,
+) -> Tuple[PlannerContext, Dict[str, object]]:
+    """Send compact delta only after an acknowledged base in the same scope; otherwise full snapshot."""
+    curr_els = current_obs.get("elements")
+    curr_list = list(curr_els) if isinstance(curr_els, list) else []
+    base_digest = hashlib.sha256(
+        json.dumps(curr_list, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    ).hexdigest()[:16]
+    needs_full = (
+        restarted
+        or resume_failed
+        or redirected
+        or not acknowledged_base_id
+        or acknowledged_obs is None
+        or (acknowledged_scope_hash != scope_hash)
+    )
+    meta: Dict[str, object] = {
+        "goal": str(goal),
+        "obligations": list(obligations),
+        "failed_attempts": list(failed_attempts),
+        "untrusted_fence": True,
+    }
+    if needs_full:
+        payload = {**dict(current_obs), "elements": curr_list, **meta}
+        return (
+            PlannerContext(
+                base_id=base_digest,
+                scope_hash=str(scope_hash),
+                full_required=True,
+                changed_count=len(curr_list),
+            ),
+            payload,
+        )
+
+    assert acknowledged_obs is not None
+    prev_map = _index_elements_by_ref(acknowledged_obs)
+    curr_map = _index_elements_by_ref(current_obs)
+    added = [dict(v) for k, v in curr_map.items() if k not in prev_map]
+    removed = [k for k in prev_map if k not in curr_map]
+    changed = [dict(v) for k, v in curr_map.items() if k in prev_map and prev_map[k] != v]
+    delta_count = len(added) + len(removed) + len(changed)
+    payload = {
+        "surface": current_obs.get("surface", "desktop_ax"),
+        "app": current_obs.get("app", ""),
+        "delta_mode": True,
+        "base_id": acknowledged_base_id,
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+        **meta,
+    }
+    return (
+        PlannerContext(
+            base_id=base_digest,
+            scope_hash=str(scope_hash),
+            full_required=False,
+            changed_count=delta_count,
+        ),
+        payload,
+    )
+
+
+@dataclass(frozen=True)
 class ProviderLease:
     """Scoped warm provider lease bound to profile, project, provider, model, and grant."""
 

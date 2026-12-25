@@ -494,3 +494,158 @@ def test_m24_resilience_chat_workspace_tracks_planner_lease():
     assert turn.active_planner_lease == lease
     turn.cancel()
     assert turn.active_planner_lease is None
+
+
+def test_m26_positive_planner_context_delta_after_ack_and_idle_prep():
+    """Positive: PlannerContext sends compact delta only after acknowledged base in same lease; idle prep stays read-only."""
+    from dataclasses import FrozenInstanceError
+    import importlib
+
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    op = importlib.import_module("tools.computer_use.live_operator")
+    assert hasattr(pc, "PlannerContext")
+    assert hasattr(pc, "build_planner_context")
+    assert hasattr(op, "PlannerContext")
+    assert hasattr(op, "prepare_idle_masked_observation")
+
+    base_obs = {
+        "surface": "desktop_ax",
+        "app": "DemoApp",
+        "elements": [{"ref": "@ax1", "label": "Save"}, {"ref": "@ax2", "label": "Cancel"}],
+    }
+    full_ctx, full_payload = pc.build_planner_context(
+        goal="Save file",
+        scope_hash="sc-1",
+        current_obs=base_obs,
+        acknowledged_base_id="",
+        acknowledged_obs=None,
+        obligations=("verify saved",),
+        failed_attempts=("attempt 1 missed",),
+    )
+    assert isinstance(full_ctx, pc.PlannerContext)
+    assert full_ctx.full_required is True
+    assert full_ctx.changed_count == 2
+    assert full_payload["elements"] == base_obs["elements"]
+    assert full_payload["obligations"] == ["verify saved"]
+    assert full_payload["failed_attempts"] == ["attempt 1 missed"]
+    assert full_payload["untrusted_fence"] is True
+    with pytest.raises(FrozenInstanceError):
+        full_ctx.full_required = False  # type: ignore[misc]
+
+    # Next turn with acknowledged base and matching scope sends compact delta only
+    next_obs = {
+        "surface": "desktop_ax",
+        "app": "DemoApp",
+        "elements": [{"ref": "@ax1", "label": "Saved!"}, {"ref": "@ax2", "label": "Cancel"}],
+    }
+    delta_ctx, delta_payload = pc.build_planner_context(
+        goal="Verify saved",
+        scope_hash="sc-1",
+        current_obs=next_obs,
+        acknowledged_base_id=full_ctx.base_id,
+        acknowledged_scope_hash="sc-1",
+        acknowledged_obs=base_obs,
+        obligations=("verify saved",),
+        failed_attempts=("attempt 1 missed",),
+    )
+    assert delta_ctx.full_required is False
+    assert delta_ctx.changed_count == 1
+    assert delta_payload["delta_mode"] is True
+    assert delta_payload["changed"] == [{"ref": "@ax1", "label": "Saved!"}]
+    assert delta_payload["obligations"] == ["verify saved"]
+    assert delta_payload["failed_attempts"] == ["attempt 1 missed"]
+
+    # Idle masked observation prep never dispatches input
+    prep = op.prepare_idle_masked_observation(next_obs, max_elements=1)
+    assert prep["speculative_input_allowed"] is False
+    assert len(prep["elements"]) == 1
+
+
+def test_m26_negative_forces_full_snapshot_on_restart_redirect_scope_or_base_loss():
+    """Negative: restart, failed resume, redirect, scope change, or lost base always restore full snapshot."""
+    import importlib
+
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    base_obs = {"surface": "desktop_ax", "app": "DemoApp", "elements": [{"ref": "@ax1", "label": "A"}]}
+    next_obs = {"surface": "desktop_ax", "app": "DemoApp", "elements": [{"ref": "@ax1", "label": "B"}]}
+    init_ctx, _ = pc.build_planner_context(goal="g", scope_hash="sc-1", current_obs=base_obs)
+
+    for overrides in (
+        {"restarted": True},
+        {"resume_failed": True},
+        {"redirected": True},
+        {"acknowledged_scope_hash": "sc-other"},
+        {"acknowledged_base_id": ""},
+        {"acknowledged_obs": None},
+    ):
+        kw = dict(
+            goal="g",
+            scope_hash="sc-1",
+            current_obs=next_obs,
+            acknowledged_base_id=init_ctx.base_id,
+            acknowledged_scope_hash="sc-1",
+            acknowledged_obs=base_obs,
+        )
+        kw.update(overrides)
+        ctx, payload = pc.build_planner_context(**kw)
+        assert ctx.full_required is True, overrides
+        assert payload.get("delta_mode") is not True, overrides
+        assert payload["elements"] == next_obs["elements"]
+
+
+def test_m26_boundary_empty_elements_and_removed_refs():
+    """Boundary: handles empty element lists and detects removed refs cleanly in delta mode."""
+    import importlib
+
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    prev = {"surface": "desktop_ax", "elements": [{"ref": "@ax1", "label": "A"}, {"ref": "@ax2", "label": "B"}]}
+    curr = {"surface": "desktop_ax", "elements": [{"ref": "@ax1", "label": "A"}]}
+    init_ctx, _ = pc.build_planner_context(goal="g", scope_hash="sc-1", current_obs=prev)
+    d_ctx, d_payload = pc.build_planner_context(
+        goal="g",
+        scope_hash="sc-1",
+        current_obs=curr,
+        acknowledged_base_id=init_ctx.base_id,
+        acknowledged_scope_hash="sc-1",
+        acknowledged_obs=prev,
+    )
+    assert d_ctx.full_required is False
+    assert d_ctx.changed_count == 1
+    assert d_payload["removed"] == ["@ax2"]
+
+    empty_ctx, empty_payload = pc.build_planner_context(goal="g", scope_hash="sc-1", current_obs={"elements": []})
+    assert empty_ctx.full_required is True
+    assert empty_ctx.changed_count == 0
+    assert empty_payload["elements"] == []
+
+
+def test_m26_resilience_delta_is_smaller_and_masks_sensitive_keys():
+    """Resilience: delta payload shrinks warm prompt size and strips secret/password keys during idle prep."""
+    import importlib
+    import json
+
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    op = importlib.import_module("tools.computer_use.live_operator")
+    big_els = [{"ref": f"@ax{i}", "label": f"Control {i}"} for i in range(60)]
+    prev = {"surface": "desktop_ax", "elements": big_els, "password": "RAW_PASSWORD_123"}
+    curr = {"surface": "desktop_ax", "elements": [*big_els[:59], {"ref": "@ax59", "label": "Updated 59"}]}
+    c0, p0 = pc.build_planner_context(goal="g", scope_hash="sc-1", current_obs=prev)
+    c1, p1 = pc.build_planner_context(
+        goal="g",
+        scope_hash="sc-1",
+        current_obs=curr,
+        acknowledged_base_id=c0.base_id,
+        acknowledged_scope_hash="sc-1",
+        acknowledged_obs=prev,
+    )
+    assert c1.full_required is False
+    assert len(json.dumps(p1)) < len(json.dumps(p0))
+    prep = op.prepare_idle_masked_observation(prev, max_elements=10)
+    assert "RAW_PASSWORD_123" not in json.dumps(prep)
+    assert prep["speculative_input_allowed"] is False
+    # Non-list elements field and negative max_elements handled safely
+    prep_nonlist = op.prepare_idle_masked_observation({"elements": "summary", "app": "Demo"}, max_elements=-5)
+    assert prep_nonlist["elements"] == "summary"
+    assert prep_nonlist["app"] == "Demo"
+    prep_zero = op.prepare_idle_masked_observation({"elements": [{"ref": "@1"}]}, max_elements=-3)
+    assert prep_zero["elements"] == []

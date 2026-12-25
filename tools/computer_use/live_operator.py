@@ -44,7 +44,12 @@ from tools.computer_use.grounding.visual_healer_bridge import (
     propose_visual_ax_heal,
 )
 from tools.computer_use.killswitch import CuKillSwitch
-from tools.computer_use.planner_cli import CliRunnerFn, plan_next_live_turn
+from tools.computer_use.planner_cli import (
+    CliRunnerFn,
+    PlannerContext,
+    build_planner_context,
+    plan_next_live_turn,
+)
 from tools.computer_use.policy_guard import (
     MAX_BOUNDED_SEQUENCE_STEPS,
     evaluate_cu_policy,
@@ -255,6 +260,27 @@ def verify_action_effect(
         return VerifiedEffect(action_id=action_id, expected=kind, actual_hash=actual_hash, verified=True, status="verified")
     status = "quarantined_needs_review" if is_write else "unverified_no_change"
     return VerifiedEffect(action_id=action_id, expected=kind, actual_hash=actual_hash, verified=False, status=status)
+
+
+_SENSITIVE_OBS_KEYS = frozenset({"password", "passwd", "secret", "token", "api_key", "otp", "cvv", "pin"})
+
+
+def prepare_idle_masked_observation(
+    observation: Mapping[str, object],
+    *,
+    max_elements: int = 80,
+) -> Dict[str, object]:
+    """Prepare a bounded masked observation while idle without permitting speculative input."""
+    cleaned: Dict[str, object] = {}
+    for key, val in observation.items():
+        if str(key).lower() in _SENSITIVE_OBS_KEYS:
+            continue
+        if key == "elements" and isinstance(val, list):
+            cleaned[key] = val[: max(0, int(max_elements))]
+        else:
+            cleaned[key] = val
+    cleaned["speculative_input_allowed"] = False
+    return cleaned
 
 
 def compute_observation_delta(
