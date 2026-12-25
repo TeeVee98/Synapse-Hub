@@ -477,6 +477,110 @@ def _dispatch_cycle_worker(payload: dict[str, Any]) -> dict[str, Any]:
     return qa_cycle.cycle_view_to_dict(view)
 
 
+def _dispatch_network_worker(payload: dict[str, Any]) -> dict[str, Any]:
+    """Handle allowlisted project-network-* commands with independent grants and persisted disable."""
+    from dataclasses import asdict
+    from tools.orchestration import network_client as ncli
+    from tools.orchestration import network_policy as np_mod
+
+    allowed_ops = frozenset({
+        "project-network-status",
+        "project-network-review",
+        "project-network-pull",
+        "project-network-contribute",
+        "project-network-withdraw",
+        "project-network-disable",
+    })
+    raw_root = payload.get("project_root")
+    cand = str(payload.get("candidate_sha") or "")
+    ev_dig = str(payload.get("evidence_digest") or "")
+    if not isinstance(raw_root, str) or "hub_python" in payload:
+        return asdict(ncli.NetworkScope(cand, ev_dig, "denied", False, reason="invalid_project_root"))
+    root = Path(raw_root)
+    if not root.is_absolute() or not root.is_dir() or root.is_symlink():
+        return asdict(ncli.NetworkScope(cand, ev_dig, "denied", False, reason="invalid_project_root"))
+    op = str(payload.get("op") or "")
+    if op not in allowed_ops:
+        return asdict(ncli.NetworkScope(cand, ev_dig, "denied", False, reason="unsupported_operation"))
+
+    scope_file = root / ".synapse" / "runtime" / "network_scope.json"
+    clean_meta = ncli._scrub_network_metadata(payload.get("metadata"))
+    if op == "project-network-disable":
+        scope_file.parent.mkdir(parents=True, exist_ok=True)
+        scope_file.write_text(
+            json.dumps({"disabled": True}, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        return asdict(
+            ncli.NetworkScope(cand, ev_dig, "disabled", False, False, False, True, "user_disabled", clean_meta)
+        )
+
+    persisted_disabled = False
+    if scope_file.is_file():
+        try:
+            persisted_disabled = json.loads(scope_file.read_text(encoding="utf-8")).get("disabled") is True
+        except Exception:
+            persisted_disabled = True
+    trial_verdict = str(payload.get("trial_verdict") or "HOLD").strip().upper()
+    policy = np_mod.resolve_sharing_policy(payload.get("policy"))
+    if op == "project-network-status":
+        return asdict(
+            ncli.project_network_status(
+                candidate_sha=cand,
+                evidence_digest=ev_dig,
+                policy=policy,
+                trial_verdict=trial_verdict,
+                disabled=persisted_disabled,
+                metadata=clean_meta,
+            )
+        )
+    if op == "project-network-review":
+        return asdict(
+            ncli.NetworkScope(cand, ev_dig, "preview_only", False, False, False, persisted_disabled, "offline_review_only", clean_meta)
+        )
+    if persisted_disabled and op in ("project-network-pull", "project-network-contribute"):
+        return asdict(
+            ncli.NetworkScope(cand, ev_dig, "disabled", False, False, False, True, "network_disabled", clean_meta)
+        )
+    if payload.get("grant_kind") != "network" or payload.get("confirmed") is not True:
+        return asdict(
+            ncli.NetworkScope(cand, ev_dig, "denied", False, False, False, persisted_disabled, "network_grant_required", clean_meta)
+        )
+    for flag, st in (
+        ("cancelled", "cancelled"),
+        ("no_route", "no_route"),
+        ("cache_expired", "cache_expired"),
+        ("stale_card", "stale_card"),
+    ):
+        if payload.get(flag) is True:
+            return asdict(ncli.NetworkScope(cand, ev_dig, st, False, False, False, persisted_disabled, st, clean_meta))
+    if op == "project-network-withdraw":
+        return asdict(
+            ncli.NetworkScope(cand, ev_dig, "withdrawn", False, False, False, persisted_disabled, "user_withdrawn", clean_meta)
+        )
+    if trial_verdict != "ALLOW":
+        if op == "project-network-pull" and payload.get("offline_fixture") is True:
+            return asdict(
+                ncli.NetworkScope(cand, ev_dig, "preview_only", False, False, False, persisted_disabled, "offline_fixture_only", clean_meta)
+            )
+        return asdict(
+            ncli.NetworkScope(cand, ev_dig, "hold_offline_only", False, False, False, persisted_disabled, "trial_hold_offline_only", clean_meta)
+        )
+    return asdict(
+        ncli.NetworkScope(
+            cand,
+            ev_dig,
+            "ready",
+            True,
+            receive_enabled=(op == "project-network-pull"),
+            contribute_enabled=(op == "project-network-contribute"),
+            disabled=False,
+            reason="authorized",
+            metadata=clean_meta,
+        )
+    )
+
+
 def project_worker(payload: dict[str, Any]) -> dict[str, Any]:
     """Only the host selects the interpreter. The native layer owns single-use consent."""
     if not isinstance(payload, dict) or not isinstance(payload.get("project_root"), str):
@@ -486,6 +590,8 @@ def project_worker(payload: dict[str, Any]) -> dict[str, Any]:
         return _dispatch_cycle_worker(payload)
     if isinstance(op, str) and op.startswith("project-connector-"):
         return _dispatch_connector_to_dict(_dispatch_connector_worker(payload))
+    if isinstance(op, str) and op.startswith("project-network-"):
+        return _dispatch_network_worker(payload)
     root = Path(payload["project_root"])
     if not root.is_absolute() or not root.is_dir() or root.is_symlink():
         raise ValueError("Invalid project")

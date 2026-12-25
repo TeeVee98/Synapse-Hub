@@ -1052,3 +1052,236 @@ def test_m41_resilience_invalid_root_and_hub_python_injection_rejected(tmp_path)
     assert r2["status"] == "rejected" and r2["reason"] == "invalid_project_root"
     r3 = qc_project.project_worker({"op": "project-connector-status", "project_root": str(proj), "payload_digest": "missing"})
     assert r3["status"] == "not_found"
+
+
+def test_m48_positive_network_status_review_and_authorized_scope(tmp_path):
+    """M48 positive: clean metadata projected, offline review allowed, ALLOW+network grant opens scope."""
+    from desktop import qc_project
+    from tools.orchestration import network_client as ncli
+    from tools.orchestration import network_policy as np_mod
+
+    proj = tmp_path / "proj-m48"
+    proj.mkdir()
+    pol = np_mod.SharingPolicy("community", True, True, 1, "repo-101", "github")
+    scope = ncli.project_network_status(
+        candidate_sha="sha-48",
+        evidence_digest="e" * 64,
+        policy=pol,
+        trial_verdict="ALLOW",
+        metadata={"domain": "web_pom", "token": "TOP_SECRET", "nested": {"password": "pw", "ok": 1}},
+    )
+    assert isinstance(scope, ncli.NetworkScope)
+    default_scope = ncli.NetworkScope("c", "e", "hold_offline_only", False)
+    assert default_scope.receive_enabled is False
+    assert default_scope.contribute_enabled is False
+    assert default_scope.disabled is False
+    with pytest.raises(FrozenInstanceError):
+        scope.opt_in = False  # type: ignore[misc]
+    assert scope.opt_in is True
+    assert scope.status == "ready"
+    assert scope.receive_enabled is True
+    assert scope.contribute_enabled is True
+    assert "TOP_SECRET" not in str(scope.metadata)
+    assert "pw" not in str(scope.metadata)
+    assert scope.metadata["domain"] == "web_pom"
+    assert scope.metadata["nested"] == {"ok": 1}
+
+    # Receive-only policy stays opt_in=True; disabled or managed_disabled shuts off cleanly; HOLD disables both directions
+    ro_scope = ncli.project_network_status(
+        candidate_sha="sha-ro",
+        evidence_digest="e" * 64,
+        policy=np_mod.SharingPolicy("community", True, False, 1, "repo-101", "github"),
+        trial_verdict="ALLOW",
+    )
+    assert ro_scope.opt_in is True and ro_scope.receive_enabled is True and ro_scope.contribute_enabled is False
+    dis_scope = ncli.project_network_status(
+        candidate_sha="sha-dis",
+        evidence_digest="e" * 64,
+        policy=pol,
+        trial_verdict="ALLOW",
+        disabled=True,
+    )
+    assert dis_scope.status == "disabled" and dis_scope.opt_in is False
+    assert dis_scope.receive_enabled is False and dis_scope.contribute_enabled is False and dis_scope.disabled is True
+    mdis_scope = ncli.project_network_status(
+        candidate_sha="sha-mdis",
+        evidence_digest="e" * 64,
+        policy=np_mod.SharingPolicy("community", True, True, 1, "repo-101", "github", managed_disabled=True),
+        trial_verdict="ALLOW",
+        disabled=False,
+    )
+    assert mdis_scope.status == "disabled" and mdis_scope.disabled is True and mdis_scope.opt_in is False
+    hold_scope = ncli.project_network_status(
+        candidate_sha="sha-h",
+        evidence_digest="e" * 64,
+        policy=pol,
+        trial_verdict="HOLD",
+    )
+    assert hold_scope.status == "hold_offline_only" and hold_scope.opt_in is False
+    assert hold_scope.receive_enabled is False and hold_scope.contribute_enabled is False and hold_scope.disabled is False
+
+    rev = qc_project.project_worker({
+        "op": "project-network-review",
+        "project_root": str(proj),
+        "candidate_sha": "sha-48",
+        "evidence_digest": "e" * 64,
+        "metadata": {"domain": "web_pom", "secret": "HIDE_ME", "api_key": "k-1"},
+    })
+    assert rev["status"] == "preview_only"
+    assert rev["opt_in"] is False
+    assert rev["candidate_sha"] == "sha-48"
+    assert rev["evidence_digest"] == "e" * 64
+    assert "HIDE_ME" not in str(rev)
+    assert "k-1" not in str(rev)
+    assert rev["metadata"]["domain"] == "web_pom"
+
+    allowed_pull = qc_project.project_worker({
+        "op": "project-network-pull",
+        "project_root": str(proj),
+        "candidate_sha": "sha-48",
+        "evidence_digest": "e" * 64,
+        "grant_kind": "network",
+        "confirmed": True,
+        "trial_verdict": "ALLOW",
+    })
+    assert allowed_pull["status"] == "ready"
+    assert allowed_pull["opt_in"] is True
+    assert allowed_pull["receive_enabled"] is True
+    assert allowed_pull["contribute_enabled"] is False
+
+
+def test_m48_negative_tracker_connector_ai_grants_cannot_authorize_network(tmp_path):
+    """M48 negative: connector/tracker/ai/missing grants are denied; HOLD blocks live traffic."""
+    from desktop import qc_project
+
+    proj = tmp_path / "proj-m48-neg"
+    proj.mkdir()
+    for bad_grant in ("connector", "tracker", "ai", "", None):
+        res = qc_project.project_worker({
+            "op": "project-network-contribute",
+            "project_root": str(proj),
+            "candidate_sha": "sha-48",
+            "evidence_digest": "e" * 64,
+            "grant_kind": bad_grant,
+            "confirmed": True,
+            "trial_verdict": "ALLOW",
+        })
+        assert res["status"] == "denied"
+        assert res["opt_in"] is False
+        assert res["reason"] == "network_grant_required"
+
+    # Unconfirmed network grant also denied
+    unconf = qc_project.project_worker({
+        "op": "project-network-pull",
+        "project_root": str(proj),
+        "grant_kind": "network",
+        "confirmed": False,
+        "trial_verdict": "ALLOW",
+    })
+    assert unconf["status"] == "denied" and unconf["reason"] == "network_grant_required"
+
+    # HOLD blocks live transfer even with valid network grant
+    held = qc_project.project_worker({
+        "op": "project-network-contribute",
+        "project_root": str(proj),
+        "grant_kind": "network",
+        "confirmed": True,
+        "trial_verdict": "HOLD",
+    })
+    assert held["status"] == "hold_offline_only"
+    assert held["opt_in"] is False
+    assert held["reason"] == "trial_hold_offline_only"
+
+    # Reviewed offline fixture pull allowed under HOLD
+    fix = qc_project.project_worker({
+        "op": "project-network-pull",
+        "project_root": str(proj),
+        "grant_kind": "network",
+        "confirmed": True,
+        "trial_verdict": "HOLD",
+        "offline_fixture": True,
+    })
+    assert fix["status"] == "preview_only"
+    assert fix["opt_in"] is False
+    assert fix["reason"] == "offline_fixture_only"
+
+
+def test_m48_boundary_no_route_cancelled_cache_expired_stale_card_and_disable(tmp_path):
+    """M48 boundary: transport/cache edge states return clean status; disable persists across calls."""
+    from desktop import qc_project
+
+    proj = tmp_path / "proj-m48-bnd"
+    proj.mkdir()
+    for flag, exp_status in (
+        ("no_route", "no_route"),
+        ("cancelled", "cancelled"),
+        ("cache_expired", "cache_expired"),
+        ("stale_card", "stale_card"),
+    ):
+        res = qc_project.project_worker({
+            "op": "project-network-pull",
+            "project_root": str(proj),
+            "grant_kind": "network",
+            "confirmed": True,
+            "trial_verdict": "ALLOW",
+            flag: True,
+        })
+        assert res["status"] == exp_status
+        assert res["opt_in"] is False
+
+    wd = qc_project.project_worker({
+        "op": "project-network-withdraw",
+        "project_root": str(proj),
+        "grant_kind": "network",
+        "confirmed": True,
+    })
+    assert wd["status"] == "withdrawn" and wd["opt_in"] is False
+
+    dis = qc_project.project_worker({
+        "op": "project-network-disable",
+        "project_root": str(proj),
+        "candidate_sha": "sha-48",
+        "evidence_digest": "e" * 64,
+    })
+    assert dis["status"] == "disabled" and dis["disabled"] is True and dis["opt_in"] is False
+    assert dis["candidate_sha"] == "sha-48" and dis["evidence_digest"] == "e" * 64
+    scope_file = proj / ".synapse" / "runtime" / "network_scope.json"
+    assert scope_file.is_file()
+    import json
+    assert json.loads(scope_file.read_text(encoding="utf-8")) == {"disabled": True}
+
+    # Subsequent pull/contribute remain blocked after disable
+    blocked = qc_project.project_worker({
+        "op": "project-network-pull",
+        "project_root": str(proj),
+        "grant_kind": "network",
+        "confirmed": True,
+        "trial_verdict": "ALLOW",
+    })
+    assert blocked["status"] == "disabled" and blocked["disabled"] is True and blocked["opt_in"] is False
+
+    # Corrupt network_scope.json fails closed as disabled
+    scope_file.write_text("{corrupt", encoding="utf-8")
+    corrupt_st = qc_project.project_worker({"op": "project-network-status", "project_root": str(proj)})
+    assert corrupt_st["status"] == "disabled" and corrupt_st["disabled"] is True and corrupt_st["opt_in"] is False
+
+
+def test_m48_resilience_invalid_root_hub_python_and_private_default_status(tmp_path):
+    """M48 resilience: invalid root/hub_python denied; default status holds offline with opt_in=False."""
+    from desktop import qc_project
+
+    proj = tmp_path / "proj-m48-res"
+    proj.mkdir()
+    r1 = qc_project.project_worker({"op": "project-network-status", "project_root": "relative/bad", "candidate_sha": "c1", "evidence_digest": "d1"})
+    assert r1["status"] == "denied" and r1["reason"] == "invalid_project_root" and r1["opt_in"] is False
+    assert r1["candidate_sha"] == "c1" and r1["evidence_digest"] == "d1"
+    r_missing = qc_project.project_worker({"op": "project-network-status", "project_root": str(tmp_path / "no-such-dir")})
+    assert r_missing["status"] == "denied" and r_missing["reason"] == "invalid_project_root" and r_missing["opt_in"] is False
+    r2 = qc_project.project_worker({"op": "project-network-status", "project_root": str(proj), "hub_python": "evil"})
+    assert r2["status"] == "denied" and r2["reason"] == "invalid_project_root" and r2["opt_in"] is False
+    st = qc_project.project_worker({"op": "project-network-status", "project_root": str(proj)})
+    assert st["status"] == "hold_offline_only"
+    assert st["opt_in"] is False
+    assert st["disabled"] is False
+    bad_op = qc_project.project_worker({"op": "project-network-unknown", "project_root": str(proj)})
+    assert bad_op["status"] == "denied" and bad_op["reason"] == "unsupported_operation" and bad_op["opt_in"] is False

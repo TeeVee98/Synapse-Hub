@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 from pathlib import Path
@@ -21,7 +21,7 @@ from tools.orchestration.network_consent import (
 )
 from tools.orchestration.network_github import GitHubProvider
 from tools.orchestration.network_inbox import QuarantineBatch, QuarantineInbox
-from tools.orchestration.network_policy import FeedCursor, SharingPolicy, can_contribute
+from tools.orchestration.network_policy import FeedCursor, SharingPolicy, can_contribute, can_receive
 from tools.orchestration.network_trust import verify_signed_manifest
 
 
@@ -379,3 +379,90 @@ def guarded_submit_contribution(
         used_digests=used_digests,
     )
     return check, status
+
+
+_SENSITIVE_META_KEYS: frozenset[str] = frozenset({
+    "token", "api_token", "api_key", "password", "secret", "pat",
+    "authorization", "raw_payload", "cookie",
+})
+
+
+@dataclass(frozen=True)
+class NetworkScope:
+    """Sanitized project-scoped network status projection safe for UI display."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    opt_in: bool
+    receive_enabled: bool = False
+    contribute_enabled: bool = False
+    disabled: bool = False
+    reason: str = ""
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def _scrub_network_metadata(raw: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(raw, Mapping):
+        return {}
+    clean: dict[str, Any] = {}
+    for key, val in raw.items():
+        key_str = str(key)
+        if key_str.strip().lower() in _SENSITIVE_META_KEYS:
+            continue
+        if isinstance(val, Mapping):
+            clean[key_str] = _scrub_network_metadata(val)
+        else:
+            clean[key_str] = val
+    return clean
+
+
+def project_network_status(
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+    policy: SharingPolicy,
+    trial_verdict: str = "HOLD",
+    disabled: bool = False,
+    metadata: Mapping[str, Any] | None = None,
+) -> NetworkScope:
+    """Project safe non-sensitive network state gating opt-in on trial ALLOW and active policy."""
+    clean_meta = _scrub_network_metadata(metadata)
+    if disabled or policy.managed_disabled:
+        return NetworkScope(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=str(evidence_digest),
+            status="disabled",
+            opt_in=False,
+            receive_enabled=False,
+            contribute_enabled=False,
+            disabled=True,
+            reason="network_disabled",
+            metadata=clean_meta,
+        )
+    if str(trial_verdict or "HOLD").strip().upper() != "ALLOW":
+        return NetworkScope(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=str(evidence_digest),
+            status="hold_offline_only",
+            opt_in=False,
+            receive_enabled=False,
+            contribute_enabled=False,
+            disabled=False,
+            reason="trial_hold_offline_only",
+            metadata=clean_meta,
+        )
+    recv = can_receive(policy)
+    contrib = can_contribute(policy)
+    opt_in = recv or contrib
+    return NetworkScope(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status="ready" if opt_in else "disabled",
+        opt_in=opt_in,
+        receive_enabled=recv,
+        contribute_enabled=contrib,
+        disabled=not opt_in,
+        reason="projected" if opt_in else "network_disabled",
+        metadata=clean_meta,
+    )
