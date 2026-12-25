@@ -636,6 +636,75 @@ class NativeDesktopDriver:
             return False
         return (operation or "").strip().lower() in ("observe", "list_apps", "ping", "handshake")
 
+    def select_transport_label(
+        self,
+        *,
+        has_native_helper: bool,
+        use_freefall_sidecar: bool = False,
+    ) -> str:
+        """Report exact active desktop transport without silent substitution."""
+        if self.platform != "darwin":
+            return "non_darwin"
+        if has_native_helper:
+            return "native_helper"
+        return "freefall_sidecar" if use_freefall_sidecar else "jxa_legacy"
+
+    def allow_post_dispatch_switch(self, *, dispatched: bool) -> bool:
+        """Forbid switching desktop drivers silently after a command was dispatched."""
+        return not bool(dispatched)
+
+    def verify_native_helper_session(
+        self,
+        *,
+        binary_path: Optional[Path] = None,
+        expected_sha256: str = "",
+        run_id: str = "native-probe",
+        fixture_mode: bool = False,
+    ) -> Any:
+        """Exercise verified MacChannel launch, handshake, observe/frame/action/stop, and teardown."""
+        from tools.computer_use.drivers.mac_channel import MacChannel, NativeSessionProof
+
+        if self.platform != "darwin":
+            return NativeSessionProof(helper_hash="", pid=0, verified=False, transport="non_darwin")
+        if binary_path is None:
+            return NativeSessionProof(helper_hash="", pid=0, verified=False, transport="jxa_legacy")
+        try:
+            with MacChannel(binary_path=binary_path, expected_sha256=expected_sha256, run_id=run_id) as ch:
+                hs = ch.handshake()
+                pid = ch.pid
+                if hs.get("ok") is not True or pid <= 0:
+                    return NativeSessionProof(helper_hash=ch.expected_sha256, pid=pid, verified=False, transport="native_helper")
+                caps = tuple(sorted(str(k) for k, v in (hs.get("capabilities") or {}).items() if v is True))
+                obs_ok = True
+                if fixture_mode:
+                    obs = ch.request("observe_ax", {
+                        "grant_active": True, "fixture_mode": True, "production": False,
+                        "pid": pid, "process_start": 1, "window_id": "probe-win",
+                        "controls": [{"role": "AXButton", "label": "OK", "parent": "Root", "value": "", "enabled": True}],
+                    })
+                    frm = ch.request("latest_frame", {
+                        "grant_active": True, "fixture_mode": True, "window_id": 101,
+                        "captured_ns": 1000, "now_ns": 1000, "mask_ok": True, "occluded": False, "pixel_seed": 32,
+                    })
+                    act = ch.request("action", {
+                        "action_grant_active": True, "fixture_mode": True, "action_id": f"{run_id}-act",
+                        "verb": "click", "target_hash": "th-ok", "x": 10.0, "y": 10.0,
+                        "focus_ok": True, "binding_ok": True, "geometry_ok": True,
+                        "visible": True, "hit_test_ok": True, "in_scope": True,
+                    })
+                    obs_ok = (obs.get("ok") is True) and (frm.get("ok") is True) and (act.get("ok") is True and act.get("verified") is False)
+                stop_reply = ch.send_priority_stop(reason="probe_teardown")
+                verified = obs_ok and (stop_reply.get("ok") is True) and (stop_reply.get("stopped") is True)
+                return NativeSessionProof(
+                    helper_hash=ch.expected_sha256,
+                    pid=pid,
+                    verified=verified,
+                    transport="native_helper",
+                    capabilities=caps,
+                )
+        except ValueError:
+            return NativeSessionProof(helper_hash="", pid=0, verified=False, transport="rejected_untrusted_helper")
+
     def wait_for_fresh_state(
         self,
         *,

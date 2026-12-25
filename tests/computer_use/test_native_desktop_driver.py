@@ -386,3 +386,98 @@ def test_m16_boundary_and_resilience_windows_linux_fallback_and_stop():
     drv_mac.ensure_native_session(workspace_id="ws-m", grant_digest="gm", capabilities_mask=1)
     drv_mac.interrupt()
     assert drv_mac.active_native_session is None
+
+
+def test_m46_positive_negative_boundary_resilience_native_session_proof(tmp_path: Path) -> None:
+    """M46: NativeSessionProof runs real MacChannel lifecycle, rejects spoofed helpers, and forbids post-dispatch switch."""
+    from dataclasses import FrozenInstanceError
+    import hashlib
+    import pytest
+    import subprocess
+    import sys
+    from tools.computer_use.drivers import mac_channel as mc
+
+    assert hasattr(mc, "NativeSessionProof")
+    assert hasattr(mc, "verify_helper_trust")
+    drv = nd.NativeDesktopDriver(platform="darwin", runner=lambda _a: (0, "{}", ""))
+
+    # Positive: real compiled Swift helper executes handshake -> observe_ax -> latest_frame -> action -> stop -> teardown
+    if sys.platform == "darwin":
+        mac_dir = Path(__file__).resolve().parents[2] / "desktop" / "mac"
+        bin_path = tmp_path / "LiveHelper_m46"
+        srcs = [str(mac_dir / n) for n in ("LiveHelper.swift", "AXSession.swift", "WindowCapture.swift", "LivePanel.swift")]
+        comp = subprocess.run(
+            ["swiftc", "-parse-as-library", *srcs, "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "ScreenCaptureKit", "-o", str(bin_path)],
+            capture_output=True, text=True, timeout=60, shell=False, check=False,
+        )
+        assert comp.returncode == 0, comp.stderr
+        digest = hashlib.sha256(bin_path.read_bytes()).hexdigest()
+        proof = drv.verify_native_helper_session(
+            binary_path=bin_path,
+            expected_sha256=digest,
+            run_id="m46-real",
+            fixture_mode=True,
+        )
+        assert isinstance(proof, mc.NativeSessionProof)
+        assert proof.verified is True
+        assert proof.helper_hash == digest
+        assert proof.pid > 0
+        assert proof.transport == "native_helper"
+        assert "stop" in proof.capabilities
+        # Non-fixture handshake + stop path verifies without fabricating fixture actions
+        prod_hs = drv.verify_native_helper_session(
+            binary_path=bin_path,
+            expected_sha256=digest,
+            run_id="m46-hs",
+            fixture_mode=False,
+        )
+        assert prod_hs.verified is True
+        assert prod_hs.pid > 0
+        with pytest.raises(FrozenInstanceError):
+            proof.verified = False  # type: ignore[misc]
+
+    # Negative: spoofed hash, symlinked helper, and missing hash rejected fail-closed
+    fake = tmp_path / "spoof_helper"
+    fake.write_bytes(b"not-real")
+    sym = tmp_path / "sym_helper"
+    sym.symlink_to(fake)
+    bad_hash = drv.verify_native_helper_session(binary_path=fake, expected_sha256="0" * 64, run_id="m46-bad")
+    assert bad_hash.verified is False
+    assert bad_hash.pid == 0
+    assert bad_hash.transport == "rejected_untrusted_helper"
+    bad_sym = drv.verify_native_helper_session(binary_path=sym, expected_sha256=hashlib.sha256(b"not-real").hexdigest(), run_id="m46-sym")
+    assert bad_sym.verified is False
+    assert bad_sym.pid == 0
+    assert bad_sym.transport == "rejected_untrusted_helper"
+    with pytest.raises(ValueError):
+        mc.verify_helper_trust(fake, "")
+
+    # Boundary: explicit transport selection & zero silent switch after dispatch
+    assert drv.select_transport_label(has_native_helper=True) == "native_helper"
+    assert drv.select_transport_label(has_native_helper=False, use_freefall_sidecar=True) == "freefall_sidecar"
+    assert drv.select_transport_label(has_native_helper=False, use_freefall_sidecar=False) == "jxa_legacy"
+    assert drv.allow_post_dispatch_switch(dispatched=True) is False
+    assert drv.allow_post_dispatch_switch(dispatched=False) is True
+
+    # Resilience: absent helper reports explicit legacy transport (never fake native_helper)
+    no_helper = drv.verify_native_helper_session(binary_path=None, expected_sha256="", run_id="m46-none")
+    assert no_helper.verified is False
+    assert no_helper.pid == 0
+    assert no_helper.transport == "jxa_legacy"
+    win_drv = nd.NativeDesktopDriver(platform="win32", runner=lambda _a: (0, "{}", ""))
+    assert win_drv.select_transport_label(has_native_helper=True) == "non_darwin"
+    win_proof = win_drv.verify_native_helper_session(binary_path=None)
+    assert win_proof.transport == "non_darwin"
+    assert win_proof.verified is False
+    assert win_proof.pid == 0
+    # Fake non-executable/garbage helper fails handshake safely
+    bad_bin = tmp_path / "garbage"
+    bad_bin.write_bytes(b"#!/bin/sh\necho '{\"ok\":false,\"version\":1,\"run_id\":\"r\",\"epoch\":1,\"sequence\":1,\"operation\":\"handshake\",\"request_id\":\"q\"}'\n")
+    bad_bin.chmod(0o755)
+    bad_hs = drv.verify_native_helper_session(
+        binary_path=bad_bin,
+        expected_sha256=hashlib.sha256(bad_bin.read_bytes()).hexdigest(),
+        run_id="m46-bad-hs",
+    )
+    assert bad_hs.verified is False
+    assert bad_hs.transport == "native_helper"

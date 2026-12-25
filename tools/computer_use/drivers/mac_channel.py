@@ -14,7 +14,7 @@ import logging
 from pathlib import Path
 import subprocess
 import threading
-from typing import Any, Callable, Deque, Dict, Optional, Set
+from typing import Any, Callable, Deque, Dict, Optional, Set, Tuple
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +37,31 @@ ALLOWED_OPERATIONS = frozenset({
 })
 
 REQUIRED_ENVELOPE_KEYS = ("version", "run_id", "epoch", "sequence", "operation", "request_id")
+
+
+@dataclass(frozen=True)
+class NativeSessionProof:
+    """Immutable verification proof for one LiveHelper process lifecycle."""
+
+    helper_hash: str
+    pid: int
+    verified: bool
+    transport: str = "native_helper"
+    capabilities: Tuple[str, ...] = ()
+
+
+def verify_helper_trust(binary_path: Path, expected_sha256: str) -> str:
+    """Reject missing, symlinked, unhashed, or digest-mismatched helper binaries."""
+    target = Path(binary_path)
+    want = (expected_sha256 or "").strip().lower()
+    if not want:
+        raise ValueError("LiveHelper expected SHA-256 digest is required")
+    if not target.is_file() or target.is_symlink():
+        raise ValueError("LiveHelper binary missing or symlinked")
+    actual = _sha256_file(target).lower()
+    if actual != want:
+        raise ValueError("LiveHelper binary SHA-256 digest mismatch")
+    return actual
 
 
 @dataclass(frozen=True)
@@ -274,14 +299,9 @@ class MacChannel:
         timeout_s: float = 5.0,
     ) -> None:
         self.binary_path = Path(binary_path)
-        self.expected_sha256 = (expected_sha256 or "").strip().lower()
+        self.expected_sha256 = verify_helper_trust(self.binary_path, expected_sha256)
         self.run_id = (run_id or "").strip()
         self.timeout_s = max(0.2, float(timeout_s))
-        if not self.binary_path.is_file() or self.binary_path.is_symlink():
-            raise ValueError("LiveHelper binary missing or symlinked")
-        actual = _sha256_file(self.binary_path).lower()
-        if not self.expected_sha256 or actual != self.expected_sha256:
-            raise ValueError("LiveHelper binary SHA-256 digest mismatch")
         self._proc: Optional[subprocess.Popen[bytes]] = None
         self._write_lock = threading.Lock()
         self._epoch = 1
@@ -299,6 +319,10 @@ class MacChannel:
 
     def is_alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
+
+    @property
+    def pid(self) -> int:
+        return int(self._proc.pid) if self._proc is not None else 0
 
     def _ensure_started(self) -> subprocess.Popen[bytes]:
         if self._proc is not None and self._proc.poll() is None:
