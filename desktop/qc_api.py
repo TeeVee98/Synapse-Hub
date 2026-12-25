@@ -51,7 +51,7 @@ QC_ENABLED_OPS: dict[str, frozenset[str]] = {
         "project_id", "requirement_id", "doc_version", "source_anchor",
         "req_digest", "case_id", "case_revision", "build_id",
     }),
-    "qc_coverage_view": frozenset({"project_id", "candidate_build"}),
+    "qc_coverage_view": frozenset({"project_id", "candidate_build", "expected_roles", "role_observations"}),
     "qc_case_lint": frozenset({"project_id", "profile"}),
     "qc_checklist_query": frozenset({"fields", "invariants"}),
     "qc_import_preview": frozenset({
@@ -340,6 +340,8 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
                 store,
                 str(cmd.get("project_id", "")),
                 candidate_build=str(cmd.get("candidate_build") or "default"),
+                expected_roles=tuple(cmd.get("expected_roles") or ()),
+                role_observations=tuple(cmd.get("role_observations") or ()),
             )
             return {
                 "designed": cov.designed,
@@ -349,6 +351,10 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
                 "verified_ratio": cov.verified_ratio,
                 "candidate_build": cov.candidate_build,
                 "rows": list(cov.rows),
+                "gaps": list(cov.gaps),
+                "contradictions": list(cov.contradictions),
+                "unresolved_count": cov.unresolved_count,
+                "role_matrix": list(cov.role_matrix),
             }
         if op == "qc_case_lint":
             cases = store.list_cases(str(cmd.get("project_id", "")))

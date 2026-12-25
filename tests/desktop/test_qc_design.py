@@ -306,3 +306,178 @@ def test_studio_m2_evidence_fixture_matrix_and_superseded_attempt(tmp_path):
         # B1 attempt remains failed even after B2 passed
         persisted = qc_runs.list_runs(store, pid)[0]
         assert {a["build_id"]: a["result"] for a in persisted["attempts"]} == {"B1": "failed", "B2": "passed"}
+
+
+def test_m18_positive_dedup_five_stages_and_role_gaps(tmp_path):
+    from desktop import qc_design, qc_store
+
+    vault = tmp_path / "m18-pos"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("RBAC")
+        r1 = store.save_requirement_version(pid, "AC-10", "spec", "1.0", "p:1", "Delete rule", "Only owner deletes", module="Core", role="owner")
+        store.save_requirement_version(pid, "AC-11", "spec", "1.0", "p:2", "Audit export", "Missing cases", module="Core", role="owner")
+        c1 = store.save_case_draft(
+            pid, "TC-1", "Owner delete", (qc_store.StepDraft(1, "Delete", "Deleted"),),
+            requirement_refs=("AC-10",), module="Core", role="owner",
+        )
+        c2 = store.save_case_draft(
+            pid, "TC-2", "Owner delete duplicate", (qc_store.StepDraft(1, "Delete", "Deleted"),),
+            requirement_refs=("AC-10",), module="Core", role="owner",
+        )
+        qc_store.approve_case(store, c1, expected_revision=1, request_id="m18-a1")
+        qc_store.approve_case(store, c2, expected_revision=1, request_id="m18-a2")
+        store.save_requirement_link(pid, "AC-10", "1.0", "p:1", r1["content_digest"], "TC-1", 1, build_id="B1")
+        store.save_requirement_link(pid, "AC-10", "1.0", "p:1", r1["content_digest"], "TC-2", 1, build_id="B1")
+
+        cov = qc_design.compute_coverage(
+            store, pid, candidate_build="B1",
+            junit_results={("TC-1", "B1"): "passed", ("TC-2", "B1"): "passed"},
+            verified_evidence_refs={"AC-10": "ev_123"},
+            expected_roles=("owner", "shared_editor", "viewer"),
+        )
+        # Deduplicated: AC-10 counted once despite 2 approved passing cases
+        assert cov.total == 2
+        assert cov.designed == 1
+        assert cov.verified_passed == 1
+        by_id = {row["requirement_id"]: row for row in cov.rows}
+        ac10 = by_id["AC-10"]
+        assert ac10["has_case"] is True
+        assert ac10["has_approved_case"] is True
+        assert ac10["executed_on_build"] is True
+        assert ac10["passed_on_build"] is True
+        assert ac10["verified_evidence_ref"] == "ev_123"
+        ac11 = by_id["AC-11"]
+        assert ac11["has_case"] is False
+        assert ac11["verified_evidence_ref"] == ""
+        assert any(g["kind"] == "missing_case" and g["requirement_id"] == "AC-11" for g in cov.gaps)
+        role_gap = next(g for g in cov.gaps if g["kind"] == "missing_role" and g["requirement_id"] == "AC-10")
+        assert set(role_gap["missing_roles"]) == {"shared_editor", "viewer"}
+        assert cov.unresolved_count == len(cov.gaps) + len(cov.contradictions)
+
+
+def test_m18_negative_unknown_requirement_and_revoked_role_contradictions(tmp_path):
+    from desktop import qc_design, qc_store
+
+    vault = tmp_path / "m18-neg"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("Revoke")
+        r1 = store.save_requirement_version(pid, "AC-1", "spec", "1.0", "p:1", "Edit", "Shared editor edits")
+        store.save_requirement_version(pid, "AC-1", "spec", "2.0", "p:1", "Edit", "Only owner edits")
+        c_unk = store.save_case_draft(
+            pid, "TC-UNK", "Orphan ref", (qc_store.StepDraft(1, "Act", "Exp"),),
+            requirement_refs=("AC-GHOST",), role="viewer",
+        )
+        qc_store.approve_case(store, c_unk, expected_revision=1, request_id="m18-u1")
+        observations = [
+            {"role": "owner", "stage": "before_revoke", "ui_visible": True, "allowed_op": True, "persisted_effect": True},
+            {"role": "shared_editor", "stage": "after_revoke_pre_refresh", "ui_visible": True, "allowed_op": False, "persisted_effect": False},
+            {"role": "shared_editor", "stage": "after_refresh", "ui_visible": False, "allowed_op": False, "persisted_effect": True},
+            {"role": "viewer", "stage": "after_relogin", "ui_visible": False, "allowed_op": True, "persisted_effect": False},
+        ]
+        cov = qc_design.compute_coverage(
+            store, pid, candidate_build="B1",
+            role_observations=observations,
+        )
+        assert cov.verified_passed == 0
+        assert any(g["kind"] == "unknown_requirement" and g["requirement_id"] == "AC-GHOST" for g in cov.gaps)
+        kinds = {c["kind"] for c in cov.contradictions}
+        assert "requirement_conflict" in kinds
+        assert "revoked_role_effect" in kinds
+        assert "visibility_effect_mismatch" in kinds
+        assert len(cov.role_matrix) == 4
+        # Never fabricate verified_evidence_ref when none passed
+        assert all(row["verified_evidence_ref"] == "" for row in cov.rows)
+        assert r1["external_id"] == "AC-1"
+
+
+def test_m18_boundary_and_api_coverage_view_fields(tmp_path):
+    from desktop import service
+
+    vault = tmp_path.resolve() / "m18-api"
+    prj = service.request(vault, {"op": "qc_project_save", "name": "ApiCov"})
+    pid = prj["project_id"]
+    empty = service.request(vault, {"op": "qc_coverage_view", "project_id": pid, "candidate_build": "B1"})
+    assert empty["design_ratio"] == "unknown"
+    assert empty["gaps"] == []
+    assert empty["contradictions"] == []
+    assert empty["unresolved_count"] == 0
+    assert empty["role_matrix"] == []
+
+    service.request(vault, {
+        "op": "qc_requirement_save", "project_id": pid, "external_id": "AC-9",
+        "doc_id": "s", "doc_version": "1.0", "source_anchor": "p:9", "title": "T", "body": "B",
+    })
+    with_obs = service.request(vault, {
+        "op": "qc_coverage_view", "project_id": pid, "candidate_build": "B1",
+        "expected_roles": ["owner", "viewer"],
+        "role_observations": [{"role": "viewer", "stage": "after_relogin", "ui_visible": False, "allowed_op": False, "persisted_effect": False}],
+    })
+    assert with_obs["unresolved_count"] >= 1
+    assert len(with_obs["role_matrix"]) == 1
+    assert with_obs["role_matrix"][0]["stage"] == "after_relogin"
+    assert with_obs["role_matrix"][0]["ui_visible"] is False
+
+
+def test_m18_resilience_invalid_role_observations_rejected_cleanly(tmp_path):
+    from desktop import qc_design, qc_store
+
+    vault = tmp_path / "m18-res"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("Res")
+        store.save_requirement_version(pid, "AC-1", "s", "1.0", "p:1", "T", "B")
+        res = qc_design.analyze_coverage_gaps(
+            store, pid, candidate_build="B1",
+            expected_roles=("owner",),
+            role_observations=({"role": "", "stage": "after_refresh"}, {"role": "owner", "stage": ""}, "bad"),  # type: ignore[arg-type]
+        )
+        assert res["role_matrix"] == []
+        assert any(g["kind"] == "missing_case" for g in res["gaps"])
+
+
+def test_m18_evidence_outcome_conflict_and_before_revoke_clean(tmp_path):
+    from desktop import qc_design, qc_store
+
+    vault = tmp_path / "m18-conf"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("Conf")
+        r1 = store.save_requirement_version(pid, "AC-10", "s", "1.0", "p:1", "Pay", "Pay flow", role="buyer")
+        c1 = store.save_case_draft(
+            pid, "TC-10", "Pay case", (qc_store.StepDraft(1, "Pay", "Receipt"),),
+            requirement_refs=("AC-10",), role="buyer",
+        )
+        qc_store.approve_case(store, c1, expected_revision=1, request_id="m18c-a1")
+        store.save_requirement_link(pid, "AC-10", "1.0", "p:1", r1["content_digest"], "TC-10", 1, build_id="B1")
+
+        # Claimed evidence ref while candidate failed -> evidence_outcome_conflict + verified_evidence_ref withheld
+        cov_fail = qc_design.compute_coverage(
+            store, pid, candidate_build="B1",
+            junit_results={("TC-10", "B1"): "failed"},
+            verified_evidence_refs={"AC-10": "ev_stale"},
+            expected_roles=("buyer",),
+            role_observations=(
+                {"role": "owner", "stage": "before_revoke", "ui_visible": True, "allowed_op": True, "persisted_effect": True},
+                {"role": "viewer", "stage": "after_refresh", "ui_visible": True, "allowed_op": False, "persisted_effect": False},
+            ),
+        )
+        assert cov_fail.gaps == ()
+        assert {c["kind"] for c in cov_fail.contradictions} == {"evidence_outcome_conflict"}
+        assert cov_fail.rows[0]["verified_evidence_ref"] == ""
+        assert cov_fail.rows[0]["executed_on_build"] is True
+        assert cov_fail.rows[0]["passed_on_build"] is False
+
+        # Verify CoverageView default unresolved_count==0, omitted role_observation flags default False,
+        # and duplicate requirement versions deduplicate missing_case while recording requirement_conflict.
+        bare = qc_design.CoverageView(0, 0, 0, "unknown", "unknown", "B1", (), {})
+        assert bare.unresolved_count == 0
+        store.save_requirement_version(pid, "AC-DUP", "s", "1.0", "p:d", "Dup", "Rule A")
+        store.save_requirement_version(pid, "AC-DUP", "s", "2.0", "p:d", "Dup", "Rule B")
+        res_dup = qc_design.analyze_coverage_gaps(
+            store, pid, candidate_build="B1",
+            role_observations=({"role": "viewer", "stage": "after_refresh"},),
+        )
+        assert res_dup["role_matrix"] == [{
+            "role": "viewer", "stage": "after_refresh",
+            "ui_visible": False, "allowed_op": False, "persisted_effect": False,
+        }]
+        assert len([g for g in res_dup["gaps"] if g["kind"] == "missing_case" and g["requirement_id"] == "AC-DUP"]) == 1
+        assert len([c for c in res_dup["contradictions"] if c["kind"] == "requirement_conflict" and c["requirement_id"] == "AC-DUP"]) >= 1

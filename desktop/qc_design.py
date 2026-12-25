@@ -34,6 +34,7 @@ __all__ = [
     "lookup_field_checklist",
     "project_cases_to_iso_markdown",
     "lint_cases",
+    "analyze_coverage_gaps",
     "compute_coverage",
 ]
 
@@ -48,6 +49,10 @@ class CoverageView:
     candidate_build: str
     rows: tuple[dict[str, Any], ...]
     trace_matrix: dict[str, Any]
+    gaps: tuple[dict[str, Any], ...] = ()
+    contradictions: tuple[dict[str, Any], ...] = ()
+    unresolved_count: int = 0
+    role_matrix: tuple[dict[str, Any], ...] = ()
 
 
 def resolve_checklist_path() -> Path:
@@ -172,17 +177,115 @@ def _evaluate_requirement_state(
     return "untested", missing_oracle, False, False
 
 
+def _collect_role_matrix(
+    role_observations: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    matrix: list[dict[str, Any]] = []
+    contradictions: list[dict[str, Any]] = []
+    for obs in role_observations:
+        if not isinstance(obs, Mapping):
+            continue
+        role = str(obs.get("role") or "").strip()
+        stage = str(obs.get("stage") or "").strip()
+        if not role or not stage:
+            continue
+        ui_visible = bool(obs.get("ui_visible", False))
+        allowed_op = bool(obs.get("allowed_op", False))
+        persisted_effect = bool(obs.get("persisted_effect", False))
+        entry = {
+            "role": role,
+            "stage": stage,
+            "ui_visible": ui_visible,
+            "allowed_op": allowed_op,
+            "persisted_effect": persisted_effect,
+        }
+        matrix.append(entry)
+        if stage != "before_revoke" and (allowed_op or persisted_effect):
+            contradictions.append({"kind": "revoked_role_effect", **entry})
+        if not ui_visible and persisted_effect:
+            contradictions.append({"kind": "visibility_effect_mismatch", **entry})
+    return matrix, contradictions
+
+
+def analyze_coverage_gaps(
+    store: QCStore,
+    project_id: str,
+    *,
+    candidate_build: str,
+    expected_roles: Sequence[str] = (),
+    role_observations: Sequence[Mapping[str, Any]] = (),
+    junit_results: Mapping[Tuple[str, str], str] | None = None,
+    verified_evidence_refs: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Identify missing cases, unknown requirements, role gaps, and permission contradictions."""
+    reqs_raw = store.list_requirements(project_id)
+    links_raw = store.list_links(project_id)
+    cases_raw = store.list_cases(project_id)
+    build_results = dict(junit_results or {})
+    ev_refs = {str(k).upper(): str(v) for k, v in (verified_evidence_refs or {}).items() if v}
+    known_req_ids = {str(r["external_id"]).upper() for r in reqs_raw}
+    exp_roles = {str(r).strip().lower() for r in expected_roles if str(r).strip()}
+
+    case_roles: dict[str, str] = {}
+    for c in cases_raw:
+        cid = str(c["case_id"])
+        rev = int(c["revision"])
+        case_roles[cid] = store.get_case_revision(project_id, cid, rev).role.strip().lower()
+
+    gaps: list[dict[str, Any]] = []
+    contradictions: list[dict[str, Any]] = []
+    seen_reqs: set[str] = set()
+    for r in reqs_raw:
+        rid = str(r["external_id"]).upper()
+        if rid in seen_reqs:
+            if r.get("conflict_flag"):
+                contradictions.append({"kind": "requirement_conflict", "requirement_id": rid, "doc_version": r["doc_version"]})
+            continue
+        seen_reqs.add(rid)
+        if r.get("conflict_flag"):
+            contradictions.append({"kind": "requirement_conflict", "requirement_id": rid, "doc_version": r["doc_version"]})
+        linked = [lk for lk in links_raw if str(lk["requirement_id"]).upper() == rid]
+        if not linked:
+            gaps.append({"kind": "missing_case", "requirement_id": rid, "detail": "No linked case"})
+            continue
+        covered_roles = {case_roles.get(str(lk["case_id"]), "") for lk in linked}
+        missing_roles = sorted(role for role in exp_roles if role not in covered_roles)
+        if missing_roles:
+            gaps.append({"kind": "missing_role", "requirement_id": rid, "missing_roles": missing_roles})
+        if ev_refs.get(rid) and any(build_results.get((str(lk["case_id"]), candidate_build)) == "failed" for lk in linked):
+            contradictions.append({"kind": "evidence_outcome_conflict", "requirement_id": rid, "build_id": candidate_build})
+
+    for c in cases_raw:
+        for ref in c.get("requirement_refs") or ():
+            ref_u = str(ref).strip().upper()
+            if ref_u and ref_u not in known_req_ids:
+                gaps.append({"kind": "unknown_requirement", "requirement_id": ref_u, "case_id": str(c["case_id"])})
+
+    role_matrix, role_contradictions = _collect_role_matrix(role_observations)
+    contradictions.extend(role_contradictions)
+    return {
+        "gaps": gaps,
+        "contradictions": contradictions,
+        "role_matrix": role_matrix,
+        "unresolved_count": len(gaps) + len(contradictions),
+    }
+
+
 def compute_coverage(
     store: QCStore,
     project_id: str,
     *,
     candidate_build: str,
     junit_results: Mapping[Tuple[str, str], str] | None = None,
+    verified_evidence_refs: Mapping[str, str] | None = None,
+    expected_roles: Sequence[str] = (),
+    role_observations: Sequence[Mapping[str, Any]] = (),
 ) -> CoverageView:
     """Compute requirement coverage keeping design coverage distinct from build verification."""
     reqs_raw = store.list_requirements(project_id)
     links_raw = store.list_links(project_id)
     build_results: Dict[Tuple[str, str], str] = dict(junit_results or {})
+    ev_refs = {str(k).upper(): str(v) for k, v in (verified_evidence_refs or {}).items() if v}
 
     req_records = [
         RequirementRecord(
@@ -221,24 +324,45 @@ def compute_coverage(
         return case_status_cache[key]
 
     rows_out: list[dict[str, Any]] = []
-    designed_count = 0
-    verified_passed = 0
+    designed_ids: set[str] = set()
+    passed_ids: set[str] = set()
     for rec_raw, m_row in zip(reqs_raw, matrix["rows"]):
         rid = m_row["requirement_id"]
         matching_links = [lk for lk in links_raw if str(lk["requirement_id"]).upper() == rid]
         state, missing_oracle, is_designed, is_passed = _evaluate_requirement_state(
             rec_raw, matching_links, build_results, candidate_build, _case_info
         )
+        approved_ids = [
+            str(lk["case_id"])
+            for lk in matching_links
+            if _case_info(str(lk["case_id"]), int(lk["case_revision"]))[0] == "approved"
+        ]
         if is_designed:
-            designed_count += 1
+            designed_ids.add(rid)
         if is_passed:
-            verified_passed += 1
+            passed_ids.add(rid)
         row_copy = dict(m_row)
         row_copy["state"] = state
         row_copy["missing_oracle"] = missing_oracle
+        row_copy["has_case"] = bool(matching_links)
+        row_copy["has_approved_case"] = bool(approved_ids)
+        row_copy["executed_on_build"] = any((cid, candidate_build) in build_results for cid in approved_ids)
+        row_copy["passed_on_build"] = state == "covered"
+        row_copy["verified_evidence_ref"] = ev_refs.get(rid, "") if state == "covered" else ""
         rows_out.append(row_copy)
 
-    total = len(rows_out)
+    gap_analysis = analyze_coverage_gaps(
+        store,
+        project_id,
+        candidate_build=candidate_build,
+        expected_roles=expected_roles,
+        role_observations=role_observations,
+        junit_results=build_results,
+        verified_evidence_refs=ev_refs,
+    )
+    designed_count = len(designed_ids)
+    verified_passed = len(passed_ids)
+    total = len({r["requirement_id"] for r in rows_out})
     design_ratio = f"{designed_count}/{total}" if total > 0 else "unknown"
     verified_ratio = f"{verified_passed}/{total}" if total > 0 else "unknown"
     return CoverageView(
@@ -250,4 +374,8 @@ def compute_coverage(
         candidate_build=candidate_build,
         rows=tuple(rows_out),
         trace_matrix=matrix,
+        gaps=tuple(gap_analysis["gaps"]),
+        contradictions=tuple(gap_analysis["contradictions"]),
+        unresolved_count=int(gap_analysis["unresolved_count"]),
+        role_matrix=tuple(gap_analysis["role_matrix"]),
     )
