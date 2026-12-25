@@ -1400,3 +1400,91 @@ def test_m23_resilience_driver_wait_for_fresh_state_has_no_fixed_sleep() -> None
     )
     assert st.ready is True
     assert st.event_id == 2
+
+
+def test_m37_positive_negative_boundary_resilience_tuning_decision_holdout_sealed() -> None:
+    """M37: TuningDecision accepts measured training gain, rejects zero-gain/relaxed checks, and seals holdout seeds."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+
+    op = _load_operator()
+    ws = importlib.import_module("tools.computer_use.chat_workspace")
+    assert hasattr(op, "TuningDecision")
+    assert hasattr(op, "evaluate_tuning_decision")
+    assert hasattr(ws, "summarize_warm_stage_tails")
+
+    # Positive: measured training improvement accepted with dominant tail cause
+    win = op.evaluate_tuning_decision(
+        cohort="F1:codex:warm",
+        seed_split="training",
+        baseline_ms=420.0,
+        candidate_ms=350.0,
+        stage_tails={"observe_ms": 180.0, "provider_ms": 120.0, "action_ms": 50.0},
+        safety_checks_intact=True,
+    )
+    assert isinstance(win, op.TuningDecision)
+    assert win.accepted is True
+    assert win.cause == "observe_ms"
+    assert win.improvement_ms == 70.0
+    assert win.holdout_locked is True
+    assert op.TuningDecision(cohort="c", cause="none", improvement_ms=0.0, holdout_locked=True).accepted is False
+    with pytest.raises(FrozenInstanceError):
+        win.holdout_locked = False  # type: ignore[misc]
+
+    # Negative: touching sealed holdout or relaxing checks raises ValueError
+    with pytest.raises(ValueError, match="holdout_sealed"):
+        op.evaluate_tuning_decision(
+            cohort="F1:codex:warm",
+            seed_split="holdout",
+            baseline_ms=420.0,
+            candidate_ms=300.0,
+            stage_tails={"observe_ms": 100.0},
+        )
+    with pytest.raises(ValueError, match="safety"):
+        op.evaluate_tuning_decision(
+            cohort="F1:codex:warm",
+            seed_split="training",
+            baseline_ms=420.0,
+            candidate_ms=300.0,
+            stage_tails={"observe_ms": 100.0},
+            safety_checks_intact=False,
+        )
+
+    # Boundary: zero or negative gain keeps baseline (accepted=False)
+    flat = op.evaluate_tuning_decision(
+        cohort="F2:agy:warm",
+        seed_split="training",
+        baseline_ms=200.0,
+        candidate_ms=200.0,
+        stage_tails={},
+    )
+    assert flat.accepted is False
+    assert flat.improvement_ms == 0.0
+    assert flat.cause == "none"
+
+    bad_tail = op.evaluate_tuning_decision(
+        cohort="F2:agy:warm",
+        seed_split="training",
+        baseline_ms=200.0,
+        candidate_ms=190.0,
+        stage_tails={"skip_bool": True, "skip_str": "high", "real_ms": 25.0},  # type: ignore[dict-item]
+    )
+    assert bad_tail.cause == "real_ms"
+    assert bad_tail.accepted is True
+
+    worse = op.evaluate_tuning_decision(
+        cohort="F2:agy:warm",
+        seed_split="training",
+        baseline_ms=200.0,
+        candidate_ms=230.0,
+        stage_tails={"provider_ms": 190.0},
+    )
+    assert worse.accepted is False
+    assert worse.improvement_ms == -30.0
+
+    # Resilience: chat_workspace warm tail summary ranks stages descending by p95/max and ignores bool/non-num
+    tails = ws.summarize_warm_stage_tails([
+        {"plan_ms": 300.0, "ttfa_ms": 120.0, "bad_bool": True, "skip": "x"},
+        {"plan_ms": 500.0, "ttfa_ms": 200.0},
+    ])
+    assert tails == [("plan_ms", 500.0), ("ttfa_ms", 200.0)]

@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from typing import Any, Callable, Deque, Optional, Sequence, Tuple
+from typing import Any, Callable, Deque, List, Mapping, Optional, Sequence, Tuple
 
 from tools.computer_use.codex_session import PlannerLease
 from tools.computer_use.contracts import PlannerBackend
@@ -139,6 +139,24 @@ HUB = Path(__file__).resolve().parents[2]
 _LOGGER = logging.getLogger(__name__)
 LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent")
 MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,126}")
+
+
+def summarize_warm_stage_tails(
+    samples: Sequence[Mapping[str, float]],
+) -> List[Tuple[str, float]]:
+    """Rank warm-session stage timings descending by worst observed latency ms."""
+    peaks: dict[str, float] = {}
+    for row in samples:
+        if not isinstance(row, Mapping):
+            continue
+        for key, val in row.items():
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                continue
+            sk = str(key)
+            fv = float(val)
+            if sk not in peaks or fv > peaks[sk]:
+                peaks[sk] = fv
+    return sorted(((k, round(v, 3)) for k, v in peaks.items()), key=lambda item: (-item[1], item[0]))
 
 
 def skill_text(name: str) -> str:

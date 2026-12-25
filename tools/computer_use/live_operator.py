@@ -80,6 +80,49 @@ _SUPPORTED_DESKTOP_ACTIONS = frozenset({
 
 
 @dataclass(frozen=True)
+class TuningDecision:
+    """Single-change training-seed optimization decision keeping holdout strictly sealed."""
+
+    cohort: str
+    cause: str
+    improvement_ms: float
+    holdout_locked: bool
+    accepted: bool = False
+
+
+def evaluate_tuning_decision(
+    *,
+    cohort: str,
+    seed_split: str,
+    baseline_ms: float,
+    candidate_ms: float,
+    stage_tails: Mapping[str, float],
+    safety_checks_intact: bool = True,
+) -> TuningDecision:
+    """Rank dominant training tail and accept single-change candidate only on positive gain."""
+    if str(seed_split or "").strip().lower() != "training":
+        raise ValueError("holdout_sealed: tuning must use training seeds only")
+    if not safety_checks_intact:
+        raise ValueError("safety_checks_relaxed: optimization forbidden")
+    dominant = "none"
+    if stage_tails:
+        ranked = sorted(
+            ((str(k), float(v)) for k, v in stage_tails.items() if not isinstance(v, bool) and isinstance(v, (int, float))),
+            key=lambda item: (-item[1], item[0]),
+        )
+        if ranked:
+            dominant = ranked[0][0]
+    improvement = round(float(baseline_ms) - float(candidate_ms), 3)
+    return TuningDecision(
+        cohort=str(cohort),
+        cause=dominant,
+        improvement_ms=improvement,
+        holdout_locked=True,
+        accepted=improvement > 0.0,
+    )
+
+
+@dataclass(frozen=True)
 class VisualDecision:
     """Typed visual fallback decision bound to fresh frame, consent, and independent proof."""
 
