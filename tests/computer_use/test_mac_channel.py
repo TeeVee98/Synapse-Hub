@@ -826,3 +826,71 @@ def test_m42_positive_negative_boundary_resilience_observe_ax_envelope(tmp_path:
     receipt = _write_hub_swift_receipt("M42", helper_src, mutants, _probe_m42_binary)
     assert receipt["passed"] is True, receipt
     assert float(receipt["score"]) >= 80.0
+
+
+def _probe_m43_binary(bin_path: Path) -> Tuple[bool, str]:
+    mc = _load_channel()
+    digest = _sha256_file(bin_path)
+    with mc.MacChannel(binary_path=bin_path, expected_sha256=digest, run_id="m43-run") as ch:
+        # Positive: first frame accepted as base, second with flipped tile reports changed_tiles and <=2 buffers
+        f1 = ch.request("latest_frame", {
+            "grant_active": True, "fixture_mode": True, "window_id": 101,
+            "excluded_window_ids": [202], "grant_expires_ns": 900000,
+            "width": 64, "height": 32, "scale": 2.0, "display_id": "D1",
+            "captured_ns": 1000, "now_ns": 1000, "mask_ok": True, "occluded": False,
+            "pixel_seed": 40, "flip_tile1": False,
+        })
+        if f1.get("ok") is not True or f1.get("window_id") != 101 or int(f1.get("frame_id", 0)) < 1:
+            return False, f"f1_bad:{f1}"
+        if int(f1.get("buffer_count", 99)) > 2:
+            return False, f"buffer_unbounded:{f1}"
+        f2 = ch.request("latest_frame", {
+            "grant_active": True, "fixture_mode": True, "window_id": 101,
+            "excluded_window_ids": [202], "grant_expires_ns": 900000,
+            "width": 64, "height": 32, "scale": 2.0, "display_id": "D1",
+            "captured_ns": 2000, "now_ns": 2000, "mask_ok": True, "occluded": False,
+            "pixel_seed": 40, "flip_tile1": True,
+        })
+        if f2.get("ok") is not True or f2.get("changed_tiles") != [1] or int(f2.get("frame_id", 0)) <= int(f1.get("frame_id", 0)):
+            return False, f"f2_delta_bad:{f2}"
+        # Negative: grant revoked, full_display substitution, excluded window, mask_ok=false, occluded
+        for bad, err in (
+            ({"grant_active": False, "fixture_mode": True, "window_id": 101}, "capture_grant_required"),
+            ({"grant_active": True, "fixture_mode": True, "window_id": 101, "full_display": True}, "full_display_forbidden"),
+            ({"grant_active": True, "fixture_mode": True, "window_id": 202, "excluded_window_ids": [202], "captured_ns": 3000, "now_ns": 3000, "mask_ok": True, "occluded": False, "pixel_seed": 40}, "excluded_window"),
+            ({"grant_active": True, "fixture_mode": True, "window_id": 101, "captured_ns": 3000, "now_ns": 3000, "mask_ok": False, "occluded": False, "pixel_seed": 40}, "mask_failed"),
+        ):
+            res = ch.request("latest_frame", bad)
+            if res.get("ok") is not False or res.get("error") != err:
+                return False, f"neg_bad:{err}:{res}"
+        # Boundary: clock drift rejected
+        drift = ch.request("latest_frame", {
+            "grant_active": True, "fixture_mode": True, "window_id": 101,
+            "captured_ns": 999999999, "now_ns": 4000, "mask_ok": True, "occluded": False, "pixel_seed": 40,
+        })
+        if drift.get("ok") is not False or drift.get("error") != "clock_drift_rejected":
+            return False, f"drift_accepted:{drift}"
+    return True, "ok"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS Swift helper test")
+def test_m43_positive_negative_boundary_resilience_latest_frame_envelope(tmp_path: Path) -> None:
+    """M43: handleHelperEnvelope routes latest_frame to WindowCaptureSession with freshness and scope guards."""
+    helper_src = MAC_DIR / "LiveHelper.swift"
+    srcs, fws = _swift_sources_and_frameworks()
+    bin_path = tmp_path / "LiveHelper_m43"
+    ok_c, err_c = compile_swift_sources(srcs, bin_path, frameworks=fws)
+    assert ok_c, f"swiftc failed: {err_c}"
+    ok, reason = _probe_m43_binary(bin_path)
+    assert ok, reason
+
+    mutants = [
+        {"id": "M43-SKIP-CAPTURE-GRANT", "find": "guard (msg[\"grant_active\"] as? Bool) == true else {", "replace": "guard true || ((msg[\"grant_active\"] as? Bool) == true) else {"},
+        {"id": "M43-ALLOW-FULL-DISPLAY", "find": "if (msg[\"full_display\"] as? Bool) == true {", "replace": "if false && ((msg[\"full_display\"] as? Bool) == true) {"},
+        {"id": "M43-SKIP-CLOCK-DRIFT", "find": "if capturedNs > nowNs &+ 5_000_000 {", "replace": "if false && (capturedNs > nowNs &+ 5_000_000) {"},
+        {"id": "M43-DROP-WINDOW-ID", "find": "\"window_id\": Int(capture.authorizedWindowId),", "replace": "\"window_id\": 0,"},
+        {"id": "M43-FORCE-FRAME-ZERO", "find": "\"frame_id\": stamp.frameId,", "replace": "\"frame_id\": 0,"},
+    ]
+    receipt = _write_hub_swift_receipt("M43", helper_src, mutants, _probe_m43_binary)
+    assert receipt["passed"] is True, receipt
+    assert float(receipt["score"]) >= 80.0

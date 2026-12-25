@@ -26,6 +26,7 @@ final class HelperState {
     private var stopped = false
     private var seenRequests = Set<String>()
     let axSession = AXSession()
+    var captureSession: WindowCaptureSession? = nil
 
     func accept(epoch: Int, requestId: String, operation: String) -> (Bool, String) {
         lock.lock()
@@ -223,6 +224,75 @@ func handleHelperEnvelope(_ msg: [String: Any], state: HelperState) -> [String: 
         obs["operation"] = op
         obs["request_id"] = reqId
         return obs
+    case "latest_frame":
+        guard (msg["grant_active"] as? Bool) == true else {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "capture_grant_required"]
+        }
+        if (msg["full_display"] as? Bool) == true {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "full_display_forbidden"]
+        }
+        let isFixture = (msg["fixture_mode"] as? Bool) == true
+        if !isFixture && !WindowCaptureSession.screenCaptureGranted() {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "screen_capture_denied", "production_evidence": false]
+        }
+        let winId = UInt32(max(0, msg["window_id"] as? Int ?? 0))
+        let excluded = Set(((msg["excluded_window_ids"] as? [Int]) ?? []).map { UInt32(max(0, $0)) })
+        let expiresNs = UInt64(max(0, msg["grant_expires_ns"] as? Int ?? 0))
+        let capturedNs = UInt64(max(0, msg["captured_ns"] as? Int ?? 0))
+        let nowNs = UInt64(max(0, msg["now_ns"] as? Int ?? 0))
+        if capturedNs > nowNs &+ 5_000_000 {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "clock_drift_rejected"]
+        }
+        let capture: WindowCaptureSession
+        if let existing = state.captureSession, existing.authorizedWindowId == winId || excluded.contains(winId) {
+            capture = existing
+        } else {
+            let fresh = WindowCaptureSession(authorizedWindowId: winId, excludedWindowIds: excluded, grantExpiresNs: expiresNs > 0 ? expiresNs : nowNs &+ 60_000_000_000)
+            state.captureSession = fresh
+            capture = fresh
+        }
+        let w = msg["width"] as? Int ?? 64
+        let h = msg["height"] as? Int ?? 32
+        let seed = UInt8(max(0, min(255, msg["pixel_seed"] as? Int ?? 0)))
+        let px = isFixture ? WindowCaptureSession.fixturePixels(width: w, height: h, seed: seed, flipTile1: (msg["flip_tile1"] as? Bool) == true) : []
+        let outcome = capture.ingestFrame(
+            windowId: winId,
+            width: w,
+            height: h,
+            scale: msg["scale"] as? Double ?? 2.0,
+            displayId: (msg["display_id"] as? String) ?? "D1",
+            originX: msg["origin_x"] as? Int ?? 0,
+            originY: msg["origin_y"] as? Int ?? 0,
+            pixels: px,
+            capturedNs: capturedNs,
+            eventEpoch: epoch,
+            afterActionId: reqId,
+            maskOk: (msg["mask_ok"] as? Bool) ?? false,
+            occluded: (msg["occluded"] as? Bool) ?? false,
+            permissionGranted: true,
+            screenLocked: (msg["screen_locked"] as? Bool) ?? false,
+            nowNs: nowNs
+        )
+        switch outcome {
+        case .accepted(let stamp, let changedTiles, let unchanged):
+            return [
+                "ok": true,
+                "version": protocolVersion,
+                "run_id": runId,
+                "epoch": epoch,
+                "sequence": seq,
+                "operation": op,
+                "request_id": reqId,
+                "window_id": Int(capture.authorizedWindowId),
+                "frame_id": stamp.frameId,
+                "changed_tiles": changedTiles,
+                "unchanged": unchanged,
+                "buffer_count": capture.activeBufferCount(),
+                "production_evidence": !isFixture,
+            ]
+        case .rejected(let err):
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": err]
+        }
     default:
         return [
             "ok": false,

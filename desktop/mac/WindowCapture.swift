@@ -159,6 +159,22 @@ final class WindowCaptureSession {
         return count
     }
 
+    static func screenCaptureGranted() -> Bool {
+        return CGPreflightScreenCaptureAccess()
+    }
+
+    static func fixturePixels(width: Int, height: Int, seed: UInt8, flipTile1: Bool) -> [UInt8] {
+        guard width > 0, height > 0 else { return [] }
+        var px = [UInt8](repeating: seed, count: width * height * 4)
+        if flipTile1 && width > 40 && height > 10 {
+            let idx = (10 * width + 40) * 4
+            px[idx] = 220
+            px[idx + 1] = 10
+            px[idx + 2] = 10
+        }
+        return px
+    }
+
     func ingestFrame(
         windowId: CGWindowID,
         width: Int,
