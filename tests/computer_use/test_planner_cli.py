@@ -260,3 +260,142 @@ def test_planner_cli_codex_jsonl_speed_flags_and_failure_stdout() -> None:
     agy_envelope = json.dumps({"response": json.dumps({"steps": [], "done": True, "summary": "agy ok"})})
     assert mod.parse_live_turn_json(agy_envelope).summary == "agy ok"
     assert "done=true in this SAME turn" in vn_prompt
+
+
+def test_m9_positive_vietnamese_multiline_split_deltas_and_bounded_correction() -> None:
+    """Positive: preserves Unicode/quotes/multiline across split deltas and performs max 1 correction."""
+    mod = _load_planner()
+    rich_value = "Xin chào \"QA\" 'v9.3'\nDòng thứ 2: kiểm tra dấu tiếng Việt"
+    payload = json.dumps(
+        {
+            "steps": [{"surface": "desktop_ax", "action": "type", "target": "focused", "value": rich_value}],
+            "done": False,
+            "summary": "Nhập đoạn văn bản tiếng Việt",
+            "needs_human_reason": None,
+        },
+        ensure_ascii=False,
+    )
+    mid = len(payload) // 2
+    stream = "\n".join([
+        json.dumps({"type": "item.delta", "delta": payload[:mid]}, ensure_ascii=False),
+        json.dumps({"type": "text_delta", "text": payload[mid:]}, ensure_ascii=False),
+    ])
+    parsed = mod.parse_live_turn_json(stream)
+    assert len(parsed.steps) == 1
+    assert parsed.steps[0].value == rich_value
+    assert parsed.steps[0].action == "type"
+
+    # content_block_delta shape also reassembles cleanly
+    cbd_stream = "\n".join([
+        json.dumps({"type": "content_block_delta", "delta": {"text": payload[:20]}}, ensure_ascii=False),
+        json.dumps({"type": "content_block_delta", "delta": {"text": payload[20:]}}, ensure_ascii=False),
+    ])
+    assert mod.parse_live_turn_json(cbd_stream).steps[0].value == rich_value
+
+    # Single bounded correction on invalid reply succeeds on attempt 2
+    attempts = []
+
+    def _runner(_argv, prompt, _env, _timeout):
+        attempts.append(prompt)
+        if len(attempts) == 1:
+            return '{"steps":[{"surface":"desktop_ax","action":"type","target":"focused","value":""}],"done":false}'
+        return payload
+
+    res = mod.plan_next_live_turn(
+        "Type text",
+        {"surface": "desktop_ax", "app": "notepad"},
+        backend="codex_cli",
+        runner=_runner,
+    )
+    assert len(attempts) == 2
+    assert "correction" in attempts[1].lower()
+    assert res.steps[0].value == rich_value
+
+
+def test_m9_negative_rejects_empty_target_injected_action_cancelled_and_no_quota_retry() -> None:
+    """Negative: rejects bad fields/actions/cancelled streams and never retries quota or cancel."""
+    mod = _load_planner()
+
+    for bad_json in (
+        '{"steps":[{"surface":"desktop_ax","action":"click","target":""}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"type","target":"focused","value":""}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"fill","target":"#box","value":"   "}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"click; rm -rf /","target":"@win1"}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"type|sh","target":"focused","value":"x"}],"done":false}',
+    ):
+        with pytest.raises(ValueError):
+            mod.parse_live_turn_json(bad_json)
+
+    # Cancelled stream rejected and NOT retried
+    for cancel_evt in ('{"type":"response.canceled"}', '{"status":"cancelled"}'):
+        with pytest.raises(ValueError, match="cancel"):
+            mod.parse_live_turn_json(cancel_evt)
+
+    cancel_calls = []
+    with pytest.raises(ValueError, match="cancel"):
+        mod.plan_next_live_turn(
+            "Do", {"surface": "desktop_ax"}, backend="codex_cli",
+            runner=lambda *_a: (cancel_calls.append(1) or '{"type":"response.canceled"}'),
+        )
+    assert len(cancel_calls) == 1
+
+    # QuotaExceededError NOT retried
+    quota_calls = []
+    with pytest.raises(mod.QuotaExceededError):
+        def _quota_runner(*_a):
+            quota_calls.append(1)
+            raise mod.QuotaExceededError("codex_cli", "429 quota")
+        mod.plan_next_live_turn("Do", {"surface": "desktop_ax"}, backend="codex_cli", runner=_quota_runner)
+    assert len(quota_calls) == 1
+
+    # Invalid JSON after 1 bounded correction stops at 2 total attempts (never infinite loop)
+    bad_calls = []
+    with pytest.raises(ValueError, match="shape"):
+        mod.plan_next_live_turn(
+            "Do", {"surface": "desktop_ax"}, backend="codex_cli",
+            runner=lambda *_a: (bad_calls.append(1) or "not-json secret-token-XYZ"),
+        )
+    assert len(bad_calls) == 2
+
+
+def test_m9_boundary_redact_malformed_shape_leaks_zero_raw_text() -> None:
+    """Boundary: malformed shape summary exposes structural metadata only, never raw secrets."""
+    mod = _load_planner()
+    secret = "sk-SUPER_SECRET_VALUE_999"
+    raw = '{"type":"item.delta","text":"' + secret + '"\n{broken'
+    shape = mod.redact_malformed_shape(raw)
+    assert shape["length"] == len(raw)
+    assert shape["line_count"] == 2
+    assert shape["has_json_open"] is True
+    assert shape["has_json_close"] is False
+    assert isinstance(shape["truncated"], bool)
+    assert "item.delta" in shape["event_types"]
+    assert len(shape["sha256_prefix"]) == 12
+    assert secret not in json.dumps(shape)
+
+    # Empty / whitespace input shape & parse rejection
+    empty_shape = mod.redact_malformed_shape("")
+    assert empty_shape["length"] == 0
+    assert empty_shape["line_count"] == 0
+    assert empty_shape["has_json_open"] is False
+    with pytest.raises(ValueError, match="empty"):
+        mod.parse_live_turn_json("   \n  ")
+
+
+def test_m9_resilience_correction_prompt_redacts_raw_payload() -> None:
+    """Resilience: correction turn includes redacted shape only, never raw secret fragment."""
+    mod = _load_planner()
+    prompts = []
+    secret = "SECRET_LEAK_TOKEN_ABC"
+
+    def _runner(_argv, prompt, _env, _timeout):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return f"bad output {secret}"
+        return '{"steps":[],"done":true,"summary":"recovered"}'
+
+    res = mod.plan_next_live_turn("Check", {"surface": "desktop_ax"}, backend="codex_cli", runner=_runner)
+    assert res.done is True
+    assert len(prompts) == 2
+    assert secret not in prompts[1]
+    assert "sha256_prefix" in prompts[1]

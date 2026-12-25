@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -436,6 +437,39 @@ def _strip_json_fences(raw_text: str) -> str:
     return text
 
 
+_SAFE_ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
+_CANCEL_EVENT_TYPES = frozenset({"response.canceled", "response.cancelled", "cancelled", "canceled"})
+_EVENT_TYPE_RE = re.compile(r'"type"\s*:\s*"([a-zA-Z0-9_.-]{1,48})"')
+
+
+def redact_malformed_shape(raw_text: str) -> Dict[str, object]:
+    """Return structural diagnostics for malformed provider output with zero raw content leakage."""
+    raw = raw_text or ""
+    lines = raw.splitlines()
+    event_types: List[str] = []
+    for match in _EVENT_TYPE_RE.finditer(raw):
+        ev_type = match.group(1)
+        if ev_type not in event_types:
+            event_types.append(ev_type)
+            if len(event_types) >= 12:
+                break
+    return {
+        "length": len(raw),
+        "line_count": len(lines),
+        "has_json_open": "{" in raw,
+        "has_json_close": "}" in raw,
+        "truncated": raw.count("{") > raw.count("}"),
+        "event_types": event_types,
+        "sha256_prefix": hashlib.sha256(raw.encode("utf-8", errors="replace")).hexdigest()[:12],
+    }
+
+
+def _is_cancelled_event(evt: Mapping[str, object]) -> bool:
+    ev_type = str(evt.get("type") or "").strip().lower()
+    status = str(evt.get("status") or "").strip().lower()
+    return ev_type in _CANCEL_EVENT_TYPES or status in ("cancelled", "canceled")
+
+
 def extract_planner_json_text(raw_text: str) -> str:
     """Extract final planner JSON object from plain JSON, agy JSON envelope, or Codex JSONL stream."""
     cleaned = _strip_json_fences(raw_text)
@@ -446,6 +480,8 @@ def extract_planner_json_text(raw_text: str) -> str:
     except json.JSONDecodeError:
         return _extract_jsonl_output(cleaned)
     if isinstance(single, dict):
+        if _is_cancelled_event(single):
+            raise ValueError("Planner stream cancelled")
         if any(k in single for k in ("steps", "done", "summary")):
             return cleaned
         for env_key in ("result", "response", "text"):
@@ -458,9 +494,9 @@ def extract_planner_json_text(raw_text: str) -> str:
 
 
 def _extract_jsonl_output(cleaned: str) -> str:
-    """Parse line-oriented planner output when no single envelope matches."""
-
+    """Parse line-oriented planner output and reassemble split JSONL delta chunks."""
     last_agent_text: Optional[str] = None
+    delta_parts: List[str] = []
     for raw_line in cleaned.splitlines():
         line = raw_line.strip()
         if not line or not line.startswith("{"):
@@ -471,19 +507,32 @@ def _extract_jsonl_output(cleaned: str) -> str:
             continue
         if not isinstance(evt, dict):
             continue
-        if evt.get("type") == "item.completed":
+        if _is_cancelled_event(evt):
+            raise ValueError("Planner stream cancelled")
+        ev_type = evt.get("type")
+        if ev_type in ("item.delta", "text_delta", "content_block_delta"):
+            chunk = evt.get("delta")
+            if isinstance(chunk, dict):
+                chunk = chunk.get("text")
+            if chunk is None:
+                chunk = evt.get("text")
+            if isinstance(chunk, str):
+                delta_parts.append(chunk)
+        elif ev_type == "item.completed":
             item = evt.get("item")
             if isinstance(item, dict) and item.get("type") == "agent_message":
                 msg = item.get("text")
                 if isinstance(msg, str) and msg.strip():
                     last_agent_text = _strip_json_fences(msg)
-        elif evt.get("type") == "result" and isinstance(evt.get("result"), str):
+        elif ev_type == "result" and isinstance(evt.get("result"), str):
             res_text = evt["result"].strip()
             if res_text:
                 last_agent_text = _strip_json_fences(res_text)
 
     if last_agent_text is not None:
         return last_agent_text
+    if delta_parts:
+        return _strip_json_fences("".join(delta_parts))
     return cleaned
 
 
@@ -519,14 +568,19 @@ def parse_live_turn_json(raw_text: str) -> LiveTurnPlanDTO:
         surface = _as_surface(item.get("surface"))
         action = str(item.get("action", "")).strip()
         target = str(item.get("target", "")).strip()
+        value = str(item.get("value", ""))
         if not action or not target:
             raise ValueError("Planner step requires non-empty action and target")
+        if not _SAFE_ACTION_RE.fullmatch(action):
+            raise ValueError(f"Unsafe or malformed action token: {action!r}")
+        if action in ("type", "fill") and not value.strip():
+            raise ValueError(f"Planner '{action}' step requires non-empty value")
         steps.append(
             LiveActionStepDTO(
                 surface=surface,
                 action=action,
                 target=target,
-                value=str(item.get("value", "")),
+                value=value,
                 requires_confirmation=bool(item.get("requires_confirmation", False)),
             )
         )
@@ -629,6 +683,7 @@ def plan_next_live_turn(
     parent_env: Optional[Mapping[str, str]] = None,
     runner: Optional[CliRunnerFn] = None,
     timeout_s: float = 45.0,
+    max_corrections: int = 1,
 ) -> LiveTurnPlanDTO:
     """Plan the next bounded batch of actions using Host MCP or locked-down CLI quota."""
     if backend == "host_mcp":
@@ -657,11 +712,28 @@ def plan_next_live_turn(
         )
 
     argv = build_cli_argv(backend, binary_path=resolved)
-    prompt = _build_fenced_prompt(goal, observation, safe_history)
+    base_prompt = _build_fenced_prompt(goal, observation, safe_history)
     child_env = build_stripped_child_env(parent_env)
     active_runner = runner or _default_subprocess_runner
-    raw_reply = active_runner(argv, prompt, child_env, timeout_s)
-    return parse_live_turn_json(raw_reply)
+    prompt = base_prompt
+    corrections_left = max(0, min(int(max_corrections), 1))
+    while True:
+        raw_reply = active_runner(argv, prompt, child_env, timeout_s)
+        try:
+            return parse_live_turn_json(raw_reply)
+        except ValueError as exc:
+            if "cancel" in str(exc).lower():
+                raise
+            shape = redact_malformed_shape(raw_reply)
+            if corrections_left <= 0:
+                raise ValueError(f"Planner output rejected after correction (shape={json.dumps(shape)})") from exc
+            corrections_left -= 1
+            prompt = (
+                f"{base_prompt}\n"
+                "CORRECTION REQUIRED: Previous reply failed strict JSON validation "
+                f"({str(exc)[:120]}; redacted_shape={json.dumps(shape)}). "
+                "Return valid strict JSON only without guessing targets or omitting required values.\n"
+            )
 
 
 class SubscriptionCliPlanner:
