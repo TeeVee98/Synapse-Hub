@@ -213,21 +213,105 @@ def evaluate_learning_pilot(manifest: str | Path | dict[str, Any]) -> LearningPi
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Validate M23P real-history learning pilot manifest.")
-    parser.add_argument("--manifest", required=True, help="Path to learning pilot JSON manifest.")
+    parser = argparse.ArgumentParser(description="Validate M23P / R95 real-history pilot manifest.")
+    parser.add_argument("--manifest", required=True, help="Path to pilot JSON manifest.")
+    parser.add_argument("--r95", action="store_true", help="Validate R95 risk-based regression pilot manifest.")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output.")
     parser.add_argument("--require-accepted", action="store_true", help="Exit nonzero if not accepted.")
     args = parser.parse_args(argv)
-    result = evaluate_learning_pilot(args.manifest)
+    result = evaluate_r95_regression_pilot(args.manifest) if args.r95 else evaluate_learning_pilot(args.manifest)
     if args.as_json:
         print(json.dumps(result.to_dict(), indent=2, sort_keys=True))
     else:
-        print(f"LearningPilot decision={result.decision} mode={result.mode} accepted={result.accepted} reasons={list(result.reasons)}")
+        print(f"Pilot decision={result.decision} mode={result.mode} accepted={result.accepted} reasons={list(result.reasons)}")
     if any(r.startswith("invalid_manifest:") for r in result.reasons):
         return 2
     if args.require_accepted and not result.accepted:
         return 1
     return 0
+
+
+@dataclass(frozen=True)
+class SelectionPilotVerdict:
+    """Immutable R95 real-project shadow regression pilot acceptance verdict."""
+
+    revision: str
+    evidence_digest: str
+    accepted: bool
+    mode: str = "shadow"
+    decision: str = "HOLD"
+    reasons: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "revision": self.revision,
+            "evidence_digest": self.evidence_digest,
+            "accepted": self.accepted,
+            "mode": self.mode,
+            "decision": self.decision,
+            "reasons": list(self.reasons),
+        }
+
+
+def evaluate_r95_regression_pilot(manifest: str | Path | dict[str, Any]) -> SelectionPilotVerdict:
+    """Validate an R95 shadow-mode regression manifest; synthetic evidence stays HOLD."""
+    try:
+        data = _load_manifest(manifest)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return SelectionPilotVerdict(
+            revision="",
+            evidence_digest="",
+            accepted=False,
+            mode="shadow",
+            decision="HOLD",
+            reasons=(f"invalid_manifest:{type(exc).__name__}",),
+        )
+    revision = str(data.get("revision") or "").strip()
+    digest = _canonical_digest(data)
+    reasons: list[str] = []
+    if not revision:
+        reasons.append("missing_revision")
+    origin = str(data.get("data_origin") or "").strip().lower()
+    if data.get("synthetic") is True or origin != "real_project":
+        reasons.append("synthetic_or_unverified_origin")
+    if data.get("independent_oracle") is not True:
+        reasons.append("missing_independent_oracle")
+    if _as_non_neg_int(data.get("pair_count", 0), -1) < 20:
+        reasons.append("insufficient_pairs")
+    if _as_non_neg_int(data.get("project_count", 0), -1) < 2:
+        reasons.append("insufficient_projects")
+    if _as_non_neg_int(data.get("confirmed_defects", 0), -1) < 10:
+        reasons.append("insufficient_defects")
+    if data.get("critical_permission_defect_included") is not True:
+        reasons.append("missing_critical_permission_defect")
+    missed_crit = _as_non_neg_int(data.get("missed_critical", -1), -1)
+    if missed_crit != 0:
+        reasons.append("critical_defect_missed")
+    recall = _as_unit_float(data.get("overall_recall"))
+    if recall is None or recall < (0.95 - _EPS):
+        reasons.append("overall_recall_below_target")
+    saving = _as_unit_float(data.get("median_time_saving"))
+    if saving is None or saving < (0.25 - _EPS):
+        reasons.append("time_saving_below_target")
+    pair_count = _as_non_neg_int(data.get("pair_count", 0), -1)
+    if _as_non_neg_int(data.get("full_receipts_retained", 0), -1) < max(pair_count, 20):
+        reasons.append("missing_full_receipts")
+    for key, code in (
+        ("includes_test_only", "missing_test_only_case"),
+        ("includes_deleted_path", "missing_deleted_path_case"),
+        ("includes_unknown_dependency", "missing_unknown_dependency_case"),
+    ):
+        if data.get(key) is not True:
+            reasons.append(code)
+    accepted = not reasons
+    return SelectionPilotVerdict(
+        revision=revision,
+        evidence_digest=digest,
+        accepted=accepted,
+        mode="opt_in_eligible" if accepted else "shadow",
+        decision="ALLOW" if accepted else "HOLD",
+        reasons=tuple(dict.fromkeys(reasons)),
+    )
 
 
 if __name__ == "__main__":

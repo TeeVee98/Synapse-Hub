@@ -554,3 +554,233 @@ def test_w5_02b_frozen_dtos_defaults_slug_and_oracle_safety_bounds() -> None:
     assert qr.is_valid_independent_oracle(inc, OracleContract(expected_behavior="total_equals_110", fixture_budget_rows=1)) == (True, "")
     assert qr.is_valid_independent_oracle(inc, OracleContract(expected_behavior="ghp_1234567890abcdef123456")) == (False, "unsafe_oracle")
     assert qr.is_valid_independent_oracle(inc, OracleContract(expected_behavior="<script>alert(1)</script>")) == (False, "unsafe_oracle")
+
+
+def _m26_pairs(qr, *, count: int = 20, missed_critical: bool = False, empty_truth: bool = False, saving_ratio: float = 0.30, oracle_ok: bool = True, receipt_ok: bool = True):
+    pairs = []
+    full_ms = 1000
+    sel_ms = int(round(full_ms * (1.0 - saving_ratio)))
+    for i in range(count):
+        proj = "proj-a" if i < count // 2 else "proj-b"
+        if empty_truth:
+            full_defects = ()
+            sel_defects = ()
+            crit = ()
+        elif i < 10:
+            did = f"DEF-{i + 1:02d}"
+            full_defects = (did, "", "FLK-1") if i == 1 else (did,)
+            crit = (did, "", "FLK-1") if i == 0 else ()
+            sel_defects = () if (missed_critical and i == 0) else ((did, "", "FLK-1") if i == 1 else (did,))
+        elif i == 10:
+            # Duplicate defect ID across pairs must be deduplicated
+            full_defects = ("DEF-02",)
+            sel_defects = ("DEF-02",)
+            crit = ()
+        else:
+            full_defects = ()
+            sel_defects = ()
+            crit = ()
+        pairs.append(
+            qr.SelectionPairRecord(
+                pair_id=f"pair-{i + 1:02d}",
+                project=proj,
+                build_sha=f"sha-{i + 1:02d}",
+                full_wall_ms=full_ms,
+                selected_wall_ms=sel_ms,
+                full_confirmed_defects=full_defects,
+                selected_confirmed_defects=sel_defects,
+                critical_defects=crit,
+                flaky_ids=("FLK-1",) if i == 2 else (),
+                fallback_used=(i == 15),
+                independent_oracle=oracle_ok,
+                full_receipt_digest=f"{i + 1:064x}" if receipt_ok else "",
+                change_kind=("test_only" if i == 16 else "deleted_path" if i == 17 else "unknown_dependency" if i == 18 else "code"),
+            )
+        )
+    return tuple(pairs)
+
+
+def test_m26_positive_selection_trial_and_r95_pilot_allow(tmp_path: Path) -> None:
+    from dataclasses import FrozenInstanceError
+    import json
+    import tools.orchestration.qa_regression as qr
+    from tools.report import qa_learning_pilot as qlp
+
+    pairs = _m26_pairs(qr, count=20, saving_ratio=0.30)
+    trial = qr.evaluate_selection_trial(pairs, candidate_sha="cand-m26")
+    assert trial.candidate_sha == "cand-m26"
+    assert trial.decision == "ALLOW"
+    assert trial.status == "eligible_opt_in"
+    assert trial.reduction_enabled is True
+    assert trial.pair_count == 20
+    assert trial.project_count == 2
+    assert trial.confirmed_defect_count == 10
+    assert trial.missed_critical == 0
+    assert trial.critical_recall == 1.0
+    assert trial.overall_recall == 1.0
+    assert trial.median_time_saving == 0.3
+    assert trial.fallback_count == 1
+    assert trial.flaky_resolved_count == 1
+    assert len(trial.full_receipt_digests) == 20
+    assert len(trial.evidence_digest) == 64
+    with pytest.raises(FrozenInstanceError):
+        trial.reduction_enabled = False  # type: ignore[misc]
+
+    manifest = {
+        "revision": "rev-r95",
+        "data_origin": "real_project",
+        "synthetic": False,
+        "independent_oracle": True,
+        "pair_count": 20,
+        "project_count": 2,
+        "confirmed_defects": 10,
+        "critical_permission_defect_included": True,
+        "missed_critical": 0,
+        "overall_recall": 0.95,
+        "median_time_saving": 0.25,
+        "full_receipts_retained": 20,
+        "includes_test_only": True,
+        "includes_deleted_path": True,
+        "includes_unknown_dependency": True,
+    }
+    verdict = qlp.evaluate_r95_regression_pilot(manifest)
+    assert verdict.accepted is True
+    assert verdict.decision == "ALLOW"
+    assert verdict.mode == "opt_in_eligible"
+    assert verdict.reasons == ()
+    assert len(verdict.evidence_digest) == 64
+    with pytest.raises(FrozenInstanceError):
+        verdict.accepted = False  # type: ignore[misc]
+
+    mf = tmp_path / "r95_ok.json"
+    mf.write_text(json.dumps(manifest), encoding="utf-8")
+    assert qlp.main(["--r95", "--manifest", str(mf), "--json", "--require-accepted"]) == 0
+
+
+def test_m26_negative_critical_miss_disables_reduction_and_synthetic_holds(tmp_path: Path) -> None:
+    from dataclasses import FrozenInstanceError
+    import json
+    import tools.orchestration.qa_regression as qr
+    from tools.report import qa_learning_pilot as qlp
+
+    # One missed critical defect switches reduction OFF immediately
+    bad_pairs = _m26_pairs(qr, count=20, missed_critical=True)
+    trial_miss = qr.evaluate_selection_trial(bad_pairs, candidate_sha="miss-1")
+    assert trial_miss.missed_critical == 1
+    assert trial_miss.critical_recall == 0.0
+    assert trial_miss.overall_recall == 0.9
+    assert trial_miss.status == "critical_miss"
+    assert trial_miss.decision == "DENY"
+    assert trial_miss.reduction_enabled is False
+    assert "critical_defect_missed" in trial_miss.reasons
+
+    # Default flags & frozen dataclass guard on SelectionPairRecord
+    raw_pair = qr.SelectionPairRecord(pair_id="p0", project="a", build_sha="b", full_wall_ms=0, selected_wall_ms=0)
+    assert raw_pair.fallback_used is False
+    assert raw_pair.independent_oracle is False
+    with pytest.raises(FrozenInstanceError):
+        raw_pair.pair_id = "mut"  # type: ignore[misc]
+    zero_wall = qr.evaluate_selection_trial((raw_pair,), candidate_sha="zw")
+    assert zero_wall.median_time_saving is None
+
+    # Missing independent oracle or missing full receipt -> HOLD
+    no_oracle = qr.evaluate_selection_trial(_m26_pairs(qr, oracle_ok=False), candidate_sha="no-or")
+    assert no_oracle.decision == "HOLD"
+    assert no_oracle.reduction_enabled is False
+    assert "missing_independent_oracle" in no_oracle.reasons
+
+    no_receipt = qr.evaluate_selection_trial(_m26_pairs(qr, receipt_ok=False), candidate_sha="no-rec")
+    assert no_receipt.decision == "HOLD"
+    assert no_receipt.reduction_enabled is False
+    assert "missing_full_receipt" in no_receipt.reasons
+
+    # Synthetic R95 manifest ALWAYS stays HOLD
+    synth = {
+        "revision": "rev-syn",
+        "data_origin": "synthetic",
+        "synthetic": True,
+        "independent_oracle": True,
+        "pair_count": 20,
+        "project_count": 2,
+        "confirmed_defects": 10,
+        "critical_permission_defect_included": True,
+        "missed_critical": 0,
+        "overall_recall": 1.0,
+        "median_time_saving": 0.4,
+        "full_receipts_retained": 20,
+        "includes_test_only": True,
+        "includes_deleted_path": True,
+        "includes_unknown_dependency": True,
+    }
+    v_syn = qlp.evaluate_r95_regression_pilot(synth)
+    assert v_syn.accepted is False
+    assert v_syn.decision == "HOLD"
+    assert v_syn.mode == "shadow"
+    assert "synthetic_or_unverified_origin" in v_syn.reasons
+
+    # Missing edge-case change coverage holds R95
+    missing_cov = {**synth, "data_origin": "real_project", "synthetic": False, "includes_deleted_path": False}
+    v_cov = qlp.evaluate_r95_regression_pilot(missing_cov)
+    assert v_cov.decision == "HOLD"
+    assert "missing_deleted_path_case" in v_cov.reasons
+
+    # Kill remaining pilot validation branches: missing revision, synthetic=True w/ real_project, missing oracle, insufficient pairs
+    v_rev = qlp.evaluate_r95_regression_pilot({**missing_cov, "revision": ""})
+    assert "missing_revision" in v_rev.reasons
+    v_mix = qlp.evaluate_r95_regression_pilot({**missing_cov, "synthetic": True, "data_origin": "real_project"})
+    assert "synthetic_or_unverified_origin" in v_mix.reasons
+    v_or = qlp.evaluate_r95_regression_pilot({**missing_cov, "independent_oracle": False})
+    assert "missing_independent_oracle" in v_or.reasons
+    v_pr = qlp.evaluate_r95_regression_pilot({**missing_cov, "pair_count": 19})
+    assert "insufficient_pairs" in v_pr.reasons
+
+    mf_syn = tmp_path / "r95_syn.json"
+    mf_syn.write_text(json.dumps(synth), encoding="utf-8")
+    assert qlp.main(["--r95", "--manifest", str(mf_syn), "--require-accepted"]) == 1
+
+
+def test_m26_boundary_empty_truth_insufficient_pairs_and_low_saving() -> None:
+    import tools.orchestration.qa_regression as qr
+
+    # Empty truth set -> inconclusive, HOLD, reduction disabled
+    empty = qr.evaluate_selection_trial(_m26_pairs(qr, count=20, empty_truth=True), candidate_sha="empty")
+    assert empty.status == "inconclusive"
+    assert empty.decision == "HOLD"
+    assert empty.reduction_enabled is False
+    assert empty.confirmed_defect_count == 0
+    assert empty.overall_recall is None
+
+    # Low saving (0.20 < 0.25) -> HOLD
+    low_sav = qr.evaluate_selection_trial(_m26_pairs(qr, count=20, saving_ratio=0.20), candidate_sha="sav")
+    assert low_sav.decision == "HOLD"
+    assert low_sav.reduction_enabled is False
+    assert "time_saving_below_target" in low_sav.reasons
+
+    # Exact 25% saving boundary passes
+    exact_sav = qr.evaluate_selection_trial(_m26_pairs(qr, count=20, saving_ratio=0.25), candidate_sha="exact")
+    assert exact_sav.decision == "ALLOW"
+    assert exact_sav.reduction_enabled is True
+
+    # Too few pairs & defects -> HOLD
+    short = qr.evaluate_selection_trial(_m26_pairs(qr, count=9), candidate_sha="short")
+    assert short.decision == "HOLD"
+    assert "insufficient_pairs" in short.reasons
+    assert "insufficient_defects" in short.reasons
+
+
+def test_m26_resilience_digest_sensitivity_and_cli_corrupt_manifest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import json
+    import tools.orchestration.qa_regression as qr
+    from tools.report import qa_learning_pilot as qlp
+
+    t1 = qr.evaluate_selection_trial(_m26_pairs(qr, count=20), candidate_sha="c1")
+    t2 = qr.evaluate_selection_trial(_m26_pairs(qr, count=20), candidate_sha="c2")
+    assert t1.evidence_digest != t2.evidence_digest
+
+    bad_mf = tmp_path / "bad.json"
+    bad_mf.write_text("{bad-json", encoding="utf-8")
+    assert qlp.main(["--r95", "--manifest", str(bad_mf), "--json"]) == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out["decision"] == "HOLD"
+    assert out["accepted"] is False
+    assert any(r.startswith("invalid_manifest:") for r in out["reasons"])

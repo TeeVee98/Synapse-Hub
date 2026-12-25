@@ -467,3 +467,143 @@ def evaluate_incident_batch(
         "rejected_reasons": rejected_reasons,
         "proofs": tuple(proofs),
     }
+
+
+@dataclass(frozen=True)
+class SelectionPairRecord:
+    """Single chronological same-build full-vs-selected shadow comparison pair."""
+
+    pair_id: str
+    project: str
+    build_sha: str
+    full_wall_ms: int
+    selected_wall_ms: int
+    full_confirmed_defects: tuple[str, ...] = ()
+    selected_confirmed_defects: tuple[str, ...] = ()
+    critical_defects: tuple[str, ...] = ()
+    flaky_ids: tuple[str, ...] = ()
+    fallback_used: bool = False
+    independent_oracle: bool = False
+    full_receipt_digest: str = ""
+    change_kind: str = "code"
+
+
+@dataclass(frozen=True)
+class SelectionTrial:
+    """Immutable R95 shadow-mode SelectionTrial verdict comparing selection vs full truth."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    decision: str
+    reduction_enabled: bool
+    missed_critical: int
+    pair_count: int
+    project_count: int
+    confirmed_defect_count: int
+    critical_recall: float | None
+    overall_recall: float | None
+    median_time_saving: float | None
+    fallback_count: int
+    flaky_resolved_count: int
+    full_receipt_digests: tuple[str, ...]
+    reasons: tuple[str, ...]
+
+
+def evaluate_selection_trial(
+    pairs: Sequence[SelectionPairRecord],
+    *,
+    candidate_sha: str = "",
+    min_pairs: int = 20,
+    min_projects: int = 2,
+    min_confirmed_defects: int = 10,
+    min_overall_recall: float = 0.95,
+    min_median_saving: float = 0.25,
+) -> SelectionTrial:
+    """Recompute deduplicated defect recall, critical misses, and saving from full-suite truth."""
+    import json
+    import statistics
+
+    projects = sorted({p.project for p in pairs if p.project})
+    flaky_all = {fid for p in pairs for fid in p.flaky_ids if fid}
+    full_defects = {d for p in pairs for d in p.full_confirmed_defects if d and d not in flaky_all}
+    sel_defects = {d for p in pairs for d in p.selected_confirmed_defects if d and d not in flaky_all} & full_defects
+    crit_all = {d for p in pairs for d in p.critical_defects if d and d not in flaky_all} & full_defects
+    missed_crit = len(crit_all - sel_defects)
+    crit_recall = round(len(crit_all & sel_defects) / len(crit_all), 6) if crit_all else None
+    overall_recall = round(len(sel_defects) / len(full_defects), 6) if full_defects else None
+    savings = [
+        (p.full_wall_ms - p.selected_wall_ms) / p.full_wall_ms
+        for p in pairs
+        if p.full_wall_ms > 0
+    ]
+    med_saving = round(float(statistics.median(savings)), 6) if savings else None
+    receipts = tuple(p.full_receipt_digest for p in pairs if p.full_receipt_digest)
+    fallback_count = sum(1 for p in pairs if p.fallback_used)
+
+    reasons: list[str] = []
+    if missed_crit > 0:
+        reasons.append("critical_defect_missed")
+    if len(pairs) < min_pairs:
+        reasons.append("insufficient_pairs")
+    if len(projects) < min_projects:
+        reasons.append("insufficient_projects")
+    if not all(p.independent_oracle for p in pairs):
+        reasons.append("missing_independent_oracle")
+    if len(receipts) < len(pairs) or not pairs:
+        reasons.append("missing_full_receipt")
+    if not full_defects:
+        reasons.append("empty_truth_set")
+    elif len(full_defects) < min_confirmed_defects:
+        reasons.append("insufficient_defects")
+    if overall_recall is not None and overall_recall < min_overall_recall:
+        reasons.append("overall_recall_below_target")
+    if med_saving is None or med_saving < min_median_saving:
+        reasons.append("time_saving_below_target")
+
+    if missed_crit > 0:
+        status, decision, enabled = "critical_miss", "DENY", False
+    elif not full_defects:
+        status, decision, enabled = "inconclusive", "HOLD", False
+    elif reasons:
+        status, decision, enabled = "hold", "HOLD", False
+    else:
+        status, decision, enabled = "eligible_opt_in", "ALLOW", True
+
+    payload = {
+        "candidate_sha": candidate_sha,
+        "status": status,
+        "decision": decision,
+        "pair_count": len(pairs),
+        "project_count": len(projects),
+        "full_defects": sorted(full_defects),
+        "selected_defects": sorted(sel_defects),
+        "critical_defects": sorted(crit_all),
+        "missed_critical": missed_crit,
+        "overall_recall": overall_recall,
+        "median_time_saving": med_saving,
+        "fallback_count": fallback_count,
+        "receipts": list(receipts),
+        "reasons": reasons,
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+    return SelectionTrial(
+        candidate_sha=candidate_sha,
+        evidence_digest=digest,
+        status=status,
+        decision=decision,
+        reduction_enabled=enabled,
+        missed_critical=missed_crit,
+        pair_count=len(pairs),
+        project_count=len(projects),
+        confirmed_defect_count=len(full_defects),
+        critical_recall=crit_recall,
+        overall_recall=overall_recall,
+        median_time_saving=med_saving,
+        fallback_count=fallback_count,
+        flaky_resolved_count=len(flaky_all),
+        full_receipt_digests=receipts,
+        reasons=tuple(reasons),
+    )
