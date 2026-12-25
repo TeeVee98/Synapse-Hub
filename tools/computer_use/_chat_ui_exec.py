@@ -24,6 +24,12 @@ from tools.orchestration.qa_event_stream import QaEventStream
 _LOGGER = logging.getLogger(__name__)
 
 
+def verify_front_window_binding(expected: native_desktop_driver.WindowBinding, observed: dict[str, object]) -> bool:
+    """Shared front-window identity verification used across instant launch and multi-step execution."""
+    probe = native_desktop_driver.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
+    return probe.bind_front_window(expected, observed=observed)
+
+
 def verify_desktop_evidence_dir(ev_dir: Path | str) -> bool:
     """Verify the real SHA-256 hash chain in a desktop run evidence directory (fail closed)."""
     root = Path(ev_dir)

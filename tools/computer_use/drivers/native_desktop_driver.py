@@ -44,6 +44,17 @@ from tools.computer_use.drivers._native_desktop_helpers import (  # noqa: F401
 from tools.computer_use.policy_guard import evaluate_cu_policy, redact_sensitive_summary
 
 @dataclass(frozen=True)
+class WindowBinding:
+    """Verified frontmost window identity shared between instant launch and multi-step execution."""
+
+    bundle_id: str
+    pid: int
+    process_start: int
+    window_id: str
+    generation: int
+
+
+@dataclass(frozen=True)
 class BoundTarget:
     """Immutable AX control identity preventing ref reuse across changed UI or PID reuse."""
 
@@ -313,6 +324,7 @@ class NativeDesktopDriver:
         self.stopped = False
         self._last_elements: Dict[str, Dict[str, object]] = {}
         self._bound_targets: Dict[str, BoundTarget] = {}
+        self._window_binding: Optional[WindowBinding] = None
         self._session_id: str = uuid.uuid4().hex[:10]
         self._shot_counter = 0
         self._binding: Dict[str, int] = {}
@@ -673,6 +685,51 @@ class NativeDesktopDriver:
                 "installed_apps": installed_names,
             }
         return self._format_observation(parsed, requested, installed_names)
+
+    def bind_front_window(
+        self,
+        expected: WindowBinding,
+        *,
+        observed: Mapping[str, Any],
+    ) -> bool:
+        """Verify front window matches expected identity and invalidate prior refs on authorized switch."""
+        if not observed or observed.get("permission_dialog") is True:
+            return False
+        matched = (
+            str(observed.get("bundle_id") or "") == expected.bundle_id
+            and observed.get("pid") == expected.pid
+            and observed.get("process_start") == expected.process_start
+            and str(observed.get("window_id") or "") == expected.window_id
+            and observed.get("generation") == expected.generation
+        )
+        if not matched:
+            return False
+        if self._window_binding is not None and self._window_binding != expected:
+            self._last_elements.clear()
+            self._bound_targets.clear()
+        self._window_binding = expected
+        return True
+
+    def validate_search_selection(
+        self,
+        *,
+        expected_results_digest: str,
+        current_results_digest: str,
+        granted_scope: str,
+        item_scope: str,
+    ) -> bool:
+        """Allow controlled Finder/Spotlight selection only when result digest matches inside granted scope."""
+        clean_scope = (granted_scope or "").strip().strip("/")
+        clean_item = (item_scope or "").strip().strip("/")
+        if not expected_results_digest or expected_results_digest != current_results_digest:
+            return False
+        if not clean_scope or not clean_item:
+            return False
+        item_parts = Path(clean_item).parts
+        scope_parts = Path(clean_scope).parts
+        if ".." in item_parts or ".." in scope_parts:
+            return False
+        return item_parts[: len(scope_parts)] == scope_parts
 
     def _build_bound_map(self, parsed: Mapping[str, Any]) -> Dict[str, BoundTarget]:
         raw_els = [e for e in (parsed.get("elements") or []) if isinstance(e, dict)]

@@ -223,3 +223,104 @@ def test_dual_surface_planner_prompt_live_operator_and_chat_state(tmp_path, monk
     state.worker.join(timeout=5)
     assert spawned == []
     state.close_workspace()
+
+
+def test_m10_positive_window_binding_and_invalidation_on_switch():
+    """Positive: WindowBinding validates front window identity and invalidates stale refs on authorized switch."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+
+    wb = nd.WindowBinding(
+        bundle_id="com.apple.finder",
+        pid=222,
+        process_start=1000,
+        window_id="w-1",
+        generation=1,
+    )
+    assert wb.bundle_id == "com.apple.finder"
+    with pytest.raises(FrozenInstanceError):
+        wb.generation = 2  # type: ignore[misc]
+
+    drv = nd.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""), active_app="Finder")
+    drv._last_elements["@ax1"] = {"ref": "@ax1", "label": "File"}
+    drv._bound_targets["@ax1"] = nd.bind_target(
+        session="s", generation=1, pid=222, process_start=1000, window_id="w-1",
+        node_id="@ax1", role="AXButton", label="File",
+    )
+    assert drv.bind_front_window(
+        wb,
+        observed={"bundle_id": "com.apple.finder", "pid": 222, "process_start": 1000, "window_id": "w-1", "generation": 1},
+    ) is True
+    assert drv._window_binding == wb
+
+    # Authorized switch to another app invalidates previous refs and bindings
+    wb2 = nd.WindowBinding(bundle_id="com.apple.Notes", pid=333, process_start=2000, window_id="w-2", generation=1)
+    assert drv.bind_front_window(
+        wb2,
+        observed={"bundle_id": "com.apple.Notes", "pid": 333, "process_start": 2000, "window_id": "w-2", "generation": 1},
+    ) is True
+    assert drv._last_elements == {}
+    assert drv._bound_targets == {}
+    assert drv._window_binding == wb2
+
+
+def test_m10_negative_rejects_wrong_app_permission_dialog_and_changed_results():
+    """Negative: rejects front window mismatch, permission dialog, and changed Finder/Spotlight result list."""
+    wb = nd.WindowBinding(bundle_id="com.apple.finder", pid=222, process_start=1000, window_id="w-1", generation=1)
+    drv = nd.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
+    # Wrong bundle_id
+    assert drv.bind_front_window(
+        wb,
+        observed={"bundle_id": "com.evil.other", "pid": 222, "process_start": 1000, "window_id": "w-1", "generation": 1},
+    ) is False
+    # Permission dialog visible
+    assert drv.bind_front_window(
+        wb,
+        observed={"bundle_id": "com.apple.finder", "pid": 222, "process_start": 1000, "window_id": "w-1", "generation": 1, "permission_dialog": True},
+    ) is False
+    # Changed result list digest rejected for controlled Finder/Spotlight selection
+    assert drv.validate_search_selection(
+        expected_results_digest="abc",
+        current_results_digest="xyz",
+        granted_scope="Documents/Fixture",
+        item_scope="Documents/Fixture/report.txt",
+    ) is False
+    # Out-of-scope file rejected
+    assert drv.validate_search_selection(
+        expected_results_digest="abc",
+        current_results_digest="abc",
+        granted_scope="Documents/Fixture",
+        item_scope="Documents/Private/secret.txt",
+    ) is False
+
+
+def test_m10_boundary_empty_scope_and_matching_finder_selection():
+    """Boundary: rejects blank scope or traversal; accepts exact in-scope matching result digest."""
+    drv = nd.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
+    assert drv.validate_search_selection(
+        expected_results_digest="d1",
+        current_results_digest="d1",
+        granted_scope="Fixture",
+        item_scope="Fixture/sub/doc.txt",
+    ) is True
+    assert drv.validate_search_selection(
+        expected_results_digest="d1",
+        current_results_digest="d1",
+        granted_scope="",
+        item_scope="Fixture/doc.txt",
+    ) is False
+    assert drv.validate_search_selection(
+        expected_results_digest="d1",
+        current_results_digest="d1",
+        granted_scope="Fixture",
+        item_scope="Fixture/../Private/doc.txt",
+    ) is False
+
+
+def test_m10_resilience_shared_chat_ui_exec_window_binding_helper():
+    """Resilience: _chat_ui_exec shares identity verification helper rejecting mismatched PID or missing front window."""
+    exec_mod = __import__("tools.computer_use._chat_ui_exec", fromlist=["*"])
+    expected = nd.WindowBinding("com.apple.Notes", 500, 1234, "win-a", 1)
+    assert exec_mod.verify_front_window_binding(expected, {"bundle_id": "com.apple.Notes", "pid": 500, "process_start": 1234, "window_id": "win-a", "generation": 1}) is True
+    assert exec_mod.verify_front_window_binding(expected, {"bundle_id": "com.apple.Notes", "pid": 999, "process_start": 1234, "window_id": "win-a", "generation": 1}) is False
+    assert exec_mod.verify_front_window_binding(expected, {}) is False
