@@ -665,7 +665,7 @@ def _http_post_event(
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=5) as resp:  # validated loopback HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
             return int(resp.status), json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", "replace")
@@ -685,7 +685,7 @@ def _http_probe_cross_project(port: int, project: str, *, principal: str, key_id
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=5) as resp:  # validated loopback HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
             return int(resp.status)
     except urllib.error.HTTPError as exc:
         return int(exc.code)

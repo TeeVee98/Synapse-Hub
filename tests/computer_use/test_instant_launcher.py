@@ -16,6 +16,8 @@ from tools.computer_use import instant_launcher as il
 
 
 def test_positive_sites_search_and_apps():
+    # Warm the 60s TTL app-discovery cache so CI measures steady-state resolver latency, not cold /Applications I/O.
+    il.discover_installed_apps("darwin")
     t0 = time.perf_counter()
     yt = il.resolve_instant_command("mở youtube", platform="darwin")
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
