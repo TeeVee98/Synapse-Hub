@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -107,6 +108,80 @@ def is_quota_error(text: str) -> bool:
 def is_auth_error(text: str) -> bool:
     """Detect missing/expired login state in provider output."""
     return bool(_AUTH_ERROR_RE.search(text or ""))
+
+
+def classify_provider_failure(text: str) -> str:
+    """Classify provider failure text into a stable non-sensitive category."""
+    low = (text or "").lower()
+    if is_quota_error(low):
+        return "quota_exhausted"
+    if is_auth_error(low):
+        return "login_required"
+    if "cancel" in low:
+        return "cancelled"
+    if "timeout" in low or "timedout" in low or "timed out" in low:
+        return "timeout"
+    return "provider_error"
+
+
+@dataclass(frozen=True)
+class ProviderLease:
+    """Scoped warm provider lease bound to profile, project, provider, model, and grant."""
+
+    profile_id: str
+    project_id: str
+    provider_id: str
+    model_id: str
+    grant_digest: str
+    expires_at: float
+
+
+def can_reuse_provider_lease(
+    lease: Optional[ProviderLease],
+    *,
+    profile_id: str,
+    project_id: str,
+    provider_id: str,
+    model_id: str,
+    grant_digest: str,
+    now: Optional[float] = None,
+) -> bool:
+    """Return True iff lease matches every scope attribute and has not expired."""
+    if lease is None:
+        return False
+    ts = time.monotonic() if now is None else float(now)
+    return (
+        lease.profile_id == profile_id
+        and lease.project_id == project_id
+        and lease.provider_id == provider_id
+        and lease.model_id == model_id
+        and lease.grant_digest == grant_digest
+        and ts < lease.expires_at
+    )
+
+
+def sanitize_resume_pointer(
+    *,
+    profile_id: str,
+    project_id: str,
+    provider_id: str,
+    model_id: str,
+    last_step_seq: int,
+    obs_hash: str,
+    reason: str,
+) -> Dict[str, object]:
+    """Build a sanitized resume pointer free of credentials, prompts, or raw outputs."""
+    return {
+        "profile_id": str(profile_id),
+        "project_id": str(project_id),
+        "provider_id": str(provider_id),
+        "model_id": str(model_id),
+        "last_step_seq": max(0, int(last_step_seq)),
+        "obs_hash": str(obs_hash or ""),
+        "reason": classify_provider_failure(reason) if reason not in ("quota_exhausted", "login_required", "timeout", "cancelled", "provider_error") else reason,
+        "requires_fresh_observation": True,
+        "auto_switch_forbidden": True,
+    }
 
 
 def record_provider_quota_status(provider_id: str, status: ProviderQuotaState) -> None:

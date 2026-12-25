@@ -81,3 +81,148 @@ def test_m3_persistent_stream_resume_quota_and_delta_prompt(monkeypatch):
     assert "delta_mode" in prompt
     assert "draw_strokes" in prompt
     assert "up to 5" in prompt.lower() or "1-5" in prompt
+
+
+def test_m10_positive_provider_lease_reuse_and_explicit_fresh_resume():
+    """Positive: lease reused only on full scope match; quota resume requires explicit flag and fresh obs_hash."""
+    from tools.computer_use import planner_cli as cli
+    from tools.computer_use.session_daemon import WarmBrowserSessionState
+
+    lease = cli.ProviderLease(
+        profile_id="prof-1",
+        project_id="prj-1",
+        provider_id="codex_cli",
+        model_id="gpt-5",
+        grant_digest="g" * 64,
+        expires_at=1000.0,
+    )
+    assert cli.can_reuse_provider_lease(
+        lease,
+        profile_id="prof-1",
+        project_id="prj-1",
+        provider_id="codex_cli",
+        model_id="gpt-5",
+        grant_digest="g" * 64,
+        now=500.0,
+    ) is True
+
+    state = WarmBrowserSessionState(state_file=None, token="tok-123")
+    state.step_seq = 4
+    state.bind_provider_lease(lease, now=500.0)
+    pointer = state.mark_provider_quota_exhausted(obs_hash="obs-old-1", detail="429 quota exceeded secret=XYZ")
+    assert pointer["provider_id"] == "codex_cli"
+    assert pointer["last_step_seq"] == 4
+    assert pointer["obs_hash"] == "obs-old-1"
+    assert pointer["requires_fresh_observation"] is True
+    assert pointer["auto_switch_forbidden"] is True
+    assert "secret" not in str(pointer).lower()
+    assert "tok-123" not in str(pointer)
+
+    assert state.can_resume_provider_lease(
+        profile_id="prof-1",
+        project_id="prj-1",
+        provider_id="codex_cli",
+        model_id="gpt-5",
+        grant_digest="g" * 64,
+        explicit_resume=True,
+        fresh_obs_hash="obs-new-2",
+        now=600.0,
+    ) is True
+
+
+def test_m10_negative_scope_change_expiry_stale_obs_and_no_auto_switch():
+    """Negative: any scope/model/grant change, expiry, missing explicit resume, or stale obs_hash invalidates lease."""
+    from tools.computer_use import planner_cli as cli
+    from tools.computer_use.session_daemon import WarmBrowserSessionState
+
+    lease = cli.ProviderLease("prof-1", "prj-1", "codex_cli", "gpt-5", "g" * 64, 1000.0)
+    for overrides in (
+        {"profile_id": "prof-2"},
+        {"project_id": "prj-2"},
+        {"provider_id": "agy_cli"},
+        {"model_id": "gpt-6"},
+        {"grant_digest": "x" * 64},
+        {"now": 1000.0},
+        {"now": 1200.0},
+    ):
+        kw = {
+            "profile_id": "prof-1",
+            "project_id": "prj-1",
+            "provider_id": "codex_cli",
+            "model_id": "gpt-5",
+            "grant_digest": "g" * 64,
+            "now": 500.0,
+            **overrides,
+        }
+        assert cli.can_reuse_provider_lease(lease, **kw) is False
+
+    state = WarmBrowserSessionState(state_file=None, token="tok")
+    state.bind_provider_lease(lease, now=500.0)
+    state.mark_provider_quota_exhausted(obs_hash="obs-1", detail="429")
+    # Missing explicit_resume or reusing stale obs_hash or blank obs_hash rejected
+    assert state.can_resume_provider_lease(
+        profile_id="prof-1", project_id="prj-1", provider_id="codex_cli", model_id="gpt-5",
+        grant_digest="g" * 64, explicit_resume=False, fresh_obs_hash="obs-2", now=600.0,
+    ) is False
+    assert state.can_resume_provider_lease(
+        profile_id="prof-1", project_id="prj-1", provider_id="codex_cli", model_id="gpt-5",
+        grant_digest="g" * 64, explicit_resume=True, fresh_obs_hash="obs-1", now=600.0,
+    ) is False
+    assert state.can_resume_provider_lease(
+        profile_id="prof-1", project_id="prj-1", provider_id="codex_cli", model_id="gpt-5",
+        grant_digest="g" * 64, explicit_resume=True, fresh_obs_hash="  ", now=600.0,
+    ) is False
+    # Auto-switching provider invalidates warm lease
+    assert state.can_resume_provider_lease(
+        profile_id="prof-1", project_id="prj-1", provider_id="agy_cli", model_id="gpt-5",
+        grant_digest="g" * 64, explicit_resume=True, fresh_obs_hash="obs-2", now=600.0,
+    ) is False
+    assert state.status()["provider_lease"] is None
+
+
+def test_m10_boundary_classify_failure_and_invalid_lease_inputs():
+    """Boundary: distinguishes quota/auth/timeout/cancelled/generic and rejects blank or expired leases."""
+    from tools.computer_use import planner_cli as cli
+    from tools.computer_use.session_daemon import WarmBrowserSessionState
+
+    assert cli.classify_provider_failure("HTTP 429 quota exhausted") == "quota_exhausted"
+    assert cli.classify_provider_failure("401 please sign in") == "login_required"
+    assert cli.classify_provider_failure("TimedOut after 45s") == "timeout"
+    assert cli.classify_provider_failure("stream cancelled by user") == "cancelled"
+    assert cli.classify_provider_failure("unexpected crash") == "provider_error"
+    assert cli.can_reuse_provider_lease(None, profile_id="p", project_id="pr", provider_id="c", model_id="m", grant_digest="g", now=0.0) is False
+
+    state = WarmBrowserSessionState(state_file=None, token="tok")
+    with pytest.raises(ValueError, match="lease|expired"):
+        state.bind_provider_lease(cli.ProviderLease("", "prj", "codex_cli", "m", "g", 100.0), now=10.0)
+    with pytest.raises(ValueError, match="lease|expired"):
+        state.bind_provider_lease(cli.ProviderLease("prof", "prj", "codex_cli", "m", "g", 10.0), now=10.0)
+
+
+def test_m10_resilience_status_and_sanitize_resume_pointer_strip_secrets():
+    """Resilience: status() exposes sanitized lease & resume pointer with zero secret leakage."""
+    from tools.computer_use import planner_cli as cli
+    from tools.computer_use.session_daemon import WarmBrowserSessionState
+
+    ptr = cli.sanitize_resume_pointer(
+        profile_id="prof-1",
+        project_id="prj-1",
+        provider_id="codex_cli",
+        model_id="gpt-5",
+        last_step_seq=7,
+        obs_hash="obs-abc",
+        reason="quota_exhausted",
+    )
+    assert set(ptr.keys()) == {
+        "profile_id", "project_id", "provider_id", "model_id",
+        "last_step_seq", "obs_hash", "reason",
+        "requires_fresh_observation", "auto_switch_forbidden",
+    }
+    state = WarmBrowserSessionState(state_file=None, token="SUPER_SECRET_TOKEN")
+    state.bind_provider_lease(cli.ProviderLease("prof-1", "prj-1", "codex_cli", "gpt-5", "d" * 64, 9999.0), now=1.0)
+    st = state.status()
+    assert st["provider_lease"]["provider_id"] == "codex_cli"
+    assert "SUPER_SECRET_TOKEN" not in str(st)
+    state.invalidate_provider_lease()
+    assert state.status()["provider_lease"] is None
+    assert state.status()["resume_pointer"] is None

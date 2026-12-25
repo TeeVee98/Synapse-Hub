@@ -196,12 +196,109 @@ class WarmBrowserSessionState:
         self.record_trace = False
         self.navigation_seq = 0
         self.trace_finalized = False
+        self._provider_lease: Optional[Any] = None
+        self._resume_pointer: Optional[Dict[str, object]] = None
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
 
+    def bind_provider_lease(self, lease: Any, *, now: Optional[float] = None) -> None:
+        """Bind a scoped, non-expired provider lease to this warm session."""
+        ts = time.monotonic() if now is None else float(now)
+        fields = (
+            getattr(lease, "profile_id", ""),
+            getattr(lease, "project_id", ""),
+            getattr(lease, "provider_id", ""),
+            getattr(lease, "model_id", ""),
+            getattr(lease, "grant_digest", ""),
+        )
+        if not all(isinstance(v, str) and v.strip() for v in fields) or float(getattr(lease, "expires_at", 0.0)) <= ts:
+            raise ValueError("Invalid or expired provider lease")
+        with self._lock:
+            self._provider_lease = lease
+            self._resume_pointer = None
+
+    def invalidate_provider_lease(self) -> None:
+        """Drop warm provider lease and resume pointer without auto-switching."""
+        with self._lock:
+            self._provider_lease = None
+            self._resume_pointer = None
+
+    def mark_provider_quota_exhausted(self, *, obs_hash: str, detail: str = "") -> Dict[str, object]:
+        """Record a sanitized resume pointer on quota exhaustion without leaking secrets."""
+        from tools.computer_use.planner_cli import classify_provider_failure, sanitize_resume_pointer
+
+        with self._lock:
+            lease = self._provider_lease
+            if lease is None:
+                raise ValueError("No active provider lease to pause")
+            reason = classify_provider_failure(detail or "quota_exhausted")
+            if reason == "provider_error":
+                reason = "quota_exhausted"
+            pointer = sanitize_resume_pointer(
+                profile_id=lease.profile_id,
+                project_id=lease.project_id,
+                provider_id=lease.provider_id,
+                model_id=lease.model_id,
+                last_step_seq=self.step_seq,
+                obs_hash=obs_hash,
+                reason=reason,
+            )
+            self._resume_pointer = pointer
+            return dict(pointer)
+
+    def can_resume_provider_lease(
+        self,
+        *,
+        profile_id: str,
+        project_id: str,
+        provider_id: str,
+        model_id: str,
+        grant_digest: str,
+        explicit_resume: bool,
+        fresh_obs_hash: str,
+        now: Optional[float] = None,
+    ) -> bool:
+        """Require exact lease match, explicit resume, and a fresh non-empty observation hash."""
+        from tools.computer_use.planner_cli import can_reuse_provider_lease
+
+        with self._lock:
+            if not explicit_resume:
+                return False
+            if not can_reuse_provider_lease(
+                self._provider_lease,
+                profile_id=profile_id,
+                project_id=project_id,
+                provider_id=provider_id,
+                model_id=model_id,
+                grant_digest=grant_digest,
+                now=now,
+            ):
+                self._provider_lease = None
+                self._resume_pointer = None
+                return False
+            clean_obs = (fresh_obs_hash or "").strip()
+            if not clean_obs:
+                return False
+            if self._resume_pointer is not None and clean_obs == str(self._resume_pointer.get("obs_hash") or ""):
+                return False
+            self._resume_pointer = None
+            return True
+
     def status(self) -> Dict[str, object]:
         with self._lock:
+            lease = self._provider_lease
+            lease_summary = (
+                {
+                    "profile_id": lease.profile_id,
+                    "project_id": lease.project_id,
+                    "provider_id": lease.provider_id,
+                    "model_id": lease.model_id,
+                    "expires_at": lease.expires_at,
+                }
+                if lease is not None
+                else None
+            )
             return {
                 "ok": True,
                 "running": self.driver is not None,
@@ -210,6 +307,8 @@ class WarmBrowserSessionState:
                 "evidence_dir": str(self.evidence_dir) if self.evidence_dir else None,
                 "uptime_s": round(time.monotonic() - self.started_at, 3),
                 "step_seq": self.step_seq,
+                "provider_lease": lease_summary,
+                "resume_pointer": dict(self._resume_pointer) if self._resume_pointer is not None else None,
             }
 
     def open_browser(self, body: Dict[str, object]) -> Dict[str, object]:
