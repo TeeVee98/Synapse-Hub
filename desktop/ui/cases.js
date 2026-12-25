@@ -593,6 +593,19 @@
     return el("div", "info", el("div", "between", el("h3", "", t("testSuites")), addSuite), table(["code", "name", "collected"], rows, "stateEmpty"));
   }
 
+  function coverageStateChip(r) {
+    if (r.state === "stale") return chip(t("coverageStale"), "fail");
+    if (r.state === "failed") return chip(t("markFailed"), "fail");
+    if (r.state === "proposed") return chip(t("coverageProposed"), "badgeMuted");
+    if (r.state === "reviewed") return chip(t("coverageReviewed"), "badgeMuted");
+    if (r.state === "covered") {
+      return r.verified_evidence_ref || r.evidence_verified === true
+        ? chip(t("evidenceVerified"))
+        : chip(t("coveragePassedUnconfirmed"), "badgeMuted");
+    }
+    return chip(t("coverageUntested"), "badgeMuted");
+  }
+
   function renderCoverageSubview() {
     const cov = qcState.coverage;
     const summary = cov
@@ -600,16 +613,31 @@
           "div",
           "queueGrid",
           el("div", "queueCard", el("div", "queueHead", el("span", "", t("coverage"))), el("strong", "", cov.design_ratio === "unknown" ? t("zeroDenominator") : cov.design_ratio), el("p", "", t("caseApproved"))),
-          el("div", "queueCard", el("div", "queueHead", el("span", "", t("activeBuild") + " " + cov.candidate_build)), el("strong", "", cov.verified_ratio === "unknown" ? t("zeroDenominator") : cov.verified_ratio), el("p", "", t("evidenceVerified")))
+          el("div", "queueCard", el("div", "queueHead", el("span", "", t("buildLabel") + " " + cov.candidate_build)), el("strong", "", cov.verified_ratio === "unknown" ? t("zeroDenominator") : cov.verified_ratio), el("p", "", cov.verified_passed > 0 ? t("evidenceVerified") : t("coverageUntested")))
         )
       : hint(t("stateEmpty"));
-    const rows = (cov?.rows || []).map((r) => [
-      el("code", "", r.requirement_id),
-      chip(r.state, r.state === "stale" ? "fail" : r.state === "covered" ? "" : "badgeMuted"),
-      (r.linked_cases || []).join(", ") || "—",
-      r.missing_oracle ? chip(t("evidenceMissing"), "fail") : chip(t("evidenceVerified")),
-    ]);
-    return el("div", "info", summary, table(["code", "status", "testCases", "expectedResult"], rows, "stateEmpty"));
+    const rows = (cov?.rows || []).map((r) => {
+      const linked = r.linked_cases || [];
+      const hasVerified = Boolean(r.verified_evidence_ref || r.evidence_verified === true);
+      const oracleCell = r.missing_oracle
+        ? chip(t("evidenceMissing"), "fail")
+        : linked.length
+          ? chip(t("oraclePresent"), "badgeMuted")
+          : chip(t("noLinkedCases"), "badgeMuted");
+      const evidenceCell = hasVerified
+        ? chip(t("evidenceVerified"))
+        : linked.length
+          ? chip(t("evidenceUnconfirmed"), "badgeMuted")
+          : chip(t("noLinkedCases"), "badgeMuted");
+      return [
+        el("code", "", r.requirement_id),
+        coverageStateChip(r),
+        linked.join(", ") || "—",
+        oracleCell,
+        evidenceCell,
+      ];
+    });
+    return el("div", "info", summary, table(["code", "status", "testCases", "expectedResult", "evidenceSource"], rows, "stateEmpty"));
   }
 
   function renderCasesView() {

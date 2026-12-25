@@ -1087,5 +1087,58 @@ try {
  if(process.env.STUDIO_AUDIT_DIR){
    await captureStudioPhaseAAudit(browser,stageDir,process.env.STUDIO_AUDIT_DIR);
  }
+ // Studio Phase A M4: Remove false evidence claims from traceability in EN and VI.
+ const s4Page=await browser.newPage({viewport:{width:1150,height:776}});
+ s4Page.setDefaultTimeout(3000);
+ await s4Page.addInitScript(()=>{
+   const covRows=[
+     {requirement_id:"AC-01",state:"untested",linked_cases:[],missing_oracle:false},
+     {requirement_id:"AC-02",state:"proposed",linked_cases:["TC-D"],missing_oracle:false},
+     {requirement_id:"AC-03",state:"proposed",linked_cases:["TC-B"],missing_oracle:true},
+     {requirement_id:"AC-04",state:"reviewed",linked_cases:["TC-R"],missing_oracle:false},
+     {requirement_id:"AC-05",state:"stale",linked_cases:["TC-S"],missing_oracle:false},
+     {requirement_id:"AC-06",state:"failed",linked_cases:["TC-F"],missing_oracle:false},
+     {requirement_id:"AC-07",state:"covered",linked_cases:["TC-P1"],missing_oracle:false},
+     {requirement_id:"AC-08",state:"covered",linked_cases:["TC-P2"],missing_oracle:false,verified_evidence_ref:"ev_sha256_ok"},
+   ];
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_requirement_list","qc_case_list","qc_case_save","qc_suite_list","qc_coverage_view"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_s4",name:"TraceProj",revision:1}]};
+     if(op==="qc_requirement_list")return {requirements:covRows.map(r=>({external_id:r.requirement_id,title:r.requirement_id,doc_version:"1.0",source_anchor:"s:1",conflict_flag:false}))};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_coverage_view")return {designed:4,total:8,verified_passed:1,design_ratio:"4/8",verified_ratio:"1/8",candidate_build:"B1",rows:covRows};
+     throw Error("Unexpected S4 op "+op);
+   }}};
+ });
+ await s4Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await s4Page.locator("#tab-cases").waitFor({state:"visible"});
+ await s4Page.locator("#tab-cases").click();
+ await s4Page.locator("#qcSubCoverage").click();
+ for(const [langBtn,verifiedLabel,noLinkLabel,unconfirmedLabel,buildToken] of [
+   ["#en","Verified evidence","No linked cases","Passed (evidence unconfirmed)","Build B1"],
+   ["#vi","Bằng chứng đã xác minh","Chưa có ca liên kết","Đạt (bằng chứng chưa xác nhận)","Bản dựng B1"],
+ ]){
+   await s4Page.locator(langBtn).click();
+   await s4Page.locator("#qcSubCoverage").click();
+   const s4Text=await s4Page.locator("#cases").innerText();
+   assert.ok(s4Text.includes(buildToken),`${langBtn} missing candidate build token: ${buildToken}`);
+   const rowTexts=await s4Page.locator("#cases tbody tr").evaluateAll(trs=>trs.map(tr=>tr.innerText));
+   assert.equal(rowTexts.length,8,langBtn+" expected 8 coverage rows");
+   // AC-01..AC-06 and unconfirmed AC-07 MUST NOT claim verified evidence
+   for(let idx=0;idx<7;idx++){
+     assert.ok(!rowTexts[idx].includes(verifiedLabel),`${langBtn} false verified on row ${idx+1}: ${rowTexts[idx]}`);
+   }
+   assert.ok(rowTexts[0].includes(noLinkLabel),`${langBtn} AC-01 should show ${noLinkLabel}: ${rowTexts[0]}`);
+   assert.ok(rowTexts[6].includes(unconfirmedLabel),`${langBtn} AC-07 should show ${unconfirmedLabel}: ${rowTexts[6]}`);
+   assert.ok(rowTexts[7].includes(verifiedLabel),`${langBtn} AC-08 with verified_evidence_ref should show ${verifiedLabel}: ${rowTexts[7]}`);
+   // Unlinked row must NOT have positive (non-muted, non-fail) chip
+   const ac01ChipClasses=await s4Page.locator("#cases tbody tr").first().locator(".chip").evaluateAll(cs=>cs.map(c=>c.className));
+   assert.ok(ac01ChipClasses.every(cls=>cls.includes("badgeMuted")||cls.includes("fail")),`${langBtn} AC-01 has positive chip: ${JSON.stringify(ac01ChipClasses)}`);
+ }
+ await s4Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
