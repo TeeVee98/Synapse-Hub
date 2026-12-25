@@ -17,6 +17,7 @@ import math
 import os
 from pathlib import Path
 import plistlib
+import random
 import re
 import subprocess
 import sys
@@ -601,6 +602,92 @@ def judge_fixture_trial(
     )
 
 
+@dataclass(frozen=True)
+class PairedBaseline:
+    """Immutable baseline entry for one paired arm run."""
+
+    pair_id: str
+    stratum: str
+    ready_ns: int
+    end_ns: int
+    result: str
+
+
+def generate_abba_order(pair_count: int, *, seed: int = 0, arms: Tuple[str, str] = ("live", "stock")) -> List[Tuple[str, str]]:
+    """Generate balanced randomized AB/BA run order per pair block."""
+    if pair_count < 0 or pair_count % 2 != 0:
+        raise ValueError("pair_count must be a non-negative even integer")
+    pairs: List[Tuple[str, str]] = []
+    half = pair_count // 2
+    pairs.extend([(arms[0], arms[1])] * half)
+    pairs.extend([(arms[1], arms[0])] * half)
+    rng = random.Random(seed)
+    rng.shuffle(pairs)
+    return pairs
+
+
+def validate_paired_baseline(pairs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Validate paired baseline ledger: both arms, matching model/perms/order, unique IDs, monotonic durations."""
+    errors: List[str] = []
+    if not isinstance(pairs, Sequence) or isinstance(pairs, (str, bytes)) or len(pairs) == 0:
+        return {"valid": False, "errors": ["empty_baseline"], "pair_count": 0}
+    seen_pairs: set[str] = set()
+    seen_runs: set[str] = set()
+    for pair in pairs:
+        pid = str(pair.get("pair_id", "")).strip()
+        if not pid:
+            errors.append("missing_pair_id")
+            continue
+        if pid in seen_pairs:
+            errors.append(f"duplicate_pair_id:{pid}")
+        seen_pairs.add(pid)
+        expected_order = list(pair.get("expected_order") or [])
+        expected_model = str(pair.get("model", "")).strip()
+        expected_perms = dict(pair.get("permissions") or {})
+        arms = list(pair.get("arms") or [])
+        if len(arms) != 2:
+            errors.append(f"missing_arm:{pid}")
+            continue
+        actual_order = [str(a.get("arm", "")).strip() for a in arms]
+        if expected_order and actual_order != expected_order:
+            errors.append(f"order_mismatch:{pid}")
+        for arm in arms:
+            run_id = str(arm.get("run_id", "")).strip()
+            if not run_id:
+                errors.append(f"missing_run_id:{pid}")
+            elif run_id in seen_runs:
+                errors.append(f"duplicate_run_id:{run_id}")
+            else:
+                seen_runs.add(run_id)
+            if expected_model and str(arm.get("model", "")).strip() != expected_model:
+                errors.append(f"model_mismatch:{pid}:{run_id}")
+            if expected_perms and dict(arm.get("permissions") or {}) != expected_perms:
+                errors.append(f"permission_mismatch:{pid}:{run_id}")
+            r_ns = arm.get("ready_ns")
+            e_ns = arm.get("end_ns")
+            if isinstance(r_ns, bool) or isinstance(e_ns, bool) or not isinstance(r_ns, int) or not isinstance(e_ns, int) or e_ns < r_ns:
+                errors.append(f"invalid_duration:{pid}:{run_id}")
+    deduped = list(dict.fromkeys(errors))
+    return {"valid": len(deduped) == 0, "errors": deduped, "pair_count": len(pairs)}
+
+
+def _cmd_validate_baseline(args: argparse.Namespace) -> int:
+    ledger_path = Path(args.ledger)
+    if not ledger_path.is_file():
+        res = {"valid": False, "errors": ["ledger_missing"], "pair_count": 0}
+        print(json.dumps(res, indent=2) if args.json else json.dumps(res))
+        return 1
+    try:
+        pairs = json.loads(ledger_path.read_text(encoding="utf-8"))
+    except Exception:
+        res = {"valid": False, "errors": ["ledger_invalid_json"], "pair_count": 0}
+        print(json.dumps(res, indent=2) if args.json else json.dumps(res))
+        return 1
+    res = validate_paired_baseline(pairs if isinstance(pairs, list) else [])
+    print(json.dumps(res, indent=2) if args.json else json.dumps(res))
+    return 0 if res["valid"] else 1
+
+
 def _cmd_judge(args: argparse.Namespace) -> int:
     ev_path = Path(args.events)
     if not ev_path.is_file():
@@ -716,11 +803,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_judge.add_argument("--expected-id", default="")
     p_judge.add_argument("--json", action="store_true")
 
+    p_base = sub.add_parser("validate-baseline", help="Validate symmetric paired baseline ledger")
+    p_base.add_argument("--ledger", required=True)
+    p_base.add_argument("--json", action="store_true")
+
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.command == "freeze":
         return _cmd_freeze(args)
     if args.command == "judge":
         return _cmd_judge(args)
+    if args.command == "validate-baseline":
+        return _cmd_validate_baseline(args)
     return _cmd_verify(args)
 
 

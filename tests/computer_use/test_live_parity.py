@@ -620,3 +620,158 @@ def test_m3_cli_resilience_judge_subcommand_controls(tmp_path: Path) -> None:
 
     p_timeout = _run_judge("timeout", [{"event_type": "canvas_click", "x": tx, "y": ty, "client_ts_ms": 9000.0}], deadline=5000.0)
     assert p_timeout.returncode != 0
+
+
+def test_m4_positive_mac_fixture_build_and_paired_baseline_ledger(tmp_path: Path) -> None:
+    """Positive: mac_fixture.swift compiles with swiftc on macOS and PairedBaseline validates symmetric AB/BA pairs."""
+    fixture_swift = REPO_ROOT / "benchmarks" / "computer_use" / "mac_fixture.swift"
+    assert fixture_swift.is_file(), f"Missing fixture: {fixture_swift}"
+    if sys.platform == "darwin":
+        bin_out = tmp_path / "mac_fixture"
+        ev_log = tmp_path / "events.jsonl"
+        c_proc = subprocess.run(  # nosec B603
+            ["swiftc", str(fixture_swift), "-framework", "AppKit", "-o", str(bin_out)],
+            capture_output=True,
+            text=True,
+            timeout=90,
+            shell=False,
+            check=False,
+        )
+        assert c_proc.returncode == 0, c_proc.stderr
+        r_proc = subprocess.run(  # nosec B603
+            [str(bin_out), "--self-test", "--run-id", "m4-test", "--event-log", str(ev_log)],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            shell=False,
+            check=False,
+        )
+        assert r_proc.returncode == 0, r_proc.stderr
+        info = json.loads(r_proc.stdout)
+        assert info["ok"] is True
+        assert info["monotonic_ordered"] is True
+        assert len(info["windows"]) == 2
+        lines = [json.loads(ln) for ln in ev_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(lines) == 2
+        assert {ln["windowId"] for ln in lines} == {"alpha", "beta"}
+
+    lp = _load_live_parity()
+    pb = lp.PairedBaseline(pair_id="p-001", stratum="F1:codex:warm", ready_ns=100, end_ns=500, result="BLOCKED")
+    assert pb.pair_id == "p-001"
+    with pytest.raises(FrozenInstanceError):
+        pb.result = "PASS"  # type: ignore[misc]
+
+    order = lp.generate_abba_order(4, seed=7)
+    assert len(order) == 4
+    assert sorted(order) == [("live", "stock"), ("live", "stock"), ("stock", "live"), ("stock", "live")]
+
+    pairs = [
+        {
+            "pair_id": "p-001",
+            "stratum": "F1:codex:warm",
+            "expected_order": ["live", "stock"],
+            "model": "gpt-6.1-terra",
+            "permissions": {"accessibility": True, "screen_recording": True},
+            "arms": [
+                {"run_id": "r-1a", "arm": "live", "model": "gpt-6.1-terra", "permissions": {"accessibility": True, "screen_recording": True}, "ready_ns": 10, "end_ns": 50, "result": "BLOCKED"},
+                {"run_id": "r-1b", "arm": "stock", "model": "gpt-6.1-terra", "permissions": {"accessibility": True, "screen_recording": True}, "ready_ns": 60, "end_ns": 120, "result": "BLOCKED"},
+            ],
+        }
+    ]
+    res = lp.validate_paired_baseline(pairs)
+    assert res["valid"] is True
+    assert res["errors"] == []
+    assert res["pair_count"] == 1
+
+
+def test_m4_negative_detects_missing_arm_wrong_model_perms_order_and_dup_run() -> None:
+    """Negative: rejects missing arm, wrong model, unequal permissions, reordered attempts, and duplicate run IDs."""
+    lp = _load_live_parity()
+
+    def _base_pair() -> dict[str, object]:
+        return {
+            "pair_id": "p-1",
+            "stratum": "F1:codex:warm",
+            "expected_order": ["live", "stock"],
+            "model": "gpt-6.1-terra",
+            "permissions": {"accessibility": True, "screen_recording": True},
+            "arms": [
+                {"run_id": "r-1", "arm": "live", "model": "gpt-6.1-terra", "permissions": {"accessibility": True, "screen_recording": True}, "ready_ns": 10, "end_ns": 20, "result": "BLOCKED"},
+                {"run_id": "r-2", "arm": "stock", "model": "gpt-6.1-terra", "permissions": {"accessibility": True, "screen_recording": True}, "ready_ns": 30, "end_ns": 40, "result": "BLOCKED"},
+            ],
+        }
+
+    p_miss = _base_pair()
+    p_miss["arms"] = [p_miss["arms"][0]]  # type: ignore[index]
+    assert any("missing_arm" in e for e in lp.validate_paired_baseline([p_miss])["errors"])
+
+    p_model = _base_pair()
+    p_model["arms"][1]["model"] = "other-model"  # type: ignore[index]
+    assert any("model_mismatch" in e for e in lp.validate_paired_baseline([p_model])["errors"])
+
+    p_perm = _base_pair()
+    p_perm["arms"][1]["permissions"] = {"accessibility": True, "screen_recording": False}  # type: ignore[index]
+    assert any("permission_mismatch" in e for e in lp.validate_paired_baseline([p_perm])["errors"])
+
+    p_order = _base_pair()
+    p_order["arms"] = list(reversed(p_order["arms"]))  # type: ignore[arg-type]
+    assert any("order_mismatch" in e for e in lp.validate_paired_baseline([p_order])["errors"])
+
+    p_dup = _base_pair()
+    p_dup["arms"][1]["run_id"] = "r-1"  # type: ignore[index]
+    assert any("duplicate_run_id" in e for e in lp.validate_paired_baseline([p_dup])["errors"])
+
+
+def test_m4_boundary_empty_pairs_and_regressed_timestamps() -> None:
+    """Boundary: empty baseline ledger is invalid; end_ns < ready_ns rejected."""
+    lp = _load_live_parity()
+    empty = lp.validate_paired_baseline([])
+    assert empty["valid"] is False
+    assert "empty_baseline" in empty["errors"]
+
+    bad_time = {
+        "pair_id": "p-t",
+        "stratum": "F1:codex:cold",
+        "expected_order": ["stock", "live"],
+        "model": "gpt-6.1-terra",
+        "permissions": {"accessibility": True},
+        "arms": [
+            {"run_id": "r-a", "arm": "stock", "model": "gpt-6.1-terra", "permissions": {"accessibility": True}, "ready_ns": 500, "end_ns": 400, "result": "BLOCKED"},
+            {"run_id": "r-b", "arm": "live", "model": "gpt-6.1-terra", "permissions": {"accessibility": True}, "ready_ns": 600, "end_ns": 700, "result": "BLOCKED"},
+        ],
+    }
+    assert any("invalid_duration" in e for e in lp.validate_paired_baseline([bad_time])["errors"])
+
+
+def test_m4_cli_resilience_validate_baseline_json(tmp_path: Path) -> None:
+    """CLI Resilience: validate-baseline returns 0 for valid ledger and nonzero on tampered ledger."""
+    ledger = tmp_path / "baseline.json"
+    good = [
+        {
+            "pair_id": "p-1",
+            "stratum": "F1:codex:warm",
+            "expected_order": ["live", "stock"],
+            "model": "gpt-6.1-terra",
+            "permissions": {"accessibility": True},
+            "arms": [
+                {"run_id": "r-1", "arm": "live", "model": "gpt-6.1-terra", "permissions": {"accessibility": True}, "ready_ns": 10, "end_ns": 20, "result": "BLOCKED"},
+                {"run_id": "r-2", "arm": "stock", "model": "gpt-6.1-terra", "permissions": {"accessibility": True}, "ready_ns": 30, "end_ns": 40, "result": "BLOCKED"},
+            ],
+        }
+    ]
+    ledger.write_text(json.dumps(good), encoding="utf-8")
+    p_ok = subprocess.run(  # nosec B603
+        [sys.executable, str(LIVE_PARITY_PATH), "validate-baseline", "--ledger", str(ledger), "--json"],
+        capture_output=True, text=True, timeout=20, shell=False, check=False,
+    )
+    assert p_ok.returncode == 0, p_ok.stderr
+    assert json.loads(p_ok.stdout)["valid"] is True
+
+    bad = [dict(good[0], arms=[good[0]["arms"][0]])]
+    ledger.write_text(json.dumps(bad), encoding="utf-8")
+    p_bad = subprocess.run(  # nosec B603
+        [sys.executable, str(LIVE_PARITY_PATH), "validate-baseline", "--ledger", str(ledger), "--json"],
+        capture_output=True, text=True, timeout=20, shell=False, check=False,
+    )
+    assert p_bad.returncode != 0
+    assert json.loads(p_bad.stdout)["valid"] is False
