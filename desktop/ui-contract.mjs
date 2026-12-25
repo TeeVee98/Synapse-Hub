@@ -717,5 +717,85 @@ try {
    }
    await m4Ctx.close();
  }
+ // M6: Guided starting point (#qcGuide/#qcNext/#qcSetup), stale-response epoch guard, and localized errors.
+ const m6Page=await browser.newPage({viewport:{width:1150,height:776}});
+ m6Page.setDefaultTimeout(3000);
+ await m6Page.addInitScript(()=>{
+   window.m6Projects=[];
+   window.m6Runs={};
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio"){
+       if(input.op==="catalog")return {skills:[],sources:[],runtime:{hub:"missing",python:"missing",playwright:"missing",node:"detected",browser:"detected",helper:"detected",missing_count:3,manual:"offline",hint:"reviewBindings"}};
+       if(input.op==="run")return {error:"busy",message:"raw sqlite internal trace"};
+       return {ok:true};
+     }
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},
+       queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},
+       recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,
+       welcome:{source:"guided_intake",next_action:"createLocalProject",actions:["createLocalProject","importCases","startRunHint","showOutcome","computer"],reasons:{createLocalProject:"offlineReady",importCases:"offlineReady",startRunHint:"offlineReady",showOutcome:"offlineReady",computer:"optionalAccess"},granted:false,runner_invoked:false},
+       enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_case_list","qc_case_save","qc_import_preview","qc_run_list","qc_run_start","qc_report_summary"]};
+     if(op==="qc_project_list")return {projects:structuredClone(window.m6Projects),
+       welcome:{source:"guided_intake",next_action:window.m6Projects.length?"importCases":"createLocalProject",granted:false,runner_invoked:false}};
+     if(op==="qc_run_list")return {runs:structuredClone(window.m6Runs[input.project_id]||[])};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_requirement_list")return {requirements:[]};
+     if(op==="qc_finding_list")return {findings:[]};
+     throw Error("Unexpected M6 op "+op);
+   }}};
+ });
+ await m6Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await m6Page.locator("#qcGuide").waitFor({state:"visible"});
+ assert.equal(await m6Page.locator("#qcNext").getAttribute("data-action"),"createLocalProject");
+ assert.equal(await m6Page.locator("#qcNext").isDisabled(),false);
+ await m6Page.waitForFunction(()=>document.querySelector("#qcSetup")?.textContent?.includes("runtime bindings"));
+ const m6Err=await m6Page.evaluate(async()=>{
+   try{await studio("run",{});return {code:"none",msg:""};}
+   catch(err){return {code:err.code||"",msg:err.message||""};}
+ });
+ assert.equal(m6Err.code,"busy");
+ assert.doesNotMatch(m6Err.msg,/raw sqlite internal trace/i);
+ // Language switch updates #qcGuide and keeps action enabled
+ await m6Page.locator("#vi").click();
+ await m6Page.waitForFunction(()=>document.querySelector("#qcSetup")?.textContent?.includes("runtime"));
+ assert.equal(await m6Page.locator("#qcNext").isDisabled(),false);
+ // Project switch with stale async queue response must not leak old project name
+ const m6EpochOk=await m6Page.evaluate(async()=>{
+   window.m6Projects=[{project_id:"p1",name:"AlphaProj"},{project_id:"p2",name:"BetaProj"}];
+   window.m6Runs={p1:[{run_id:"r1",attempts:[{attempt_id:"a1",parent_id:null,result:"pending",build_id:"B1",steps:[{ordinal:1,verdict:"pending"}]}]}],p2:[]};
+   const origInvoke=window.__TAURI__.core.invoke;
+   let releaseOld;
+   window.__TAURI__.core.invoke=async(action,args)=>{
+     if(args?.input?.op==="qc_run_list"&&args.input.project_id==="p1"){
+       await new Promise(r=>{releaseOld=r;});
+     }
+     return origInvoke(action,args);
+   };
+   const host=document.createElement("div");
+   document.body.append(host);
+   qcScope.projectId="p1";
+   const oldCall=populateManualQueue(host);
+   await new Promise(r=>setTimeout(r,20));
+   qcScope.epoch++;
+   qcScope.projectId="p2";
+   await populateManualQueue(host);
+   releaseOld?.();
+   await oldCall;
+   const text=host.innerText;
+   host.remove();
+   return text;
+ });
+ assert.doesNotMatch(m6EpochOk,/AlphaProj/);
+ assert.match(m6EpochOk,/BetaProj/);
+ // Advanced panels remain reachable from first-launch dashboard
+ await m6Page.locator("#en").click();
+ await m6Page.locator("#tab-computer").click();
+ await m6Page.locator("#computer textarea").fill("Keep M6 draft");
+ await m6Page.locator("#tab-dashboard").click();
+ await m6Page.locator("#tab-computer").click();
+ assert.equal(await m6Page.locator("#computer textarea").inputValue(),"Keep M6 draft");
+ await m6Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}

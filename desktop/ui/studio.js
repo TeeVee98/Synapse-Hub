@@ -12,20 +12,32 @@ function queueCard(titleKey,value,descKey,actionKey,action,supported=true){
   card.append(head,el("strong","",value),el("p","",t(descKey)),btn);
   return card;
 }
+function resumeAttempt(project,item){
+  if(window.qcRunDirty?.()||!selectQCProject(project.project_id))return toast(t("discardEdits"),true);
+  const {run,attempt}=item;
+  Object.assign(window.qcRunsUI,{subview:"manual",projectId:project.project_id,selectedRunId:run.run_id,
+    selectedAttemptId:attempt.attempt_id,selectedOrdinal:attempt.steps.find(s=>s.verdict==="pending")?.ordinal||1});
+  selectQCBuild(attempt.build_id||undefined);
+  switchTab("runs");
+}
 async function populateManualQueue(host){
-  if(!window.qcRunsUI?.enabled){
+  const epoch=qcScope.epoch;
+  const current=()=>host.isConnected&&epoch===qcScope.epoch;
+  const caps=window.qcCasesState?.caps||{};
+  const ops=caps.enabled_ops||[];
+  if(!window.qcRunsUI?.enabled&&!ops.length){
     if(data.entries.length)for(const key of ["queueResumeRun","queueBlockedRetest"]){
       host.append(queueCard(key,"—","phaseNotReady","noSupportedAction",()=>{},false));
     }
     return;
   }
-  const epoch=qcScope.epoch;
   try{
-    const {projects}=await invoke({op:"qc_project_list"});
-    if(!host.isConnected||epoch!==qcScope.epoch||!projects.length)return;
+    const {projects=[],welcome}=ops.includes("qc_project_list")?await invoke({op:"qc_project_list"}):{};
+    if(!current())return;
     const project=projects.find(p=>p.project_id===qcScope.projectId)||projects[0];
-    const {runs}=await invoke({op:"qc_run_list",project_id:project.project_id});
-    if(!host.isConnected||epoch!==qcScope.epoch)return;
+    const pid=project?.project_id||"";
+    const {runs=[]}=pid&&window.qcRunsUI?.enabled&&ops.includes("qc_run_list")?await invoke({op:"qc_run_list",project_id:pid}):{};
+    if(!current())return;
     const open=[],retest=[];
     for(const run of runs){
       const superseded=new Set(run.attempts.map(a=>a.parent_id));
@@ -34,25 +46,51 @@ async function populateManualQueue(host){
         if(!superseded.has(attempt.attempt_id)&&["blocked","failed"].includes(attempt.result))retest.push({run,attempt});
       }
     }
-    for(const [key,list] of [["queueResumeRun",open],["queueBlockedRetest",retest]]){
-      const first=list[0];
-      const card=el("div","queueCard",el("b","",t(key)),el("strong","",format(list.length)),hint(project.name));
-      if(first)card.append(button("open",()=>{
-        if(window.qcRunDirty?.()||!selectQCProject(project.project_id))return toast(t("discardEdits"),true);
-        const {run,attempt}=first;
-        Object.assign(window.qcRunsUI,{subview:"manual",projectId:project.project_id,selectedRunId:run.run_id,
-          selectedAttemptId:attempt.attempt_id,selectedOrdinal:attempt.steps.find(s=>s.verdict==="pending")?.ordinal||1});
-        selectQCBuild(attempt.build_id||undefined);
-        switchTab("runs");
-      },"quiet","right"));
+    const {cases=[]}=pid&&ops.includes("qc_case_list")?await invoke({op:"qc_case_list",project_id:pid}):{};
+    if(!current())return;
+    const next=pid?(welcome?.next_action||"importCases"):(caps.welcome?.next_action||welcome?.next_action||"createLocalProject");
+    const actions={
+      createLocalProject:()=>window.qcStartDesign(false),
+      importCases:()=>window.qcStartDesign(true),
+      queueResumeRun:()=>resumeAttempt(project,open[0]),
+      queueBlockedRetest:()=>resumeAttempt(project,retest[0]),
+      testCases:()=>switchTab("cases"),
+      startRunHint:()=>switchTab("runs"),
+      showOutcome:()=>switchTab("reports")
+    };
+    const key=open.length?"queueResumeRun":retest.length?"queueBlockedRetest":
+      runs.length&&window.qcReportSummaryEnabled?"showOutcome":
+      cases.some(c=>c.status==="approved")&&window.qcRunsUI?.enabled?"startRunHint":cases.length?"testCases":next;
+    const eligible=Object.hasOwn(actions,key)&&
+      (key!=="createLocalProject"||ops.includes("qc_project_save"))&&
+      (key!=="importCases"||ops.includes("qc_import_preview"));
+    const btn=button(eligible?key:"noSupportedAction",()=>{
+      if(!current()||!eligible)return;
+      if(pid&&!selectQCProject(pid))return;
+      actions[key]();
+    },"primary","right");
+    btn.id="qcNext";btn.dataset.action=key;btn.disabled=!eligible;
+    const setup=hint(t("optionalAccess"));setup.id="qcSetup";
+    const guide=el("div","queueCard",el("b","",t("nextAction")),hint(project?.name||t("setupManual")),btn,setup);
+    guide.id="qcGuide";
+    host.querySelectorAll("#qcGuide,[data-m6-queue]").forEach(node=>node.remove());
+    host.prepend(guide);
+    studio("catalog").then(({runtime})=>{
+      if(current()&&runtime?.missing_count)setup.textContent=t("reviewBindings")+" "+t("optionalAccess");
+    }).catch(()=>{if(current())setup.textContent=t("reviewBindings")});
+    if(!pid||!window.qcRunsUI?.enabled)return;
+    for(const [label,list] of [["queueResumeRun",open],["queueBlockedRetest",retest]]){
+      const card=el("div","queueCard",el("b","",t(label)),el("strong","",format(list.length)),hint(project.name));
+      card.dataset.m6Queue="1";
+      if(list.length)card.append(button("open",()=>{if(current())resumeAttempt(project,list[0])},"quiet","right"));
       host.append(card);
     }
-  }catch(error){if(host.isConnected)host.append(hint(t("unavailable")))}
+  }catch(error){if(current())host.append(hint(t("unavailable")))}
 }
 
 function renderDashboard(){
   if(!data.entries.length){
-    const connectBtn=button("connectReports",addDialog,"primary","add");
+    const connectBtn=button("connectReports",addDialog,"","add");
     const caps=window.qcCasesState?.caps?.enabled_ops||[];
     const createBtn=button("createLocalProject",()=>window.qcStartDesign(false),"","projects");
     createBtn.id="qcHomeCreate";
@@ -63,7 +101,7 @@ function renderDashboard(){
     const cta=el("div","card firstLaunch",
       el("h2","",t("firstLaunchTitle")),
       hint(t("firstLaunchHint")),
-      el("div","actionsRow",connectBtn,createBtn,importBtn),
+      el("div","actionsRow",createBtn,importBtn,connectBtn),
       createBtn.disabled?hint(t("phaseNotReady")):null,
       el("div","line",...["chat","computer","skills"].map(tab=>button(tab,()=>switchTab(tab),"quiet",tab))));
     const local=el("div","queueGrid");
@@ -219,11 +257,11 @@ const names={agy_cli:"Antigravity",codex_cli:"Codex",claude_cli:"Claude Code",ge
 let paused=false,lastRunError=false,lastRunMetrics={ttfa_ms:null,step_ms:null,phase:""};
 const providerName=id=>names[id]||t(id==="auto"?"automatic":"direct");
 const modeName=mode=>t({"dry-run":"dryRun","read-only":"inspect",drive:"drive"}[mode]);
-const reportError=err=>toast(err?.message||t("failedRun"),true);
+const reportError=err=>toast(t(["busy","denied","unavailable","stale"].includes(err?.code)?err.code:"failedRun"),true);
 
 async function studio(op,body={},flags={}){
   const result=await window.__TAURI__.core.invoke("studio",{input:{op,body,...flags}});
-  if(result.error)throw Error(result.message||t(result.error==="invalid"?"failedRun":result.error));
+  if(result.error)throw Object.assign(Error(t("failedRun")),{code:result.error});
   return result;
 }
 
