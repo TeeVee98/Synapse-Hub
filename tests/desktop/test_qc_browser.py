@@ -254,3 +254,112 @@ def test_recording_replay_requires_original_session_review_and_explicit_assertio
         state.start_run.assert_called_once()
     finally:
         state.close_workspace()
+
+
+def test_m35_positive_negative_boundary_resilience_evidence_verdict(tmp_path):
+    """M35: EvidenceVerdict binds step/crop/delta/provider/timing and blocks tampered/stale/coordinate POM exports."""
+    from dataclasses import FrozenInstanceError
+    import json
+    from tools.computer_use import evidence_collector as ec
+    from tools.computer_use import _chat_ui_exec as exec_mod
+
+    assert hasattr(ec, "EvidenceVerdict")
+    assert hasattr(ec, "evaluate_evidence_verdict")
+    assert hasattr(exec_mod, "evaluate_run_evidence_verdict")
+
+    # Positive: valid hash chain + verified effect + semantic locator -> exportable
+    col = ec.CuEvidenceCollector(output_dir=tmp_path / "ev_m35", session_id="s-m35")
+    rec = col.attach_verified_step_evidence(
+        action_id="a1",
+        action="click",
+        selector="button[data-testid='save']",
+        value="",
+        mode="drive",
+        surface="playwright",
+        ok=True,
+        latency_ms=12.5,
+        masked_crop_hash="c" * 64,
+        state_delta_hash="d" * 64,
+        provider_id="codex_cli",
+        timing_ms={"plan_ms": 50.0, "action_ms": 12.5, "verify_ms": 10.0},
+    )
+    assert rec.ok is True
+    assert col.verify_chain() is True
+
+    verdict = ec.evaluate_evidence_verdict(
+        run_id="r-m35",
+        chain_valid=True,
+        effect_verified=True,
+        grant_valid=True,
+        screenshot_digest_ok=True,
+        assertion_passed=True,
+        exported_locators=("button[data-testid='save']",),
+    )
+    assert isinstance(verdict, ec.EvidenceVerdict)
+    assert verdict.chain_valid is True
+    assert verdict.effect_verified is True
+    assert verdict.exportable is True
+    with pytest.raises(FrozenInstanceError):
+        verdict.exportable = False  # type: ignore[misc]
+
+    # Negative: broken chain, stale grant, tampered screenshot, missing postcondition, failed assertion block export
+    for bad_kw in (
+        {"chain_valid": False},
+        {"effect_verified": False},
+        {"grant_valid": False},
+        {"screenshot_digest_ok": False},
+        {"assertion_passed": False},
+    ):
+        kw = dict(
+            run_id="r-bad",
+            chain_valid=True,
+            effect_verified=True,
+            grant_valid=True,
+            screenshot_digest_ok=True,
+            assertion_passed=True,
+            exported_locators=("#ok",),
+        )
+        kw.update(bad_kw)
+        res = ec.evaluate_evidence_verdict(**kw)
+        assert res.exportable is False, bad_kw
+        assert res.chain_valid is kw["chain_valid"], bad_kw
+        assert res.effect_verified is kw["effect_verified"], bad_kw
+
+    # Boundary: raw coordinates must never export as a verified POM locator
+    for coord_loc in ("coord:120,340", "mouse_click:10,20", "450,300"):
+        c_verdict = ec.evaluate_evidence_verdict(
+            run_id="r-coord",
+            chain_valid=True,
+            effect_verified=True,
+            grant_valid=True,
+            screenshot_digest_ok=True,
+            assertion_passed=True,
+            exported_locators=(coord_loc,),
+        )
+        assert c_verdict.exportable is False
+        assert c_verdict.chain_valid is True
+        assert c_verdict.effect_verified is True
+        assert "coordinate" in c_verdict.reason
+
+    # Resilience: _chat_ui_exec delegates directly to evidence chain verifier (missing dir -> False)
+    assert exec_mod.evaluate_run_evidence_verdict(
+        run_id="r-miss",
+        evidence_dir=tmp_path / "does_not_exist",
+        effect_verified=True,
+        grant_valid=True,
+        screenshot_digest_ok=True,
+        assertion_passed=True,
+    ).chain_valid is False
+    # Valid dir -> chain_valid=True
+    good = exec_mod.evaluate_run_evidence_verdict(
+        run_id="r-good",
+        evidence_dir=tmp_path / "ev_m35",
+        effect_verified=True,
+        grant_valid=True,
+        screenshot_digest_ok=True,
+        assertion_passed=True,
+        exported_locators=("#save",),
+    )
+    assert good.chain_valid is True and good.exportable is True
+    assert "masked_crop_hash" in col.dump_jsonl() and "state_delta_hash" in col.dump_jsonl()
+    assert json.loads(col.dump_jsonl().splitlines()[-1])["payload"]["provider_id"] == "codex_cli"

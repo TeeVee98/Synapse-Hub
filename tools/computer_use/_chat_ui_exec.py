@@ -16,6 +16,7 @@ import sys
 from typing import Any, Callable, Optional
 
 from tools.computer_use.drivers import native_desktop_driver, paint_plan
+from tools.computer_use.evidence_collector import EvidenceVerdict, evaluate_evidence_verdict
 from tools.computer_use.fast_compiler import RouteTrace
 from tools.computer_use.grounding.ax_matcher import fold_diacritics
 import tools.computer_use.instant_launcher as instant_launcher
@@ -35,6 +36,29 @@ def verify_front_window_binding(expected: native_desktop_driver.WindowBinding, o
     """Shared front-window identity verification used across instant launch and multi-step execution."""
     probe = native_desktop_driver.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
     return probe.bind_front_window(expected, observed=observed)
+
+
+def evaluate_run_evidence_verdict(
+    *,
+    run_id: str,
+    evidence_dir: Path | str,
+    effect_verified: bool,
+    grant_valid: bool,
+    screenshot_digest_ok: bool,
+    assertion_passed: bool,
+    exported_locators: tuple[str, ...] = (),
+) -> EvidenceVerdict:
+    """Delegate chain check to verify_desktop_evidence_dir and emit a fail-closed EvidenceVerdict."""
+    chain_ok = verify_desktop_evidence_dir(evidence_dir)
+    return evaluate_evidence_verdict(
+        run_id=run_id,
+        chain_valid=chain_ok,
+        effect_verified=effect_verified,
+        grant_valid=grant_valid,
+        screenshot_digest_ok=screenshot_digest_ok,
+        assertion_passed=assertion_passed,
+        exported_locators=exported_locators,
+    )
 
 
 def verify_desktop_evidence_dir(ev_dir: Path | str) -> bool:
