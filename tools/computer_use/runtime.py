@@ -1,0 +1,194 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+"""Shared thin composition runtime for Studio, CLI, MCP, and opted-in /solo CU turns."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import time
+from typing import Callable, Dict, Optional, Tuple
+
+from tools.computer_use.contracts import (
+    CuMode,
+    HubEffectProof,
+    HubTurnBinding,
+    RuntimeBinding,
+)
+from tools.computer_use.evidence_collector import CuEvidenceCollector
+from tools.computer_use.killswitch import CuKillSwitch
+from tools.computer_use.policy_guard import evaluate_cu_policy
+from tools.computer_use.surface_router import ESCALATION_LADDER, select_execution_surface
+
+ALLOWED_RUNTIME_ENTRIES = frozenset({"studio", "cli", "mcp", "solo"})
+ALLOWED_RUNTIME_SURFACES = frozenset(ESCALATION_LADDER)
+_READ_ONLY_ACTIONS = frozenset({"observe", "status", "doctor", "list_apps", "screenshot"})
+
+DriverFn = Callable[[HubTurnBinding, str], Dict[str, object]]
+VerifyFn = Callable[[Dict[str, object]], Tuple[bool, Optional[float], Optional[float]]]
+
+
+def _validate_non_empty(value: object, field: str) -> str:
+    text = str(value).strip() if isinstance(value, str) else ""
+    if not text:
+        raise ValueError(f"Missing required runtime field: {field}")
+    return text
+
+
+def bind_runtime_request(
+    binding: HubTurnBinding,
+    *,
+    enabled: bool = False,
+    mode: CuMode = "read-only",
+    grant_owner: str = "",
+    grant_project: str = "",
+    candidate_count: int = 1,
+) -> RuntimeBinding:
+    """Validate owner, scope, surface, and grant boundaries before launching any driver."""
+    run_id = _validate_non_empty(binding.run_id, "run_id")
+    owner_id = _validate_non_empty(binding.owner_id, "owner_id")
+    project_id = _validate_non_empty(binding.project_id, "project_id")
+    entry = _validate_non_empty(binding.entry, "entry")
+    if entry not in ALLOWED_RUNTIME_ENTRIES:
+        raise ValueError(f"Unsupported runtime entry: {entry}")
+    surface = _validate_non_empty(binding.surface, "surface")
+    if surface not in ALLOWED_RUNTIME_SURFACES:
+        raise ValueError(f"Unsupported execution surface: {surface}")
+    if isinstance(binding.epoch, bool) or not isinstance(binding.epoch, int) or binding.epoch < 0:
+        raise ValueError("epoch must be a non-negative integer")
+
+    effective_enabled = bool(enabled)
+    effective_mode: CuMode = mode if effective_enabled else "read-only"
+    if effective_enabled:
+        _validate_non_empty(binding.grant_id, "grant_id")
+        if grant_owner != owner_id or grant_project != project_id:
+            raise ValueError("Grant scope mismatch: copied or cross-owner grant rejected")
+        if isinstance(candidate_count, bool) or not isinstance(candidate_count, int) or candidate_count != 1:
+            raise ValueError(f"Ambiguous or missing target candidate_count={candidate_count}")
+
+    return RuntimeBinding(
+        run_id=run_id,
+        epoch=binding.epoch,
+        surface=binding.surface,
+        entry=entry,
+        owner_id=owner_id,
+        project_id=project_id,
+        enabled=effective_enabled,
+        mode=effective_mode,
+    )
+
+
+def _record_proof(
+    collector: Optional[CuEvidenceCollector],
+    binding: HubTurnBinding,
+    *,
+    action: str,
+    target_text: str,
+    mode: CuMode,
+    ok: bool,
+    latency_ms: float,
+) -> None:
+    if collector is None:
+        return
+    collector.record_action(
+        action_id=f"{binding.run_id}:{binding.epoch}:{action}",
+        action=action,
+        selector=target_text,
+        value="",
+        mode=mode,
+        surface=binding.surface,
+        ok=ok,
+        latency_ms=latency_ms,
+    )
+
+
+def execute_bound_turn(
+    binding: HubTurnBinding,
+    goal: str,
+    *,
+    enabled: bool = False,
+    mode: CuMode = "read-only",
+    action: str = "observe",
+    target_text: str = "",
+    candidate_count: int = 1,
+    grant_owner: str = "",
+    grant_project: str = "",
+    killswitch: Optional[CuKillSwitch] = None,
+    collector: Optional[CuEvidenceCollector] = None,
+    driver_fn: Optional[DriverFn] = None,
+    verify_fn: Optional[VerifyFn] = None,
+    evidence_dir: Optional[Path] = None,
+    app_name: Optional[str] = None,
+    allowed_apps: Tuple[str, ...] = (),
+    deny_apps: Tuple[str, ...] = (),
+) -> HubEffectProof:
+    """Validate scope, enforce policy and kill-switch, run one driver, and verify effect independently."""
+    started = time.monotonic()
+    bound = bind_runtime_request(
+        binding,
+        enabled=enabled,
+        mode=mode,
+        grant_owner=grant_owner,
+        grant_project=grant_project,
+        candidate_count=candidate_count,
+    )
+    active_collector = collector
+    if active_collector is None and evidence_dir is not None:
+        active_collector = CuEvidenceCollector(output_dir=evidence_dir, session_id=bound.run_id)
+
+    clean_action = (action or "observe").strip().lower()
+    if not bound.enabled:
+        _record_proof(active_collector, binding, action=clean_action, target_text=target_text, mode=bound.mode, ok=False, latency_ms=0.0)
+        return HubEffectProof(run_id=bound.run_id, target_id="", status="disabled", verified=False)
+
+    if killswitch is not None and killswitch.check_state() is not None:
+        _record_proof(active_collector, binding, action=clean_action, target_text=target_text, mode=bound.mode, ok=False, latency_ms=0.0)
+        return HubEffectProof(run_id=bound.run_id, target_id="", status="stopped", verified=False)
+
+    effective_app = binding.project_id if app_name is None else app_name
+    decision = evaluate_cu_policy(
+        clean_action,
+        target_text,
+        target_text,
+        mode=bound.mode,
+        app_name=effective_app,
+        allowed_apps=allowed_apps,
+        deny_apps=deny_apps,
+    )
+    if not decision.allowed:
+        _record_proof(active_collector, binding, action=clean_action, target_text=target_text, mode=bound.mode, ok=False, latency_ms=0.0)
+        return HubEffectProof(run_id=bound.run_id, target_id="", status="policy_blocked", verified=False)
+
+    mutating = clean_action not in _READ_ONLY_ACTIONS
+    if mutating and not binding.observation_id.strip():
+        _record_proof(active_collector, binding, action=clean_action, target_text=target_text, mode=bound.mode, ok=False, latency_ms=0.0)
+        return HubEffectProof(run_id=bound.run_id, target_id="", status="missing_observation", verified=False)
+
+    _ = select_execution_surface(
+        goal,
+        has_dom=(bound.surface == "playwright"),
+        has_desktop_ax=(bound.surface == "desktop_ax"),
+        sidecar_available=(bound.surface == "visual_som"),
+    )
+    if driver_fn is None:
+        return HubEffectProof(run_id=bound.run_id, target_id="", status="no_driver", verified=False)
+
+    result = driver_fn(binding, goal)
+    elapsed_ms = round((time.monotonic() - started) * 1000.0, 3)
+    target_id = str(result.get("target_id") or "")
+    if verify_fn is None:
+        _record_proof(active_collector, binding, action=clean_action, target_text=target_text, mode=bound.mode, ok=False, latency_ms=elapsed_ms)
+        return HubEffectProof(run_id=bound.run_id, target_id=target_id, status="unverified_effect", verified=False)
+
+    verified, first_effect_ms, completion_ms = verify_fn(result)
+    status = "verified" if verified else "effect_failed"
+    _record_proof(active_collector, binding, action=clean_action, target_text=target_text, mode=bound.mode, ok=bool(verified), latency_ms=elapsed_ms)
+    return HubEffectProof(
+        run_id=bound.run_id,
+        target_id=target_id,
+        status=status,
+        verified=bool(verified),
+        first_effect_ms=first_effect_ms,
+        completion_ms=completion_ms,
+    )
