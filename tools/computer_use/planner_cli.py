@@ -28,7 +28,11 @@ from tools.computer_use.contracts import (
     ProviderHealthDTO,
     ProviderQuotaState,
 )
-from tools.computer_use.policy_guard import detect_prompt_injection
+from tools.computer_use.policy_guard import (
+    MAX_BOUNDED_SEQUENCE_STEPS,
+    detect_prompt_injection,
+    resolve_negotiated_actions,
+)
 from tools.core.model_registry import ProviderFamily
 from tools.orchestration.ide_cli_bridge import discover_local_cli_adapters
 
@@ -458,6 +462,8 @@ def _build_fenced_prompt(
     goal: str,
     observation: Dict[str, object],
     history: Tuple[str, ...],
+    *,
+    capability_mask: Optional[int] = None,
 ) -> str:
     """Wrap untrusted UI/DOM observations in strict delimiters to resist prompt injection."""
     obs_json = json.dumps(_compact_observation(observation), ensure_ascii=False)[:MAX_PROMPT_OBS_CHARS]
@@ -466,13 +472,18 @@ def _build_fenced_prompt(
     if is_desktop:
         from tools.computer_use.drivers import paint_plan
         art = paint_plan.FORMAT if observation.get("can_draw") else ""
+        action_vocab = (
+            "|".join(resolve_negotiated_actions(capability_mask))
+            if capability_mask is not None
+            else "open_app|focus_app|observe|open_url|draw_strokes|draw|click|double_click|right_click|mouse_click|mouse_drag|fill|type|press|shortcut|scroll|wait|screenshot|list_apps"
+        )
         return (
             "You are Synapse Computer Use Planner. Return STRICT JSON only with keys "
-            '{"steps":[{"surface":"desktop_ax","action":"open_app|focus_app|observe|open_url|draw_strokes|draw|click|double_click|right_click|mouse_click|mouse_drag|fill|type|press|shortcut|scroll|wait|screenshot|list_apps",'
+            f'{{"steps":[{{"surface":"desktop_ax","action":"{action_vocab}",'
             '"target":"@win...","value":"","requires_confirmation":false}],"done":false,"summary":"","needs_human_reason":null}.\n'
             "Rules:\n"
             f"{art}"
-            "- You may return 1-5 safe sequential steps ONLY when every step target is already known in the observation (for example, clicking two visible tabs or typing then pressing a shortcut). Stop the batch before any step that needs controls from an app/dialog not yet observed.\n"
+            f"- You may return 1-{MAX_BOUNDED_SEQUENCE_STEPS} safe low-risk sequential steps ONLY when every step target is already known in the observation (for example, clicking two visible tabs or scrolling after observing). Stop the batch before any step that needs controls from an app/dialog not yet observed.\n"
             "- If delta_mode=true, only added/removed/changed controls are listed; previous valid refs remain available.\n"
             "- For live drawing on an open canvas app, prefer action=draw_strokes target=canvas with value as a JSON array of normalized [0..1000] polylines [[[x,y],...]]. Use action=draw only when creating a rendered PNG.\n"
             "- Prefer exact @win or @ax refs from observation.elements/added, or exact app names from observation.installed_apps for open_app/focus_app. Use empty value for open_app and focus_app.\n"
@@ -618,7 +629,11 @@ def _as_surface(raw: object) -> ExecutionSurface:
     raise ValueError(f"Invalid ExecutionSurface in planner output: {raw!r}")
 
 
-def parse_live_turn_json(raw_text: str) -> LiveTurnPlanDTO:
+def parse_live_turn_json(
+    raw_text: str,
+    *,
+    allowed_actions: Optional[Tuple[str, ...]] = None,
+) -> LiveTurnPlanDTO:
     """Parse and strictly validate a bounded JSON action batch into LiveTurnPlanDTO."""
     extracted = extract_planner_json_text(raw_text)
     if not extracted:
@@ -641,13 +656,27 @@ def parse_live_turn_json(raw_text: str) -> LiveTurnPlanDTO:
         if not isinstance(item, dict):
             raise ValueError("Each planner step must be a JSON object")
         surface = _as_surface(item.get("surface"))
-        action = str(item.get("action", "")).strip()
-        target = str(item.get("target", "")).strip()
-        value = str(item.get("value", ""))
+        raw_action = item.get("action")
+        raw_target = item.get("target")
+        if not isinstance(raw_action, str) or not isinstance(raw_target, str):
+            raise ValueError("Planner step action and target must be strings")
+        raw_value = item.get("value", "") if "value" in item else ""
+        if not isinstance(raw_value, str):
+            raise ValueError("Planner step value must be a string")
+        if "\x00" in raw_action or "\x00" in raw_target or "\x00" in raw_value:
+            raise ValueError("Planner step contains invalid NUL byte")
+        req_conf = item.get("requires_confirmation", False)
+        if "requires_confirmation" in item and not isinstance(req_conf, bool):
+            raise ValueError("Planner step requires_confirmation must be a boolean")
+        action = raw_action.strip()
+        target = raw_target.strip()
+        value = raw_value
         if not action or not target:
             raise ValueError("Planner step requires non-empty action and target")
         if not _SAFE_ACTION_RE.fullmatch(action):
             raise ValueError(f"Unsafe or malformed action token: {action!r}")
+        if allowed_actions is not None and surface in ("desktop_ax", "coordinate", "visual_som") and action not in allowed_actions:
+            raise ValueError(f"Action '{action}' is not negotiated")
         if action in ("type", "fill") and not value.strip():
             raise ValueError(f"Planner '{action}' step requires non-empty value")
         steps.append(
@@ -656,7 +685,7 @@ def parse_live_turn_json(raw_text: str) -> LiveTurnPlanDTO:
                 action=action,
                 target=target,
                 value=value,
-                requires_confirmation=bool(item.get("requires_confirmation", False)),
+                requires_confirmation=bool(req_conf),
             )
         )
 
@@ -759,8 +788,12 @@ def plan_next_live_turn(
     runner: Optional[CliRunnerFn] = None,
     timeout_s: float = 45.0,
     max_corrections: int = 1,
+    capability_mask: Optional[int] = None,
 ) -> LiveTurnPlanDTO:
     """Plan the next bounded batch of actions using Host MCP or locked-down CLI quota."""
+    allowed_actions = (
+        resolve_negotiated_actions(capability_mask) if capability_mask is not None else None
+    )
     if backend == "host_mcp":
         if host_response is None:
             return LiveTurnPlanDTO(
@@ -769,7 +802,7 @@ def plan_next_live_turn(
                 summary="Awaiting Host-Agent MCP turn plan",
                 needs_human_reason="host_mcp_plan_required",
             )
-        return parse_live_turn_json(json.dumps(host_response))
+        return parse_live_turn_json(json.dumps(host_response), allowed_actions=allowed_actions)
 
     obs_blob = json.dumps(observation, ensure_ascii=False)
     safe_history = history
@@ -787,7 +820,12 @@ def plan_next_live_turn(
         )
 
     argv = build_cli_argv(backend, binary_path=resolved)
-    base_prompt = _build_fenced_prompt(goal, observation, safe_history)
+    base_prompt = _build_fenced_prompt(
+        goal,
+        observation,
+        safe_history,
+        capability_mask=capability_mask,
+    )
     child_env = build_stripped_child_env(parent_env)
     active_runner = runner or _default_subprocess_runner
     prompt = base_prompt
@@ -795,7 +833,7 @@ def plan_next_live_turn(
     while True:
         raw_reply = active_runner(argv, prompt, child_env, timeout_s)
         try:
-            return parse_live_turn_json(raw_reply)
+            return parse_live_turn_json(raw_reply, allowed_actions=allowed_actions)
         except ValueError as exc:
             if "cancel" in str(exc).lower():
                 raise
@@ -832,6 +870,7 @@ class SubscriptionCliPlanner:
         *,
         history: Tuple[str, ...] = (),
         host_response: Optional[Dict[str, object]] = None,
+        capability_mask: Optional[int] = None,
     ) -> LiveTurnPlanDTO:
         """Produce next LiveTurnPlanDTO via configured subscription backend."""
         return plan_next_live_turn(
@@ -842,4 +881,5 @@ class SubscriptionCliPlanner:
             host_response=host_response,
             runner=self._runner,
             timeout_s=self.timeout_s,
+            capability_mask=capability_mask,
         )

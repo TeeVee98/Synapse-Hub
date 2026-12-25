@@ -399,3 +399,275 @@ def test_m9_resilience_correction_prompt_redacts_raw_payload() -> None:
     assert len(prompts) == 2
     assert secret not in prompts[1]
     assert "sha256_prefix" in prompts[1]
+
+
+def test_m18_positive_allowed_plan_capabilities_prompt_ceiling_and_ime() -> None:
+    """Positive: AllowedPlan contract, negotiated action advertisement, 1-3 ceiling, composite mapping, IME text."""
+    from dataclasses import FrozenInstanceError
+    import unicodedata
+    from tools.computer_use import policy_guard as pg
+    from tools.computer_use.contracts import LiveActionStepDTO, LiveTurnPlanDTO
+
+    mod = _load_planner()
+    assert hasattr(pg, "AllowedPlan")
+    assert hasattr(pg, "resolve_negotiated_actions")
+    assert hasattr(pg, "validate_allowed_plan")
+    assert hasattr(pg, "map_composite_gesture")
+
+    obs_only = pg.resolve_negotiated_actions(0b0001)
+    assert "observe" in obs_only and "open_app" in obs_only
+    assert "click" not in obs_only and "type" not in obs_only
+
+    with_input = pg.resolve_negotiated_actions(0b0011)
+    assert "click" in with_input and "type" in with_input and "shortcut" in with_input
+    assert "screenshot" not in with_input
+
+    full_mac = pg.resolve_negotiated_actions(0b0111)
+    assert "screenshot" in full_mac and "mouse_drag" in full_mac
+
+    prompt = mod._build_fenced_prompt(
+        "Click tab",
+        {"surface": "desktop_ax", "app": "Finder", "window_bound": True},
+        (),
+        capability_mask=0b0001,
+    )
+    assert "1-3" in prompt
+    assert "1-5" not in prompt
+    assert "mouse_drag" not in prompt
+    assert "observe" in prompt
+
+    ime_nfd = unicodedata.normalize("NFD", "Xin chào thế giới — kiểm thử tiếng Việt")
+    plan = mod.parse_live_turn_json(
+        json.dumps(
+            {
+                "steps": [
+                    {"surface": "desktop_ax", "action": "type", "target": "@ax1", "value": ime_nfd, "requires_confirmation": False},
+                    {"surface": "desktop_ax", "action": "click", "target": "@ax2", "value": "", "requires_confirmation": False},
+                ],
+                "done": False,
+                "summary": "nhập tiếng Việt",
+            },
+            ensure_ascii=False,
+        ),
+        allowed_actions=with_input,
+    )
+    assert plan.steps[0].value == ime_nfd
+
+    allowed = pg.validate_allowed_plan(
+        plan,
+        capability_mask=0b0011,
+        target_labels={"@ax1": "Search field", "@ax2": {"label": "Apply filter", "role": "button"}},
+        app_name="Finder",
+    )
+    assert allowed.validated is True
+    assert allowed.count == 2
+    assert allowed.requires_confirmation is False
+    assert len(allowed.capability_hash) == 16
+    with pytest.raises(FrozenInstanceError):
+        allowed.validated = False  # type: ignore[misc]
+
+    # Empty done plan validates cleanly
+    empty_allowed = pg.validate_allowed_plan(
+        LiveTurnPlanDTO(steps=(), done=True, summary="ok"),
+        capability_mask=0b0001,
+        app_name="Finder",
+    )
+    assert empty_allowed.count == 0
+    assert empty_allowed.validated is True
+    assert empty_allowed.requires_confirmation is False
+
+    # Composite mapping decomposes into safe negotiated steps
+    mapped = pg.map_composite_gesture(
+        LiveActionStepDTO(surface="desktop_ax", action="select_all_and_type", target="@ax1", value="Hello"),
+        negotiated_actions=with_input,
+    )
+    assert [s.action for s in mapped] == ["shortcut", "type"]
+    assert mapped[0].value == "mod+a"
+    assert mapped[1].value == "Hello"
+
+    opened = pg.map_composite_gesture(
+        LiveActionStepDTO(surface="desktop_ax", action="open_and_focus", target="Calculator", value=""),
+        negotiated_actions=obs_only,
+    )
+    assert [s.action for s in opened] == ["open_app", "focus_app"]
+
+
+def test_m18_negative_semantic_ref_resolution_nulls_unknown_verbs_and_no_partial_execution() -> None:
+    """Negative: blocks destructive semantic labels behind safe refs, rejects nulls/bad types/unknown verbs."""
+    from tools.computer_use import policy_guard as pg
+    from tools.computer_use.contracts import LiveActionStepDTO, LiveTurnPlanDTO
+
+    mod = _load_planner()
+
+    # Harmless ref @ax2 resolves to destructive label -> blocks whole plan (no partial execution)
+    two_step = LiveTurnPlanDTO(
+        steps=(
+            LiveActionStepDTO(surface="desktop_ax", action="click", target="@ax1", value=""),
+            LiveActionStepDTO(surface="desktop_ax", action="click", target="@ax2", value=""),
+        ),
+        done=False,
+        summary="benign ref hiding destructive action",
+    )
+    with pytest.raises(ValueError, match="blocked|destructive"):
+        pg.validate_allowed_plan(
+            two_step,
+            capability_mask=0b0011,
+            target_labels={"@ax1": "Home", "@ax2": "Delete all account data"},
+            app_name="Notes",
+        )
+
+    # Vietnamese destructive label requires confirmation or blocks
+    vn_destructive = LiveTurnPlanDTO(
+        steps=(LiveActionStepDTO(surface="desktop_ax", action="click", target="@ax9", value=""),),
+        done=False,
+        summary="click ref",
+    )
+    with pytest.raises(ValueError, match="blocked|destructive"):
+        pg.validate_allowed_plan(
+            vn_destructive,
+            capability_mask=0b0011,
+            target_labels={"@ax9": "Xóa tất cả dữ liệu"},
+            app_name="Notes",
+        )
+
+    # Harmless ref resolving to "Publish draft" flags requires_confirmation=True
+    confirm_plan = LiveTurnPlanDTO(
+        steps=(LiveActionStepDTO(surface="desktop_ax", action="click", target="@ax3", value=""),),
+        done=False,
+        summary="confirm",
+    )
+    checked = pg.validate_allowed_plan(
+        confirm_plan,
+        capability_mask=0b0011,
+        target_labels={"@ax3": "Publish draft"},
+        app_name="Notes",
+    )
+    assert checked.requires_confirmation is True
+
+    # More than 3 steps rejected even though LiveTurnPlanDTO allows up to 8 at parse stage
+    four_steps = LiveTurnPlanDTO(
+        steps=tuple(LiveActionStepDTO(surface="desktop_ax", action="click", target=f"@ax{i}") for i in range(4)),
+        done=False,
+        summary="too many",
+    )
+    with pytest.raises(ValueError, match="3|ceiling"):
+        pg.validate_allowed_plan(four_steps, capability_mask=0b0011, app_name="Notes")
+
+    # Explicit null / non-string / non-bool arguments rejected
+    for bad in (
+        '{"steps":[{"surface":"desktop_ax","action":null,"target":"@ax1","value":""}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"click","target":null,"value":""}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"type","target":"@ax1","value":null}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"type","target":"@ax1","value":123}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"click","target":"@ax1","value":"","requires_confirmation":"yes"}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"click","target":"@ax1","value":"ok\u0000bad"}],"done":false}',
+        '{"steps":[{"surface":"desktop_ax","action":"teleport_mouse","target":"@ax1","value":""}],"done":false}',
+    ):
+        with pytest.raises(ValueError):
+            mod.parse_live_turn_json(bad, allowed_actions=pg.resolve_negotiated_actions(0b0011))
+
+
+def test_m18_boundary_zero_capabilities_missing_labels_and_unsupported_composite() -> None:
+    """Boundary: zero capability mask is read-only; missing component verbs fail closed."""
+    from tools.computer_use import policy_guard as pg
+    from tools.computer_use.contracts import LiveActionStepDTO, LiveTurnPlanDTO
+
+    read_only = pg.resolve_negotiated_actions(0)
+    assert read_only == ("list_apps", "observe", "wait")
+
+    # Negative mask also fails closed to read-only
+    assert pg.resolve_negotiated_actions(-1) == ("list_apps", "observe", "wait")
+
+    # resolve_target_label handles str, mapping, non-str/blank values, and missing refs cleanly
+    assert pg.resolve_target_label("@a", {"@a": "Open"}) == "Open"
+    assert pg.resolve_target_label("@b", {"@b": {"label": "Save"}}) == "Save"
+    assert pg.resolve_target_label("@d", {"@d": {"label": 123, "name": "Fallback"}}) == "Fallback"
+    assert pg.resolve_target_label("@e", {"@e": {"label": "  "}}) == ""
+    assert pg.resolve_target_label("@c", {"@b": "Save"}) == ""
+    assert pg.resolve_target_label("@c", None) == ""
+
+    # NUL byte in action, target, or value individually fails closed
+    for bad_step in (
+        LiveActionStepDTO(surface="desktop_ax", action="obs\x00erve", target="@ax1", value=""),
+        LiveActionStepDTO(surface="desktop_ax", action="observe", target="@ax\x001", value=""),
+        LiveActionStepDTO(surface="desktop_ax", action="observe", target="@ax1", value="v\x00"),
+    ):
+        with pytest.raises(ValueError, match="NUL"):
+            pg.validate_allowed_plan(
+                LiveTurnPlanDTO(steps=(bad_step,), done=False, summary="nul"),
+                capability_mask=0b0011,
+                app_name="Finder",
+            )
+
+    # Explicit step.requires_confirmation=True propagates even on benign target label
+    flagged = pg.validate_allowed_plan(
+        LiveTurnPlanDTO(
+            steps=(LiveActionStepDTO(surface="desktop_ax", action="click", target="@ax1", requires_confirmation=True),),
+            done=False,
+            summary="confirm",
+        ),
+        capability_mask=0b0011,
+        target_labels={"@ax1": "Home"},
+        app_name="Finder",
+    )
+    assert flagged.requires_confirmation is True
+
+    # Unnegotiated verb in desktop plan fails closed
+    click_plan = LiveTurnPlanDTO(
+        steps=(LiveActionStepDTO(surface="desktop_ax", action="click", target="@ax1"),),
+        done=False,
+        summary="no click cap",
+    )
+    with pytest.raises(ValueError, match="not negotiated"):
+        pg.validate_allowed_plan(click_plan, capability_mask=0b0001, app_name="Finder")
+
+    # Composite gestures fail closed when either component action is unnegotiated
+    with pytest.raises(ValueError, match="not negotiated"):
+        pg.map_composite_gesture(
+            LiveActionStepDTO(surface="desktop_ax", action="select_all_and_type", target="@ax1", value="hi"),
+            negotiated_actions=read_only,
+        )
+    with pytest.raises(ValueError, match="not negotiated"):
+        pg.map_composite_gesture(
+            LiveActionStepDTO(surface="desktop_ax", action="select_all_and_type", target="@ax1", value="hi"),
+            negotiated_actions=("shortcut",),
+        )
+    with pytest.raises(ValueError, match="not negotiated"):
+        pg.map_composite_gesture(
+            LiveActionStepDTO(surface="desktop_ax", action="open_and_focus", target="Calculator"),
+            negotiated_actions=("open_app",),
+        )
+
+
+def test_m18_resilience_partial_output_and_negotiated_plan_next_turn() -> None:
+    """Resilience: truncated/partial JSON rejected cleanly and plan_next_live_turn enforces capability_mask."""
+    mod = _load_planner()
+    seen_prompts: list[str] = []
+
+    def _runner(_argv, prompt, _env, _timeout):
+        seen_prompts.append(prompt)
+        if len(seen_prompts) == 1:
+            return '{"steps":[{"surface":"desktop_ax","action":"click","target":"@ax1"'
+        return '{"steps":[{"surface":"desktop_ax","action":"observe","target":"window"}],"done":false,"summary":"ok"}'
+
+    res = mod.plan_next_live_turn(
+        "Inspect window",
+        {"surface": "desktop_ax", "app": "Finder", "window_bound": True},
+        backend="codex_cli",
+        capability_mask=0b0001,
+        runner=_runner,
+    )
+    assert len(seen_prompts) == 2
+    assert "mouse_drag" not in seen_prompts[0]
+    assert "1-3" in seen_prompts[0]
+    assert res.steps[0].action == "observe"
+
+    # Model returning unnegotiated verb even after correction fails closed
+    with pytest.raises(ValueError, match="not negotiated|rejected"):
+        mod.plan_next_live_turn(
+            "Click hidden",
+            {"surface": "desktop_ax", "app": "Finder", "window_bound": True},
+            backend="codex_cli",
+            capability_mask=0b0001,
+            runner=lambda *_a: '{"steps":[{"surface":"desktop_ax","action":"mouse_drag","target":"@ax1"}],"done":false}',
+        )
