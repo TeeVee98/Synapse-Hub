@@ -229,7 +229,7 @@ let escapeTime=-1000;
 document.addEventListener("keydown",event=>{
   if(!running||event.key!=="Escape"||event.repeat)return;
   const now=performance.now();
-  if(now-escapeTime<600){studio("stop").catch(reportError);escapeTime=-1000}
+  if(now-escapeTime<600){stopActiveRun();escapeTime=-1000}
   else{escapeTime=now;toast(t("stopHint"))}
 },true);
 let catalogReadAt=0;
@@ -254,7 +254,18 @@ function forgetComputerUse(){
   computerUseThisWindow=false;
 }
 const names={agy_cli:"Antigravity",codex_cli:"Codex",claude_cli:"Claude Code",gemini_cli:"Gemini CLI",ollama_local:"Ollama"};
-let paused=false,lastRunError=false,lastRunMetrics={ttfa_ms:null,step_ms:null,phase:""};
+let paused=false,lastRunError=false,activeRunSeq=0,stopInFlight=false;
+let lastRunMetrics={ttfa_ms:null,step_ms:null,phase:"",provider_used:"",action_mode:"",waiting_reason:"",resume_available:false};
+function formatElapsedSec(started){
+  return (Math.max(0,performance.now()-started)/1000).toFixed(1)+" s";
+}
+async function stopActiveRun(){
+  if(stopInFlight)return;
+  stopInFlight=true;
+  try{await studio("stop")}
+  catch(err){reportError(err)}
+  finally{stopInFlight=false}
+}
 const providerName=id=>names[id]||t(id==="auto"?"automatic":"direct");
 const modeName=mode=>t({"dry-run":"dryRun","read-only":"inspect",drive:"drive"}[mode]);
 const reportError=err=>toast(t(["busy","denied","unavailable","stale"].includes(err?.code)?err.code:"failedRun"),true);
@@ -403,7 +414,7 @@ function renderComposer(tab){
   if(!chat&&(running===tab||lastRunError)){
     const elapsed=el("span","elapsed");elapsed.id="liveElapsed";
     const started=state.startedAt||performance.now();
-    const update=()=>{elapsed.textContent=((performance.now()-started)/1000).toFixed(1)+" s"};
+    const update=()=>{elapsed.textContent=formatElapsedSec(started)};
     if(running===tab){update();const clock=setInterval(()=>{if(elapsed.isConnected&&running===tab)update();else clearInterval(clock)},150);}
     const phase=el("span","phasePill",paused?t("paused"):(lastRunMetrics.phase?t(lastRunMetrics.phase):t(running===tab?"phaseWorking":"phaseIdle")));phase.id="livePhase";
     const metrics=el("span","metrics",formatLiveMetrics());metrics.id="liveMetrics";
@@ -543,7 +554,7 @@ function renderComposer(tab){
     }catch(err){reportError(err)}
   },"","save"));
   if(running){
-    const stop=button("stop",()=>studio("stop").catch(reportError),"panic","stop");
+    const stop=button("stop",()=>stopActiveRun(),"panic","stop");
     stop.title=t("stopHint");buttons.append(stop);
   }
   const send=button(chat?"send":"run",()=>{
@@ -574,7 +585,8 @@ function renderComposer(tab){
 function message(event){
   const userGoal=event.event==="user_goal";
   const mine=event.event==="chat_start"||userGoal, chat=mine||event.event==="chat_done";
-  const title=chat?(mine?t("me"):"Synapse"):t(event.event==="done"?(event.live?"complete":"simulated"):event.event);
+  const isQuotaBlocked=event.quota_exhausted===true||event.error_code==="CU_E010_QUOTA_EXHAUSTED"||event.reason==="quota_exhausted";
+  const title=chat?(mine?t("me"):"Synapse"):(isQuotaBlocked?t("providerQuota"):t(event.event==="done"?(event.live?"complete":"simulated"):event.event));
   const node=el("div","message"+(mine?" mine":""),el("strong","",title));
   if(event.event==="chat_error")node.append(hint(t("aiError")+" · "+event.reason));
   else if(userGoal)node.append(el("div","answer",event.text));
@@ -594,9 +606,9 @@ function message(event){
     const info=[event.turn?t("turn")+" "+event.turn:null,event.action,event.target,event.stage?t(event.stage):null,event.reason,
       event.mode?modeName(event.mode):null,event.resolved?providerName(event.resolved):null,event.step,
       event.steps==null?null:t("steps")+" "+event.steps,
-      event.ok==null?null:t(event.ok?(event.live?"pass":"simulated"):"fail"),event.latency_ms==null?null:ms(event.latency_ms),
-      event.passed_steps==null?null:t(event.live?"pass":"simulated")+" "+event.passed_steps,
-      event.evidence_chain_valid==null||!event.live||event.ok===false||event.failed_steps>0||event.event==="error"?null:t(event.evidence_chain_valid?"verified":"unverified"),
+      event.ok==null||isQuotaBlocked?null:t(event.ok?(event.live?"pass":"simulated"):"fail"),event.latency_ms==null?null:ms(event.latency_ms),
+      event.passed_steps==null||isQuotaBlocked?null:t(event.live?"pass":"simulated")+" "+event.passed_steps,
+      event.evidence_chain_valid==null||!event.live||event.ok===false||event.failed_steps>0||event.event==="error"||isQuotaBlocked?null:t(event.evidence_chain_valid?"verified":"unverified"),
       event.console_errors==null?null:"Console "+event.console_errors,event.network_errors==null?null:"Network "+event.network_errors];
     node.append(el("span","",info.filter(x=>x!=null).join(" · ")));
     if(event.screenshot){
@@ -633,7 +645,9 @@ async function submitTurn(tab,state){
     state.log=[{event:"user_goal",text:state.draft||state.file?.name||"",mode:state.mode}];
     state.live=body.mode==="drive";state.replayId="";exportable=false;
   }
-  emptyPolls=0;paused=false;lastRunError=false;lastRunMetrics={ttfa_ms:null,step_ms:null,phase:chat?"phaseWorking":"desktopPlanning"};
+  activeRunSeq++;
+  emptyPolls=0;paused=false;lastRunError=false;
+  lastRunMetrics={ttfa_ms:null,step_ms:null,phase:chat?"phaseWorking":"desktopPlanning",provider_used:body.backend||"",action_mode:"",waiting_reason:"",resume_available:false};
   running=tab;redraw();
   try{
     await studio(chat?"chat":"run",body,{allow_ai:!!provider,allow_browser:!chat});
@@ -644,7 +658,10 @@ async function submitTurn(tab,state){
 function formatLiveMetrics(){
   const parts=[];
   const validMs=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
+  if(lastRunMetrics.provider_used)parts.push(providerName(lastRunMetrics.provider_used));
   if(lastRunMetrics.action_mode)parts.push(String(lastRunMetrics.action_mode));
+  if(lastRunMetrics.waiting_reason)parts.push(String(lastRunMetrics.waiting_reason));
+  if(lastRunMetrics.resume_available)parts.push("resume");
   if(validMs(lastRunMetrics.ipc_ms))parts.push("IPC "+ms(lastRunMetrics.ipc_ms));
   if(validMs(lastRunMetrics.ttfa_ms))parts.push("TTFA "+ms(lastRunMetrics.ttfa_ms));
   if(validMs(lastRunMetrics.step_ms))parts.push(t("step_done")+" "+ms(lastRunMetrics.step_ms));
@@ -672,17 +689,32 @@ async function events(){
     let needFullRedraw=false;
     for(const e of result.events){
       if(e.event==="chat_reset")continue;
+      if(e.run_seq!=null&&e.run_seq!==activeRunSeq)continue;
+      const isQuota=e.quota_exhausted===true||e.error_code==="CU_E010_QUOTA_EXHAUSTED"||e.reason==="quota_exhausted";
       const state=e.chat?chatState:runState;
       e.live=state.live;state.log.push(e);
       if(state.log.length>512)state.log.shift();
       if(e.stage)lastRunMetrics.phase=e.stage;
+      if(e.provider_used)lastRunMetrics.provider_used=String(e.provider_used);
+      else if(e.resolved)lastRunMetrics.provider_used=String(e.resolved);
+      if(e.action_mode)lastRunMetrics.action_mode=String(e.action_mode);
+      else if(e.execution_mode)lastRunMetrics.action_mode=String(e.execution_mode);
+      if(e.waiting_reason!=null)lastRunMetrics.waiting_reason=String(e.waiting_reason);
+      if(typeof e.resume_available==="boolean")lastRunMetrics.resume_available=e.resume_available;
       if(e.plan_ms!=null)lastRunMetrics.ttfa_ms=e.plan_ms;
       if(e.act_ms!=null||e.latency_ms!=null)lastRunMetrics.step_ms=e.act_ms??e.latency_ms;
       if(e.event==="paused"){paused=true;lastRunMetrics.phase="paused"}
       if(e.event==="resumed"){paused=false;lastRunMetrics.phase="phaseWorking"}
-      if(e.event==="error"||e.event==="stopped")lastRunError=true;
+      if(e.event==="error"||e.event==="stopped"||isQuota){
+        lastRunError=true;
+        if(isQuota){
+          lastRunMetrics.waiting_reason=e.waiting_reason||"quota_exhausted";
+          if(typeof e.resume_available!=="boolean")lastRunMetrics.resume_available=true;
+          exportable=false;
+        }
+      }
       if(e.event==="needs_human"){pending=e;needFullRedraw=true;if(active!=="computer")toast(t("needs_human"),true)}
-      if(e.event==="done"){exportable=e.exportable;lastRunError=false;paused=false}
+      if(e.event==="done"&&!isQuota){exportable=e.exportable;lastRunError=false;paused=false}
       // Incremental append avoids rebuilding composer DOM on every event (<10ms update).
       const feed=$(e.chat?"chatFeed":"computerFeed");
       if(feed&&!needFullRedraw){

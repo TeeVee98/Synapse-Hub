@@ -797,5 +797,106 @@ try {
  await m6Page.locator("#tab-computer").click();
  assert.equal(await m6Page.locator("#computer textarea").inputValue(),"Keep M6 draft");
  await m6Page.close();
+ // M14: Release UI replay (provider_used, action_mode, waiting_reason, resume_available, quota/stale guards, idempotent stop).
+ const m14Page=await browser.newPage({viewport:{width:1150,height:776}});
+ m14Page.setDefaultTimeout(3000);
+ const m14Errors=[];
+ m14Page.on("pageerror",e=>m14Errors.push(e.message));
+ await m14Page.addInitScript(()=>{
+   window.m14StopCount=0;
+   window.m14PendingStops=[];
+   window.m14EventsQueue=[];
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio"){
+       if(input.op==="catalog")return {skills:[],sources:[{id:"codex_cli",installed:true},{id:"deterministic_only",installed:true}]};
+       if(input.op==="stop"){
+         window.m14StopCount++;
+         return new Promise(resolve=>{window.m14PendingStops.push(()=>resolve({ok:true}));});
+       }
+       if(input.op==="events"){
+         const evs=window.m14EventsQueue.splice(0,window.m14EventsQueue.length);
+         return {events:evs,cursor:10,running:false};
+       }
+       return {ok:true};
+     }
+     return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},
+       queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},
+       recent:[],reports:[],entries:[]};
+   }}};
+ });
+ await m14Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await m14Page.locator("#tab-computer").waitFor({state:"visible"});
+ const m14Res=await m14Page.evaluate(async()=>{
+   const hasStopFn=typeof stopActiveRun==="function";
+   lastRunMetrics={
+     ttfa_ms:12,step_ms:34,phase:"phaseWorking",
+     provider_used:"codex_cli",action_mode:"direct_strokes",
+     waiting_reason:"quota_exhausted",resume_available:true,
+   };
+   const metricsText=formatLiveMetrics();
+   // Quota exhausted and error_code CU_E010_QUOTA_EXHAUSTED must NEVER render verified/complete/pass
+   const quotaDoneText=message({event:"done",ok:true,live:true,evidence_chain_valid:true,quota_exhausted:true}).textContent;
+   const quotaStepText=message({event:"step_done",ok:true,live:true,evidence_chain_valid:true,error_code:"CU_E010_QUOTA_EXHAUSTED"}).textContent;
+   // Stale run_seq event must be ignored completely
+   activeRunSeq=2;
+   running="computer";
+   lastRunError=true;
+   exportable=false;
+   runState.log=[];
+   window.m14EventsQueue=[
+     {event:"done",run_seq:1,ok:true,live:true,evidence_chain_valid:true,exportable:true},
+     {event:"step_done",run_seq:2,ok:false,live:true,quota_exhausted:true,provider_used:"agy_cli",action_mode:"rendered_file",waiting_reason:"quota_exhausted",resume_available:true},
+   ];
+   await events();
+   const afterEvents={
+     logLen:runState.log.length,
+     exportable,
+     lastRunError,
+     waiting_reason:lastRunMetrics.waiting_reason,
+     resume_available:lastRunMetrics.resume_available,
+     provider_used:lastRunMetrics.provider_used,
+     action_mode:lastRunMetrics.action_mode,
+   };
+   // Monotonic elapsed even if startedAt is ahead of now()
+   const elapsedEl=document.createElement("span");
+   elapsedEl.id="liveElapsed";
+   document.body.append(elapsedEl);
+   const nonNeg=typeof formatElapsedSec==="function"?formatElapsedSec(performance.now()+5000):"missing";
+   elapsedEl.remove();
+   // Double-stop must be idempotent (only 1 IPC call while in flight)
+   let stopsWhileInFlight=-1;
+   let stopsAfterResolve=-1;
+   if(hasStopFn){
+     const p1=stopActiveRun();
+     const p2=stopActiveRun();
+     stopsWhileInFlight=window.m14StopCount;
+     window.m14PendingStops.splice(0).forEach(fn=>fn());
+     await Promise.all([p1,p2]);
+     const p3=stopActiveRun();
+     stopsAfterResolve=window.m14StopCount;
+     window.m14PendingStops.splice(0).forEach(fn=>fn());
+     await p3;
+   }
+   return {hasStopFn,metricsText,quotaDoneText,quotaStepText,afterEvents,nonNeg,stopsWhileInFlight,stopsAfterResolve};
+ });
+ assert.equal(m14Errors.length,0,"M14 pageerrors: "+m14Errors.join("; "));
+ assert.equal(m14Res.hasStopFn,true,"Missing idempotent stopActiveRun()");
+ assert.match(m14Res.metricsText,/Codex|codex_cli/i);
+ assert.match(m14Res.metricsText,/direct_strokes/);
+ assert.match(m14Res.metricsText,/quota_exhausted/);
+ assert.match(m14Res.metricsText,/resume/i);
+ assert.doesNotMatch(m14Res.quotaDoneText,/Verified|Complete|Pass|Hoàn tất|Đạt/i);
+ assert.doesNotMatch(m14Res.quotaStepText,/Verified|Complete|Pass|Hoàn tất|Đạt/i);
+ assert.equal(m14Res.afterEvents.logLen,1,"Stale run_seq=1 event must be dropped");
+ assert.equal(m14Res.afterEvents.exportable,false);
+ assert.equal(m14Res.afterEvents.lastRunError,true);
+ assert.equal(m14Res.afterEvents.waiting_reason,"quota_exhausted");
+ assert.equal(m14Res.afterEvents.resume_available,true);
+ assert.equal(m14Res.afterEvents.provider_used,"agy_cli");
+ assert.equal(m14Res.afterEvents.action_mode,"rendered_file");
+ assert.equal(m14Res.nonNeg,"0.0 s");
+ assert.equal(m14Res.stopsWhileInFlight,1,"Double-stop must emit only 1 IPC while in flight");
+ assert.equal(m14Res.stopsAfterResolve,2,"Subsequent stop after completion must work");
+ await m14Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
