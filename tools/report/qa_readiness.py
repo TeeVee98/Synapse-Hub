@@ -526,5 +526,103 @@ class CandidateVerdict:
     supplement_version: int = 1
 
 
+_REQUIRED_KILL_SWITCHES: tuple[str, ...] = (
+    "ai",
+    "external_connectors",
+    "knowledge_sharing",
+    "new_ranking",
+)
+
+
+@dataclass(frozen=True)
+class RollbackDrill:
+    """Immutable M59 operational handover and timed rollback drill receipt."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    recovery_minutes: int
+    kill_switches_verified: tuple[str, ...] = ()
+    manual_qa_isolated: bool = False
+    data_mismatches: int = 0
+    incident_owner: str = ""
+    support_route: str = ""
+    observation_window_hours: int = 0
+    hold_reasons: tuple[str, ...] = ()
+
+
+def evaluate_rollback_drill(
+    drill: Mapping[str, Any],
+    *,
+    candidate_sha: str,
+    max_recovery_minutes: int = 30,
+) -> RollbackDrill:
+    """Validate kill-switch independence, manual QA isolation, and timed restore <= 30 min."""
+    sha = str(candidate_sha or "").strip()
+    d = drill if isinstance(drill, Mapping) else {}
+    raw_switches = d.get("kill_switches_verified") or ()
+    switches = tuple(sorted({str(s).strip() for s in raw_switches if str(s).strip()}))
+    rec_raw = d.get("recovery_minutes")
+    rec_min = int(rec_raw) if isinstance(rec_raw, int) and not isinstance(rec_raw, bool) else -1
+    mm_raw = d.get("data_mismatches", 0)
+    mismatches = int(mm_raw) if isinstance(mm_raw, int) and not isinstance(mm_raw, bool) else 1
+    win_raw = d.get("observation_window_hours", 0)
+    obs_hours = int(win_raw) if isinstance(win_raw, int) and not isinstance(win_raw, bool) else 0
+    isolated = d.get("manual_qa_isolated") is True
+    owner = str(d.get("incident_owner") or "").strip()
+    route = str(d.get("support_route") or "").strip()
+    hashes_ok = d.get("evidence_hashes_intact") is True
+
+    reasons: list[str] = []
+    if not sha or str(d.get("candidate_sha") or "").strip() != sha:
+        reasons.append("candidate_sha_mismatch")
+    for sw in _REQUIRED_KILL_SWITCHES:
+        if sw not in switches:
+            reasons.append(f"missing_kill_switch:{sw}")
+    if not isolated:
+        reasons.append("manual_qa_not_isolated")
+    if rec_min < 0 or rec_min > max_recovery_minutes:
+        reasons.append("recovery_exceeded_limit")
+    if mismatches != 0:
+        reasons.append("data_mismatch_detected")
+    if not hashes_ok:
+        reasons.append("evidence_hashes_unverified")
+    if not owner:
+        reasons.append("missing_incident_owner")
+    if not route:
+        reasons.append("missing_support_route")
+    if obs_hours < 48:
+        reasons.append("observation_window_too_short")
+
+    dedup = tuple(dict.fromkeys(reasons))
+    status = "passed" if not dedup else "hold"
+    raw = json.dumps(
+        {
+            "candidate_sha": sha,
+            "status": status,
+            "recovery_minutes": rec_min,
+            "kill_switches": list(switches),
+            "reasons": list(dedup),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    ev_dig = hashlib.sha256(raw).hexdigest()
+    return RollbackDrill(
+        candidate_sha=sha,
+        evidence_digest=ev_dig,
+        status=status,
+        recovery_minutes=max(0, rec_min),
+        kill_switches_verified=switches,
+        manual_qa_isolated=isolated,
+        data_mismatches=mismatches,
+        incident_owner=owner,
+        support_route=route,
+        observation_window_hours=obs_hours,
+        hold_reasons=dedup,
+    )
+
+
 if __name__ == "__main__":
     sys.exit(main())

@@ -323,7 +323,7 @@ def attach_rollback_drill_supplement(
     dry_run: bool = False,
 ) -> tuple[int, dict[str, Any]]:
     """Attach a versioned M59 rollback_drill_supplement without mutating existing closure keys."""
-    from tools.orchestration.qa_policy import evaluate_rollback_drill
+    from tools.report.qa_readiness import evaluate_rollback_drill
 
     mpath = Path(manifest_path).resolve()
     try:
