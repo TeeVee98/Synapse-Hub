@@ -643,8 +643,12 @@ async function submitTurn(tab,state){
 }
 function formatLiveMetrics(){
   const parts=[];
-  if(lastRunMetrics.ttfa_ms!=null)parts.push("TTFA "+ms(lastRunMetrics.ttfa_ms));
-  if(lastRunMetrics.step_ms!=null)parts.push(t("step_done")+" "+ms(lastRunMetrics.step_ms));
+  const validMs=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
+  if(lastRunMetrics.action_mode)parts.push(String(lastRunMetrics.action_mode));
+  if(validMs(lastRunMetrics.ipc_ms))parts.push("IPC "+ms(lastRunMetrics.ipc_ms));
+  if(validMs(lastRunMetrics.ttfa_ms))parts.push("TTFA "+ms(lastRunMetrics.ttfa_ms));
+  if(validMs(lastRunMetrics.step_ms))parts.push(t("step_done")+" "+ms(lastRunMetrics.step_ms));
+  if(validMs(lastRunMetrics.verify_ms))parts.push(t("verified")+" "+ms(lastRunMetrics.verify_ms));
   return parts.join(" · ");
 }
 function updateProgressIncremental(){
