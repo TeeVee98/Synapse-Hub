@@ -34,7 +34,11 @@ from tools.computer_use.fast_compiler import try_compile_deterministic_turn
 from tools.computer_use.grounding.visual_healer_bridge import propose_visual_ax_heal
 from tools.computer_use.killswitch import CuKillSwitch
 from tools.computer_use.planner_cli import CliRunnerFn, plan_next_live_turn
-from tools.computer_use.policy_guard import evaluate_cu_policy
+from tools.computer_use.policy_guard import (
+    MAX_BOUNDED_SEQUENCE_STEPS,
+    evaluate_cu_policy,
+    is_low_risk_sequence_step,
+)
 from tools.computer_use.surface_router import select_execution_surface
 from tools.computer_use.testcase_executor import (
     build_bug_comment_preview,
@@ -49,7 +53,7 @@ ConfirmCallback = Callable[[str], bool]
 EventCallback = Callable[[Dict[str, object]], None]
 RedirectGoalFn = Callable[[], Optional[str]]
 _LOGGER = logging.getLogger(__name__)
-MAX_DESKTOP_BATCH = 5
+MAX_DESKTOP_BATCH = MAX_BOUNDED_SEQUENCE_STEPS
 _SUPPORTED_DESKTOP_ACTIONS = frozenset({
     "open_app", "focus_app", "observe", "list_apps", "type", "fill",
     "press", "shortcut", "scroll", "click", "double_click", "right_click",
@@ -365,13 +369,13 @@ def _validate_desktop_plan(ctx: _SessionCtx, plan: object, obs: Dict[str, object
     nd = ctx.native_desktop
     if nd is None or not p.steps:
         return p, "", None
-    if len(p.steps) > MAX_DESKTOP_BATCH:
-        p = replace(p, steps=p.steps[:MAX_DESKTOP_BATCH], done=False)
-    if len(p.steps) > 1 and p.steps[0].action in ("open_app", "focus_app"):
+    if len(p.steps) > MAX_BOUNDED_SEQUENCE_STEPS:
+        p = replace(p, steps=p.steps[:MAX_BOUNDED_SEQUENCE_STEPS], done=False)
+    if len(p.steps) > 1 and not is_low_risk_sequence_step(p.steps[0].action, p.steps[0].target, p.steps[0].value):
         p = replace(p, steps=p.steps[:1], done=False)
     else:
-        for b_idx, b_step in enumerate(p.steps):
-            if b_idx > 0 and b_step.action in ("open_app", "focus_app"):
+        for b_idx, b_step in enumerate(p.steps[1:], start=1):
+            if not is_low_risk_sequence_step(b_step.action, b_step.target, b_step.value):
                 p = replace(p, steps=p.steps[:b_idx], done=False)
                 break
     issue = _check_desktop_steps_issue(nd, p.steps, obs, ctx.turns, ctx.on_event)
@@ -464,6 +468,40 @@ def _dispatch_step_driver(
         action_id=f"sim-t{ctx.turns}-s{idx}", action=s.action, selector=target_used,
         value=s.value, mode="dry-run", surface=s.surface, ok=True, latency_ms=0.1,
     ), target_used, False
+
+
+def _check_sequence_postcondition(
+    ctx: _SessionCtx,
+    obs: Dict[str, object],
+    idx: int,
+    batch_len: int,
+) -> Optional[str]:
+    """Re-verify killswitch, focus identity, dialog state, and delta freshness between steps."""
+    if ctx.native_desktop is None or idx + 1 >= batch_len:
+        return None
+    ks_err = ctx.killswitch.check_state()
+    if ks_err is not None:
+        return f"killswitch:{ks_err}"
+    fresh = asyncio.run(ctx.native_desktop.observe_masked("DesktopApp", max_nodes=48))
+    if fresh.get("ok") is not True:
+        return "observe_failed"
+    if (
+        fresh.get("modal_detected") is True
+        or fresh.get("dialog_detected") is True
+        or detect_human_gate(fresh) is not None
+    ):
+        return "modal_or_gate_detected"
+    if fresh.get("stale_delta") is True:
+        return "stale_delta"
+    prev_app = str(obs.get("app") or "")
+    fresh_app = str(fresh.get("app") or "")
+    if prev_app and fresh_app and fresh_app != prev_app:
+        return f"focus_changed:{prev_app}->{fresh_app}"
+    bound_hwnd = ctx.native_desktop._binding.get("hwnd")
+    fresh_hwnd = fresh.get("hwnd")
+    if bound_hwnd and fresh_hwnd and fresh_hwnd != bound_hwnd:
+        return f"hwnd_changed:{bound_hwnd}->{fresh_hwnd}"
+    return None
 
 
 def _execute_turn_step(
@@ -711,6 +749,17 @@ def _run_session_sync_step(
                 turn_failed += int(not ok)
                 if step_ret is not None:
                     return step_ret
+                invalidation = _check_sequence_postcondition(ctx, obs, idx, len(p_any.steps))
+                if invalidation is not None:
+                    if invalidation.startswith("killswitch:"):
+                        ks_code = invalidation.split(":", 1)[1] or "CU_E007_KILLSWITCH_TRIPPED"
+                        ctx.save_cp("stopped", obs)
+                        _emit(ctx.on_event, "stopped", reason=ks_code, turns=ctx.turns)
+                        return ctx.result("stopped", error_code=ks_code)  # type: ignore[arg-type]
+                    _emit(ctx.on_event, "sequence_invalidated", turn=ctx.turns, after_step=idx + 1, reason=invalidation)
+                    ctx.history.append(f"sequence_invalidated:{invalidation}")
+                    p_any = replace(p_any, done=False)
+                    break
             done_res = _post_batch_verify(ctx, p_any, obs, ran_browser_step, turn_failed)
             if done_res is not None:
                 return done_res

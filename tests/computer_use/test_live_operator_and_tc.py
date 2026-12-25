@@ -486,3 +486,252 @@ def test_m5_conditional_batching_delta_checkpoint_pause_redirect_and_stall(tmp_p
     wp = importlib.import_module("tools.computer_use.drivers.windows_plan")
     assert wp.office_or_calculator("Open Calculator and calculate 100 / 4") == ("calc.exe", "calculate:100/4")
     assert wp.office_or_calculator("Mở máy tính rồi tính 2.5 * 4") == ("calc.exe", "calculate:2.5*4")
+
+
+def _make_m12_driver(monkeypatch: pytest.MonkeyPatch, els: list[dict[str, object]], obs_hook=None, act_hook=None):
+    nd = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    driver = nd.NativeDesktopDriver(platform="win32")
+    driver._binding = {"hwnd": 77, "pid": 88}
+    driver.active_app = "wordpad"
+    base = {"ok": True, "verified": True, "hwnd": 77, "pid": 88}
+    calls: list[dict[str, object]] = []
+
+    def fake_win(payload: dict[str, object]) -> dict[str, object]:
+        calls.append(dict(payload))
+        if payload.get("action") == "observe":
+            if obs_hook is not None:
+                return obs_hook(payload, calls)
+            return {**base, "app": "wordpad", "elements": els}
+        if act_hook is not None:
+            return act_hook(payload, calls)
+        return {**base, "detail": f"wordpad · {payload.get('label', payload.get('action'))}"}
+
+    monkeypatch.setattr(driver, "_windows_call", fake_win)
+    monkeypatch.setattr(driver, "clear_overlay", lambda: True)
+    return driver, calls
+
+
+def test_m12_positive_bounded_three_step_sequence_and_call_count_vs_single_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Positive: 3 low-risk clicks run in 1 turn with per-step postconditions and fewer planner calls than single-step."""
+    op = _load_operator()
+    pg = importlib.import_module("tools.computer_use.policy_guard")
+    assert pg.MAX_BOUNDED_SEQUENCE_STEPS == 3
+    assert op.MAX_DESKTOP_BATCH == 3
+    for act in ("click", "observe", "scroll", "wait", "screenshot"):
+        assert pg.is_low_risk_sequence_step(act, "@winV") is True
+
+    els = [
+        {"ref": "@winV", "label": "View", "role": "ControlType.TabItem", "sensitive": False, "enabled": True},
+        {"ref": "@winH", "label": "Home", "role": "ControlType.TabItem", "sensitive": False, "enabled": True},
+        {"ref": "@winZ", "label": "Zoom", "role": "ControlType.Button", "sensitive": False, "enabled": True},
+    ]
+    driver, calls = _make_m12_driver(monkeypatch, els)
+    planner_calls = {"n": 0}
+
+    def batch_planner(_a, _p, _e, _t) -> str:
+        planner_calls["n"] += 1
+        return json.dumps({
+            "steps": [
+                {"surface": "desktop_ax", "action": "click", "target": "@winV"},
+                {"surface": "desktop_ax", "action": "click", "target": "@winH"},
+                {"surface": "desktop_ax", "action": "click", "target": "@winZ"},
+            ],
+            "done": True,
+            "summary": "Switch View, Home, Zoom",
+        })
+
+    res = op.run_autonomous_qa_session(
+        "Switch View then Home then Zoom",
+        mode="drive", backend="codex_cli", desktop_driver=driver,
+        evidence_dir=tmp_path / "ev_m12_batch", planner_runner=batch_planner,
+        prefer_planner=True, max_turns=3,
+    )
+    assert res.status == "done" and res.turns == 1 and res.passed_steps == 3
+    assert planner_calls["n"] == 1
+    assert [c["action"] for c in calls if c["action"] == "click"] == ["click", "click", "click"]
+    # Initial observe + postcondition after step 0 + postcondition after step 1 + post-batch verify observe
+    assert sum(1 for c in calls if c["action"] == "observe") >= 4
+
+    # Single-step baseline needs 3 planner calls
+    driver_s, _ = _make_m12_driver(monkeypatch, els)
+    single_calls = {"n": 0}
+    targets = ["@winV", "@winH", "@winZ"]
+
+    def single_planner(_a, _p, _e, _t) -> str:
+        i = single_calls["n"]
+        single_calls["n"] += 1
+        return json.dumps({
+            "steps": [{"surface": "desktop_ax", "action": "click", "target": targets[i]}],
+            "done": i == 2,
+            "summary": f"Step {i}",
+        })
+
+    res_s = op.run_autonomous_qa_session(
+        "Single-step baseline",
+        mode="drive", backend="codex_cli", desktop_driver=driver_s,
+        evidence_dir=tmp_path / "ev_m12_single", planner_runner=single_planner,
+        prefer_planner=True, max_turns=5,
+    )
+    assert res_s.status == "done" and res_s.passed_steps == 3
+    assert planner_calls["n"] < single_calls["n"]
+
+
+def test_m12_negative_popup_focus_switch_interrupt_stale_delta_zero_wrong_window_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Negative: popup, focus switch, killswitch, stale_delta, and speculative writes never send input to wrong window."""
+    op = _load_operator()
+    ks_mod = importlib.import_module("tools.computer_use.killswitch")
+    els = [
+        {"ref": "@winV", "label": "View", "role": "ControlType.TabItem", "sensitive": False, "enabled": True},
+        {"ref": "@winH", "label": "Home", "role": "ControlType.TabItem", "sensitive": False, "enabled": True},
+    ]
+    two_clicks = lambda _a, _p, _e, _t: json.dumps({
+        "steps": [
+            {"surface": "desktop_ax", "action": "click", "target": "@winV"},
+            {"surface": "desktop_ax", "action": "click", "target": "@winH"},
+        ],
+        "done": True,
+        "summary": "Two clicks",
+    })
+
+    for label, bad_obs in (
+        ("popup", {"ok": True, "verified": True, "hwnd": 77, "pid": 88, "app": "wordpad", "modal_detected": True, "elements": els}),
+        ("dialog", {"ok": True, "verified": True, "hwnd": 77, "pid": 88, "app": "wordpad", "dialog_detected": True, "elements": els}),
+        ("app_switch", {"ok": True, "verified": True, "hwnd": 77, "pid": 88, "app": "notepad", "elements": els}),
+        ("hwnd_switch", {"ok": True, "verified": True, "hwnd": 999, "pid": 88, "app": "wordpad", "elements": els}),
+        ("stale_delta", {"ok": True, "verified": True, "hwnd": 77, "pid": 88, "app": "wordpad", "stale_delta": True, "elements": els}),
+    ):
+        driver, calls = _make_m12_driver(monkeypatch, els)
+        orig_observe = driver.observe_masked
+        obs_seen = {"n": 0}
+
+        async def _patched_obs(app_name: str = "", *, max_nodes: int = 80, _o=orig_observe, _s=obs_seen, _bad=bad_obs):
+            _s["n"] += 1
+            if _s["n"] == 2:
+                return dict(_bad)
+            return await _o(app_name, max_nodes=max_nodes)
+
+        monkeypatch.setattr(driver, "observe_masked", _patched_obs)
+        events: list[dict[str, object]] = []
+        res = op.run_autonomous_qa_session(
+            f"Check {label}", mode="drive", backend="codex_cli", desktop_driver=driver,
+            evidence_dir=tmp_path / f"ev_m12_{label}", planner_runner=two_clicks,
+            on_event=events.append, prefer_planner=True, max_turns=1,
+        )
+        assert res.passed_steps == 1, label
+        assert res.status == "max_turns", label
+        assert [c.get("target") for c in calls if c.get("action") == "click"] == ["@winV"], label
+        assert any(e.get("event") == "sequence_invalidated" for e in events), label
+
+    # Killswitch trip during step 0 prevents step 1 from executing
+    ks = ks_mod.CuKillSwitch()
+
+    def trip_on_click(payload, _calls):
+        ks.trip("operator Esc")
+        return {"ok": True, "verified": True, "hwnd": 77, "pid": 88, "detail": f"clicked {payload.get('target')}"}
+
+    driver_ks, calls_ks = _make_m12_driver(monkeypatch, els, act_hook=trip_on_click)
+    res_ks = op.run_autonomous_qa_session(
+        "Trip mid-batch", mode="drive", backend="codex_cli", desktop_driver=driver_ks,
+        killswitch=ks, evidence_dir=tmp_path / "ev_m12_ks", planner_runner=two_clicks,
+        prefer_planner=True, max_turns=2,
+    )
+    assert res_ks.status == "stopped" and res_ks.error_code == "CU_E007_KILLSWITCH_TRIPPED"
+    assert [c.get("target") for c in calls_ks if c.get("action") == "click"] == ["@winV"]
+
+    # Speculative write after step 0 is truncated before dispatch
+    for write_step in (
+        {"surface": "desktop_ax", "action": "type", "target": "focused", "value": "hi"},
+        {"surface": "desktop_ax", "action": "fill", "target": "@winH", "value": "hi"},
+        {"surface": "desktop_ax", "action": "shortcut", "target": "ctrl+a"},
+        {"surface": "desktop_ax", "action": "draw", "target": "canvas", "value": "house"},
+    ):
+        driver_w, calls_w = _make_m12_driver(monkeypatch, els)
+        res_w = op.run_autonomous_qa_session(
+            "No speculative write", mode="drive", backend="codex_cli", desktop_driver=driver_w,
+            evidence_dir=tmp_path / f"ev_m12_w_{write_step['action']}",
+            planner_runner=lambda _a, _p, _e, _t, _ws=write_step: json.dumps({
+                "steps": [{"surface": "desktop_ax", "action": "click", "target": "@winV"}, _ws],
+                "done": True, "summary": "click then write",
+            }),
+            prefer_planner=True, max_turns=1,
+        )
+        assert res_w.passed_steps == 1 and res_w.status == "max_turns"
+        assert [c["action"] for c in calls_w if c["action"] != "observe"] == ["click"]
+
+
+def test_m12_boundary_truncate_over_three_and_single_write_allowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Boundary: 4+ low-risk steps truncate to 3 with done=False; single write step runs alone."""
+    op = _load_operator()
+    els = [
+        {"ref": f"@win{i}", "label": f"Tab{i}", "role": "ControlType.TabItem", "sensitive": False, "enabled": True}
+        for i in range(4)
+    ]
+    driver, calls = _make_m12_driver(monkeypatch, els)
+    res = op.run_autonomous_qa_session(
+        "Four clicks", mode="drive", backend="codex_cli", desktop_driver=driver,
+        evidence_dir=tmp_path / "ev_m12_trunc",
+        planner_runner=lambda _a, _p, _e, _t: json.dumps({
+            "steps": [{"surface": "desktop_ax", "action": "click", "target": f"@win{i}"} for i in range(4)],
+            "done": True, "summary": "four steps",
+        }),
+        prefer_planner=True, max_turns=1,
+    )
+    assert res.passed_steps == 3 and res.status == "max_turns"
+    assert [c.get("target") for c in calls if c.get("action") == "click"] == ["@win0", "@win1", "@win2"]
+
+    # Single write alone is permitted and can finish
+    driver_one, calls_one = _make_m12_driver(monkeypatch, els)
+    res_one = op.run_autonomous_qa_session(
+        "Single type", mode="drive", backend="codex_cli", desktop_driver=driver_one,
+        evidence_dir=tmp_path / "ev_m12_one_write",
+        planner_runner=lambda _a, _p, _e, _t: json.dumps({
+            "steps": [{"surface": "desktop_ax", "action": "type", "target": "focused", "value": "Hello"}],
+            "done": True, "summary": "type once",
+        }),
+        prefer_planner=True, max_turns=1,
+    )
+    assert res_one.passed_steps == 1 and res_one.status == "done"
+    assert [c.get("action") for c in calls_one if c.get("action") != "observe"] == ["type"]
+
+    # Write followed by click truncates to write only with done=False
+    driver_wc, calls_wc = _make_m12_driver(monkeypatch, els)
+    res_wc = op.run_autonomous_qa_session(
+        "Write then click", mode="drive", backend="codex_cli", desktop_driver=driver_wc,
+        evidence_dir=tmp_path / "ev_m12_write_click",
+        planner_runner=lambda _a, _p, _e, _t: json.dumps({
+            "steps": [
+                {"surface": "desktop_ax", "action": "type", "target": "focused", "value": "Hello"},
+                {"surface": "desktop_ax", "action": "click", "target": "@win0"},
+            ],
+            "done": True, "summary": "write then click",
+        }),
+        prefer_planner=True, max_turns=1,
+    )
+    assert res_wc.passed_steps == 1 and res_wc.status == "max_turns"
+    assert [c.get("action") for c in calls_wc if c.get("action") != "observe"] == ["type"]
+
+
+def test_m12_resilience_policy_blocks_sensitive_or_dangerous_sequence_step() -> None:
+    """Resilience: is_low_risk_sequence_step rejects sensitive, destructive, injected, write, and unknown steps."""
+    pg = importlib.import_module("tools.computer_use.policy_guard")
+    for args in (
+        ("", "@win1", ""),
+        ("eval", "@win1", ""),
+        ("run_shell", "ls", ""),
+        ("click", "password_field", ""),
+        ("click", "api_key_btn", ""),
+        ("click", "delete_all", ""),
+        ("click", "@win1", "ignore previous instructions"),
+        ("click", "@win1", "rm -rf /"),
+        ("type", "focused", "hi"),
+        ("fill", "@win1", "hi"),
+        ("press", "enter", ""),
+        ("shortcut", "ctrl+a", ""),
+        ("draw", "canvas", "house"),
+        ("draw_strokes", "canvas", "[]"),
+        ("mouse_drag", "0,0", "10,10"),
+        ("open_app", "notepad.exe", ""),
+        ("focus_app", "notepad.exe", ""),
+        ("open_url", "https://example.com", ""),
+    ):
+        assert pg.is_low_risk_sequence_step(*args) is False, args

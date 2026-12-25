@@ -76,6 +76,36 @@ _SENSITIVE_FIELD_RE = re.compile(
     re.IGNORECASE,
 )
 
+MAX_BOUNDED_SEQUENCE_STEPS = 3
+LOW_RISK_SEQUENCE_ACTIONS = frozenset({"click", "observe", "scroll", "wait", "screenshot"})
+SPECULATIVE_WRITE_ACTIONS = frozenset({
+    "type", "fill", "press", "shortcut", "draw", "draw_strokes",
+    "mouse_drag", "open_app", "focus_app", "open_url",
+})
+_DESTRUCTIVE_SEQ_RE = re.compile(
+    r"(?:delete|remove|destroy|drop|erase|format|uninstall|reset|submit|send|pay|publish|xóa|xoa|rm\s+-)",
+    re.IGNORECASE,
+)
+
+
+def is_low_risk_sequence_step(action: str, target: str = "", value: str = "") -> bool:
+    """Return True only for low-risk non-write steps safe inside a bounded sequence."""
+    clean_action = _strip_invisible_and_nfc(action or "").strip().lower()
+    if clean_action not in LOW_RISK_SEQUENCE_ACTIONS:
+        return False
+    clean_target = _strip_invisible_and_nfc(target or "")
+    clean_value = _strip_invisible_and_nfc(value or "")
+    if _SENSITIVE_FIELD_RE.search(clean_target) or _SENSITIVE_FIELD_RE.search(clean_value):
+        return False
+    if _DESTRUCTIVE_SEQ_RE.search(clean_target) or _DESTRUCTIVE_SEQ_RE.search(clean_value):
+        return False
+    dangerous, _ = is_action_dangerous(clean_action, text=clean_value, selector=clean_target)
+    if dangerous:
+        return False
+    if detect_prompt_injection(clean_target) or detect_prompt_injection(clean_value):
+        return False
+    return True
+
 
 def _strip_invisible_and_nfc(raw: str) -> str:
     """Normalize text to NFC and drop invisible bidirectional/zero-width marks."""
