@@ -5025,7 +5025,13 @@
         "--manifest": {
           "type": "string",
           "required": true,
-          "help": "Path to learning pilot JSON manifest."
+          "help": "Path to pilot JSON manifest."
+        },
+        "--r95": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Validate R95 risk-based regression pilot manifest."
         },
         "--json": {
           "type": "boolean",
