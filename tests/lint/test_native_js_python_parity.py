@@ -597,7 +597,7 @@ def test_channel_update_positive(tmp_path: Path, monkeypatch) -> None:
             {
                 "last_attempt": now,
                 "last_check_timestamp": now,
-                "latest_remote_version": "9.9.9",
+                "latest_remote_version": "99.9.9",
                 "source": "npm",
                 "observation_ok": True,
                 "git_relation": None,
@@ -633,7 +633,7 @@ def test_channel_update_positive(tmp_path: Path, monkeypatch) -> None:
     data = json.loads(parity_line[len("PARITY:"):])
     assert os.path.realpath(data["cachePath"]) == os.path.realpath(py_cache)
     assert data["status"]["state"] == "available"
-    assert data["status"]["observed_version"] == "9.9.9"
+    assert data["status"]["observed_version"] == "99.9.9"
     assert data["statusCode"] == 0
     assert data["autoCode"] == 0
     assert data["execCalls"] == [], "--status and --auto notify-only must never invoke network/install synchronously"
@@ -647,7 +647,7 @@ def test_channel_update_positive(tmp_path: Path, monkeypatch) -> None:
         for ln in res.stdout.splitlines()
         if ln.strip().startswith("{") and ln.strip().endswith("}")
     ]
-    assert any("9.9.9" in json.dumps(item) for item in hook_lines if "injectSteps" in item)
+    assert any("99.9.9" in json.dumps(item) for item in hook_lines if "injectSteps" in item)
 
 
 def test_channel_update_negative(tmp_path: Path, monkeypatch) -> None:
@@ -811,7 +811,7 @@ def test_channel_update_resilience(tmp_path: Path, monkeypatch) -> None:
             {
                 "last_attempt": now,
                 "last_check_timestamp": now,
-                "latest_remote_version": "9.9.9",
+                "latest_remote_version": "99.9.9",
                 "source": "npm",
                 "observation_ok": True,
                 "git_relation": None,
@@ -835,7 +835,7 @@ def test_channel_update_resilience(tmp_path: Path, monkeypatch) -> None:
     assert doc_res.returncode == 0, doc_res.stderr
     doc_json = json.loads(doc_res.stdout)
     assert doc_json["release_status"]["state"] == "available"
-    assert doc_json["release_status"]["observed_version"] == "9.9.9"
+    assert doc_json["release_status"]["observed_version"] == "99.9.9"
 
 
 # ---------------------------------------------------------------------------
