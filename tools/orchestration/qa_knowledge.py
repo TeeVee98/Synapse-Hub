@@ -238,7 +238,8 @@ def materialize_knowledge(
     for ev in sorted(scoped, key=lambda e: str(e.get("event_id", ""))):
         eid = str(ev.get("event_id", ""))
         kind = str(ev.get("kind", ""))
-        payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+        raw_payload = ev.get("payload")
+        payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
         if kind in _TOMBSTONE_KINDS:
             continue
         if eid in tombstones or payload.get("withdrawn") is True or payload.get("revoked") is True:
@@ -508,7 +509,8 @@ def extract_repeatable_lesson_candidates(
             continue
         if entry.get("verified") is False or entry.get("verifier_backed") is False:
             continue
-        summary = entry.get("summary") if isinstance(entry.get("summary"), Mapping) else entry
+        raw_summary = entry.get("summary")
+        summary: Mapping[str, Any] = raw_summary if isinstance(raw_summary, Mapping) else entry
         count = max(
             _positive_int(entry.get("support_count")),
             _positive_int(summary.get("support_count")),

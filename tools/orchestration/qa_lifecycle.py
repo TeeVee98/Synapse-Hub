@@ -458,7 +458,8 @@ def parse_gitlab_hook_event(
     norm_state = raw_state if raw_state in _GITLAB_KNOWN_STATES else "unknown_state"
     updated = str(attrs.get("updated_at") or "").strip()
     raw_id = attrs.get("id") or iid
-    seq = int(attrs.get("event_seq") if type(attrs.get("event_seq")) is int else raw_id)
+    raw_seq = attrs.get("event_seq")
+    seq = raw_seq if type(raw_seq) is int else int(raw_id)
     seed = f"{host}|{proj_path}|{iid}|{norm_state}|{updated}|{seq}"
     event = LifecycleEvent(
         event_id="gl-" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:20],

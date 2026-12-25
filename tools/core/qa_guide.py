@@ -541,6 +541,42 @@ def _canonical_brief_tokens(folded: str) -> tuple[str, ...]:
     return tuple(sorted(found))
 
 
+def _make_cycle_scope(
+    *,
+    status: str,
+    project: str,
+    env: str,
+    role: str,
+    candidate_sha: str,
+    goal_payload: dict[str, object],
+    max_attempts: int,
+    allowed_commands: tuple[str, ...] = (),
+    cards: tuple[RoleCard, ...] = (),
+    ambiguities: tuple[str, ...] = (),
+    bypass_refused: bool = False,
+    allow_remediation: bool = False,
+    allow_defect_writes: bool = False,
+) -> ApprovedCycleScope:
+    goal_d = _digest_obj(goal_payload)
+    ev_d = _digest_obj({"candidate_sha": candidate_sha, "goal_digest": goal_d, "status": status})
+    return ApprovedCycleScope(
+        status=status,
+        project=project,
+        env=env,
+        role=role,
+        candidate_sha=candidate_sha,
+        goal_digest=goal_d,
+        evidence_digest=ev_d,
+        allowed_commands=allowed_commands,
+        cards=cards,
+        ambiguities=ambiguities,
+        bypass_refused=bypass_refused,
+        max_attempts=max_attempts,
+        allow_remediation=allow_remediation,
+        allow_defect_writes=allow_defect_writes,
+    )
+
+
 def translate_brief_to_cycle_scope(
     brief: str,
     *,
@@ -563,23 +599,15 @@ def translate_brief_to_cycle_scope(
     folded = discover_fold(raw_brief)
 
     if any(phrase in folded for phrase in _BYPASS_PHRASES):
-        goal_d = _digest_obj({"status": "denied_bypass", "project": clean_proj, "env": clean_env, "role": role})
-        ev_d = _digest_obj({"candidate_sha": candidate_sha, "goal_digest": goal_d, "status": "denied_bypass"})
-        return ApprovedCycleScope(
+        return _make_cycle_scope(
             status="denied_bypass",
             project=clean_proj,
             env=clean_env,
             role=role,
             candidate_sha=candidate_sha,
-            goal_digest=goal_d,
-            evidence_digest=ev_d,
-            allowed_commands=(),
-            cards=(),
-            ambiguities=(),
-            bypass_refused=True,
+            goal_payload={"status": "denied_bypass", "project": clean_proj, "env": clean_env, "role": role},
             max_attempts=max_attempts,
-            allow_remediation=False,
-            allow_defect_writes=False,
+            bypass_refused=True,
         )
 
     ambiguities: list[str] = []
@@ -593,23 +621,15 @@ def translate_brief_to_cycle_scope(
         if phrase in folded and code not in ambiguities:
             ambiguities.append(code)
     if ambiguities:
-        goal_d = _digest_obj({"status": "needs_clarification", "project": clean_proj, "env": clean_env, "ambiguities": sorted(ambiguities)})
-        ev_d = _digest_obj({"candidate_sha": candidate_sha, "goal_digest": goal_d, "status": "needs_clarification"})
-        return ApprovedCycleScope(
+        return _make_cycle_scope(
             status="needs_clarification",
             project=clean_proj,
             env=clean_env,
             role=role,
             candidate_sha=candidate_sha,
-            goal_digest=goal_d,
-            evidence_digest=ev_d,
-            allowed_commands=(),
-            cards=(),
-            ambiguities=tuple(ambiguities),
-            bypass_refused=False,
+            goal_payload={"status": "needs_clarification", "project": clean_proj, "env": clean_env, "ambiguities": sorted(ambiguities)},
             max_attempts=max_attempts,
-            allow_remediation=False,
-            allow_defect_writes=False,
+            ambiguities=tuple(ambiguities),
         )
 
     canon_tokens = _canonical_brief_tokens(folded)
@@ -624,30 +644,25 @@ def translate_brief_to_cycle_scope(
         )
     )
     allowed_cmds = tuple(dict.fromkeys(prev.suggestions or (prev.next_action,)))
-    goal_d = _digest_obj({
-        "project": clean_proj,
-        "env": clean_env,
-        "role": role,
-        "tokens": list(canon_tokens),
-        "allowed_commands": list(allowed_cmds),
-        "max_attempts": max_attempts,
-        "allow_remediation": bool(allow_remediation),
-        "allow_defect_writes": bool(allow_defect_writes),
-    })
-    ev_d = _digest_obj({"candidate_sha": candidate_sha, "goal_digest": goal_d, "status": "approved_scope"})
-    return ApprovedCycleScope(
+    return _make_cycle_scope(
         status="approved_scope",
         project=clean_proj,
         env=clean_env,
         role=role,
         candidate_sha=candidate_sha,
-        goal_digest=goal_d,
-        evidence_digest=ev_d,
+        goal_payload={
+            "project": clean_proj,
+            "env": clean_env,
+            "role": role,
+            "tokens": list(canon_tokens),
+            "allowed_commands": list(allowed_cmds),
+            "max_attempts": max_attempts,
+            "allow_remediation": bool(allow_remediation),
+            "allow_defect_writes": bool(allow_defect_writes),
+        },
+        max_attempts=max_attempts,
         allowed_commands=allowed_cmds,
         cards=prev.cards,
-        ambiguities=(),
-        bypass_refused=False,
-        max_attempts=max_attempts,
         allow_remediation=bool(allow_remediation),
         allow_defect_writes=bool(allow_defect_writes),
     )

@@ -709,22 +709,25 @@ def test_m56_support_contract_freeze_verify_and_reclassification_guard() -> None
     assert "adoption_suspended" in empty.hold_reasons
 
 
+def _make_all_release_receipts(sha: str) -> dict[str, dict[str, object]]:
+    return {
+        "BaselineReceipt": {"candidate_sha": sha, "status": "passed", "valid_rows": 100},
+        "ControlTrial": {"candidate_sha": sha, "status": "passed", "verified_tasks": 30},
+        "ReviewQueue": {"candidate_sha": sha, "status": "passed", "reviewed": 30},
+        "SelectionTrial": {"candidate_sha": sha, "status": "passed", "missed_critical": 0},
+        "BuildReport": {"candidate_sha": sha, "status": "passed", "reconciled": True},
+        "SyncReceiptView": {"candidate_sha": sha, "status": "passed", "disputed": 0},
+        "NetworkDecision": {"candidate_sha": sha, "status": "approved", "verdict": "ALLOW"},
+        "AdoptionDecision": {"candidate_sha": sha, "status": "continue", "continue_studio": True},
+        "RollbackDrill": {"candidate_sha": sha, "status": "passed", "recovery_minutes": 15},
+    }
+
+
 def test_m60_release_record_go_hold_and_separate_authorizations() -> None:
     from dataclasses import FrozenInstanceError
     from tools.orchestration import qa_policy as qp
 
-    def _all_receipts(sha: str) -> dict[str, dict[str, object]]:
-        return {
-            "BaselineReceipt": {"candidate_sha": sha, "status": "passed", "valid_rows": 100},
-            "ControlTrial": {"candidate_sha": sha, "status": "passed", "verified_tasks": 30},
-            "ReviewQueue": {"candidate_sha": sha, "status": "passed", "reviewed": 30},
-            "SelectionTrial": {"candidate_sha": sha, "status": "passed", "missed_critical": 0},
-            "BuildReport": {"candidate_sha": sha, "status": "passed", "reconciled": True},
-            "SyncReceiptView": {"candidate_sha": sha, "status": "passed", "disputed": 0},
-            "NetworkDecision": {"candidate_sha": sha, "status": "approved", "verdict": "ALLOW"},
-            "AdoptionDecision": {"candidate_sha": sha, "status": "continue", "continue_studio": True},
-            "RollbackDrill": {"candidate_sha": sha, "status": "passed", "recovery_minutes": 15},
-        }
+    _all_receipts = _make_all_release_receipts
 
     ok = qp.build_release_record(
         candidate_sha=_SHA,
@@ -830,3 +833,38 @@ def test_m60_release_record_go_hold_and_separate_authorizations() -> None:
     assert "missing_receipt:BaselineReceipt" in empty.blockers
     assert "missing_support_matrix" in empty.blockers
     assert "missing_owners" in empty.blockers
+
+
+def test_build_release_record_default_now_utc() -> None:
+    """Verify build_release_record works without TypeError when now_utc is omitted."""
+    from tools.orchestration import qa_policy as qp
+
+    expired = qp.build_release_record(
+        candidate_sha=_SHA,
+        receipts=_make_all_release_receipts(_SHA),
+        support_matrix={"windows_x64": "supported"},
+        owners={"qa_lead": "alice"},
+        qa_lead_approved=True,
+        service_owner_approved=True,
+        rollback_ref="tag:v9.9.0",
+        verified_utc="2020-01-01T00:00:00Z",
+        expires_utc="2020-01-02T00:00:00Z",
+        follow_up_utc="2020-01-03T00:00:00Z",
+    )
+    assert expired.authorized is False and expired.decision == "HOLD"
+    assert "release_record_expired" in expired.blockers
+
+    active = qp.build_release_record(
+        candidate_sha=_SHA,
+        receipts=_make_all_release_receipts(_SHA),
+        support_matrix={"windows_x64": "supported"},
+        owners={"qa_lead": "alice"},
+        qa_lead_approved=True,
+        service_owner_approved=True,
+        rollback_ref="tag:v9.9.0",
+        verified_utc="2026-01-01T00:00:00Z",
+        expires_utc="2099-01-01T00:00:00Z",
+        follow_up_utc="2099-01-02T00:00:00Z",
+    )
+    assert active.authorized is True and active.decision == "RECOMMEND_GO"
+    assert "release_record_expired" not in active.blockers

@@ -649,91 +649,69 @@ def _find_crumb_violations(staged_files: List[str]) -> List[tuple[str, int]]:
     return crumbs_violations
 
 
-def main() -> None:
-    if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
-        print("Usage: python3 tools/lint/git_pre_commit_guard.py [--install]")
-        print("Enforces UTF-8 No BOM, Clean POM, credential security, author attribution, and anti-pollution guards on staged files.")
-        sys.exit(0)
-
-    # If called with --install
-    if len(sys.argv) > 1 and sys.argv[1] == "--install":
-        git_dir = run_cmd("git rev-parse --git-dir").stdout.strip()
-        if not git_dir or not os.path.isdir(git_dir):
-            print("❌ Error: Not a git repository.")
-            sys.exit(1)
-
-        # 1. Pre-commit hook
-        pre_commit_path = os.path.join(git_dir, "hooks", "pre-commit")
-        pre_commit_content = (
-            "#!/bin/sh\n"
-            "# Enterprise Pre-Commit Guard\n"
-            "for p in \"tools/lint/git_pre_commit_guard.py\" \"tools/git_pre_commit_guard.py\"; do\n"
-            "    if [ -f \"$p\" ]; then\n"
-            "        exec python3 \"$p\" \"$@\"\n"
-            "    fi\n"
-            "done\n"
-        )
-        with open(pre_commit_path, "w", encoding="utf-8") as fp:
-            fp.write(pre_commit_content)
-        os.chmod(pre_commit_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
-
-        # 2. Post-merge hook (Auto-sync memory cache and desktop app on git pull)
-        post_merge_path = os.path.join(git_dir, "hooks", "post-merge")
-        post_merge_content = (
-            "#!/bin/sh\n"
-            "# Enterprise Post-Merge Hook: Automatically initialize & sync Central Agent Memory\n"
-            "for p in \"tools/core/cache_resolver.py\" \"tools/cache_resolver.py\"; do\n"
-            "    if [ -f \"$p\" ]; then\n"
-            "        echo \"🔄 [Git Post-Merge] Syncing Central Agent Memory...\"\n"
-            "        python3 \"$p\" init 2>/dev/null || true\n"
-            "        break\n"
-            "    fi\n"
-            "done\n"
-            "if [ -f \"desktop/package.py\" ] && [ -f \"tools/hub/sync_desktop_app.py\" ]; then\n"
-            "    python3 \"tools/hub/sync_desktop_app.py\" --post-merge || true\n"
-            "fi\n"
-        )
-        with open(post_merge_path, "w", encoding="utf-8") as fp:
-            fp.write(post_merge_content)
-        os.chmod(post_merge_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
-
-        # 3. Pre-push hook (Auto-sync memory cache on git push)
-        pre_push_path = os.path.join(git_dir, "hooks", "pre-push")
-        pre_push_content = (
-            "#!/bin/sh\n"
-            "# Enterprise Pre-Push Hook: Synchronize Central Agent Memory before pushing\n"
-            "for p in \"tools/core/cache_resolver.py\" \"tools/cache_resolver.py\"; do\n"
-            "    if [ -f \"$p\" ]; then\n"
-            "        echo \"🔄 [Git Pre-Push] Synchronizing Central Agent Memory to local cache...\"\n"
-            "        python3 \"$p\" sync 2>/dev/null || true\n"
-            "        break\n"
-            "    fi\n"
-            "done\n"
-        )
-        with open(pre_push_path, "w", encoding="utf-8") as fp:
-            fp.write(pre_push_content)
-        os.chmod(pre_push_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
-
-        print("✅ Git hooks installed successfully:")
-        print(f"   - Pre-commit: {pre_commit_path}")
-        print(f"   - Post-merge: {post_merge_path} (Auto-runs cache_resolver.py init on git pull)")
-        print(f"   - Pre-push:   {pre_push_path} (Auto-runs cache_resolver.py sync on git push)")
-        sys.exit(0)
-
-    # Block --no-verify attempt
-    if not check_no_verify_attempt(sys.argv[1:]):
+def _install_git_hooks() -> None:
+    git_dir = run_cmd("git rev-parse --git-dir").stdout.strip()
+    if not git_dir or not os.path.isdir(git_dir):
+        print("❌ Error: Not a git repository.")
         sys.exit(1)
 
-    # Get staged added/copied/modified/renamed files (never block deleting forbidden artifacts)
-    res = run_cmd("git diff --cached --name-only --diff-filter=ACMR")
-    staged_files = [f.strip() for f in res.stdout.splitlines() if f.strip()]
+    pre_commit_path = os.path.join(git_dir, "hooks", "pre-commit")
+    pre_commit_content = (
+        "#!/bin/sh\n"
+        "# Enterprise Pre-Commit Guard\n"
+        "for p in \"tools/lint/git_pre_commit_guard.py\" \"tools/git_pre_commit_guard.py\"; do\n"
+        "    if [ -f \"$p\" ]; then\n"
+        "        exec python3 \"$p\" \"$@\"\n"
+        "    fi\n"
+        "done\n"
+    )
+    with open(pre_commit_path, "w", encoding="utf-8") as fp:
+        fp.write(pre_commit_content)
+    os.chmod(pre_commit_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
 
-    if not staged_files:
-        sys.exit(0)
+    post_merge_path = os.path.join(git_dir, "hooks", "post-merge")
+    post_merge_content = (
+        "#!/bin/sh\n"
+        "# Enterprise Post-Merge Hook: Automatically initialize & sync Central Agent Memory\n"
+        "for p in \"tools/core/cache_resolver.py\" \"tools/cache_resolver.py\"; do\n"
+        "    if [ -f \"$p\" ]; then\n"
+        "        echo \"🔄 [Git Post-Merge] Syncing Central Agent Memory...\"\n"
+        "        python3 \"$p\" init 2>/dev/null || true\n"
+        "        break\n"
+        "    fi\n"
+        "done\n"
+        "if [ -f \"desktop/package.py\" ] && [ -f \"tools/hub/sync_desktop_app.py\" ]; then\n"
+        "    python3 \"tools/hub/sync_desktop_app.py\" --post-merge || true\n"
+        "fi\n"
+    )
+    with open(post_merge_path, "w", encoding="utf-8") as fp:
+        fp.write(post_merge_content)
+    os.chmod(post_merge_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
 
+    pre_push_path = os.path.join(git_dir, "hooks", "pre-push")
+    pre_push_content = (
+        "#!/bin/sh\n"
+        "# Enterprise Pre-Push Hook: Synchronize Central Agent Memory before pushing\n"
+        "for p in \"tools/core/cache_resolver.py\" \"tools/cache_resolver.py\"; do\n"
+        "    if [ -f \"$p\" ]; then\n"
+        "        echo \"🔄 [Git Pre-Push] Synchronizing Central Agent Memory to local cache...\"\n"
+        "        python3 \"$p\" sync 2>/dev/null || true\n"
+        "        break\n"
+        "    fi\n"
+        "done\n"
+    )
+    with open(pre_push_path, "w", encoding="utf-8") as fp:
+        fp.write(pre_push_content)
+    os.chmod(pre_push_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
+
+    print("✅ Git hooks installed successfully:")
+    print(f"   - Pre-commit: {pre_commit_path}")
+    print(f"   - Post-merge: {post_merge_path} (Auto-runs cache_resolver.py init on git pull)")
+    print(f"   - Pre-push:   {pre_push_path} (Auto-runs cache_resolver.py sync on git push)")
+
+
+def _check_staged_hygiene(staged_files: List[str]) -> bool:
     errors_found = False
-
-    # 0. Hub Pollution Guard (When committing inside Synapse-Hub)
     is_hub = os.path.exists("skills_manifest.json") and os.path.isdir(".agents")
     if is_hub:
         polluting_files = find_hub_polluting_files(staged_files)
@@ -745,20 +723,17 @@ def main() -> None:
             print("   Please unstage these files ('git reset HEAD') and commit them inside your target project workspace.")
             errors_found = True
 
-    # 1. BOM Check
     target_exts = (
         ".groovy", ".tc", ".ts", ".js", ".mjs", ".cjs", ".tsx", ".jsx",
         ".glbl", ".md", ".py", ".json", ".ps1", ".sh", ".yml", ".yaml"
     )
-    check_files = [f for f in staged_files if f.endswith(target_exts)]
-    bom_files = check_bom(check_files)
+    bom_files = check_bom([f for f in staged_files if f.endswith(target_exts)])
     if bom_files:
         print("❌ [PRE-COMMIT BLOCKED] UTF-8 BOM detected in staged files:")
         for bf in bom_files:
             print(f"   - {bf}")
         errors_found = True
 
-    # 2. Path Portability Check (Diff Hunk Scanning to eliminate false-positives)
     diff_res = run_cmd("git diff --cached")
     path_violations = check_forbidden_paths(staged_files, diff_text=diff_res.stdout)
     if path_violations:
@@ -767,7 +742,6 @@ def main() -> None:
             print(f"   - {f}:{line_no} (Forbidden: '{term}')")
         errors_found = True
 
-    # 3. Clean POM Guard
     pom_violations = check_scripts_clean_pom(staged_files)
     if pom_violations:
         print("❌ [PRE-COMMIT BLOCKED] Clean POM violation in test scripts:")
@@ -775,7 +749,6 @@ def main() -> None:
             print(f"   - {f}:{line_no} ({reason})")
         errors_found = True
 
-    # 4. AI Documentation & Anti-Drift Guard
     doc_affected = any(f.endswith(".md") or ".agents" in f or "tools/" in f or "Keywords/" in f or "Test Suites/" in f for f in staged_files)
     if doc_affected:
         linter_script = os.path.join(os.path.dirname(__file__), "lint_ai_docs.py")
@@ -786,20 +759,19 @@ def main() -> None:
                 print(res.stdout.strip())
                 errors_found = True
 
-    # 5. Keywords/ change -> Auto-regenerate Repo Map
-    keywords_affected = any(f.startswith("Keywords/") and f.endswith(".groovy") for f in staged_files)
-    if keywords_affected:
+    if any(f.startswith("Keywords/") and f.endswith(".groovy") for f in staged_files):
         repo_map_script = os.path.join(os.path.dirname(__file__), "repo_map.py")
         if os.path.exists(repo_map_script):
             run_cmd([sys.executable, repo_map_script], timeout=60.0)
-            # Stage updated repo_map files
             run_cmd(["git", "add", "tools/repo_map.txt", "tools/repo_map.json"], timeout=30.0)
+    return errors_found
 
-    # 6. Test scripts change -> Static Defect Linter (Zero-Sleep & Smart Wait Sentinel - Boost B6)
+
+def _check_staged_security_and_state(staged_files: List[str]) -> bool:
+    errors_found = False
     test_prefixes = ("Scripts/", "tests/", "test/", "e2e/", "specs/", "cypress/")
     test_exts = (".groovy", ".py", ".ts", ".js")
-    scripts_affected = any(f.startswith(test_prefixes) and f.endswith(test_exts) for f in staged_files)
-    if scripts_affected:
+    if any(f.startswith(test_prefixes) and f.endswith(test_exts) for f in staged_files):
         infer_script = os.path.join(os.path.dirname(__file__), "infer_linter.py")
         if os.path.exists(infer_script):
             res = run_cmd([sys.executable, infer_script, "--strict"], timeout=60.0)
@@ -808,7 +780,6 @@ def main() -> None:
                 print(res.stdout.strip())
                 errors_found = True
 
-    # 7. Credential Security & Secret Scanning (Gate 6 on Staged Diffs & Files)
     diff_res = run_cmd("git diff --cached")
     secret_violations = check_secrets(files=staged_files, diff_text=diff_res.stdout)
     if secret_violations:
@@ -817,7 +788,6 @@ def main() -> None:
             print(f"   - {f}:{line_no} contains '{desc}'")
         errors_found = True
 
-    # 8. Author Integrity Pre-Flight Guard
     author_violations = check_author_integrity(staged_files)
     if author_violations:
         print("❌ [PRE-COMMIT BLOCKED] Author attribution / SPDX header integrity violation:")
@@ -825,7 +795,6 @@ def main() -> None:
             print(f"   - {av}")
         errors_found = True
 
-    # 9. Anthropic & LangChain Dual-State Integrity Guard
     state_violations = check_project_state_invariants(os.getcwd())
     if state_violations:
         print("❌ [PRE-COMMIT BLOCKED] Anthropic Dual-State / project_state.json integrity violation:")
@@ -833,7 +802,6 @@ def main() -> None:
             print(f"   - {sv}")
         errors_found = True
 
-    # 10. Ephemeral Debug Breadcrumb Guard (@crumbs)
     crumbs_violations = _find_crumb_violations(staged_files)
     if crumbs_violations:
         print("❌ [PRE-COMMIT BLOCKED] Ephemeral debug breadcrumb (@crumbs) detected in staged files:")
@@ -841,13 +809,38 @@ def main() -> None:
             print(f"   - {f}:{line_idx}")
         print("   Run 'python3 tools/core/debug_crumbs.py --strip' to clean breadcrumbs before committing.")
         errors_found = True
+    return errors_found
 
-    if errors_found:
+
+def _run_pre_commit_checks(staged_files: List[str]) -> bool:
+    hygiene_failed = _check_staged_hygiene(staged_files)
+    security_failed = _check_staged_security_and_state(staged_files)
+    return hygiene_failed or security_failed
+
+
+def main() -> None:
+    if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
+        print("Usage: python3 tools/lint/git_pre_commit_guard.py [--install]")
+        print("Enforces UTF-8 No BOM, Clean POM, credential security, author attribution, and anti-pollution guards on staged files.")
+        sys.exit(0)
+
+    if len(sys.argv) > 1 and sys.argv[1] == "--install":
+        _install_git_hooks()
+        sys.exit(0)
+
+    if not check_no_verify_attempt(sys.argv[1:]):
+        sys.exit(1)
+
+    res = run_cmd("git diff --cached --name-only --diff-filter=ACMR")
+    staged_files = [f.strip() for f in res.stdout.splitlines() if f.strip()]
+    if not staged_files:
+        sys.exit(0)
+
+    if _run_pre_commit_checks(staged_files):
         print("\n🚫 Commit aborted. Please fix violations before committing.")
         sys.exit(1)
-    else:
-        print("✅ [PRE-COMMIT GUARD] All quality gates passed (No BOM, Clean POM, Clean Paths, Docs Aligned, Static Lint Pass, Secrets Clean, Author Verified).")
-        sys.exit(0)
+    print("✅ [PRE-COMMIT GUARD] All quality gates passed (No BOM, Clean POM, Clean Paths, Docs Aligned, Static Lint Pass, Secrets Clean, Author Verified).")
+    sys.exit(0)
 
 if __name__ == "__main__":
     main()

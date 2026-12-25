@@ -49,6 +49,13 @@ def _create_built_mac_app(repo: Path, marker: str = "new") -> Path:
     return app
 
 
+def _is_desktop_package_build(cmd: list[str]) -> bool:
+    return (
+        any(str(part).replace("\\", "/").endswith("desktop/package.py") for part in cmd)
+        and "--verify-engine" not in cmd
+    )
+
+
 def test_fingerprint_deterministic_and_ignores_generated_dirs(tmp_path: Path) -> None:
     repo = _make_fake_repo(tmp_path)
     fp1 = sda.compute_desktop_fingerprint(repo)
@@ -213,7 +220,7 @@ def test_run_sync_builds_verifies_cleans_target_and_records_state(tmp_path: Path
 
     def fake_runner(cmd: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
         commands.append(cmd)
-        if any(str(part).endswith("desktop/package.py") for part in cmd) and "--verify-engine" not in cmd:
+        if _is_desktop_package_build(cmd):
             _create_built_mac_app(repo, marker="fresh-build")
         if cmd and cmd[0] == "ditto":
             src, dst = Path(cmd[1]), Path(cmd[2])
@@ -255,7 +262,7 @@ def test_run_sync_preserves_target_and_existing_app_on_verify_failure(tmp_path: 
     existing_marker.write_text("old-good", encoding="utf-8")
 
     def failing_verify_runner(cmd: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        if any(str(part).endswith("desktop/package.py") for part in cmd) and "--verify-engine" not in cmd:
+        if _is_desktop_package_build(cmd):
             _create_built_mac_app(repo, marker="broken-new")
         if cmd and cmd[0] == "ditto":
             dst = Path(cmd[2])
@@ -285,7 +292,7 @@ def test_run_sync_keep_target_option(tmp_path: Path) -> None:
     install_dir = tmp_path / "Applications" / "Synapse Studio"
 
     def fake_runner(cmd: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        if any(str(part).endswith("desktop/package.py") for part in cmd) and "--verify-engine" not in cmd:
+        if _is_desktop_package_build(cmd):
             _create_built_mac_app(repo, marker="kept")
         if cmd and cmd[0] == "ditto":
             Path(cmd[2]).mkdir(parents=True, exist_ok=True)

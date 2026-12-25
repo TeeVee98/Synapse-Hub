@@ -233,6 +233,65 @@ def plan_regression_scope(
     }
 
 
+def _build_scope_file_reasons(
+    candidate_inventory: list[str],
+    pinned_reasons: dict[str, list[str]],
+    impacted_set: set[str],
+    excluded_inventory: list[str],
+    full_suite_enforced: bool,
+) -> dict[str, list[str]]:
+    file_reasons: dict[str, list[str]] = {}
+    for fp in candidate_inventory:
+        reasons = list(pinned_reasons.get(fp, ()))
+        if fp in impacted_set and "impacted" not in reasons:
+            reasons.append("impacted")
+        if fp in excluded_inventory:
+            reasons.append("excluded_untouched")
+        elif not reasons:
+            reasons.append("full_suite_default" if full_suite_enforced else "selected")
+        file_reasons[fp] = reasons
+    return file_reasons
+
+
+def _evaluate_shadow_ranking_safe(
+    resolved_root: Path,
+    eff_sha: str,
+    env: str,
+    budget_ms: int | None,
+) -> Record:
+    try:
+        shadow_cmp = qa_rank.evaluate_shadow_ranking(
+            resolved_root,
+            eval_samples=(),
+            candidate_sha=eff_sha,
+            env=env,
+            budget_ms=budget_ms,
+        )
+        return {
+            "mode": shadow_cmp.mode,
+            "status": shadow_cmp.status,
+            "model_version": shadow_cmp.model_version,
+            "training_cutoff": shadow_cmp.training_cutoff,
+            "fallback_to_deterministic": shadow_cmp.fallback_to_deterministic,
+            "fallback_reason": shadow_cmp.fallback_reason,
+            "shadow_order": list(shadow_cmp.shadow_order),
+            "baseline_order": list(shadow_cmp.baseline_order),
+            "merged_into_approved": False,
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        return {
+            "mode": "deterministic_fallback",
+            "status": "deterministic_fallback",
+            "model_version": "rules_baseline",
+            "training_cutoff": "",
+            "fallback_to_deterministic": True,
+            "fallback_reason": "history_unavailable",
+            "shadow_order": [],
+            "baseline_order": [],
+            "merged_into_approved": False,
+        }
+
+
 def explain_regression_scope(
     root: Path,
     paths: list[str],
@@ -257,7 +316,6 @@ def explain_regression_scope(
         raise ValueError(f"Unsupported selection_mode: {selection_mode}")
     resolved_root = Path(root).resolve()
     eff_sha = candidate_sha or (resolve_revision_fn(resolved_root) if resolve_revision_fn is not None else "unknown")
-    allow_red = selection_mode == "mandatory"
     scoped = plan_regression_scope(
         resolved_root,
         paths,
@@ -266,7 +324,7 @@ def explain_regression_scope(
         role=role,
         candidate_sha=eff_sha,
         budget_ms=budget_ms,
-        allow_reduction=allow_red,
+        allow_reduction=(selection_mode == "mandatory"),
         floor_inputs=floor_inputs,
         durations_ms=durations_ms,
         files_fn=files_fn,
@@ -276,56 +334,19 @@ def explain_regression_scope(
     )
     floor = scoped["floor"]
     impact = scoped["impact"]
-    pinned_reasons: dict[str, list[str]] = floor["pinned_reasons"]
-    impacted_set = set(impact["selected_tests"])
     approved_scope = sorted(scoped["selected_files"])
     excluded_inventory = sorted(floor["excluded_files"])
-    file_reasons: dict[str, list[str]] = {}
-    for fp in impact["candidate_inventory"]:
-        reasons = list(pinned_reasons.get(fp, ()))
-        if fp in impacted_set and "impacted" not in reasons:
-            reasons.append("impacted")
-        if fp in excluded_inventory:
-            reasons.append("excluded_untouched")
-        elif not reasons:
-            reasons.append("full_suite_default" if floor["full_suite_enforced"] else "selected")
-        file_reasons[fp] = reasons
-
+    file_reasons = _build_scope_file_reasons(
+        impact["candidate_inventory"],
+        floor["pinned_reasons"],
+        set(impact["selected_tests"]),
+        excluded_inventory,
+        bool(floor["full_suite_enforced"]),
+    )
     dur_map = durations_ms or {}
     runtime_estimate_ms = sum(max(0, int(dur_map.get(fp, 0))) for fp in approved_scope)
     source_revisions = {"base_rev": str(base_rev or ""), "candidate_sha": eff_sha}
-
-    try:
-        shadow_cmp = qa_rank.evaluate_shadow_ranking(
-            resolved_root,
-            eval_samples=(),
-            candidate_sha=eff_sha,
-            env=env,
-            budget_ms=budget_ms,
-        )
-        shadow_result: Record = {
-            "mode": shadow_cmp.mode,
-            "status": shadow_cmp.status,
-            "model_version": shadow_cmp.model_version,
-            "training_cutoff": shadow_cmp.training_cutoff,
-            "fallback_to_deterministic": shadow_cmp.fallback_to_deterministic,
-            "fallback_reason": shadow_cmp.fallback_reason,
-            "shadow_order": list(shadow_cmp.shadow_order),
-            "baseline_order": list(shadow_cmp.baseline_order),
-            "merged_into_approved": False,
-        }
-    except (OSError, ValueError, KeyError, TypeError):
-        shadow_result = {
-            "mode": "deterministic_fallback",
-            "status": "deterministic_fallback",
-            "model_version": "rules_baseline",
-            "training_cutoff": "",
-            "fallback_to_deterministic": True,
-            "fallback_reason": "history_unavailable",
-            "shadow_order": [],
-            "baseline_order": [],
-            "merged_into_approved": False,
-        }
+    shadow_result = _evaluate_shadow_ranking_safe(resolved_root, eff_sha, env, budget_ms)
 
     policy_payload = {
         "selection_mode": selection_mode,

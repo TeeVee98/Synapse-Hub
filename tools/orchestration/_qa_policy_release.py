@@ -240,8 +240,11 @@ def build_release_record(
     if not str(verified_utc).strip() or not str(expires_utc).strip() or not str(follow_up_utc).strip():
         blockers.append("missing_timestamps")
     else:
-        ref_now = _parse_utc(now_utc) if now_utc else datetime.now(timezone.utc)
-        if _parse_utc(expires_utc) <= ref_now:
+        ref_now = _parse_utc(now_utc) if now_utc else datetime.now(timezone.utc).timestamp()
+        exp_ts = _parse_utc(expires_utc)
+        if exp_ts is None or ref_now is None:
+            blockers.append("invalid_timestamps")
+        elif exp_ts <= ref_now:
             blockers.append("release_record_expired")
 
     recs = receipts if isinstance(receipts, Mapping) else {}
@@ -260,8 +263,10 @@ def build_release_record(
     else:
         status, decision, authorized = "ready", "RECOMMEND_GO", True
 
-    net_rec = recs.get("NetworkDecision") if isinstance(recs.get("NetworkDecision"), Mapping) else {}
-    sync_rec = recs.get("SyncReceiptView") if isinstance(recs.get("SyncReceiptView"), Mapping) else {}
+    raw_net = recs.get("NetworkDecision")
+    net_rec: Mapping[str, Any] = raw_net if isinstance(raw_net, Mapping) else {}
+    raw_sync = recs.get("SyncReceiptView")
+    sync_rec: Mapping[str, Any] = raw_sync if isinstance(raw_sync, Mapping) else {}
     net_auth = bool(authorized and network_approved and str(net_rec.get("verdict") or "").upper() == "ALLOW")
     conn_auth = bool(authorized and connector_approved and int(sync_rec.get("disputed") or 0) == 0)
     clean_waivers = tuple(str(w).strip() for w in waivers if str(w).strip())

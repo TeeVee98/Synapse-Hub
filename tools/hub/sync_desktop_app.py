@@ -428,6 +428,43 @@ def _build_steps_plan(repo_root: Path, decision: SyncDecision, platform_name: st
     return steps
 
 
+def _run_build_steps(
+    root: Path,
+    plat: str,
+    decision: SyncDecision,
+    venv_py: Path,
+    build_env: dict[str, str],
+    exec_fn: RunnerFn,
+) -> Optional[str]:
+    if not venv_py.is_file():
+        err = _run_checked(exec_fn, [decision.toolchain.python314, "-m", "venv", str(root / ".venv")], root, build_env, "venv")
+        if err:
+            return err
+
+    pip_err = _run_checked(
+        exec_fn,
+        [
+            str(venv_py), "-m", "pip", "install", "--require-hashes", "--only-binary=:all:",
+            "-r", str(root / ".github/release-tools/pyinstaller.lock"),
+            "-r", str(root / "desktop/requirements.txt"),
+        ],
+        root,
+        build_env,
+        "pip_install",
+    )
+    if pip_err:
+        return pip_err
+
+    tauri_bin = root / "desktop" / "node_modules" / ".bin" / ("tauri.cmd" if plat == "win32" else "tauri")
+    if not tauri_bin.is_file():
+        npm_cmd = decision.toolchain.npm or "npm"
+        npm_err = _run_checked(exec_fn, [npm_cmd, "ci", "--prefix", "desktop"], root, build_env, "npm_ci")
+        if npm_err:
+            return npm_err
+
+    return _run_checked(exec_fn, [str(venv_py), str(root / "desktop/package.py")], root, build_env, "package_py")
+
+
 def run_sync(
     repo_root: Path,
     *,
@@ -483,37 +520,7 @@ def run_sync(
     build_env = dict(environ)
     build_env["PATH"] = _search_path(build_env)
     venv_py = _venv_python_path(root, plat)
-
-    if not venv_py.is_file():
-        err = _run_checked(exec_fn, [decision.toolchain.python314, "-m", "venv", str(root / ".venv")], root, build_env, "venv")
-        if err:
-            report.update({"status": "failed", "error": err})
-            return 1, report
-
-    pip_err = _run_checked(
-        exec_fn,
-        [
-            str(venv_py), "-m", "pip", "install", "--require-hashes", "--only-binary=:all:",
-            "-r", str(root / ".github/release-tools/pyinstaller.lock"),
-            "-r", str(root / "desktop/requirements.txt"),
-        ],
-        root,
-        build_env,
-        "pip_install",
-    )
-    if pip_err:
-        report.update({"status": "failed", "error": pip_err})
-        return 1, report
-
-    tauri_bin = root / "desktop" / "node_modules" / ".bin" / ("tauri.cmd" if plat == "win32" else "tauri")
-    if not tauri_bin.is_file():
-        npm_cmd = decision.toolchain.npm or "npm"
-        npm_err = _run_checked(exec_fn, [npm_cmd, "ci", "--prefix", "desktop"], root, build_env, "npm_ci")
-        if npm_err:
-            report.update({"status": "failed", "error": npm_err})
-            return 1, report
-
-    build_err = _run_checked(exec_fn, [str(venv_py), str(root / "desktop/package.py")], root, build_env, "package_py")
+    build_err = _run_build_steps(root, plat, decision, venv_py, build_env, exec_fn)
     if build_err:
         report.update({"status": "failed", "error": build_err})
         return 1, report

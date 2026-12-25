@@ -144,14 +144,14 @@ def evaluate_independent_e2e_exam(
 ) -> JourneyProof:
     """Evaluate the 3 unseen R100 journeys fail-closed against a verified SupportContract."""
     sha = str(candidate_sha or "").strip()
-    sc_get = (
-        (lambda k, d="": support_contract.get(k, d))
-        if isinstance(support_contract, Mapping)
-        else (lambda k, d="": getattr(support_contract, k, d))
-    )
-    sc_sha = str(sc_get("candidate_sha", "")).strip()
-    sc_status = str(sc_get("status", "")).lower()
-    sc_digest = str(sc_get("frozen_digest", "")).strip()
+    def _sc_get(key: str, default: str = "") -> Any:
+        if isinstance(support_contract, Mapping):
+            return support_contract.get(key, default)
+        return getattr(support_contract, key, default)
+
+    sc_sha = str(_sc_get("candidate_sha", "")).strip()
+    sc_status = str(_sc_get("status", "")).lower()
+    sc_digest = str(_sc_get("frozen_digest", "")).strip()
     reasons: list[str] = []
     if not sha or sha != sc_sha:
         reasons.append("candidate_sha_mismatch")

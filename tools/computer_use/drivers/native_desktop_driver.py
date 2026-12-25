@@ -33,11 +33,11 @@ from tools.computer_use.drivers._native_desktop_helpers import (  # noqa: F401
     _STEP_SCREENSHOT_RE,
     _digest,
     _parse_shortcut,
-    classify_platform_capability,
-    map_window_canvas_point,
-    satisfies_drawing_mode,
-    try_compile_desktop_command,
-    verify_native_effect,
+    classify_platform_capability as classify_platform_capability,
+    map_window_canvas_point as map_window_canvas_point,
+    satisfies_drawing_mode as satisfies_drawing_mode,
+    try_compile_desktop_command as try_compile_desktop_command,
+    verify_native_effect as verify_native_effect,
 )
 from tools.computer_use.policy_guard import evaluate_cu_policy, redact_sensitive_summary
 
@@ -366,21 +366,7 @@ class NativeDesktopDriver:
         reply: Dict[str, Any] = channel.request(payload)
         return reply
 
-    def _windows_action(self, verb: str, target: str, value: str, *, _retried: bool = False) -> Dict[str, Any]:
-        opening = verb in ("open_app", "focus_app")
-        self.last_detail = ""
-        self.last_mode = ""
-        self.last_human_interference = False
-        if opening:
-            self._binding.clear()
-            self._last_elements.clear()
-            self._obs_timestamp = 0.0
-            self._obs_tree_hash = ""
-            target = self._resolve_open_target(target) or ""
-            if not target:
-                return {}
-        elif not self._binding or self._is_sensitive_target(target):
-            return {}
+    def _resolve_windows_control(self, verb: str, target: str, value: str) -> Optional[Tuple[str, str]]:
         label = ""
         if verb in ("click", "double_click", "right_click", "fill") or (verb == "type" and target != "focused"):
             cached = self._last_elements.get(target)
@@ -394,76 +380,27 @@ class NativeDesktopDriver:
                 ref = match_control(controls, target)
                 if not ref:
                     self.last_detail = "A unique, enabled control was not found. Inspect the window again."
-                    return {}
+                    return None
                 control = next(item for item in controls if item.get("ref") == ref)
                 label = str(control.get("label", ""))
                 target = ref
             if self._is_sensitive_target(label):
-                return {}
+                return None
             # Fail-closed confirmation for destructive/external controls even if no callback is attached.
             if _DESTRUCTIVE_LABEL_RE.search(label):
                 if not self.approve_control or not self.approve_control(f"{self.active_app} · {verb} · {label}"):
                     self.last_detail = "Action not approved."
-                    return {}
+                    return None
         elif verb in ("type", "fill") and target == "focused" and self.active_app not in ("notepad", "wordpad", "swriter", "soffice.bin"):
             if _DESTRUCTIVE_LABEL_RE.search(value):
                 if not self.approve_control or not self.approve_control(f"{self.active_app} · {verb} · focused"):
                     self.last_detail = "Action not approved."
-                    return {}
-        payload = dict(self._binding, action=verb, target=target, value=value)
-        if label:
-            payload["label"] = label
-        reply = self._windows_call(payload)
-        if reply.get("human_interference") is True:
-            self.last_human_interference = True
-            self.clear_overlay()
-            self.last_detail = str(reply.get("error") or "Paused: user mouse movement detected.")
-            return {}
-        err_lower = str(reply.get("error", "")).lower()
-        should_reobserve = (
-            "moved or disappeared" in err_lower
-            or reply.get("stale_focus") is True
-            or reply.get("ambiguous") is True
-        )
-        if (not _retried and not opening and verb in ("click", "double_click", "right_click", "fill")
-                and target.startswith("@win") and reply.get("ok") is not True
-                and should_reobserve and label):
-            # Single stale-ref/focus/ambiguity self-heal retry: re-observe fresh controls and re-match by unique label.
-            self._last_elements.clear()
-            fresh_obs = self._windows_action("observe", "", "180")
-            from tools.computer_use.drivers.windows_plan import match_control
-            raw_fresh_els = fresh_obs.get("elements")
-            fresh_els = raw_fresh_els if isinstance(raw_fresh_els, list) else []
-            new_ref = match_control(fresh_els, label)
-            if new_ref:
-                return self._windows_action(verb, new_ref, value, _retried=True)
-        raw_hwnd, raw_pid = reply.get("hwnd"), reply.get("pid")
-        if (
-            self.stopped
-            or reply.get("ok") is not True
-            or reply.get("verified") is not True
-            or type(raw_hwnd) is not int
-            or raw_hwnd <= 0
-            or type(raw_pid) is not int
-            or raw_pid <= 0
-        ):
-            self.last_detail = str(reply.get("error") or "Windows could not verify the target window.")
-            return {}
-        binding: Dict[str, int] = {"hwnd": raw_hwnd, "pid": raw_pid}
-        if not opening and self._binding != binding:
-            self.last_detail = str(reply.get("error") or "Windows could not verify the target window.")
-            return {}
-        if not opening:
-            eff_ok, eff_reason = verify_native_effect(
-                verb,
-                target,
-                reply,
-                expected_binding=self._binding,
-                expected_value=value if verb in ("fill", "type") and "observed_value" in reply else "",
-            )
-            if not eff_ok:
-                self.last_detail = eff_reason
-                return {}
+                    return None
+        return target, label
+
+    def _record_windows_reply_state(
+        self, verb: str, target: str, opening: bool, binding: Dict[str, int], reply: Dict[str, Any]
+    ) -> None:
         self._binding = binding
         if opening:
             self.active_app = Path(target).stem
@@ -484,6 +421,72 @@ class NativeDesktopDriver:
                 if isinstance(item, dict) and item.get("ref"):
                     self._last_elements[str(item["ref"])] = item
         self.last_detail = str(reply.get("detail") or "")
+
+    def _windows_action(self, verb: str, target: str, value: str, *, _retried: bool = False) -> Dict[str, Any]:
+        opening = verb in ("open_app", "focus_app")
+        self.last_detail = ""
+        self.last_mode = ""
+        self.last_human_interference = False
+        if opening:
+            self._binding.clear()
+            self._last_elements.clear()
+            self._obs_timestamp = 0.0
+            self._obs_tree_hash = ""
+            target = self._resolve_open_target(target) or ""
+            if not target:
+                return {}
+        elif not self._binding or self._is_sensitive_target(target):
+            return {}
+        resolved = self._resolve_windows_control(verb, target, value)
+        if resolved is None:
+            return {}
+        target, label = resolved
+        payload = dict(self._binding, action=verb, target=target, value=value)
+        if label:
+            payload["label"] = label
+        reply = self._windows_call(payload)
+        if reply.get("human_interference") is True:
+            self.last_human_interference = True
+            self.clear_overlay()
+            self.last_detail = str(reply.get("error") or "Paused: user mouse movement detected.")
+            return {}
+        err_lower = str(reply.get("error", "")).lower()
+        should_reobserve = (
+            "moved or disappeared" in err_lower
+            or reply.get("stale_focus") is True
+            or reply.get("ambiguous") is True
+        )
+        if (not _retried and not opening and verb in ("click", "double_click", "right_click", "fill")
+                and target.startswith("@win") and reply.get("ok") is not True
+                and should_reobserve and label):
+            self._last_elements.clear()
+            fresh_obs = self._windows_action("observe", "", "180")
+            from tools.computer_use.drivers.windows_plan import match_control
+            raw_fresh_els = fresh_obs.get("elements")
+            fresh_els = raw_fresh_els if isinstance(raw_fresh_els, list) else []
+            new_ref = match_control(fresh_els, label)
+            if new_ref:
+                return self._windows_action(verb, new_ref, value, _retried=True)
+        raw_hwnd, raw_pid = reply.get("hwnd"), reply.get("pid")
+        if (
+            self.stopped or reply.get("ok") is not True or reply.get("verified") is not True
+            or type(raw_hwnd) is not int or raw_hwnd <= 0 or type(raw_pid) is not int or raw_pid <= 0
+        ):
+            self.last_detail = str(reply.get("error") or "Windows could not verify the target window.")
+            return {}
+        binding: Dict[str, int] = {"hwnd": raw_hwnd, "pid": raw_pid}
+        if not opening and self._binding != binding:
+            self.last_detail = str(reply.get("error") or "Windows could not verify the target window.")
+            return {}
+        if not opening:
+            eff_ok, eff_reason = verify_native_effect(
+                verb, target, reply, expected_binding=self._binding,
+                expected_value=value if verb in ("fill", "type") and "observed_value" in reply else "",
+            )
+            if not eff_ok:
+                self.last_detail = eff_reason
+                return {}
+        self._record_windows_reply_state(verb, target, opening, binding, reply)
         return reply
 
     def _run_jxa(self, script: str, args: List[str]) -> Tuple[int, str, str]:
