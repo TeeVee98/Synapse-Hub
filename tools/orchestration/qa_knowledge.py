@@ -20,8 +20,10 @@ ALLOWED_KNOWLEDGE_DOMAINS = frozenset({
     "verified_repair",
     "failure_cluster",
     "model_card",
+    "business_rule",
 })
 _DEFAULT_TTL_DAYS = 90
+_TOMBSTONE_KINDS = frozenset({"tombstone", "feedback_withdrawn"})
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,11 @@ class KnowledgeEntry:
     source_event_id: str
     recorded_utc: str
     expires_utc: str
+    reviewer: str = ""
+    env: str = ""
+    revision: str = ""
+    source_kind: str = "reviewed_history"
+    conflict_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -50,6 +57,8 @@ class KnowledgeView:
     expired: int = 0
     digest: str = ""
     entries: tuple[dict[str, Any], ...] = ()
+    conflicts: tuple[dict[str, Any], ...] = ()
+    stale_count: int = 0
 
 
 def _utc_now() -> str:
@@ -132,7 +141,63 @@ def _extract_candidate(
             "eligible": True,
             "lineage_source": str(payload.get("lineage_source", "reviewed_history")),
         }
+    if kind == "business_rule":
+        subj = str(payload.get("subject_key") or payload.get("rule_id") or "").strip()
+        rule_text = str(payload.get("rule") or payload.get("statement") or "").strip()
+        role = str(payload.get("role") or "any").strip()
+        source_kind = str(payload.get("source_kind") or "reviewed_history").strip()
+        reviewer = str(payload.get("reviewer") or "").strip()
+        if not subj or not rule_text or source_kind not in ("human_reviewed", "generated_hint", "reviewed_history"):
+            return None
+        if source_kind == "human_reviewed" and not reviewer:
+            return None
+        return "business_rule", f"{subj}:{role}", {
+            "subject_key": subj,
+            "role": role,
+            "rule": rule_text,
+            "source_kind": source_kind,
+            "reviewer": reviewer,
+            "env": str(payload.get("env") or "default"),
+            "revision": str(payload.get("revision") or "unknown"),
+        }
     return None
+
+
+def _effective_expiry_utc(recorded_utc: str, payload: Mapping[str, Any], ttl_days: int) -> str:
+    ttl_exp = _expires_at(recorded_utc, ttl_days)
+    explicit = str(payload.get("valid_until_utc") or payload.get("expires_utc") or "").strip()
+    if not explicit:
+        return ttl_exp
+    return explicit if timestamp(explicit) < timestamp(ttl_exp) else ttl_exp
+
+
+def _reconcile_business_rules(
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+    """Prefer human-reviewed rules over generated hints and preserve conflicting citations."""
+    non_rules = [e for e in entries if e["domain"] != "business_rule"]
+    by_key: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        if entry["domain"] == "business_rule":
+            by_key.setdefault(entry["knowledge_key"], []).append(entry)
+    kept: list[dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
+    shadowed = 0
+    for key in sorted(by_key):
+        group = by_key[key]
+        human = [e for e in group if e.get("source_kind") == "human_reviewed"]
+        top = human if human else group
+        shadowed += len(group) - len(top)
+        distinct_rules = sorted({str(e["summary"].get("rule") or "") for e in top})
+        if len(distinct_rules) > 1:
+            cids = tuple(sorted(e["source_event_id"] for e in top))
+            conflicts.append({"knowledge_key": key, "citations": list(cids), "rules": distinct_rules})
+            kept.extend({**e, "conflict_ids": cids} for e in top)
+        else:
+            winner = max(top, key=lambda e: (e["recorded_utc"], e["source_event_id"]))
+            kept.append(winner)
+    merged = sorted(non_rules + kept, key=lambda e: (e["domain"], e["knowledge_key"], e["source_event_id"]))
+    return merged, conflicts, shadowed
 
 
 def materialize_knowledge(
@@ -154,7 +219,7 @@ def materialize_knowledge(
     tombstones = {
         str(ev["payload"]["target_event_id"])
         for ev in scoped
-        if ev.get("kind") == "tombstone"
+        if ev.get("kind") in _TOMBSTONE_KINDS
         and isinstance(ev.get("payload"), dict)
         and ev["payload"].get("target_event_id")
     }
@@ -172,22 +237,21 @@ def materialize_knowledge(
     for ev in sorted(scoped, key=lambda e: str(e.get("event_id", ""))):
         eid = str(ev.get("event_id", ""))
         kind = str(ev.get("kind", ""))
-        if kind == "tombstone":
+        payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+        if kind in _TOMBSTONE_KINDS:
             continue
-        if eid in tombstones:
+        if eid in tombstones or payload.get("withdrawn") is True or payload.get("revoked") is True:
             withdrawn += 1
             continue
-        if kind == "triage_feedback":
-            payload = ev.get("payload")
-            if isinstance(payload, dict) and str(payload.get("triage_id", "")) in superseded:
-                withdrawn += 1
-                continue
+        if kind == "triage_feedback" and str(payload.get("triage_id", "")) in superseded:
+            withdrawn += 1
+            continue
         candidate = _extract_candidate(project, ev, superseded)
         if candidate is None:
             continue
         domain, key, summary = candidate
         recorded_utc = str(ev.get("recorded_utc") or _utc_now())
-        expires_utc = _expires_at(recorded_utc, ttl_days)
+        expires_utc = _effective_expiry_utc(recorded_utc, payload, ttl_days)
         if now_ts >= timestamp(expires_utc):
             expired += 1
             continue
@@ -200,8 +264,14 @@ def materialize_knowledge(
             source_event_id=eid,
             recorded_utc=recorded_utc,
             expires_utc=expires_utc,
+            reviewer=str(summary.get("reviewer") or ""),
+            env=str(summary.get("env") or ""),
+            revision=str(summary.get("revision") or ""),
+            source_kind=str(summary.get("source_kind") or "reviewed_history"),
         )
         entries.append(asdict(entry))
+    entries, conflicts, shadowed = _reconcile_business_rules(entries)
+    withdrawn += shadowed
     digest_raw = json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return KnowledgeView(
         scope=f"{project}:reviewed",
@@ -212,6 +282,8 @@ def materialize_knowledge(
         expired=expired,
         digest=hashlib.sha256(digest_raw).hexdigest(),
         entries=tuple(entries),
+        conflicts=tuple(conflicts),
+        stale_count=expired,
     )
 
 

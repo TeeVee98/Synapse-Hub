@@ -315,6 +315,71 @@ def reconcile_effective_labels(
     )
 
 
+def _is_human_reviewed(rec: dict[str, Any]) -> bool:
+    return str(rec.get("source_kind") or "") == "human_reviewed" or bool(str(rec.get("reviewer") or "").strip())
+
+
+def _is_expired_record(rec: dict[str, Any], now_ns: int | None) -> bool:
+    if now_ns is None:
+        return False
+    exp = str(rec.get("valid_until_utc") or rec.get("expires_utc") or "").strip()
+    return bool(exp and parse_utc_ns(exp) <= now_ns)
+
+
+def _resolve_feedback_group(key: tuple[str, str, str], items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    human = [r for r in items if _is_human_reviewed(r)]
+    top = human if human else items
+    labels = {str(r.get("label") or r.get("rule") or "") for r in top}
+    if len(labels) > 1:
+        conflict = {
+            "project": key[0],
+            "subject_key": key[1],
+            "role": key[2],
+            "event_ids": sorted(str(r.get("event_id") or "") for r in top),
+            "labels": sorted(labels),
+        }
+        return [], conflict
+    winner = max(top, key=lambda r: str(r.get("recorded_utc") or ""))
+    return [winner], None
+
+
+def prioritize_reviewed_feedback(
+    records: list[dict[str, Any]],
+    *,
+    project: str | None = None,
+    now_ns: int | None = None,
+) -> dict[str, Any]:
+    """Prefer human-reviewed feedback over generated hints, excluding withdrawn/expired items."""
+    scoped = [r for r in records if project is None or str(r.get("project") or "") == project]
+    withdrawn_ids = {
+        str(r.get("target_event_id") or "")
+        for r in scoped
+        if str(r.get("kind") or "") in ("tombstone", "feedback_withdrawn") and r.get("target_event_id")
+    }
+    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    excluded_count = 0
+    for rec in scoped:
+        if str(rec.get("kind") or "") in ("tombstone", "feedback_withdrawn"):
+            continue
+        eid = str(rec.get("event_id") or "")
+        if eid in withdrawn_ids or rec.get("withdrawn") is True or rec.get("revoked") is True:
+            excluded_count += 1
+            continue
+        if _is_expired_record(rec, now_ns):
+            excluded_count += 1
+            continue
+        key = (str(rec.get("project") or ""), str(rec.get("subject_key") or ""), str(rec.get("role") or ""))
+        groups.setdefault(key, []).append(rec)
+    effective: list[dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
+    for key in sorted(groups):
+        winners, conflict = _resolve_feedback_group(key, groups[key])
+        effective.extend(winners)
+        if conflict is not None:
+            conflicts.append(conflict)
+    return {"effective": effective, "conflicts": conflicts, "excluded_count": excluded_count}
+
+
 def _build_ledger_checkpoints(
     base_records: list[dict[str, Any]],
     ledger: list[dict[str, Any]],

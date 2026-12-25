@@ -248,3 +248,111 @@ def test_w1_07_query_project_knowledge_filters_in_sql_without_starvation(tmp_pat
     assert len(rows) == 1
     assert rows[0]["project_id"] == "alpha"
     assert rows[0]["key"] == "alpha-key-1"
+
+
+def test_m17_positive_human_reviewed_prefers_over_hint_and_conflicts_keep_both(tmp_path: Path) -> None:
+    from tools.orchestration import qa_dataset
+
+    qa_knowledge = _mod()
+    events = [
+        _ev("e-hint", "business_rule", {
+            "subject_key": "AC-10", "role": "admin", "rule": "Allow unlimited refund",
+            "source_kind": "generated_hint", "env": "staging", "revision": "r1",
+        }, recorded_utc="2026-12-01T00:00:00Z"),
+        _ev("e-hum-1", "business_rule", {
+            "subject_key": "AC-10", "role": "admin", "rule": "Refund requires manager approval",
+            "source_kind": "human_reviewed", "reviewer": "qa-lead", "env": "staging", "revision": "r2",
+        }, recorded_utc="2026-12-02T00:00:00Z"),
+        # Conflicting human-reviewed rules for the same role -> BOTH citations returned
+        _ev("e-conf-a", "business_rule", {
+            "subject_key": "AC-20", "role": "editor", "rule": "Can delete draft",
+            "source_kind": "human_reviewed", "reviewer": "lead-1", "env": "prod", "revision": "r1",
+        }, recorded_utc="2026-12-02T00:00:00Z"),
+        _ev("e-conf-b", "business_rule", {
+            "subject_key": "AC-20", "role": "editor", "rule": "Cannot delete draft",
+            "source_kind": "human_reviewed", "reviewer": "lead-2", "env": "prod", "revision": "r2",
+        }, recorded_utc="2026-12-03T00:00:00Z"),
+    ]
+    view = qa_knowledge.materialize_knowledge("alpha", events, now_utc="2026-12-10T00:00:00Z")
+    ac10 = [e for e in view.entries if e["knowledge_key"] == "AC-10:admin"]
+    assert len(ac10) == 1
+    assert ac10[0]["source_event_id"] == "e-hum-1"
+    assert ac10[0]["reviewer"] == "qa-lead"
+    assert ac10[0]["source_kind"] == "human_reviewed"
+    assert len(view.conflicts) == 1
+    assert set(view.conflicts[0]["citations"]) == {"e-conf-a", "e-conf-b"}
+
+    # qa_dataset.prioritize_reviewed_feedback prefers human-reviewed and surfaces conflicts
+    pri = qa_dataset.prioritize_reviewed_feedback([
+        {"project": "alpha", "event_id": "h1", "subject_key": "AC-10", "role": "admin", "label": "hint", "source_kind": "generated_hint", "recorded_utc": "2026-12-05T00:00:00Z"},
+        {"project": "alpha", "event_id": "r1", "subject_key": "AC-10", "role": "admin", "label": "approved", "source_kind": "human_reviewed", "reviewer": "qa", "recorded_utc": "2026-12-01T00:00:00Z"},
+        {"project": "alpha", "event_id": "c1", "subject_key": "AC-20", "role": "editor", "label": "allow", "source_kind": "human_reviewed", "reviewer": "a", "recorded_utc": "2026-12-01T00:00:00Z"},
+        {"project": "alpha", "event_id": "c2", "subject_key": "AC-20", "role": "editor", "label": "deny", "source_kind": "human_reviewed", "reviewer": "b", "recorded_utc": "2026-12-02T00:00:00Z"},
+        {"project": "beta", "event_id": "b1", "subject_key": "AC-10", "role": "admin", "label": "leak", "source_kind": "human_reviewed", "reviewer": "x", "recorded_utc": "2026-12-09T00:00:00Z"},
+    ], project="alpha", now_ns=qa_dataset.parse_utc_ns("2026-12-10T00:00:00Z"))
+    assert len(pri["effective"]) == 1 and pri["effective"][0]["event_id"] == "r1"
+    assert len(pri["conflicts"]) == 1 and set(pri["conflicts"][0]["event_ids"]) == {"c1", "c2"}
+
+
+def test_m17_negative_withdrawn_and_expired_never_revive_on_reindex(tmp_path: Path) -> None:
+    qa_knowledge = _mod()
+    events = [
+        _ev("e-rule-wd", "business_rule", {
+            "subject_key": "AC-30", "role": "viewer", "rule": "Old rule",
+            "source_kind": "human_reviewed", "reviewer": "lead", "env": "prod", "revision": "r1",
+        }, recorded_utc="2026-12-01T00:00:00Z"),
+        _ev("e-wd-ev", "feedback_withdrawn", {"target_event_id": "e-rule-wd", "reason": "policy revoked"}),
+        _ev("e-rule-exp", "business_rule", {
+            "subject_key": "AC-31", "role": "viewer", "rule": "Temp rule",
+            "source_kind": "human_reviewed", "reviewer": "lead", "valid_until_utc": "2026-12-05T00:00:00Z",
+        }, recorded_utc="2026-12-01T00:00:00Z"),
+        # Human-reviewed without reviewer must be rejected
+        _ev("e-rule-norev", "business_rule", {
+            "subject_key": "AC-32", "role": "viewer", "rule": "Bad rule",
+            "source_kind": "human_reviewed", "reviewer": "",
+        }, recorded_utc="2026-12-01T00:00:00Z"),
+        # Cross-project event must be ignored
+        _ev("e-other-proj", "business_rule", {
+            "subject_key": "AC-33", "role": "viewer", "rule": "Foreign rule",
+            "source_kind": "human_reviewed", "reviewer": "lead",
+        }, recorded_utc="2026-12-01T00:00:00Z", project="beta"),
+    ]
+    v1 = qa_knowledge.materialize_knowledge("alpha", events, now_utc="2026-12-10T00:00:00Z")
+    v2 = qa_knowledge.materialize_knowledge("alpha", events, now_utc="2026-12-10T00:00:00Z")
+    assert v1.lessons == 0 and v2.lessons == 0
+    assert v1.withdrawn >= 1
+    assert v1.stale_count >= 1
+    assert v1.digest == v2.digest
+
+
+def test_m17_boundary_and_dataset_expiry_withdrawal() -> None:
+    from tools.orchestration import qa_dataset
+
+    res = qa_dataset.prioritize_reviewed_feedback([
+        {"project": "alpha", "event_id": "ok1", "subject_key": "S1", "role": "r", "label": "ok", "source_kind": "human_reviewed", "reviewer": "lead", "valid_until_utc": "2026-12-11T00:00:00Z", "recorded_utc": "2026-12-01T00:00:00Z"},
+        {"project": "alpha", "event_id": "exp1", "subject_key": "S2", "role": "r", "label": "old", "source_kind": "human_reviewed", "reviewer": "lead", "valid_until_utc": "2026-12-09T00:00:00Z", "recorded_utc": "2026-12-01T00:00:00Z"},
+        {"project": "alpha", "event_id": "wd1", "subject_key": "S3", "role": "r", "label": "bad", "source_kind": "human_reviewed", "reviewer": "lead", "recorded_utc": "2026-12-01T00:00:00Z"},
+        {"project": "alpha", "event_id": "t1", "kind": "feedback_withdrawn", "target_event_id": "wd1"},
+        {"project": "alpha", "event_id": "rv1", "subject_key": "S4", "role": "r", "label": "rev", "revoked": True, "source_kind": "human_reviewed", "reviewer": "lead", "recorded_utc": "2026-12-01T00:00:00Z"},
+    ], project="alpha", now_ns=qa_dataset.parse_utc_ns("2026-12-10T00:00:00Z"))
+    assert [x["event_id"] for x in res["effective"]] == ["ok1"]
+    assert res["excluded_count"] == 3
+
+    # Cover remaining branches: now_ns=None, project=None, expires_utc, exact <= expiry,
+    # rule field fallback, hint-only group, withdrawn=True, latest recorded_utc winner
+    all_res = qa_dataset.prioritize_reviewed_feedback([
+        {"project": "alpha", "event_id": "eq1", "subject_key": "SE", "role": "r", "rule": "R1", "source_kind": "human_reviewed", "reviewer": "lead", "expires_utc": "2026-12-10T00:00:00Z", "recorded_utc": "2026-12-01T00:00:00Z"},
+        {"project": "alpha", "event_id": "wd2", "subject_key": "SW", "role": "r", "rule": "R2", "withdrawn": True, "recorded_utc": "2026-12-01T00:00:00Z"},
+        {"project": "alpha", "event_id": "ho1", "subject_key": "SH", "role": "r", "rule": "hint_rule", "source_kind": "generated_hint", "recorded_utc": "2026-12-01T00:00:00Z"},
+        {"project": "alpha", "event_id": "old_ok", "subject_key": "SL", "role": "r", "rule": "same", "source_kind": "human_reviewed", "reviewer": "a", "recorded_utc": "2026-12-01T00:00:00Z"},
+        {"project": "alpha", "event_id": "new_ok", "subject_key": "SL", "role": "r", "rule": "same", "source_kind": "human_reviewed", "reviewer": "b", "recorded_utc": "2026-12-05T00:00:00Z"},
+        {"project": "beta", "event_id": "beta1", "subject_key": "SB", "role": "r", "rule": "brule", "source_kind": "human_reviewed", "reviewer": "c", "recorded_utc": "2026-12-02T00:00:00Z"},
+    ], project=None, now_ns=qa_dataset.parse_utc_ns("2026-12-10T00:00:00Z"))
+    eff_ids = {x["event_id"] for x in all_res["effective"]}
+    assert eff_ids == {"ho1", "new_ok", "beta1"}
+    assert all_res["excluded_count"] == 2
+    assert all_res["conflicts"] == []
+    no_clock = qa_dataset.prioritize_reviewed_feedback([
+        {"project": "alpha", "event_id": "eq1", "subject_key": "SE", "role": "r", "rule": "R1", "expires_utc": "2020-01-01T00:00:00Z", "recorded_utc": "2019-01-01T00:00:00Z"},
+    ], project="alpha", now_ns=None)
+    assert [x["event_id"] for x in no_clock["effective"]] == ["eq1"]
