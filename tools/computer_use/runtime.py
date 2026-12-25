@@ -344,3 +344,37 @@ def resolve_desktop_driver_for_cli(
     drv = NativeDesktopDriver(active_app=app_name or "")
     label = drv.select_transport_label(has_native_helper=False, use_freefall_sidecar=False)
     return drv, label
+
+
+@dataclass(frozen=True)
+class CostTrace:
+    """Immutable latency and provider-call trace emitted by the shared runtime."""
+
+    entry: str
+    provider_calls: int
+    elapsed_ms: float
+    cache_hit: bool = False
+
+
+def memoize_scoped_context(
+    cache: Dict[str, Tuple[str, Dict[str, object]]],
+    *,
+    scope_hash: str,
+    obs_digest: str,
+    build_fn: Callable[[], Dict[str, object]],
+    max_entries: int = 32,
+) -> Tuple[Dict[str, object], bool]:
+    """Reuse serialized observation context strictly inside matching scope_hash and obs_digest."""
+    clean_scope = (scope_hash or "").strip()
+    clean_digest = (obs_digest or "").strip()
+    if not clean_scope or not clean_digest:
+        return build_fn(), False
+    cached = cache.get(clean_scope)
+    if cached is not None and cached[0] == clean_digest:
+        return cached[1], True
+    built = build_fn()
+    if len(cache) >= max(1, int(max_entries)) and clean_scope not in cache:
+        first_key = next(iter(cache))
+        del cache[first_key]
+    cache[clean_scope] = (clean_digest, built)
+    return built, False

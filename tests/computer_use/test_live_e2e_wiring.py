@@ -400,3 +400,44 @@ def test_m50_positive_negative_boundary_resilience_cli_shared_runtime(
     bin_doc = json.loads(proc.stdout)
     assert "native_helper" in bin_doc
     assert bin_doc["core_dependencies_preserved"] is True
+
+
+def test_m60_positive_negative_boundary_resilience_cost_trace_and_memoize() -> None:
+    """M60: CostTrace tracks overhead and memoize_scoped_context eliminates redundant builds without cross-scope reuse."""
+    from dataclasses import FrozenInstanceError
+    from tools.computer_use import runtime
+
+    assert hasattr(runtime, "CostTrace")
+    assert hasattr(runtime, "memoize_scoped_context")
+
+    ct = runtime.CostTrace(entry="cli", provider_calls=0, elapsed_ms=1.5, cache_hit=True)
+    assert ct.cache_hit is True
+    with pytest.raises(FrozenInstanceError):
+        ct.provider_calls = 9  # type: ignore[misc]
+
+    cache: dict[str, tuple[str, dict[str, object]]] = {}
+    calls = {"n": 0}
+
+    def _build() -> dict[str, object]:
+        calls["n"] += 1
+        return {"obs": calls["n"]}
+
+    # Positive: matching scope + obs_digest reuses built payload
+    v1, hit1 = runtime.memoize_scoped_context(cache, scope_hash="s1", obs_digest="d1", build_fn=_build)
+    v2, hit2 = runtime.memoize_scoped_context(cache, scope_hash="s1", obs_digest="d1", build_fn=_build)
+    assert hit1 is False and hit2 is True
+    assert v1 == v2 and calls["n"] == 1
+
+    # Negative: changed digest or changed scope invalidates immediately
+    v3, hit3 = runtime.memoize_scoped_context(cache, scope_hash="s1", obs_digest="d2", build_fn=_build)
+    assert hit3 is False and v3 != v1 and calls["n"] == 2
+    _, hit4 = runtime.memoize_scoped_context(cache, scope_hash="s2", obs_digest="d2", build_fn=_build)
+    assert hit4 is False and calls["n"] == 3
+
+    # Boundary & Resilience: empty scope/digest never caches; max_entries bounds memory
+    _, hit_e = runtime.memoize_scoped_context(cache, scope_hash="", obs_digest="d1", build_fn=_build)
+    assert hit_e is False
+    small: dict[str, tuple[str, dict[str, object]]] = {}
+    runtime.memoize_scoped_context(small, scope_hash="a", obs_digest="1", build_fn=_build, max_entries=1)
+    runtime.memoize_scoped_context(small, scope_hash="b", obs_digest="2", build_fn=_build, max_entries=1)
+    assert len(small) == 1 and "b" in small
