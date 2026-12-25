@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -57,6 +58,44 @@ class ImportPreview:
     digest: str
     truncated: bool
     doc_version: str = "1.0"
+    canonical_digest: str = ""
+
+
+def _compute_canonical_digest(
+    kind: str,
+    cases: Sequence[Mapping[str, Any]],
+    requirements: Sequence[Mapping[str, Any]],
+) -> str:
+    """Order-independent canonical content digest for idempotent re-imports."""
+    if kind == "requirements":
+        items = sorted(
+            [
+                str(r.get("external_id") or "").upper(),
+                str(r.get("doc_version") or ""),
+                str(r.get("module") or ""),
+                str(r.get("role") or ""),
+                str(r.get("body") or "").strip(),
+            ]
+            for r in requirements
+        )
+    else:
+        items = sorted(
+            [
+                str(c.get("case_id") or ""),
+                str(c.get("title") or ""),
+                str(c.get("module") or ""),
+                str(c.get("role") or ""),
+                str(c.get("doc_version") or ""),
+                sorted(str(x) for x in (c.get("requirement_refs") or ())),
+                [
+                    [str(s.get("action") or ""), str(s.get("expected") or ""), str(s.get("input_ref") or "")]
+                    for s in (c.get("steps") or ())
+                ],
+            ]
+            for c in cases
+        )
+    raw = json.dumps([kind, items], sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
 
 
 @contextmanager
@@ -294,6 +333,9 @@ def _infer_mapping(headers: Sequence[str], explicit: Mapping[str, str] | None) -
         "test_data": ("test data", "data"),
         "priority": ("priority",),
         "requirement_refs": ("req id", "requirement", "requirements"),
+        "module": ("module", "domain", "feature"),
+        "role": ("role", "actor", "persona"),
+        "doc_version": ("doc version", "doc_version", "spec version", "version"),
     }
     inferred: dict[str, str] = {}
     for target, candidates in iso_pairs.items():
@@ -310,6 +352,9 @@ def _group_case_rows(
     headers: Sequence[str],
     data_rows: Sequence[Sequence[str]],
     mapping: Mapping[str, str],
+    *,
+    source_label: str = "",
+    default_doc_version: str = "1.0",
 ) -> tuple[list[dict[str, Any]], list[str]]:
     index = {h: i for i, h in enumerate(headers)}
     errors: list[str] = []
@@ -344,6 +389,10 @@ def _group_case_rows(
             prio = "P1"
         refs_raw = get(row, "requirement_refs")
         refs = [r.strip() for r in re.split(r"[,;\s]+", refs_raw) if r.strip()]
+        module = get(row, "module").strip()
+        role = get(row, "role").strip()
+        doc_ver = get(row, "doc_version").strip() or default_doc_version
+        source_ref = f"{source_label}!R{r_idx}" if source_label else f"R{r_idx}"
         entry = cases_map.setdefault(
             cid,
             {
@@ -352,6 +401,10 @@ def _group_case_rows(
                 "preconditions": get(row, "preconditions"),
                 "test_data": get(row, "test_data"),
                 "priority": prio,
+                "module": module,
+                "role": role,
+                "doc_version": doc_ver,
+                "source_ref": source_ref,
                 "requirement_refs": [],
                 "steps": [],
             },
@@ -457,6 +510,29 @@ def _preview_requirements(
     return reqs, conflicts, errors, truncated
 
 
+def _detect_store_requirement_conflicts(
+    store: QCStore,
+    project_id: str,
+    reqs: list[dict[str, Any]],
+) -> list[str]:
+    """Check extracted requirements against existing revisions stored in QCStore."""
+    existing = store.list_requirements(project_id)
+    by_ext: dict[str, list[dict[str, Any]]] = {}
+    for old in existing:
+        by_ext.setdefault(str(old["external_id"]).upper(), []).append(old)
+    conflicts: list[str] = []
+    for item in reqs:
+        ext_u = str(item["external_id"]).upper()
+        item_dig = hashlib.sha256(str(item.get("body") or "").encode("utf-8")).hexdigest()
+        mismatch = next((old for old in by_ext.get(ext_u, ()) if str(old["content_digest"]) != item_dig), None)
+        if mismatch is not None:
+            conflicts.append(
+                f"Conflicting revision for {ext_u} against stored v{mismatch['doc_version']} ({mismatch['source_anchor']})"
+            )
+            item["conflict_flag"] = True
+    return conflicts
+
+
 def preview_import(
     scope: WorkScope,
     source_handle: str,
@@ -467,6 +543,7 @@ def preview_import(
     kind: str = "cases",
     max_rows: int = MAX_IMPORT_ROWS,
     doc_version: str = "1.0",
+    store: QCStore | None = None,
 ) -> ImportPreview:
     """Inspect a privately staged file and return a non-mutating ImportPreview."""
     if kind not in ("cases", "requirements"):
@@ -479,6 +556,8 @@ def preview_import(
         reqs, conflicts, errors, truncated = _preview_requirements(
             path, staging_root=staging_root, doc_version=doc_version
         )
+        if store is not None:
+            conflicts.extend(_detect_store_requirement_conflicts(store, scope.project_id, reqs))
         return ImportPreview(
             source_handle=source_handle,
             filename=path.name,
@@ -493,6 +572,7 @@ def preview_import(
             digest=digest,
             truncated=truncated,
             doc_version=doc_version,
+            canonical_digest=_compute_canonical_digest("requirements", (), reqs),
         )
 
     if path.suffix.lower() == ".xlsx":
@@ -516,12 +596,17 @@ def preview_import(
                 errors=tuple(xlsx_errors + map_errors), digest=digest, truncated=truncated,
                 doc_version=doc_version,
             )
-        cases, row_errors = _group_case_rows(headers, data_rows, mapping)
+        cases, row_errors = _group_case_rows(
+            headers, data_rows, mapping,
+            source_label=f"{path.name}:{resolved_sheet}",
+            default_doc_version=doc_version,
+        )
         return ImportPreview(
             source_handle=source_handle, filename=path.name, sheet=resolved_sheet, kind="cases",
             row_count=len(data_rows), column_mapping=mapping, cases=tuple(cases), requirements=(),
             conflicts=(), errors=tuple(xlsx_errors + row_errors), digest=digest, truncated=truncated,
             doc_version=doc_version,
+            canonical_digest=_compute_canonical_digest("cases", cases, ()),
         )
 
     # Markdown case table via manual_tc_linter.parse_markdown_tables
@@ -552,13 +637,18 @@ def preview_import(
     truncated = len(table_rows) > max_rows
     limited = table_rows[:max_rows]
     data_rows = [[str(item.get(h, "")) for h in headers] for item in limited]
-    cases, row_errors = _group_case_rows(headers, data_rows, mapping)
+    cases, row_errors = _group_case_rows(
+        headers, data_rows, mapping,
+        source_label=f"{path.name}:md",
+        default_doc_version=doc_version,
+    )
     if truncated:
         row_errors.append(f"Input truncated: exceeded max_rows={max_rows}")
     return ImportPreview(
         source_handle=source_handle, filename=path.name, sheet=None, kind="cases",
         row_count=len(limited), column_mapping=mapping, cases=tuple(cases), requirements=(),
         conflicts=(), errors=tuple(row_errors), digest=digest, truncated=truncated, doc_version=doc_version,
+        canonical_digest=_compute_canonical_digest("cases", cases, ()),
     )
 
 
@@ -585,14 +675,28 @@ def commit_import(
         return cached
 
     digest_key = f"import_digest:{scope.project_id}:{preview.kind}:{preview.digest}"
-    existing_digest = store.check_idempotency(digest_key)
+    canonical_key = (
+        f"import_canonical:{scope.project_id}:{preview.kind}:{preview.canonical_digest}"
+        if preview.canonical_digest
+        else ""
+    )
+    existing_digest = store.check_idempotency(digest_key) or (
+        store.check_idempotency(canonical_key) if canonical_key else None
+    )
     if existing_digest is not None:
-        result = {"status": "noop", "digest": preview.digest, "cases_saved": 0, "requirements_saved": 0}
+        result = {
+            "status": "noop",
+            "digest": preview.digest,
+            "cases_saved": 0,
+            "requirements_saved": 0,
+            "approved_preserved": 0,
+        }
         store.record_idempotency(request_id, "commit_import", result)
         return result
 
     cases_saved = 0
     reqs_saved = 0
+    approved_preserved = 0
     if preview.kind == "requirements":
         for req in preview.requirements:
             store.save_requirement_version(
@@ -604,10 +708,19 @@ def commit_import(
                 title=req["title"],
                 body=req["body"],
                 conflict_flag=bool(req.get("conflict_flag")),
+                module=str(req.get("module") or ""),
+                role=str(req.get("role") or ""),
             )
             reqs_saved += 1
     else:
+        approved_case_ids = {
+            str(c["case_id"])
+            for c in store.list_cases(scope.project_id, include_archived=True)
+            if c.get("status") == "approved"
+        }
         for item in preview.cases:
+            if item["case_id"] in approved_case_ids:
+                approved_preserved += 1
             steps = tuple(
                 StepDraft(
                     ordinal=idx + 1,
@@ -626,8 +739,10 @@ def commit_import(
                 preconditions=item.get("preconditions", ""),
                 test_data=item.get("test_data", ""),
                 priority=item.get("priority", "P1"),
-                source_anchor=f"{preview.filename}:{preview.sheet or 'md'}",
+                source_anchor=str(item.get("source_ref") or f"{preview.filename}:{preview.sheet or 'md'}"),
                 source_digest=preview.digest,
+                module=str(item.get("module") or ""),
+                role=str(item.get("role") or ""),
             )
             cases_saved += 1
 
@@ -636,7 +751,10 @@ def commit_import(
         "digest": preview.digest,
         "cases_saved": cases_saved,
         "requirements_saved": reqs_saved,
+        "approved_preserved": approved_preserved,
     }
     store.record_idempotency(digest_key, "import_digest", result)
+    if canonical_key:
+        store.record_idempotency(canonical_key, "import_canonical", result)
     store.record_idempotency(request_id, "commit_import", result)
     return result

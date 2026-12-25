@@ -85,6 +85,23 @@ class CaseRevision:
     status: Literal["draft", "approved", "archived"]
     steps: tuple[StepDraft, ...]
     requirement_refs: tuple[str, ...] = ()
+    module: str = ""
+    role: str = ""
+
+
+def _stable_req_key(project_id: str, external_id: str, module: str = "", role: str = "") -> str:
+    """Return a deterministic project-scoped requirement identity key."""
+    raw = json.dumps(
+        [
+            (project_id or "").strip(),
+            (external_id or "").strip().upper(),
+            (module or "").strip().lower(),
+            (role or "").strip().lower(),
+        ],
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return "req_" + hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _now_iso() -> str:
@@ -371,6 +388,17 @@ class QCStore:
                 "UPDATE attempts SET build_id=(SELECT build_id FROM runs WHERE runs.run_id=attempts.run_id), "
                 "build_origin='run' WHERE parent_id IS NULL AND build_id IS NULL"
             )
+            # Additive v9.4.0 M15 metadata columns (keeping SCHEMA_VERSION = 1).
+            req_cols = {r["name"] for r in conn.execute("PRAGMA table_info(requirement_versions)")}
+            if "module" not in req_cols:
+                conn.execute("ALTER TABLE requirement_versions ADD COLUMN module TEXT NOT NULL DEFAULT ''")
+            if "role" not in req_cols:
+                conn.execute("ALTER TABLE requirement_versions ADD COLUMN role TEXT NOT NULL DEFAULT ''")
+            if "req_key" not in req_cols:
+                conn.execute("ALTER TABLE requirement_versions ADD COLUMN req_key TEXT NOT NULL DEFAULT ''")
+            case_cols = {r["name"] for r in conn.execute("PRAGMA table_info(case_revisions)")}
+            if "metadata_json" not in case_cols:
+                conn.execute("ALTER TABLE case_revisions ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'")
             conn.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),
@@ -465,26 +493,42 @@ class QCStore:
         body: str,
         *,
         conflict_flag: bool = False,
+        module: str = "",
+        role: str = "",
     ) -> dict[str, Any]:
         self._require_project(project_id)
         ext = (external_id or "").strip()
         ver = (doc_version or "").strip()
         anchor = (source_anchor or "").strip()
+        clean_mod = (module or "").strip()
+        clean_role = (role or "").strip()
         if not ext or not ver or not anchor:
             raise ValidationError("Requirement external_id, doc_version, and source_anchor are required")
         digest = _sha256_text(body or "")
+        req_key = _stable_req_key(project_id, ext, clean_mod, clean_role)
+        conn = self._require_conn()
+        existing = conn.execute(
+            "SELECT doc_version, source_anchor, content_digest FROM requirement_versions "
+            "WHERE project_id = ? AND UPPER(external_id) = UPPER(?)",
+            (project_id, ext),
+        ).fetchall()
+        revision_conflict = any(str(r["content_digest"]) != digest for r in existing)
+        eff_conflict = bool(conflict_flag or revision_conflict)
         aad = f"{project_id}:requirement_versions:{ext}:{ver}:{anchor}:body"
         body_enc = self._seal_json_str(aad, body or "")
         now = _now_iso()
-        conn = self._require_conn()
         conn.execute(
             "INSERT INTO requirement_versions("
-            "project_id, external_id, doc_id, doc_version, source_anchor, content_digest, body_enc, title, conflict_flag, created_at"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "project_id, external_id, doc_id, doc_version, source_anchor, content_digest, body_enc, title, conflict_flag, module, role, req_key, created_at"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(project_id, external_id, doc_version, source_anchor) DO UPDATE SET "
             "content_digest=excluded.content_digest, body_enc=excluded.body_enc, "
-            "title=excluded.title, conflict_flag=excluded.conflict_flag",
-            (project_id, ext, doc_id or ext, ver, anchor, digest, body_enc, (title or ext).strip(), int(conflict_flag), now),
+            "title=excluded.title, conflict_flag=excluded.conflict_flag, "
+            "module=excluded.module, role=excluded.role, req_key=excluded.req_key",
+            (
+                project_id, ext, doc_id or ext, ver, anchor, digest, body_enc,
+                (title or ext).strip(), int(eff_conflict), clean_mod, clean_role, req_key, now,
+            ),
         )
         return {
             "project_id": project_id,
@@ -494,12 +538,16 @@ class QCStore:
             "source_anchor": anchor,
             "content_digest": digest,
             "title": (title or ext).strip(),
-            "conflict_flag": bool(conflict_flag),
+            "conflict_flag": eff_conflict,
+            "revision_conflict": revision_conflict,
+            "module": clean_mod,
+            "role": clean_role,
+            "req_key": req_key,
         }
 
     def list_requirements(self, project_id: str) -> list[dict[str, Any]]:
         rows = self._require_conn().execute(
-            "SELECT project_id, external_id, doc_id, doc_version, source_anchor, content_digest, body_enc, title, conflict_flag, created_at "
+            "SELECT project_id, external_id, doc_id, doc_version, source_anchor, content_digest, body_enc, title, conflict_flag, module, role, req_key, created_at "
             "FROM requirement_versions WHERE project_id = ? ORDER BY external_id ASC, doc_version DESC, source_anchor ASC",
             (project_id,),
         ).fetchall()
@@ -509,6 +557,8 @@ class QCStore:
             item = dict(r)
             item["body"] = self._open_json_str(aad, item.pop("body_enc"))
             item["conflict_flag"] = bool(item["conflict_flag"])
+            if not item.get("req_key"):
+                item["req_key"] = _stable_req_key(project_id, item["external_id"], item.get("module", ""), item.get("role", ""))
             out.append(item)
         return out
 
@@ -527,8 +577,13 @@ class QCStore:
         source_anchor: str = "",
         source_digest: str = "",
         external_id: str | None = None,
+        module: str = "",
+        role: str = "",
     ) -> CaseRevision:
         self._require_project(project_id)
+        clean_mod = (module or "").strip()
+        clean_role = (role or "").strip()
+        meta_json = json.dumps({"module": clean_mod, "role": clean_role}, ensure_ascii=True)
         if priority not in VALID_PRIORITIES:
             raise ValidationError(f"Invalid priority: {priority}")
         clean_title = (title or "").strip()
@@ -562,12 +617,12 @@ class QCStore:
                 cur = conn.execute(
                     "INSERT INTO case_revisions("
                     "project_id, case_id, external_id, revision, status, title, preconditions_enc, test_data_enc, "
-                    "priority, author, source_anchor, source_digest, requirement_refs_json, row_version, created_at"
-                    ") VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                    "priority, author, source_anchor, source_digest, requirement_refs_json, metadata_json, row_version, created_at"
+                    ") VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
                     (
                         project_id, cid, external_id or cid, rev, clean_title, pre_enc, data_enc,
                         priority, author or "", source_anchor or "", source_digest or "",
-                        json.dumps(list(refs_tuple)), _now_iso(),
+                        json.dumps(list(refs_tuple)), meta_json, _now_iso(),
                     ),
                 )
                 case_uid = int(cur.lastrowid)
@@ -576,12 +631,12 @@ class QCStore:
                 row_version = int(latest["row_version"]) + 1
                 conn.execute(
                     "UPDATE case_revisions SET title=?, preconditions_enc=?, test_data_enc=?, "
-                    "priority=?, author=?, source_anchor=?, source_digest=?, requirement_refs_json=?, row_version=? "
+                    "priority=?, author=?, source_anchor=?, source_digest=?, requirement_refs_json=?, metadata_json=?, row_version=? "
                     "WHERE case_uid = ?",
                     (
                         clean_title, pre_enc, data_enc, priority, author or "",
                         source_anchor or "", source_digest or "", json.dumps(list(refs_tuple)),
-                        row_version, case_uid,
+                        meta_json, row_version, case_uid,
                     ),
                 )
                 conn.execute("DELETE FROM case_steps WHERE case_uid = ?", (case_uid,))
@@ -618,6 +673,8 @@ class QCStore:
             status="draft",
             steps=ordered_steps,
             requirement_refs=refs_tuple,
+            module=clean_mod,
+            role=clean_role,
         )
 
     def _hydrate_case(self, row: sqlite3.Row) -> CaseRevision:
@@ -639,6 +696,7 @@ class QCStore:
             for sr in step_rows
         )
         refs = tuple(json.loads(row["requirement_refs_json"] or "[]"))
+        meta = json.loads(row["metadata_json"] or "{}") if "metadata_json" in row.keys() else {}
         return CaseRevision(
             scope=WorkScope(project_id=project_id, build_id=None, environment="local", revision=int(row["row_version"])),
             case_id=cid,
@@ -646,6 +704,8 @@ class QCStore:
             status=row["status"],
             steps=steps,
             requirement_refs=refs,
+            module=str(meta.get("module") or ""),
+            role=str(meta.get("role") or ""),
         )
 
     def get_case_revision(self, project_id: str, case_id: str, revision: int | None = None) -> CaseRevision:
