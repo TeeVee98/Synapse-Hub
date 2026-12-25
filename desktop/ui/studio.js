@@ -76,6 +76,7 @@ async function populateManualQueue(host){
     host.querySelectorAll("#qcGuide,[data-m6-queue]").forEach(node=>node.remove());
     host.prepend(guide);
     renderGuidedCycleCard(host,project,runs,current);
+    renderSyncControlCard(host,project,current);
     studio("catalog").then(({runtime})=>{
       if(current()&&runtime?.missing_count)setup.textContent=t("reviewBindings")+" "+t("optionalAccess");
     }).catch(()=>{if(current())setup.textContent=t("reviewBindings")});
@@ -104,8 +105,184 @@ function clearBusinessReview(){
   const reqInp=$("qcResolveReqInput");if(reqInp)reqInp.value="";
   const decInp=$("qcResolveDecisionInput");if(decInp)decInp.value="";
   const cycCard=$("qcGuidedCycleCard");if(cycCard)cycCard.remove();
+  const syncCard=$("qcSyncControlCard");if(syncCard)syncCard.remove();
+  syncControlState.status="offline_draft";
+  syncControlState.payloadDigest="";
+  syncControlState.candidateSha="";
+  syncControlState.evidenceDigest="";
+  syncControlState.disputed=0;
+  syncControlState.remoteId="";
+  syncControlState.preview=null;
 }
 window.qcClearBusinessReview=clearBusinessReview;
+
+const syncControlState={
+  status:"offline_draft",
+  adapter:"jira",
+  destination:"jira:DEMO",
+  payloadDigest:"",
+  candidateSha:"",
+  evidenceDigest:"",
+  disputed:0,
+  remoteId:"",
+  preview:null,
+};
+window.qcSyncReceiptView=function(){
+  return {
+    candidate_sha:syncControlState.candidateSha,
+    evidence_digest:syncControlState.evidenceDigest,
+    status:syncControlState.status,
+    disputed:syncControlState.disputed,
+  };
+};
+function syncStatusLabel(s){
+  if(s==="approval_required")return m33Text("Approval required","Ch\u1edd ph\u00ea duy\u1ec7t");
+  if(s==="pending_lookup")return m33Text("Pending lookup","Ch\u1edd \u0111\u1ed1i chi\u1ebfu");
+  if(s==="conflict")return m33Text("Conflict","Xung \u0111\u1ed9t");
+  if(s==="confirmed_remote")return m33Text("Confirmed remote","\u0110\u00e3 x\u00e1c nh\u1eadn t\u1eeb xa");
+  if(s==="blocked_sandbox")return m33Text("BLOCKED sandbox","B\u1ecb ch\u1eb7n sandbox");
+  return m33Text("Offline draft","B\u1ea3n nh\u00e1p ngo\u1ea1i tuy\u1ebfn");
+}
+function renderSyncControlCard(host,project,current){
+  host.querySelectorAll("#qcSyncControlCard").forEach(node=>node.remove());
+  const pid=project?.project_id||"";
+  const destMap={jira:"jira:DEMO",github:"github:acme/qa",gitlab:"gitlab:gl.local/team/app"};
+  const card=el("div","queueCard");
+  card.id="qcSyncControlCard";
+  card.dataset.projectId=pid;
+  card.style.gridColumn="1 / -1";
+  const statusChip=chip("", "badgeMuted");
+  statusChip.id="qcSyncStatusChip";
+  const withheldChip=chip(`${m33Text("Withheld","T\u1ec7p \u1ea9n")}: private_attachments`,"badgeMuted");
+  withheldChip.id="qcSyncWithheldChip";
+  const head=el("div","queueHead",el("b","",m33Text("Human-Controlled Sync","\u0110\u1ed3ng b\u1ed9 do con ng\u01b0\u1eddi ki\u1ec3m so\u00e1t")),statusChip);
+  const destSelect=el("select");
+  destSelect.id="qcSyncDestSelect";
+  destSelect.setAttribute("aria-label",m33Text("Destination","\u0110\u00edch nh\u1eadn"));
+  for(const [val,lbl] of [["jira","Jira"],["github","GitHub Issues"],["gitlab","GitLab Issues"]]){
+    const opt=el("option","",lbl);opt.value=val;destSelect.append(opt);
+  }
+  destSelect.value=syncControlState.adapter;
+  destSelect.onchange=()=>{
+    syncControlState.adapter=destSelect.value;
+    syncControlState.destination=destMap[destSelect.value]||destSelect.value;
+    syncControlState.status="offline_draft";
+    syncControlState.payloadDigest="";
+    syncControlState.preview=null;
+    syncControlState.disputed=0;
+    syncUI();
+  };
+  const info=hint("");
+  info.id="qcSyncCardHint";
+  const previewBtn=el("button","",m33Text("Preview","Xem tr\u01b0\u1edbc"));
+  previewBtn.id="qcSyncPreviewBtn";previewBtn.type="button";
+  const approveBtn=el("button","primary",m33Text("Approve & Queue","Ph\u00ea duy\u1ec7t & g\u1eedi"));
+  approveBtn.id="qcSyncApproveBtn";approveBtn.type="button";
+  const declineBtn=el("button","",m33Text("Decline","T\u1eeb ch\u1ed1i"));
+  declineBtn.id="qcSyncDeclineBtn";declineBtn.type="button";
+  const withdrawBtn=el("button","quiet",m33Text("Withdraw","R\u00fat y\u00eau c\u1ea7u"));
+  withdrawBtn.id="qcSyncWithdrawBtn";withdrawBtn.type="button";
+  const resumeBtn=el("button","quiet",m33Text("Resume Lookup","\u0110\u1ed1i chi\u1ebfu l\u1ea1i"));
+  resumeBtn.id="qcSyncResumeBtn";resumeBtn.type="button";
+  const syncUI=()=>{
+    statusChip.textContent=syncStatusLabel(syncControlState.status);
+    statusChip.dataset.state=syncControlState.status;
+    if(syncControlState.status==="blocked_sandbox"){
+      info.textContent=m33Text("BLOCKED: destination sandbox unprovisioned. Portable export retained.","BLOCKED: ch\u01b0a c\u1ea5p sandbox \u0111\u00edch. Gi\u1eef nguy\u00ean xu\u1ea5t t\u1ec7p portable.");
+    }else if(syncControlState.status==="pending_lookup"){
+      info.textContent=m33Text("Pending lookup — resume checks status before retrying.","Ch\u1edd \u0111\u1ed1i chi\u1ebfu — ki\u1ec3m tra tr\u1ea1ng th\u00e1i tr\u01b0\u1edbc khi g\u1eedi l\u1ea1i.");
+    }else if(syncControlState.status==="conflict"){
+      info.textContent=m33Text("Conflict detected — remote reopen wins over stale close.","Ph\u00e1t hi\u1ec7n xung \u0111\u1ed9t — m\u1edf l\u1ea1i t\u1eeb xa \u01b0u ti\u00ean h\u01a1n \u0111\u00f3ng c\u0169.");
+    }else if(syncControlState.status==="confirmed_remote"){
+      info.textContent=`${m33Text("Confirmed","\u0110\u00e3 x\u00e1c nh\u1eadn")}: ${syncControlState.remoteId||syncControlState.destination}`;
+    }else if(syncControlState.status==="approval_required"){
+      info.textContent=`${m33Text("Preview ready","\u0110\u00e3 s\u1eb5n s\u00e0ng xem tr\u01b0\u1edbc")}: ${syncControlState.destination} (${syncControlState.payloadDigest.slice(0,12)})`;
+    }else{
+      info.textContent=m33Text("Offline draft — zero requests sent without approval.","B\u1ea3n nh\u00e1p ngo\u1ea1i tuy\u1ebfn — kh\u00f4ng g\u1eedi y\u00eau c\u1ea7u khi ch\u01b0a duy\u1ec7t.");
+    }
+    approveBtn.disabled=syncControlState.status!=="approval_required";
+    declineBtn.disabled=syncControlState.status!=="approval_required";
+    withdrawBtn.disabled=!["blocked_sandbox","pending_lookup","approval_required"].includes(syncControlState.status);
+    resumeBtn.disabled=syncControlState.status!=="pending_lookup";
+  };
+  const bodyPayload=()=>({title:project?.name||"Local defect draft",project_id:pid});
+  previewBtn.onclick=async()=>{
+    if(!current())return;
+    const res=await invokeProjectCycle({
+      op:"project-connector-preview",
+      adapter:syncControlState.adapter,
+      operation:"create",
+      destination:syncControlState.destination,
+      account:"qa-bot",
+      payload:bodyPayload(),
+    });
+    if(!current()||!res)return;
+    syncControlState.preview=bodyPayload();
+    syncControlState.payloadDigest=String(res.payload_digest||"");
+    syncControlState.candidateSha=String(res.candidate_sha||"");
+    syncControlState.evidenceDigest=String(res.evidence_digest||"");
+    syncControlState.disputed=0;
+    syncControlState.status="approval_required";
+    syncUI();
+  };
+  approveBtn.onclick=async()=>{
+    if(!current()||syncControlState.status!=="approval_required")return;
+    const res=await invokeProjectCycle({
+      op:"project-connector-dispatch",
+      adapter:syncControlState.adapter,
+      operation:"create",
+      destination:syncControlState.destination,
+      account:"qa-bot",
+      confirmed:true,
+      payload_digest:syncControlState.payloadDigest,
+      payload:syncControlState.preview||bodyPayload(),
+    });
+    if(!current()||!res)return;
+    syncControlState.status=String(res.status||"blocked_sandbox");
+    syncControlState.remoteId=String(res.remote_id||"");
+    syncControlState.candidateSha=String(res.candidate_sha||syncControlState.candidateSha);
+    syncControlState.evidenceDigest=String(res.evidence_digest||syncControlState.evidenceDigest);
+    syncControlState.disputed=syncControlState.status==="conflict"?1:0;
+    syncUI();
+  };
+  declineBtn.onclick=()=>{
+    if(!current())return;
+    syncControlState.status="offline_draft";
+    syncControlState.payloadDigest="";
+    syncControlState.preview=null;
+    syncControlState.disputed=0;
+    syncUI();
+  };
+  withdrawBtn.onclick=async()=>{
+    if(!current())return;
+    await invokeProjectCycle({
+      op:"project-connector-withdraw",
+      payload_digest:syncControlState.payloadDigest,
+    });
+    if(!current())return;
+    syncControlState.status="offline_draft";
+    syncControlState.payloadDigest="";
+    syncControlState.preview=null;
+    syncControlState.disputed=0;
+    syncUI();
+  };
+  resumeBtn.onclick=async()=>{
+    if(!current()||syncControlState.status!=="pending_lookup")return;
+    const res=await invokeProjectCycle({
+      op:"project-connector-status",
+      payload_digest:syncControlState.payloadDigest,
+    });
+    if(!current()||!res)return;
+    syncControlState.status=String(res.status||"pending_lookup");
+    syncControlState.remoteId=String(res.remote_id||syncControlState.remoteId);
+    syncControlState.disputed=syncControlState.status==="conflict"?1:0;
+    syncUI();
+  };
+  const controls=el("div","actionsRow",destSelect,previewBtn,approveBtn,declineBtn,resumeBtn,withdrawBtn);
+  card.append(head,el("div","line",withheldChip),info,controls);
+  syncUI();
+  host.append(card);
+}
 
 function m33Text(en,vi){return language==="vi"?vi:en;}
 function guidedCycleStorageKey(pid){return pid?`synapse.guidedCycle.${pid}`:"";}

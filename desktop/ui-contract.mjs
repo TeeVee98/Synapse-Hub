@@ -1945,5 +1945,105 @@ try {
  const m33Overflow=await m33Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  assert.equal(m33Overflow,false);
  await m33Page.close();
+ // Hub v9.7.0 M42: Human-controlled sync card across Jira, GitHub, and GitLab with zero silent repost and project-switch wipe.
+ const m42Page=await browser.newPage({viewport:{width:1150,height:776}});
+ m42Page.setDefaultTimeout(3500);
+ await m42Page.addInitScript(()=>{
+   window.m42Dispatched=[];
+   window.m42Lookups=[];
+   window.m42Withdrawn=[];
+   window.m42Mode="ready";
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     if(action==="project_run"){
+       if(input.op==="project-connector-preview"){
+         return {candidate_sha:"c42".padEnd(40,"0"),evidence_digest:"e".repeat(64),status:"preview_only",pending:false,adapter:input.adapter,operation:input.operation,destination:input.destination,payload_digest:"d".repeat(64),remote_id:"",reconcile_required:false,reason:"offline_preview"};
+       }
+       if(input.op==="project-connector-dispatch"){
+         window.m42Dispatched.push(input);
+         if(window.m42Mode==="blocked")return {candidate_sha:"c42".padEnd(40,"0"),evidence_digest:"e".repeat(64),status:"blocked_sandbox",pending:true,adapter:input.adapter,destination:input.destination,payload_digest:input.payload_digest,remote_id:"",reconcile_required:false,reason:"unprovisioned_adapter"};
+         if(window.m42Mode==="conflict")return {candidate_sha:"c42".padEnd(40,"0"),evidence_digest:"e".repeat(64),status:"conflict",pending:true,adapter:input.adapter,destination:input.destination,payload_digest:input.payload_digest,remote_id:"",reconcile_required:true,reason:"remote_reopen_wins"};
+         if(window.m42Mode==="pending")return {candidate_sha:"c42".padEnd(40,"0"),evidence_digest:"e".repeat(64),status:"pending_lookup",pending:true,adapter:input.adapter,destination:input.destination,payload_digest:input.payload_digest,remote_id:"",reconcile_required:true,reason:"timeout_after_send"};
+         return {candidate_sha:"c42".padEnd(40,"0"),evidence_digest:"e".repeat(64),status:"confirmed_remote",pending:false,adapter:input.adapter,destination:input.destination,payload_digest:input.payload_digest,remote_id:input.destination+"#42",reconcile_required:false,reason:"dispatched"};
+       }
+       if(input.op==="project-connector-status"){
+         window.m42Lookups.push(input);
+         return {candidate_sha:"c42".padEnd(40,"0"),evidence_digest:"e".repeat(64),status:"confirmed_remote",pending:false,payload_digest:input.payload_digest,remote_id:"lookup#42",reconcile_required:false,reason:"found"};
+       }
+       if(input.op==="project-connector-withdraw"){
+         window.m42Withdrawn.push(input);
+         return {candidate_sha:"c42".padEnd(40,"0"),evidence_digest:"e".repeat(64),status:"withdrawn",pending:false,payload_digest:input.payload_digest,remote_id:"",reconcile_required:false,reason:"user_withdrawn"};
+       }
+       return {ok:true,status:"paused",stage:"execute",cursor:1,recoverable:true,error:""};
+     }
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_import_preview","qc_case_list","qc_case_save","qc_run_start","qc_run_list","qc_suite_list"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_m42_a",name:"Alpha",revision:1},{project_id:"p_m42_b",name:"Beta",revision:1}]};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_run_list")return {runs:[]};
+     throw Error("Unexpected M42 op "+op);
+   }}};
+ });
+ await m42Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await m42Page.locator("#qcSyncControlCard").waitFor({state:"visible"});
+ // Starts as offline_draft with zero dispatches
+ assert.equal((await m42Page.evaluate(()=>window.qcSyncReceiptView())).status,"offline_draft");
+ // Same fixture across Jira, GitHub, GitLab
+ for(const dest of ["jira","github","gitlab"]){
+   await m42Page.locator("#qcSyncDestSelect").selectOption(dest);
+   await m42Page.locator("#qcSyncPreviewBtn").click();
+   await m42Page.waitForFunction(()=>document.getElementById("qcSyncStatusChip")?.dataset?.state==="approval_required");
+   assert.match(await m42Page.locator("#qcSyncWithheldChip").innerText(),/private_attachments/i);
+   const beforeDecline=await m42Page.evaluate(()=>window.m42Dispatched.length);
+   await m42Page.locator("#qcSyncDeclineBtn").click();
+   assert.equal(await m42Page.evaluate(()=>window.m42Dispatched.length),beforeDecline);
+   await m42Page.waitForFunction(()=>document.getElementById("qcSyncStatusChip")?.dataset?.state==="offline_draft");
+   await m42Page.locator("#qcSyncPreviewBtn").click();
+   await m42Page.waitForFunction(()=>document.getElementById("qcSyncStatusChip")?.dataset?.state==="approval_required");
+   await m42Page.locator("#qcSyncApproveBtn").click();
+   await m42Page.waitForFunction(()=>document.getElementById("qcSyncStatusChip")?.dataset?.state==="confirmed_remote");
+   const last=await m42Page.evaluate(()=>window.m42Dispatched.at(-1));
+   assert.equal(last.adapter,dest);
+   assert.equal(last.payload_digest,"d".repeat(64));
+   assert.equal(last.confirmed,true);
+ }
+ // Pending timeout -> Resume performs lookup first without reposting
+ await m42Page.evaluate(()=>{window.m42Mode="pending";});
+ await m42Page.locator("#qcSyncPreviewBtn").click();
+ await m42Page.locator("#qcSyncApproveBtn").click();
+ await m42Page.waitForFunction(()=>document.getElementById("qcSyncStatusChip")?.dataset?.state==="pending_lookup");
+ const dispatchesBeforeResume=await m42Page.evaluate(()=>window.m42Dispatched.length);
+ await m42Page.locator("#qcSyncResumeBtn").click();
+ await m42Page.waitForFunction(()=>document.getElementById("qcSyncStatusChip")?.dataset?.state==="confirmed_remote");
+ assert.equal(await m42Page.evaluate(()=>window.m42Dispatched.length),dispatchesBeforeResume);
+ assert.equal(await m42Page.evaluate(()=>window.m42Lookups.length),1);
+ // Blocked sandbox retains portable export indicator
+ await m42Page.evaluate(()=>{window.m42Mode="blocked";});
+ await m42Page.locator("#qcSyncPreviewBtn").click();
+ await m42Page.locator("#qcSyncApproveBtn").click();
+ await m42Page.waitForFunction(()=>document.getElementById("qcSyncStatusChip")?.dataset?.state==="blocked_sandbox");
+ assert.match(await m42Page.locator("#qcSyncCardHint").innerText(),/BLOCKED|portable|xu\u1ea5t t\u1ec7p/i);
+ // Withdraw removes queued/blocked request
+ await m42Page.locator("#qcSyncWithdrawBtn").click();
+ await m42Page.waitForFunction(()=>window.m42Withdrawn.length===1);
+ assert.equal((await m42Page.evaluate(()=>window.qcSyncReceiptView())).status,"offline_draft");
+ // Conflict surfaces disputed count == 1
+ await m42Page.evaluate(()=>{window.m42Mode="conflict";});
+ await m42Page.locator("#qcSyncPreviewBtn").click();
+ await m42Page.locator("#qcSyncApproveBtn").click();
+ await m42Page.waitForFunction(()=>document.getElementById("qcSyncStatusChip")?.dataset?.state==="conflict");
+ const cv=await m42Page.evaluate(()=>window.qcSyncReceiptView());
+ assert.equal(cv.disputed,1);
+ assert.equal(cv.status,"conflict");
+ // Project switch wipes transient sync state
+ await m42Page.evaluate(()=>{window.qcClearBusinessReview?.();});
+ assert.equal(await m42Page.locator("#qcSyncControlCard").count(),0);
+ await m42Page.locator("#tab-dashboard").click();
+ await m42Page.locator("#qcSyncControlCard").waitFor({state:"visible"});
+ const m42Overflow=await m42Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ assert.equal(m42Overflow,false);
+ await m42Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
