@@ -8,6 +8,8 @@ independent 32-byte AES-GCM key and single-writer file locking.
 """
 from __future__ import annotations
 
+import base64
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -846,6 +848,33 @@ class QCStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def read_evidence(self, project_id: str, attempt_id: str, access_ref: str) -> bytes:
+        """Verify and decrypt a scoped sealed manual evidence attachment."""
+        row = self._require_conn().execute(
+            "SELECT evidence_id, digest FROM evidence_refs WHERE project_id=? AND attempt_id=? "
+            "AND access_ref=? AND origin='manual'",
+            (project_id, attempt_id, access_ref),
+        ).fetchone()
+        if not row or access_ref != row["evidence_id"] + ".sealed" or Path(access_ref).name != access_ref:
+            raise ValidationError("Missing or legacy evidence")
+        path = self.attachments_dir / access_ref
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or path.stat().st_nlink != 1
+            or path.stat().st_size > MAX_ATTACHMENT_BYTES * 2
+        ):
+            raise ValidationError("Invalid evidence file")
+        aad = f"{project_id}:evidence_refs:{row['evidence_id']}:content:{attempt_id}:{row['digest']}"
+        try:
+            token = path.read_text(encoding="ascii")
+            data = base64.b64decode(self._open_json_str(aad, token), validate=True)
+        except (OSError, ValueError) as exc:
+            raise ValidationError("Failed to authenticate evidence") from exc
+        if hashlib.sha256(data).hexdigest() != row["digest"]:
+            raise ValidationError("Evidence digest mismatch")
+        return data
+
 
 def approve_case(
     store: QCStore,
@@ -958,6 +987,98 @@ def backup_store(vault_root: Path, dest_dir: Path) -> dict[str, Any]:
     return manifest
 
 
+@contextmanager
+def _promotion_lock(target_root: Path):
+    """Hold a sibling lock outside target_root so Windows can safely rename target_root."""
+    lock_dir = target_root.parent / f".{target_root.name}.restore-lock"
+    with locked(lock_dir, wait=True):
+        yield
+
+
+def _preserve_backups(target_root: Path, stage: Path) -> None:
+    """Copy existing non-symlink backup snapshots from target_root into staged replacement."""
+    existing_backups = target_root / "backups"
+    if not existing_backups.is_dir() or existing_backups.is_symlink():
+        return
+    dst_backups = stage / "backups"
+    _ensure_private_dir(dst_backups)
+    for item in sorted(existing_backups.rglob("*")):
+        if item.is_symlink():
+            raise ValidationError("Symlink inside backups is forbidden")
+        if item.is_file():
+            rel = item.relative_to(existing_backups)
+            out = dst_backups / rel
+            _ensure_private_dir(out.parent)
+            shutil.copyfile(item, out)
+            os.chmod(out, 0o600)
+
+
+def _verify_staged_backup(stage: Path) -> None:
+    """Verify SQLite integrity, key readability, encrypted rows, and sealed evidence before promotion."""
+    key_path = stage / "qc.key"
+    if key_path.is_symlink() or not key_path.is_file():
+        raise ValidationError("Backup encryption key missing")
+    staged_key = key_path.read_bytes()
+    if len(staged_key) != 32:
+        raise ValidationError("Invalid QC encryption key length")
+
+    def _open_str(aad: str, token: str) -> str:
+        raw = decrypt(staged_key, aad, token)
+        if not isinstance(raw, str):
+            raise ValidationError("Backup key cannot decrypt stored record")
+        return raw
+
+    db_path = stage / "qc.sqlite3"
+    check_conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    check_conn.row_factory = sqlite3.Row
+    try:
+        row = check_conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        if row is None or str(row["value"]) != str(SCHEMA_VERSION):
+            raise ValidationError("Restored database schema mismatch")
+        integrity = check_conn.execute("PRAGMA integrity_check").fetchone()
+        if integrity is None or str(integrity[0]).lower() != "ok":
+            raise ValidationError("Invalid backup database integrity")
+        for req in check_conn.execute(
+            "SELECT project_id, external_id, doc_version, source_anchor, body_enc FROM requirement_versions"
+        ):
+            aad = f"{req['project_id']}:requirement_versions:{req['external_id']}:{req['doc_version']}:{req['source_anchor']}:body"
+            _open_str(aad, req["body_enc"])
+        for case in check_conn.execute("SELECT case_uid, project_id, case_id, revision FROM case_revisions"):
+            for sr in check_conn.execute(
+                "SELECT ordinal, action_enc, expected_enc FROM case_steps WHERE case_uid=?",
+                (case["case_uid"],),
+            ):
+                act_aad = f"{case['project_id']}:case_steps:{case['case_id']}:{case['revision']}:{sr['ordinal']}:action"
+                exp_aad = f"{case['project_id']}:case_steps:{case['case_id']}:{case['revision']}:{sr['ordinal']}:expected"
+                _open_str(act_aad, sr["action_enc"])
+                _open_str(exp_aad, sr["expected_enc"])
+        for ref in check_conn.execute(
+            "SELECT evidence_id, project_id, attempt_id, digest, access_ref FROM evidence_refs WHERE origin='manual'"
+        ):
+            access_ref = ref["access_ref"]
+            if access_ref != ref["evidence_id"] + ".sealed" or Path(access_ref).name != access_ref:
+                raise ValidationError("Invalid or legacy evidence reference in backup")
+            ev_path = stage / "attachments" / access_ref
+            if (
+                ev_path.is_symlink()
+                or not ev_path.is_file()
+                or ev_path.stat().st_nlink != 1
+                or ev_path.stat().st_size > MAX_ATTACHMENT_BYTES * 2
+            ):
+                raise ValidationError("Missing or invalid sealed evidence in backup")
+            aad = f"{ref['project_id']}:evidence_refs:{ref['evidence_id']}:content:{ref['attempt_id']}:{ref['digest']}"
+            token = ev_path.read_text(encoding="ascii")
+            data = base64.b64decode(_open_str(aad, token), validate=True)
+            if hashlib.sha256(data).hexdigest() != ref["digest"]:
+                raise ValidationError("Backup sealed evidence digest mismatch")
+    except (sqlite3.DatabaseError, OSError, ValueError, TypeError) as exc:
+        if isinstance(exc, ValidationError):
+            raise
+        raise ValidationError("Invalid backup database") from exc
+    finally:
+        check_conn.close()
+
+
 def restore_store(backup_dir: Path, target_vault_root: Path) -> dict[str, Any]:
     """Validate checksums and atomically restore a backup into `<target_vault>-qc`."""
     src = Path(backup_dir).resolve()
@@ -1006,21 +1127,16 @@ def restore_store(backup_dir: Path, target_vault_root: Path) -> dict[str, Any]:
             _ensure_private_dir(dst_file.parent)
             shutil.copyfile(src_file, dst_file)
             os.chmod(dst_file, 0o600)
-        check_conn = sqlite3.connect(f"file:{stage / 'qc.sqlite3'}?mode=ro", uri=True)
-        try:
-            row = check_conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-            if row is None or str(row[0]) != str(SCHEMA_VERSION):
-                raise ValidationError("Restored database schema mismatch")
-        finally:
-            check_conn.close()
-        if target_root.exists():
+        _verify_staged_backup(stage)
+        with _promotion_lock(target_root):
             backup_old = Path(tmp) / "old"
-            target_root.rename(backup_old)
+            if target_root.exists():
+                _preserve_backups(target_root, stage)
+                target_root.rename(backup_old)
             try:
                 stage.rename(target_root)
-            except Exception:
-                backup_old.rename(target_root)
+            except BaseException:
+                if backup_old.exists() and not target_root.exists():
+                    backup_old.rename(target_root)
                 raise
-        else:
-            stage.rename(target_root)
     return manifest
