@@ -366,3 +366,66 @@ def test_m54_package_budget_and_staged_cu_payload_fit():
         )
         assert probe.returncode == 2
         assert "tools.computer_use" in probe.stderr
+
+
+def test_m55_positive_negative_boundary_resilience_cu_payload_tarball():
+    """M55: npm pack embeds deterministic cu_runtime.tar.xz within P2 limits and leaves worktree clean."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from packaging_support import (
+        P2_MAX_FILES,
+        P2_MAX_PACKED_BYTES,
+        P2_MAX_UNPACKED_BYTES,
+        measure_npm_tarball_budget,
+    )
+    from tools.core import cu_payload
+
+    assert hasattr(cu_payload, "InstalledRuntime")
+    assert hasattr(cu_payload, "build_cu_payload_archive")
+    assert hasattr(cu_payload, "verify_cu_payload_archive")
+
+    # Positive: deterministic archive builds identically twice and passes verification
+    with tempfile.TemporaryDirectory() as td1, tempfile.TemporaryDirectory() as td2:
+        a1 = Path(td1) / "cu1.tar.xz"
+        a2 = Path(td2) / "cu2.tar.xz"
+        r1 = cu_payload.build_cu_payload_archive(Path(REPO_ROOT), a1)
+        r2 = cu_payload.build_cu_payload_archive(Path(REPO_ROOT), a2)
+        assert isinstance(r1, cu_payload.InstalledRuntime)
+        assert r1.integrity == r2.integrity
+        assert r1.files >= 36
+        assert cu_payload.verify_cu_payload_archive(a1, expected_sha256=r1.integrity) is True
+        with pytest.raises(FrozenInstanceError):
+            r1.integrity = "bad"  # type: ignore[misc]
+
+        # Negative: tampered digest or missing archive fails verification closed
+        assert cu_payload.verify_cu_payload_archive(a1, expected_sha256="0" * 64) is False
+        assert cu_payload.verify_cu_payload_archive(Path(td1) / "missing.tar.xz", expected_sha256=r1.integrity) is False
+
+    # Boundary: real npm pack embeds cu_payload.py + cu_runtime.tar.xz + synapseCuPayload within P2 limits
+    with tempfile.TemporaryDirectory() as pack_dir:
+        res = subprocess.run(
+            ["npm", "pack", "--pack-destination", pack_dir],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        assert res.returncode == 0, f"{res.stderr}\n{res.stdout}"
+        tgz = next(Path(pack_dir).glob("*.tgz"))
+        budget = measure_npm_tarball_budget(str(tgz))
+        assert budget.compressed <= P2_MAX_PACKED_BYTES, f"packed={budget.compressed}"
+        assert budget.unpacked <= P2_MAX_UNPACKED_BYTES, f"unpacked={budget.unpacked}"
+        assert budget.files <= P2_MAX_FILES, f"files={budget.files}"
+        with tarfile.open(tgz, "r:gz") as tf:
+            names = set(tf.getnames())
+            assert "package/tools/core/cu_payload.py" in names
+            assert "package/tools/core/cu_runtime.tar.xz" in names
+            pkg_json = json.loads(tf.extractfile("package/package.json").read().decode("utf-8"))
+            assert pkg_json["synapseCuPayload"]["file"] == "tools/core/cu_runtime.tar.xz"
+            assert len(pkg_json["synapseCuPayload"]["sha256"]) == 64
+
+    # Resilience: postpack cleaned temporary archive and restored pretty package.json
+    assert not (Path(REPO_ROOT) / "tools" / "core" / "cu_runtime.tar.xz").exists()
+    host_pkg = json.loads((Path(REPO_ROOT) / "package.json").read_text(encoding="utf-8"))
+    assert "synapseCuPayload" not in host_pkg
