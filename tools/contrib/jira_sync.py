@@ -32,7 +32,8 @@ import base64
 import argparse
 import mimetypes
 from tools.core.safe_xml import safe_parse
-from typing import Dict, Any, List, Optional
+from dataclasses import dataclass
+from typing import Dict, Any, List, Mapping, Optional, Sequence, Tuple
 import urllib.request
 import urllib.error
 from urllib.parse import quote
@@ -320,6 +321,7 @@ def parse_junit_xml(xml_path: str) -> Dict[str, Any]:
     total_tests = 0
     total_failures = 0
     total_errors = 0
+    total_skipped = 0
     total_time = 0.0
     cases = []
 
@@ -329,6 +331,7 @@ def parse_junit_xml(xml_path: str) -> Dict[str, Any]:
         total_tests += int(suite.attrib.get("tests", 0))
         total_failures += int(suite.attrib.get("failures", 0))
         total_errors += int(suite.attrib.get("errors", 0))
+        total_skipped += int(suite.attrib.get("skipped", 0))
         total_time += float(suite.attrib.get("time", 0.0))
 
         for tc in suite.findall("testcase"):
@@ -339,10 +342,20 @@ def parse_junit_xml(xml_path: str) -> Dict[str, Any]:
             failure_el = tc.find("failure")
             if failure_el is None:
                 failure_el = tc.find("error")
+            skipped_el = tc.find("skipped") if failure_el is None else None
 
-            status = "FAILED" if failure_el is not None else "PASSED"
-            message = failure_el.attrib.get("message", "") if failure_el is not None else ""
-            trace = failure_el.text if failure_el is not None else ""
+            if failure_el is not None:
+                status = "FAILED"
+                message = failure_el.attrib.get("message", "")
+                trace = failure_el.text or ""
+            elif skipped_el is not None:
+                status = "SKIPPED"
+                message = skipped_el.attrib.get("message", "")
+                trace = skipped_el.text or ""
+            else:
+                status = "PASSED"
+                message = ""
+                trace = ""
 
             cases.append({
                 "name": tc_name,
@@ -357,9 +370,118 @@ def parse_junit_xml(xml_path: str) -> Dict[str, Any]:
         "tests": total_tests,
         "failures": total_failures,
         "errors": total_errors,
+        "skipped": total_skipped,
         "time": round(total_time, 2),
         "cases": cases
     }
+
+
+@dataclass(frozen=True)
+class ExecutionMapping:
+    """Immutable mapping between reviewed cases and imported test execution outcomes."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    unmatched: int
+    matched: int
+    duplicates: Tuple[str, ...]
+    skipped: int
+    provider: str
+    capability_verified: bool
+    portable_fallback: bool
+    entries: Tuple[Dict[str, Any], ...]
+
+
+def _base_case_key(raw_name: str) -> str:
+    text = str(raw_name or "").strip()
+    return text.split("[", 1)[0].strip()
+
+
+def probe_jira_tm_capability(client: Any) -> Dict[str, Any]:
+    """Verify supported Jira test-management capability before enabling connector writes."""
+    try:
+        res = client.request("/rest/api/2/serverInfo", method="GET")
+    except Exception as exc:
+        msg = str(exc)
+        reason = "unsupported_or_missing_plugin" if any(c in msg for c in ("[404]", "[403]", "[401]")) else "probe_failed"
+        return {
+            "enabled": False,
+            "connector": "jira_tm",
+            "portable_fallback": True,
+            "reason": reason,
+        }
+    return {
+        "enabled": bool(isinstance(res, Mapping)),
+        "connector": "jira_tm",
+        "portable_fallback": not isinstance(res, Mapping),
+        "reason": "verified" if isinstance(res, Mapping) else "invalid_response",
+    }
+
+
+def map_execution_exchange(
+    reviewed_cases: Sequence[Mapping[str, Any]],
+    junit_metrics: Mapping[str, Any],
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+    provider: str = "jira_tm",
+    capability_verified: bool = True,
+) -> ExecutionMapping:
+    """Map JUnit execution results onto reviewed cases handling params, Unicode, duplicates, and skips."""
+    key_index: Dict[str, List[Mapping[str, Any]]] = {}
+    for row in reviewed_cases:
+        ext_key = str(row.get("external_key") or "").strip()
+        cid = str(row.get("case_id") or "").strip()
+        if ext_key:
+            key_index.setdefault(ext_key, []).append(row)
+        if cid and cid != ext_key:
+            key_index.setdefault(cid, []).append(row)
+
+    duplicates = tuple(sorted(k for k, items in key_index.items() if len(items) > 1))
+    entries: List[Dict[str, Any]] = []
+    matched = 0
+    skipped = 0
+    seen_case_ids: set[str] = set()
+    for tc in (junit_metrics.get("cases") or ()):
+        name = str(tc.get("name") or "").strip()
+        base = _base_case_key(name)
+        status = str(tc.get("status") or "PASSED").upper()
+        if status == "SKIPPED":
+            skipped += 1
+        candidates = key_index.get(name) or key_index.get(base) or []
+        if len(candidates) == 1:
+            matched += 1
+            seen_case_ids.add(str(candidates[0].get("case_id") or base))
+            entries.append({"case_id": candidates[0].get("case_id"), "external_key": candidates[0].get("external_key", ""), "name": name, "status": status})
+        elif len(candidates) > 1:
+            entries.append({"case_id": None, "external_key": base, "name": name, "status": "duplicate_key"})
+        else:
+            entries.append({"case_id": None, "external_key": "", "name": name, "status": "unmatched"})
+
+    unmatched = sum(
+        1 for row in reviewed_cases
+        if str(row.get("case_id") or "") not in seen_case_ids
+    )
+    if duplicates:
+        overall = "duplicate_keys_detected"
+    elif not reviewed_cases and not entries:
+        overall = "empty"
+    else:
+        overall = "mapped"
+    return ExecutionMapping(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status=overall,
+        unmatched=unmatched,
+        matched=matched,
+        duplicates=duplicates,
+        skipped=skipped,
+        provider=str(provider),
+        capability_verified=bool(capability_verified),
+        portable_fallback=(not capability_verified),
+        entries=tuple(entries),
+    )
 
 
 def pull_story(client: JiraClient, story_key: str, out_dir: str = "requirements/jira") -> str:

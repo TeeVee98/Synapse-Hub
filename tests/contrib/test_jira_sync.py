@@ -255,6 +255,172 @@ class TestJiraSync(unittest.TestCase):
         self.assertEqual(res.get("key"), "QA-DRYRUN")
         self.assertTrue(res.get("dry_run"))
 
+    def test_m38_positive_parameterized_unicode_skipped_round_trip(self):
+        """M38 positive: parameterized case, partial execution, Unicode, and skipped round-trip cleanly."""
+        from desktop.qc_intake import export_portable_junit_xml, import_portable_execution
+        from tools.contrib.jira_sync import ExecutionMapping, map_execution_exchange
+
+        reviewed = [
+            {"case_id": "TC-01", "external_key": "EXT-01", "title": "Đăng nhập thành công"},
+            {"case_id": "TC-02", "external_key": "EXT-02", "title": "Thanh toán"},
+            {"case_id": "TC-03", "external_key": "EXT-03", "title": "Chưa chạy"},
+            {"case_id": "SAME-ID", "external_key": "SAME-ID", "title": "Same id"},
+        ]
+        results = [
+            {"name": "TC-01[chrome]", "classname": "auth", "status": "PASSED", "time": 1.2},
+            {"name": "TC-01[firefox]", "classname": "auth", "status": "FAILED", "time": 0.8, "message": "Assertion lỗi"},
+            {"name": "TC-02", "classname": "pay", "status": "SKIPPED", "time": 0.0, "message": "Blocked env"},
+            {"name": "SAME-ID"},
+        ]
+        xml_text = export_portable_junit_xml(results)
+        self.assertIn('failures="1"', xml_text)
+        self.assertIn('skipped="1"', xml_text)
+        self.assertIn('time="2.0"', xml_text)
+        self.assertIn('classname="auth"', xml_text)
+        self.assertIn('classname="manual"', xml_text)
+        self.assertIn("<skipped", xml_text)
+        self.assertIn("Assertion lỗi", xml_text)
+        self.assertIn('<failure message="Assertion lỗi">Assertion lỗi</failure>', xml_text)
+
+        mapping = import_portable_execution(
+            xml_text,
+            reviewed,
+            candidate_sha="sha-m38",
+            evidence_digest="a" * 64,
+        )
+        self.assertIsInstance(mapping, ExecutionMapping)
+        with self.assertRaises(Exception):
+            mapping.status = "tampered"  # type: ignore[misc]
+        self.assertEqual(mapping.candidate_sha, "sha-m38")
+        self.assertEqual(mapping.evidence_digest, "a" * 64)
+        self.assertEqual(mapping.matched, 4)
+        self.assertEqual(mapping.skipped, 1)
+        self.assertEqual(mapping.unmatched, 1)
+        self.assertEqual(mapping.duplicates, ())
+        self.assertEqual(mapping.portable_fallback, True)
+        self.assertEqual([e["status"] for e in mapping.entries], ["PASSED", "FAILED", "SKIPPED", "PASSED"])
+
+        # Round-trip via Path and <testsuites> wrapper
+        from pathlib import Path
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
+            f.write("<testsuites>" + xml_text.replace('<?xml version="1.0" encoding="utf-8"?>', "") + "</testsuites>")
+            wrapped_path = Path(f.name)
+        try:
+            wrapped = import_portable_execution(wrapped_path, reviewed, candidate_sha="sha-wrap", evidence_digest="a" * 64)
+            self.assertEqual(wrapped.matched, 4)
+            self.assertEqual(wrapped.skipped, 1)
+        finally:
+            if wrapped_path.exists():
+                wrapped_path.unlink()
+
+        direct = map_execution_exchange(
+            reviewed,
+            {"cases": results, "skipped": 1},
+            candidate_sha="sha-m38",
+            evidence_digest="a" * 64,
+            provider="jira_tm",
+        )
+        self.assertEqual(direct.status, "mapped")
+        self.assertEqual(direct.portable_fallback, False)
+        self.assertEqual(direct.provider, "jira_tm")
+
+    def test_m38_negative_missing_plugin_and_duplicate_keys(self):
+        """M38 negative: missing TM plugin disables only that connector; duplicate keys flagged not overwritten."""
+        from tools.contrib.jira_sync import map_execution_exchange, probe_jira_tm_capability
+
+        class _NoPluginClient:
+            def request(self, _endpoint, method="GET", **_kw):
+                raise RuntimeError("Jira API Error [404] Not Found")
+
+        cap = probe_jira_tm_capability(_NoPluginClient())
+        self.assertFalse(cap["enabled"])
+        self.assertEqual(cap["connector"], "jira_tm")
+        self.assertTrue(cap["portable_fallback"])
+        self.assertEqual(cap["reason"], "unsupported_or_missing_plugin")
+
+        # Duplicate external keys never silently overwrite
+        reviewed = [
+            {"case_id": "TC-A", "external_key": "DUP-1", "title": "First"},
+            {"case_id": "TC-B", "external_key": "DUP-1", "title": "Second"},
+        ]
+        res = map_execution_exchange(
+            reviewed,
+            {"cases": [{"name": "DUP-1", "status": "PASSED", "time": 0.1}], "skipped": 0},
+            candidate_sha="sha-dup",
+            evidence_digest="b" * 64,
+            capability_verified=False,
+        )
+        self.assertEqual(res.duplicates, ("DUP-1",))
+        self.assertEqual(res.status, "duplicate_keys_detected")
+        self.assertTrue(res.portable_fallback)
+
+    def test_m38_boundary_empty_junit_and_skipped_xml_parsing(self):
+        """M38 boundary: parse_junit_xml detects skipped elements and handles empty suites."""
+        from desktop.qc_intake import import_portable_execution
+
+        xml_body = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<testsuite name="s" tests="3" failures="1" errors="0" time="0.5">'
+            '<testcase classname="c" name="TC-1" time="0.5"/>'
+            '<testcase classname="c" name="TC-2" time="0.0"><skipped message="env offline">skip trace</skipped></testcase>'
+            '<testcase classname="c" name="TC-3" time="0.0"><failure message="boom">fail trace</failure></testcase>'
+            '</testsuite>'
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
+            f.write(xml_body)
+            path = f.name
+        try:
+            parsed = parse_junit_xml(path)
+            self.assertEqual(parsed["tests"], 3)
+            self.assertEqual(parsed["skipped"], 0)
+            self.assertEqual(parsed["cases"][0]["status"], "PASSED")
+            self.assertEqual(parsed["cases"][1]["status"], "SKIPPED")
+            self.assertEqual(parsed["cases"][1]["message"], "env offline")
+            self.assertEqual(parsed["cases"][1]["trace"], "skip trace")
+            self.assertEqual(parsed["cases"][2]["status"], "FAILED")
+            self.assertEqual(parsed["cases"][2]["trace"], "fail trace")
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
+
+        empty_res = import_portable_execution(
+            '<testsuite name="empty" tests="0" failures="0" errors="0" time="0"/>',
+            [],
+            candidate_sha="sha-empty",
+            evidence_digest="c" * 64,
+        )
+        self.assertEqual(empty_res.matched, 0)
+        self.assertEqual(empty_res.unmatched, 0)
+        self.assertEqual(empty_res.skipped, 0)
+        self.assertEqual(empty_res.status, "empty")
+
+    def test_m38_resilience_capability_probe_success_and_forbidden(self):
+        """M38 contract: probe_jira_tm_capability returns enabled=True on 200 and False on 403."""
+        from tools.contrib.jira_sync import probe_jira_tm_capability
+
+        class _OkClient:
+            def request(self, _endpoint, method="GET", **_kw):
+                return {"serverTitle": "Jira", "versionNumbers": [9, 12, 0]}
+
+        class _DeniedClient:
+            def request(self, _endpoint, method="GET", **_kw):
+                raise RuntimeError("Jira API Error [403] Forbidden")
+
+        class _TimeoutClient:
+            def request(self, _endpoint, method="GET", **_kw):
+                raise RuntimeError("network timeout")
+
+        ok = probe_jira_tm_capability(_OkClient())
+        self.assertTrue(ok["enabled"])
+        self.assertFalse(ok["portable_fallback"])
+        denied = probe_jira_tm_capability(_DeniedClient())
+        self.assertFalse(denied["enabled"])
+        self.assertTrue(denied["portable_fallback"])
+        self.assertEqual(denied["reason"], "unsupported_or_missing_plugin")
+        timed = probe_jira_tm_capability(_TimeoutClient())
+        self.assertFalse(timed["enabled"])
+        self.assertEqual(timed["reason"], "probe_failed")
+
 
 if __name__ == "__main__":
     unittest.main()

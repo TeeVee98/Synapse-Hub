@@ -758,3 +758,91 @@ def commit_import(
         store.record_idempotency(canonical_key, "import_canonical", result)
     store.record_idempotency(request_id, "commit_import", result)
     return result
+
+
+def export_portable_junit_xml(
+    cases_with_results: Sequence[Mapping[str, Any]],
+    *,
+    suite_name: str = "synapse-portable",
+) -> str:
+    """Export execution results to a portable UTF-8 JUnit XML string."""
+    import xml.etree.ElementTree as ET
+
+    failures = sum(1 for c in cases_with_results if str(c.get("status", "")).upper() in ("FAILED", "ERROR"))
+    skipped = sum(1 for c in cases_with_results if str(c.get("status", "")).upper() == "SKIPPED")
+    total_time = round(sum(float(c.get("time") or 0.0) for c in cases_with_results), 3)
+    suite = ET.Element(
+        "testsuite",
+        attrib={
+            "name": str(suite_name),
+            "tests": str(len(cases_with_results)),
+            "failures": str(failures),
+            "errors": "0",
+            "skipped": str(skipped),
+            "time": str(total_time),
+        },
+    )
+    for row in cases_with_results:
+        tc = ET.SubElement(
+            suite,
+            "testcase",
+            attrib={
+                "classname": str(row.get("classname") or "manual"),
+                "name": str(row.get("name") or ""),
+                "time": str(row.get("time") or 0.0),
+            },
+        )
+        status = str(row.get("status") or "PASSED").upper()
+        msg = str(row.get("message") or "")
+        if status in ("FAILED", "ERROR"):
+            el = ET.SubElement(tc, "failure", attrib={"message": msg})
+            el.text = str(row.get("trace") or msg)
+        elif status == "SKIPPED":
+            ET.SubElement(tc, "skipped", attrib={"message": msg})
+    return '<?xml version="1.0" encoding="utf-8"?>' + ET.tostring(suite, encoding="unicode")
+
+
+def import_portable_execution(
+    xml_text_or_path: str | Path,
+    reviewed_cases: Sequence[Mapping[str, Any]],
+    *,
+    candidate_sha: str = "",
+    evidence_digest: str = "",
+) -> Any:
+    """Safely parse a portable JUnit XML file or string and map onto reviewed cases."""
+    from tools.contrib.jira_sync import map_execution_exchange
+
+    raw_bytes = (
+        Path(xml_text_or_path).read_bytes()
+        if isinstance(xml_text_or_path, Path)
+        else str(xml_text_or_path).encode("utf-8")
+    )
+    root = safe_parse_xml(raw_bytes)
+    suites = root.findall(".//testsuite") if root.tag != "testsuite" else [root]
+    cases: list[dict[str, Any]] = []
+    skipped = 0
+    for suite in suites:
+        for tc in suite.findall("testcase"):
+            fail_el = tc.find("failure") if tc.find("failure") is not None else tc.find("error")
+            skip_el = tc.find("skipped") if fail_el is None else None
+            if fail_el is not None:
+                status = "FAILED"
+            elif skip_el is not None:
+                status = "SKIPPED"
+                skipped += 1
+            else:
+                status = "PASSED"
+            cases.append({
+                "name": tc.attrib.get("name", ""),
+                "classname": tc.attrib.get("classname", ""),
+                "time": float(tc.attrib.get("time", 0.0)),
+                "status": status,
+            })
+    return map_execution_exchange(
+        reviewed_cases,
+        {"cases": cases, "skipped": skipped},
+        candidate_sha=candidate_sha,
+        evidence_digest=evidence_digest,
+        provider="portable_junit",
+        capability_verified=False,
+    )
