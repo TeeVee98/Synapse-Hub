@@ -463,6 +463,11 @@ def _observe_turn(ctx: _SessionCtx) -> Tuple[Optional[Dict[str, object]], Option
 
 def _plan_turn(ctx: _SessionCtx, planner_obs: Dict[str, object]) -> object:
     ctx.turns += 1
+    ctx.turn_provider_start_ns = None
+    ctx.turn_token_ns = None
+    ctx.turn_plan_ns = None
+    ctx.turn_action_ns = None
+    ctx.turn_verify_ns = None
     fast_plan = (
         try_compile_deterministic_turn(ctx.goal, planner_obs)
         if (ctx.host_response is None and ctx.turns == 1 and not ctx.testcase_path and not ctx.prefer_planner)
