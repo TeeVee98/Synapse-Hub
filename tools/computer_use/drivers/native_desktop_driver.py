@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 import json
 from pathlib import Path
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+import uuid
 
 from tools.computer_use.contracts import (
     CuActionReceiptDTO,
@@ -40,6 +42,78 @@ from tools.computer_use.drivers._native_desktop_helpers import (  # noqa: F401
     verify_native_effect,
 )
 from tools.computer_use.policy_guard import evaluate_cu_policy, redact_sensitive_summary
+
+@dataclass(frozen=True)
+class BoundTarget:
+    """Immutable AX control identity preventing ref reuse across changed UI or PID reuse."""
+
+    session: str
+    generation: int
+    pid: int
+    process_start: int
+    window_id: str
+    node_id: str
+    label_hash: str
+    role: str
+    ancestor_hash: str = ""
+    geometry_hash: str = ""
+    enabled: bool = True
+    visible: bool = True
+    duplicate_count: int = 1
+
+
+def bind_target(
+    *,
+    session: str,
+    generation: int,
+    pid: int,
+    process_start: int,
+    window_id: str,
+    node_id: str,
+    role: str,
+    label: str,
+    parent: str = "",
+    geometry: Tuple[int, int, int, int] = (0, 0, 0, 0),
+    enabled: bool = True,
+    visible: bool = True,
+    duplicate_count: int = 1,
+) -> BoundTarget:
+    """Construct a hashed BoundTarget snapshot for a single observed control."""
+    geom_str = ",".join(str(int(v)) for v in geometry)
+    return BoundTarget(
+        session=str(session),
+        generation=int(generation),
+        pid=int(pid),
+        process_start=int(process_start),
+        window_id=str(window_id),
+        node_id=str(node_id),
+        label_hash=_digest(str(label)),
+        role=str(role),
+        ancestor_hash=_digest(str(parent)),
+        geometry_hash=_digest(geom_str),
+        enabled=bool(enabled),
+        visible=bool(visible),
+        duplicate_count=int(duplicate_count),
+    )
+
+
+def revalidate_bound_target(expected: BoundTarget, current: BoundTarget) -> bool:
+    """Return True iff every identity, state, geometry, and uniqueness field matches."""
+    if not current.enabled or not current.visible or current.duplicate_count != 1:
+        return False
+    return (
+        expected.session == current.session
+        and expected.generation == current.generation
+        and expected.pid == current.pid
+        and expected.process_start == current.process_start
+        and expected.window_id == current.window_id
+        and expected.node_id == current.node_id
+        and expected.label_hash == current.label_hash
+        and expected.role == current.role
+        and expected.ancestor_hash == current.ancestor_hash
+        and expected.geometry_hash == current.geometry_hash
+    )
+
 
 DesktopRunner = Callable[[List[str]], Tuple[int, str, str]]
 
@@ -238,6 +312,8 @@ class NativeDesktopDriver:
         self.active_app = active_app
         self.stopped = False
         self._last_elements: Dict[str, Dict[str, object]] = {}
+        self._bound_targets: Dict[str, BoundTarget] = {}
+        self._session_id: str = uuid.uuid4().hex[:10]
         self._shot_counter = 0
         self._binding: Dict[str, int] = {}
         self.last_detail = ""
@@ -598,9 +674,59 @@ class NativeDesktopDriver:
             }
         return self._format_observation(parsed, requested, installed_names)
 
-    def _format_observation(self, parsed: Mapping[str, Any], requested: str, installed_names: list[str]) -> Dict[str, object]:
+    def _build_bound_map(self, parsed: Mapping[str, Any]) -> Dict[str, BoundTarget]:
+        raw_els = [e for e in (parsed.get("elements") or []) if isinstance(e, dict)]
+        label_counts: Dict[Tuple[str, str], int] = {}
+        for item in raw_els:
+            key = (str(item.get("role") or ""), str(item.get("label") or ""))
+            label_counts[key] = label_counts.get(key, 0) + 1
+        pid = int(parsed.get("pid") or 0) if not isinstance(parsed.get("pid"), bool) else 0
+        proc_start = int(parsed.get("process_start") or 0) if not isinstance(parsed.get("process_start"), bool) else 0
+        window_id = str(parsed.get("window_id") or "")
+        gen = int(parsed.get("generation") or 0) if not isinstance(parsed.get("generation"), bool) else 0
+        out: Dict[str, BoundTarget] = {}
+        for item in raw_els:
+            ref = str(item.get("ref") or "")
+            if not ref:
+                continue
+            role = str(item.get("role") or "")
+            label = str(item.get("label") or "")
+            raw_geom = item.get("geometry")
+            geom: Tuple[int, int, int, int] = (
+                (int(raw_geom[0]), int(raw_geom[1]), int(raw_geom[2]), int(raw_geom[3]))
+                if isinstance(raw_geom, (list, tuple)) and len(raw_geom) == 4
+                else (0, 0, 0, 0)
+            )
+            out[ref] = bind_target(
+                session=self._session_id,
+                generation=gen,
+                pid=pid,
+                process_start=proc_start,
+                window_id=window_id,
+                node_id=ref,
+                role=role,
+                label=label,
+                parent=str(item.get("parent") or ""),
+                geometry=geom,
+                enabled=(item.get("enabled") is not False),
+                visible=(item.get("visible") is not False),
+                duplicate_count=label_counts.get((role, label), 1),
+            )
+        return out
+
+    def _format_observation(
+        self,
+        parsed: Mapping[str, Any],
+        requested: str,
+        installed_names: list[str],
+        *,
+        preserve_existing: bool = False,
+    ) -> Dict[str, object]:
         elements: List[Dict[str, object]] = []
-        self._last_elements.clear()
+        if not preserve_existing:
+            self._last_elements.clear()
+            self._bound_targets.clear()
+        fresh_bounds = self._build_bound_map(parsed)
         for item in parsed.get("elements") or []:
             if not isinstance(item, dict):
                 continue
@@ -617,13 +743,17 @@ class NativeDesktopDriver:
                 entry["selected"] = item["selected"]
             if item.get("enabled") is False:
                 entry["enabled"] = False
+            if item.get("visible") is False:
+                entry["visible"] = False
             elements.append(entry)
             if ref:
                 self._last_elements[ref] = entry
+                if ref in fresh_bounds:
+                    self._bound_targets[ref] = fresh_bounds[ref]
         app_seen = str(parsed.get("app") or requested)
         if app_seen:
             self.active_app = app_seen
-        return {
+        out: Dict[str, object] = {
             "ok": True,
             "surface": "desktop_ax",
             "runtime_env": self.runtime_env(),
@@ -635,6 +765,10 @@ class NativeDesktopDriver:
             "installed_apps": installed_names,
             "elements": elements,
         }
+        for meta_key in ("pid", "process_start", "window_id", "generation"):
+            if meta_key in parsed:
+                out[meta_key] = parsed[meta_key]
+        return out
 
     def _is_sensitive_target(self, target: str) -> bool:
         cached = self._last_elements.get(target)
@@ -709,10 +843,26 @@ class NativeDesktopDriver:
     def _dispatch_macos_action(self, verb: str, target: str, value: str) -> Tuple[bool, Optional[str]]:
         if verb == "click":
             cached = self._last_elements.get(target)
+            expected_bound = self._bound_targets.get(target)
             label = str(cached["label"]) if cached is not None else target
             if self._is_sensitive_target(label) or (self.approve_control and not self.approve_control(
                     f"{self.active_app} · click · {label}")):
                 return False, "CU_E005_POLICY_BLOCKED"
+            if expected_bound is not None and target.startswith("@ax") and (
+                expected_bound.pid > 0 or expected_bound.process_start > 0 or bool(expected_bound.window_id)
+            ):
+                rc_chk, out_chk, _ = self._run_jxa(_JXA_OBSERVE, [self.active_app or "", "200"])
+                if rc_chk != 0:
+                    return False, "CU_E009_STALE_TARGET"
+                try:
+                    fresh_parsed = json.loads(out_chk)
+                except json.JSONDecodeError:
+                    return False, "CU_E009_STALE_TARGET"
+                fresh_map = self._build_bound_map(fresh_parsed)
+                curr_bound = fresh_map.get(target)
+                if curr_bound is None or not revalidate_bound_target(expected_bound, curr_bound):
+                    self.last_detail = f"Control {target} changed before dispatch."
+                    return False, "CU_E009_STALE_TARGET"
             rc, _, _ = self._run_jxa(_JXA_CLICK, [self.active_app or "Finder", label])
             return rc == 0, None
         if verb in ("type", "fill"):

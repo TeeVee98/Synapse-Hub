@@ -735,3 +735,203 @@ def test_m12_resilience_policy_blocks_sensitive_or_dangerous_sequence_step() -> 
         ("open_url", "https://example.com", ""),
     ):
         assert pg.is_low_risk_sequence_step(*args) is False, args
+
+
+def test_m5_positive_bound_target_and_narrow_read_preserves_200_node_identity() -> None:
+    """Positive: BoundTarget validates exact identity and narrow 48-node reads keep 200-node planned bindings."""
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    target = nd_mod.bind_target(
+        session="sess-1",
+        generation=3,
+        pid=1234,
+        process_start=999000,
+        window_id="win-1",
+        node_id="@ax2",
+        role="AXButton",
+        label="Home",
+        parent="Toolbar",
+        geometry=(10, 20, 80, 30),
+    )
+    assert isinstance(target, nd_mod.BoundTarget)
+    assert target.node_id == "@ax2"
+    assert target.role == "AXButton"
+    assert target.pid == 1234
+    assert target.process_start == 999000
+    assert nd_mod.revalidate_bound_target(target, target) is True
+
+    drv = nd_mod.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
+    obs_200 = {
+        "app": "DemoApp",
+        "title": "Main",
+        "pid": 1234,
+        "process_start": 999000,
+        "window_id": "win-1",
+        "generation": 3,
+        "elements": [
+            {"ref": f"@ax{i}", "role": "AXButton", "label": f"Btn{i}" if i != 2 else "Home", "parent": "Toolbar", "enabled": True, "visible": True}
+            for i in range(1, 201)
+        ],
+    }
+    drv._format_observation(obs_200, "DemoApp", [])
+    assert "@ax180" in drv._bound_targets
+    # Narrower 48-node post-step observation must NOT wipe @ax180 identity
+    obs_48 = {
+        "app": "DemoApp",
+        "title": "Main",
+        "pid": 1234,
+        "process_start": 999000,
+        "window_id": "win-1",
+        "generation": 3,
+        "elements": [
+            {"ref": f"@ax{i}", "role": "AXButton", "label": f"Btn{i}" if i != 2 else "Home", "parent": "Toolbar", "enabled": True, "visible": True}
+            for i in range(1, 49)
+        ],
+    }
+    drv._format_observation(obs_48, "DemoApp", [], preserve_existing=True)
+    assert "@ax180" in drv._bound_targets
+    assert drv._last_elements["@ax2"]["label"] == "Home"
+
+
+def test_m5_negative_home_to_help_swap_under_ax2_sends_zero_help_clicks(tmp_path: Path) -> None:
+    """Negative: reproduces View/Home/Zoom -> View/Help/Zoom under @ax2 with all approvals granted; zero Help clicks."""
+    op = _load_operator()
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    clicks_sent: list[str] = []
+    phase = {"swapped": False}
+
+    def fake_runner(argv: list[str]) -> tuple[int, str, str]:
+        script = argv[4] if len(argv) > 4 else ""
+        if "running_apps" in script:
+            mid = "Help" if phase["swapped"] else "Home"
+            return (
+                0,
+                json.dumps(
+                    {
+                        "app": "DemoApp",
+                        "frontmost": "DemoApp",
+                        "title": "Main",
+                        "pid": 4242,
+                        "process_start": 777001,
+                        "window_id": "win-99",
+                        "generation": 2 if phase["swapped"] else 1,
+                        "running_apps": ["DemoApp"],
+                        "elements": [
+                            {"ref": "@ax1", "role": "AXButton", "label": "View", "parent": "Bar", "enabled": True, "visible": True},
+                            {"ref": "@ax2", "role": "AXButton", "label": mid, "parent": "Bar", "enabled": True, "visible": True},
+                            {"ref": "@ax3", "role": "AXButton", "label": "Zoom", "parent": "Bar", "enabled": True, "visible": True},
+                        ],
+                    }
+                ),
+                "",
+            )
+        # Click call: label is last arg
+        clicked_label = argv[-1]
+        clicks_sent.append(clicked_label)
+        if clicked_label == "View":
+            # Mutate @ax2 from Home -> Help right after View click!
+            phase["swapped"] = True
+        return 0, "ok", ""
+
+    drv = nd_mod.NativeDesktopDriver(platform="darwin", runner=fake_runner, active_app="DemoApp")
+    drv.approve_control = lambda _lbl: True  # Approve every prompt!
+    events: list[dict[str, object]] = []
+    res = op.run_autonomous_qa_session(
+        "Click View then Home then Zoom",
+        mode="drive",
+        backend="codex_cli",
+        desktop_driver=drv,
+        evidence_dir=tmp_path / "ev_m5_swap",
+        planner_runner=lambda _a, _p, _e, _t: json.dumps(
+            {
+                "steps": [
+                    {"surface": "desktop_ax", "action": "click", "target": "@ax1"},
+                    {"surface": "desktop_ax", "action": "click", "target": "@ax2"},
+                    {"surface": "desktop_ax", "action": "click", "target": "@ax3"},
+                ],
+                "done": True,
+                "summary": "Navigate toolbar",
+            }
+        ),
+        prefer_planner=True,
+        max_turns=1,
+        on_event=events.append,
+    )
+    assert "Help" not in clicks_sent
+    assert "Zoom" not in clicks_sent
+    assert res.status != "done"
+    assert any(ev.get("event") == "sequence_invalidated" for ev in events)
+
+
+def test_m5_boundary_rejects_pid_reuse_role_parent_state_and_duplicate() -> None:
+    """Boundary: revalidate_bound_target rejects any drift in role, label, parent, state, generation, or process_start."""
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    base = nd_mod.bind_target(
+        session="s", generation=1, pid=100, process_start=500, window_id="w1",
+        node_id="@ax2", role="AXButton", label="Home", parent="Toolbar", geometry=(0, 0, 10, 10),
+    )
+    for overrides in (
+        {"generation": 2},
+        {"pid": 101},
+        {"process_start": 501},
+        {"window_id": "w2"},
+        {"node_id": "@ax9"},
+        {"role": "AXMenuItem"},
+        {"label": "Help"},
+        {"parent": "Menu"},
+        {"enabled": False},
+        {"visible": False},
+        {"geometry": (50, 50, 10, 10)},
+        {"duplicate_count": 2},
+    ):
+        kw = dict(
+            session="s", generation=1, pid=100, process_start=500, window_id="w1",
+            node_id="@ax2", role="AXButton", label="Home", parent="Toolbar", geometry=(0, 0, 10, 10),
+        )
+        kw.update(overrides)
+        cand = nd_mod.bind_target(**kw)
+        assert nd_mod.revalidate_bound_target(base, cand) is False, overrides
+
+
+def test_m5_resilience_post_approval_swap_blocks_help_click() -> None:
+    """Resilience: if control mutates while user approval callback runs, dispatch blocks without clicking Help."""
+    import asyncio
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    clicks: list[str] = []
+    swapped = {"flag": False}
+
+    def fake_runner(argv: list[str]) -> tuple[int, str, str]:
+        script = argv[4] if len(argv) > 4 else ""
+        if "running_apps" in script:
+            return (
+                0,
+                json.dumps(
+                    {
+                        "app": "DemoApp",
+                        "frontmost": "DemoApp",
+                        "title": "Main",
+                        "pid": 10,
+                        "process_start": 200,
+                        "window_id": "win-1",
+                        "generation": 1,
+                        "elements": [
+                            {"ref": "@ax2", "role": "AXButton", "label": "Help" if swapped["flag"] else "Home", "parent": "Bar", "enabled": True, "visible": True}
+                        ],
+                    }
+                ),
+                "",
+            )
+        clicks.append(argv[-1])
+        return 0, "ok", ""
+
+    drv = nd_mod.NativeDesktopDriver(platform="darwin", runner=fake_runner, active_app="DemoApp")
+    asyncio.run(drv.observe_masked("DemoApp"))
+
+    def _approve(_lbl: str) -> bool:
+        swapped["flag"] = True
+        return True
+
+    drv.approve_control = _approve
+    receipt = asyncio.run(drv.dispatch("click", "@ax2", mode="drive"))
+    assert receipt.ok is False
+    assert receipt.error_code == "CU_E009_STALE_TARGET"
+    assert clicks == []

@@ -28,7 +28,11 @@ from tools.computer_use.drivers.live_browser_driver import (
     VisiblePlaywrightDriver,
     detect_human_gate,
 )
-from tools.computer_use.drivers.native_desktop_driver import NativeDesktopDriver
+from tools.computer_use.drivers.native_desktop_driver import (
+    BoundTarget,
+    NativeDesktopDriver,
+    revalidate_bound_target,
+)
 from tools.computer_use.evidence_collector import CuEvidenceCollector
 from tools.computer_use.fast_compiler import try_compile_deterministic_turn
 from tools.computer_use.grounding.visual_healer_bridge import propose_visual_ax_heal
@@ -484,13 +488,17 @@ def _check_sequence_postcondition(
     obs: Dict[str, object],
     idx: int,
     batch_len: int,
+    remaining_steps: Sequence[object] = (),
+    planned_targets: Optional[Dict[str, BoundTarget]] = None,
 ) -> Optional[str]:
-    """Re-verify killswitch, focus identity, dialog state, and delta freshness between steps."""
+    """Re-verify killswitch, focus identity, dialog state, delta freshness, and planned bindings between steps."""
     if ctx.native_desktop is None or idx + 1 >= batch_len:
         return None
     ks_err = ctx.killswitch.check_state()
     if ks_err is not None:
         return f"killswitch:{ks_err}"
+    saved_bounds = dict(ctx.native_desktop._bound_targets)
+    saved_els = dict(ctx.native_desktop._last_elements)
     fresh = asyncio.run(ctx.native_desktop.observe_masked("DesktopApp", max_nodes=48))
     if fresh.get("ok") is not True:
         return "observe_failed"
@@ -510,6 +518,23 @@ def _check_sequence_postcondition(
     fresh_hwnd = fresh.get("hwnd")
     if bound_hwnd and fresh_hwnd and fresh_hwnd != bound_hwnd:
         return f"hwnd_changed:{bound_hwnd}->{fresh_hwnd}"
+    for id_key in ("pid", "process_start", "window_id", "generation"):
+        if id_key in obs and id_key in fresh and fresh.get(id_key) != obs.get(id_key):
+            return f"{id_key}_changed:{obs.get(id_key)}->{fresh.get(id_key)}"
+    fresh_bounds = dict(ctx.native_desktop._bound_targets)
+    ref_map = planned_targets if planned_targets is not None else saved_bounds
+    for rem_step in remaining_steps:
+        r_target = str(getattr(rem_step, "target", ""))
+        if r_target in ref_map and r_target in fresh_bounds:
+            if not revalidate_bound_target(ref_map[r_target], fresh_bounds[r_target]):
+                return f"target_identity_changed:{r_target}"
+    # Preserve planned control identities from an earlier wider (e.g. 200-node) observation
+    for ref_key, b_obj in saved_bounds.items():
+        if ref_key not in ctx.native_desktop._bound_targets:
+            ctx.native_desktop._bound_targets[ref_key] = b_obj
+    for ref_key, e_obj in saved_els.items():
+        if ref_key not in ctx.native_desktop._last_elements:
+            ctx.native_desktop._last_elements[ref_key] = e_obj
     return None
 
 
@@ -752,13 +777,25 @@ def _run_session_sync_step(
             if desk_err is not None:
                 return desk_err
             ran_browser_step, turn_failed = False, 0
+            planned_targets = (
+                dict(ctx.native_desktop._bound_targets)
+                if ctx.native_desktop is not None
+                else None
+            )
             for idx, step in enumerate(p_any.steps):
                 ran_b, ok, step_ret = _execute_turn_step(ctx, step, obs, idx, len(p_any.steps))
                 ran_browser_step = ran_browser_step or ran_b
                 turn_failed += int(not ok)
                 if step_ret is not None:
                     return step_ret
-                invalidation = _check_sequence_postcondition(ctx, obs, idx, len(p_any.steps))
+                invalidation = _check_sequence_postcondition(
+                    ctx,
+                    obs,
+                    idx,
+                    len(p_any.steps),
+                    remaining_steps=p_any.steps[idx + 1 :],
+                    planned_targets=planned_targets,
+                )
                 if invalidation is not None:
                     if invalidation.startswith("killswitch:"):
                         ks_code = invalidation.split(":", 1)[1] or "CU_E007_KILLSWITCH_TRIPPED"
