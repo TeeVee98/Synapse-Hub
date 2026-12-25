@@ -21,6 +21,11 @@
     regPaths: "",
     regBusy: false,
     regResult: null,
+    regChoice: "full",
+    regApprovedBuild: "",
+    regApprovedProjectId: "",
+    regPage: 0,
+    regPageSize: 10,
     seq: 1,
   };
   window.qcRunsUI = runUI;
@@ -107,8 +112,29 @@
     if (!selectQCProject(pid)) return renderRunsView();
     const epoch = qcScope.epoch;
     if (pid !== runUI.projectId) {
-      Object.assign(runUI, {projectId:pid, runs:[], selectedRunId:"", selectedAttemptId:"", selectedOrdinal:1});
+      Object.assign(runUI, {
+        projectId: pid,
+        runs: [],
+        selectedRunId: "",
+        selectedAttemptId: "",
+        selectedOrdinal: 1,
+        regPlan: null,
+        regResult: null,
+        regChoice: "full",
+        regApprovedBuild: "",
+        regApprovedProjectId: "",
+        regPage: 0,
+      });
       $("runs").replaceChildren();
+    } else if (runUI.regApprovedBuild && qcScope.build && runUI.regApprovedBuild !== qcScope.build) {
+      Object.assign(runUI, {
+        regPlan: null,
+        regResult: null,
+        regChoice: "full",
+        regApprovedBuild: "",
+        regApprovedProjectId: "",
+        regPage: 0,
+      });
     }
     if (!runUI.projectId) {
       runUI.approvedCases = [];
@@ -292,6 +318,10 @@
           runUI.regRoot = picked;
           runUI.regPlan = null;
           runUI.regResult = null;
+          runUI.regApprovedBuild = "";
+          runUI.regApprovedProjectId = "";
+          runUI.regChoice = "full";
+          runUI.regPage = 0;
           renderRunsView();
         }
       } catch (err) {
@@ -308,10 +338,61 @@
     pathsInput.oninput = () => {
       runUI.regPaths = pathsInput.value;
       runUI.regPlan = runUI.regResult = null;
+      runUI.regApprovedBuild = "";
+      runUI.regApprovedProjectId = "";
+      runUI.regPage = 0;
       execBtn.disabled = true;
       previewBtn.disabled = !runUI.regRoot || !selection().length;
       $("qcRegressionPreview")?.remove();
     };
+
+    const floor = runUI.regPlan?.risk_floor || {};
+    const blockReasons = Array.isArray(floor.block_reasons) ? floor.block_reasons : [];
+    const reductionBlocked = Boolean(floor.reduction_blocked || blockReasons.length > 0);
+    if (reductionBlocked) runUI.regChoice = "full";
+
+    const scopeChoices = [
+      ["full", "qcRegChoiceFull", "Full suite"],
+      ["mandatory", "qcRegChoiceMandatory", "Mandatory floor"],
+      ["shadow", "qcRegChoiceShadow", "Shadow only"],
+    ];
+    const scopeGroup = el("div", "line");
+    scopeGroup.id = "qcRegScopeChoices";
+    scopeGroup.setAttribute("role", "radiogroup");
+    scopeGroup.setAttribute("aria-label", t("regressionRetest"));
+    const pickChoice = (mode, focusNext) => {
+      if (reductionBlocked && mode !== "full") return;
+      runUI.regChoice = mode;
+      renderRunsView();
+      if (focusNext) {
+        const hit = scopeChoices.find((x) => x[0] === mode);
+        if (hit) $(hit[1])?.focus();
+      }
+    };
+    const choiceButtons = scopeChoices.map(([mode, id, labelText], idx) => {
+      const b = button("", () => pickChoice(mode, true), runUI.regChoice === mode ? "primary" : "quiet");
+      b.id = id;
+      b.textContent = labelText;
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(runUI.regChoice === mode));
+      b.disabled = runUI.regBusy || (reductionBlocked && mode !== "full");
+      b.onkeydown = (e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+          e.preventDefault();
+          const next = scopeChoices[(idx + 1) % scopeChoices.length][0];
+          if (!reductionBlocked || next === "full") pickChoice(next, true);
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const prev = scopeChoices[(idx - 1 + scopeChoices.length) % scopeChoices.length][0];
+          if (!reductionBlocked || prev === "full") pickChoice(prev, true);
+        } else if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          pickChoice(mode, true);
+        }
+      };
+      return b;
+    });
+    for (const cb of choiceButtons) scopeGroup.append(cb);
 
     const previewBtn = button("runPreview", async () => {
       if (!runUI.regRoot) return toast(t("permissionRequired"), true);
@@ -321,14 +402,23 @@
         const list = selection();
         if (!list.length) return;
         runUI.regPlan = runUI.regResult = null;
-        runUI.regPlan = await window.__TAURI__.core.invoke("project_run", {
+        runUI.regPage = 0;
+        const plan = await window.__TAURI__.core.invoke("project_run", {
           input: {
             op: "project-plan",
             project_root: runUI.regRoot,
             paths: list,
             changed: [],
+            selection_mode: runUI.regChoice,
+            candidate_sha: qcScope.build || "",
           },
         });
+        runUI.regPlan = plan;
+        runUI.regApprovedBuild = plan?.source_revisions?.candidate_sha || qcScope.build || "";
+        runUI.regApprovedProjectId = runUI.projectId;
+        if (plan?.risk_floor?.reduction_blocked || (Array.isArray(plan?.risk_floor?.block_reasons) && plan.risk_floor.block_reasons.length > 0)) {
+          runUI.regChoice = "full";
+        }
       } catch (err) {
         toast(t(typeof VI !== "undefined" && VI[err] ? err : "unavailable"), true);
       } finally {
@@ -341,23 +431,27 @@
 
     const execBtn = button("actionRun", async () => {
       if (!runUI.regPlan?.runtime_ready || runUI.regBusy) return;
-      if (!confirm([t("projectGrantHint"),runUI.regRoot,...runUI.regPlan.paths].join("\n"))) return;
+      if (!confirm([t("projectGrantHint"),runUI.regRoot,...(runUI.regPlan.paths||[])].join("\n"))) return;
       runUI.regBusy = true;
       renderRunsView();
       try {
-        runUI.regResult = await window.__TAURI__.core.invoke("project_run", {
-          input: {
-            op: "project-execute",
-            project_root: runUI.regRoot,
-            selection_digest: runUI.regPlan.selection_digest,
-            confirmed: true,
-          },
-        });
+        const execPayload = {
+          op: "project-execute",
+          project_root: runUI.regRoot,
+          selection_digest: runUI.regPlan.selection_digest,
+          selection_mode: runUI.regChoice,
+          confirmed: true,
+        };
+        if (runUI.regPlan.policy_digest) execPayload.policy_digest = runUI.regPlan.policy_digest;
+        if (runUI.regPlan.source_revisions) execPayload.source_revisions = runUI.regPlan.source_revisions;
+        runUI.regResult = await window.__TAURI__.core.invoke("project_run", { input: execPayload });
       } catch (err) {
         toast(t(typeof VI !== "undefined" && VI[err] ? err : "unavailable"), true);
       } finally {
         runUI.regBusy = false;
         runUI.regPlan = null;
+        runUI.regApprovedBuild = "";
+        runUI.regApprovedProjectId = "";
         renderRunsView();
       }
     }, "", "runs");
@@ -377,23 +471,89 @@
       "card panel",
       el("div", "stateBanner warning", icon("shield"), el("span", "", t("projectGrantHint"))),
       el("div", "line", chip(runUI.regRoot || t("permissionRequired"), "badgeMuted"), bindBtn),
+      scopeGroup,
       label("testCases", pathsInput),
       el("div", "line", previewBtn, execBtn, stopBtn)
     );
+    card.style.overflowY = "auto";
+    card.style.minHeight = "0";
+    card.style.flex = "1";
     const preview = el("div","");
     preview.id = "qcRegressionPreview";
     card.append(preview);
     if (runUI.regPlan) {
-      const files = runUI.regPlan.paths || [];
+      const files = Array.isArray(runUI.regPlan.paths) ? runUI.regPlan.paths : [];
+      const pageSize = runUI.regPageSize || 10;
+      const totalPages = files.length === 0 ? 0 : Math.ceil(files.length / pageSize);
+      if (totalPages === 0) runUI.regPage = 0;
+      else if (runUI.regPage >= totalPages) runUI.regPage = totalPages - 1;
+      const startIdx = runUI.regPage * pageSize;
+      const pageFiles = files.slice(startIdx, startIdx + pageSize);
+      const reasonsMap = runUI.regPlan.file_reasons || {};
+      const exclCount = Array.isArray(runUI.regPlan.excluded_inventory) ? runUI.regPlan.excluded_inventory.length : 0;
+      const estMs = Number.isFinite(runUI.regPlan.runtime_estimate_ms) ? runUI.regPlan.runtime_estimate_ms : 0;
+      const buildTag = runUI.regPlan.source_revisions?.candidate_sha || runUI.regApprovedBuild || qcScope.build || "—";
+
+      if (!runUI.regPlan.runtime_ready) {
+        preview.append(hint(t(runUI.regPlan.error ? "invalid" : "missingRuntime")));
+      }
+      if (blockReasons.length > 0) {
+        preview.append(el("div", "stateBanner warning", icon("shield"), el("span", "", `Full suite enforced: ${blockReasons.join(", ")}`)));
+      }
       preview.append(
-        runUI.regPlan.runtime_ready ? "" : hint(t(runUI.regPlan.error ? "invalid" : "missingRuntime")),
         el("div", "scopeNote",
           chip(runUI.regPlan.runtime_ready ? t("offlineReady") : t("stateError")),
           chip(`digest: ${String(runUI.regPlan.selection_digest || "").slice(0, 12)}`, "badgeMuted"),
-          chip(`${format(files.length)} files`, "badgeMuted")
+          chip(`build: ${buildTag}`, "badgeMuted"),
+          chip(`${format(files.length)} files`, "badgeMuted"),
+          chip(`excluded: ${format(exclCount)}`, "badgeMuted"),
+          chip(`est: ${format(estMs)} ms`, "badgeMuted")
         ),
-        table(["code"], files.map((f) => [el("code", "", f)]), "stateEmpty")
+        table(
+          ["code", "reason"],
+          pageFiles.map((f) => [
+            el("code", "", f),
+            el("span", "muted", Array.isArray(reasonsMap[f]) && reasonsMap[f].length ? reasonsMap[f].join(", ") : "—"),
+          ]),
+          "stateEmpty"
+        )
       );
+
+      const pagePrev = button("", () => {
+        if (runUI.regPage > 0) {
+          runUI.regPage -= 1;
+          renderRunsView();
+        }
+      }, "quiet");
+      pagePrev.id = "qcRegPagePrev";
+      pagePrev.textContent = "Prev";
+      pagePrev.disabled = totalPages <= 1 || runUI.regPage <= 0;
+      const pageNext = button("", () => {
+        if (runUI.regPage + 1 < totalPages) {
+          runUI.regPage += 1;
+          renderRunsView();
+        }
+      }, "quiet");
+      pageNext.id = "qcRegPageNext";
+      pageNext.textContent = "Next";
+      pageNext.disabled = totalPages <= 1 || runUI.regPage + 1 >= totalPages;
+      const pageInfo = el("span", "muted", totalPages === 0 ? "0 / 0" : `${runUI.regPage + 1} / ${totalPages}`);
+      pageInfo.id = "qcRegPageInfo";
+      preview.append(el("div", "line", pagePrev, pageInfo, pageNext));
+
+      const shadow = runUI.regPlan.shadow_result;
+      if (shadow && typeof shadow === "object") {
+        const shadowBox = el("div", "scopeNote");
+        shadowBox.id = "qcRegShadowPreview";
+        const shadowOrder = Array.isArray(shadow.shadow_order) && shadow.shadow_order.length
+          ? shadow.shadow_order.join(", ")
+          : "—";
+        shadowBox.append(
+          chip(`shadow: ${shadow.mode || "deterministic_fallback"}`, "badgeMuted"),
+          el("span", "muted", shadowOrder)
+        );
+        preview.append(shadowBox);
+      }
     }
     if (runUI.regResult) {
       const outcome = runUI.regResult;
@@ -451,6 +611,8 @@
 
     if (runUI.subview === "regression") {
       host.replaceChildren(toolbar, subnav, renderRegressionSubview());
+      host.style.overflowY = "auto";
+      host.style.minHeight = "0";
       return;
     }
 

@@ -1799,5 +1799,78 @@ try {
  assert.doesNotMatch(m20BText,/AC-21/);
  assert.doesNotMatch(m20BText,/Initial threshold 100/);
  await m20Page.close();
+ // Hub v9.5.0 M25: Regression scope choices, keyboard restore to Full, unknown-diff guard, pagination, and project-switch wipe.
+ const m25Page=await browser.newPage({viewport:{width:1150,height:776}});
+ m25Page.setDefaultTimeout(3000);
+ await m25Page.addInitScript(()=>{
+   window.m25PlanMode="scoped";
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     if(action==="pick_project_root")return "D:/mock-proj";
+     if(action==="project_run"){
+       if(input.op==="project-plan"){
+         if(window.m25PlanMode==="zero"){
+           return {project_root:"D:/mock-proj",paths:[],selection_digest:"0".repeat(64),runtime_ready:true,file_reasons:{},excluded_inventory:[],runtime_estimate_ms:0,risk_floor:{required:0,reduction_blocked:false,block_reasons:[]},source_revisions:{base_rev:"b0",candidate_sha:"c0"},shadow_result:{mode:"deterministic_fallback",shadow_order:[],merged_into_approved:false},policy_digest:"p0",selection_mode:input.selection_mode||"full"};
+         }
+         if(window.m25PlanMode==="unknown"){
+           return {project_root:"D:/mock-proj",paths:["tests/test_a.py"],selection_digest:"u".repeat(64),runtime_ready:true,file_reasons:{"tests/test_a.py":["full_suite_default"]},excluded_inventory:[],runtime_estimate_ms:100,risk_floor:{required:1,reduction_blocked:true,full_suite_enforced:true,block_reasons:["impact_fallback:missing_graph"]},source_revisions:{base_rev:"b0",candidate_sha:"c-unk"},shadow_result:{mode:"deterministic_fallback",shadow_order:["tests/test_a.py"],merged_into_approved:false},policy_digest:"pu",selection_mode:input.selection_mode||"full"};
+         }
+         const files=Array.from({length:12},(_,i)=>`tests/test_${String(i+1).padStart(2,"0")}.py`);
+         const reasons=Object.fromEntries(files.map((f,i)=>[f,i===0?["smoke","impacted"]:["selected"]]));
+         return {project_root:"D:/mock-proj",paths:files,selection_digest:"a".repeat(64),runtime_ready:true,file_reasons:reasons,excluded_inventory:["tests/test_skip.py"],runtime_estimate_ms:1200,risk_floor:{required:2,reduction_blocked:false,full_suite_enforced:input.selection_mode!=="mandatory",block_reasons:[]},source_revisions:{base_rev:"b1",candidate_sha:"c-build-2"},shadow_result:{mode:"shadow",shadow_order:["tests/test_02.py","tests/test_01.py"],fallback_to_deterministic:false,merged_into_approved:false},policy_digest:"p1",selection_mode:input.selection_mode||"full"};
+       }
+       return {ok:true,exit_code:0};
+     }
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_case_list","qc_case_save","qc_run_start","qc_run_list","qc_suite_list"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_m25_a",name:"Alpha",revision:1},{project_id:"p_m25_b",name:"Beta",revision:1}]};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_run_list")return {runs:[]};
+     if(op==="qc_suite_list")return {suites:[]};
+     throw Error("Unexpected M25 op "+op);
+   }}};
+ });
+ await m25Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await m25Page.locator("#tab-runs").waitFor({state:"visible"});
+ await m25Page.locator("#tab-runs").click();
+ await m25Page.locator("#qcSubRegression").click();
+ await m25Page.locator("#qcRegScopeChoices").waitFor({state:"visible"});
+ // Default choice is strictly Full
+ assert.equal(await m25Page.locator("#qcRegChoiceFull").getAttribute("aria-checked"),"true");
+ // Keyboard navigation switches to Mandatory then restores Full
+ await m25Page.locator("#qcRegChoiceFull").focus();
+ await m25Page.keyboard.press("ArrowRight");
+ assert.equal(await m25Page.locator("#qcRegChoiceMandatory").getAttribute("aria-checked"),"true");
+ await m25Page.keyboard.press("ArrowLeft");
+ assert.equal(await m25Page.locator("#qcRegChoiceFull").getAttribute("aria-checked"),"true");
+ // Bind project and preview 12 files (>1 page at pageSize=10)
+ await m25Page.locator("#qcBindProjectBtn").click();
+ await m25Page.locator("#qcRegressionPaths").fill("tests/test_01.py");
+ await m25Page.locator("#qcPreviewRegBtn").click();
+ await m25Page.locator("#qcRegPageInfo").waitFor({state:"visible"});
+ assert.equal(await m25Page.locator("#qcRegPageInfo").innerText(),"1 / 2");
+ assert.match(await m25Page.locator("#qcRegressionPreview").innerText(),/smoke/);
+ assert.match(await m25Page.locator("#qcRegressionPreview").innerText(),/c-build-2/);
+ assert.match(await m25Page.locator("#qcRegShadowPreview").innerText(),/tests\/test_02\.py/);
+ await m25Page.locator("#qcRegPageNext").click();
+ assert.equal(await m25Page.locator("#qcRegPageInfo").innerText(),"2 / 2");
+ // Zero-file preview shows 0 / 0
+ await m25Page.evaluate(()=>{window.m25PlanMode="zero";});
+ await m25Page.locator("#qcPreviewRegBtn").click();
+ await m25Page.waitForFunction(()=>document.getElementById("qcRegPageInfo")?.innerText==="0 / 0");
+ // Unknown-diff preview forces Full and disables unsafe reduction buttons
+ await m25Page.evaluate(()=>{window.m25PlanMode="unknown";});
+ await m25Page.locator("#qcPreviewRegBtn").click();
+ await m25Page.waitForFunction(()=>document.getElementById("qcRegPageInfo")?.innerText==="1 / 1");
+ assert.equal(await m25Page.locator("#qcRegChoiceFull").getAttribute("aria-checked"),"true");
+ assert.equal(await m25Page.locator("#qcRegChoiceMandatory").isDisabled(),true);
+ assert.equal(await m25Page.locator("#qcRegChoiceShadow").isDisabled(),true);
+ assert.match(await m25Page.locator("#qcRegressionPreview").innerText(),/missing_graph/);
+ // Project switch clears preview and resets choice to Full
+ await m25Page.locator("#qcRunProjectSelect").selectOption("p_m25_b");
+ await m25Page.waitForFunction(()=>!document.getElementById("qcRegPageInfo"));
+ assert.equal(await m25Page.locator("#qcRegChoiceFull").getAttribute("aria-checked"),"true");
+ await m25Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
