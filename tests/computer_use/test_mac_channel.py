@@ -1,0 +1,269 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+"""Tests for M13-M30 private Mac helper channel, Swift compilation, and native mutation receipts."""
+
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError
+import hashlib
+import importlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from typing import Callable, Dict, List, Sequence, Tuple
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+MAC_DIR = REPO_ROOT / "desktop" / "mac"
+RECEIPTS_DIR = REPO_ROOT / ".synapse" / "runtime" / "live-parity" / "native_receipts"
+
+
+def _load_channel():
+    mod_path = REPO_ROOT / "tools" / "computer_use" / "drivers" / "mac_channel.py"
+    assert mod_path.is_file(), f"Missing module: {mod_path}"
+    return importlib.import_module("tools.computer_use.drivers.mac_channel")
+
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _swiftc_version() -> str:
+    proc = subprocess.run(  # nosec B603
+        ["swiftc", "--version"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        shell=False,
+        check=False,
+    )
+    return (proc.stdout or proc.stderr).strip().splitlines()[0] if proc.returncode == 0 else "unavailable"
+
+
+def compile_swift_sources(
+    sources: Sequence[Path],
+    output_bin: Path,
+    *,
+    frameworks: Sequence[str] = (),
+) -> Tuple[bool, str]:
+    """Compile explicit Swift source files into an isolated binary using swiftc."""
+    cmd: List[str] = ["swiftc", "-parse-as-library", *[str(s) for s in sources]]
+    for fw in frameworks:
+        cmd.extend(["-framework", fw])
+    cmd.extend(["-o", str(output_bin)])
+    proc = subprocess.run(  # nosec B603
+        cmd,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        shell=False,
+        check=False,
+    )
+    return proc.returncode == 0, (proc.stderr or proc.stdout).strip()
+
+
+def run_swift_mutation_suite(
+    *,
+    milestone: str,
+    sources: Sequence[Path],
+    target_source: Path,
+    mutants: Sequence[Dict[str, str]],
+    run_assertions: Callable[[Path], Tuple[bool, str]],
+    frameworks: Sequence[str] = (),
+    threshold: float = 80.0,
+) -> Dict[str, object]:
+    """Compile disposable Swift mutant variants, distinguish compile errors/timeouts from kills, and emit receipt."""
+    RECEIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    orig_text = target_source.read_text(encoding="utf-8")
+    ledger: List[Dict[str, object]] = []
+    killed = 0
+    applicable = 0
+    with tempfile.TemporaryDirectory(prefix=f"swift_mut_{milestone}_") as tmp:
+        tmp_root = Path(tmp)
+        # Baseline must compile and pass assertions first
+        base_bin = tmp_root / "baseline_bin"
+        ok_b, err_b = compile_swift_sources(sources, base_bin, frameworks=frameworks)
+        if not ok_b:
+            raise AssertionError(f"Baseline Swift build failed for {milestone}: {err_b}")
+        pass_b, detail_b = run_assertions(base_bin)
+        if not pass_b:
+            raise AssertionError(f"Baseline Swift assertions failed for {milestone}: {detail_b}")
+
+        for idx, mut in enumerate(mutants):
+            needle = mut["find"]
+            repl = mut["replace"]
+            label = mut.get("id") or f"SMUT-{idx + 1}"
+            if needle not in orig_text:
+                ledger.append({"id": label, "status": "NOT_APPLICABLE", "reason": "needle_missing"})
+                continue
+            applicable += 1
+            mut_dir = tmp_root / f"m_{idx}"
+            mut_dir.mkdir()
+            mut_sources: List[Path] = []
+            for src in sources:
+                dest = mut_dir / src.name
+                if src.resolve() == target_source.resolve():
+                    dest.write_text(orig_text.replace(needle, repl, 1), encoding="utf-8")
+                else:
+                    dest.write_bytes(src.read_bytes())
+                mut_sources.append(dest)
+            mut_bin = mut_dir / "mut_bin"
+            c_ok, c_err = compile_swift_sources(mut_sources, mut_bin, frameworks=frameworks)
+            if not c_ok:
+                ledger.append({"id": label, "status": "COMPILE_ERROR", "reason": c_err[:200]})
+                continue
+            try:
+                a_ok, a_detail = run_assertions(mut_bin)
+            except subprocess.TimeoutExpired:
+                ledger.append({"id": label, "status": "TIMEOUT", "reason": "assertion_timeout"})
+                continue
+            if not a_ok:
+                killed += 1
+                ledger.append({"id": label, "status": "KILLED", "reason": a_detail[:200]})
+            else:
+                ledger.append({"id": label, "status": "SURVIVED", "reason": "assertions_passed"})
+
+    score = round((killed / float(applicable)) * 100.0, 2) if applicable > 0 else 0.0
+    receipt: Dict[str, object] = {
+        "milestone": milestone,
+        "compiler": _swiftc_version(),
+        "target_file": str(target_source.relative_to(REPO_ROOT)),
+        "target_hashes": {str(s.relative_to(REPO_ROOT)): _sha256_file(s) for s in sources},
+        "applicable": applicable,
+        "killed": killed,
+        "score": score,
+        "threshold": threshold,
+        "passed": applicable > 0 and score >= threshold,
+        "ledger": ledger,
+    }
+    (RECEIPTS_DIR / f"{milestone}.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    return receipt
+
+
+def test_m13_positive_mac_packet_and_real_swift_helper_handshake(tmp_path: Path) -> None:
+    """Positive: MacPacket is frozen, capabilities ship disabled until verified, and real Swift helper answers handshake."""
+    mc = _load_channel()
+    pkt = mc.MacPacket(
+        version=1,
+        run_id="run-1",
+        epoch=1,
+        sequence=1,
+        operation="handshake",
+        request_id="req-1",
+    )
+    assert pkt.version == 1
+    assert pkt.operation == "handshake"
+    with pytest.raises(FrozenInstanceError):
+        pkt.epoch = 2  # type: ignore[misc]
+
+    assert mc.MAX_CONTROL_BYTES == 65536
+    assert mc.MAX_CROP_BYTES == 4194304
+    assert mc.MAX_PENDING_INPUT == 1
+    assert mc.MAX_IMAGE_BUFFERS == 2
+    assert mc.MAX_COALESCED_STATUS == 128
+
+    helper_src = MAC_DIR / "LiveHelper.swift"
+    assert helper_src.is_file(), f"Missing Swift helper: {helper_src}"
+    if sys.platform == "darwin":
+        bin_path = tmp_path / "LiveHelper"
+        ok, err = compile_swift_sources([helper_src], bin_path)
+        assert ok, f"swiftc failed: {err}"
+        digest = _sha256_file(bin_path)
+        with mc.MacChannel(binary_path=bin_path, expected_sha256=digest, run_id="run-1") as ch:
+            reply = ch.handshake()
+            assert reply["ok"] is True
+            assert reply["version"] == 1
+            # Payload capabilities must ship disabled by default until verified in owning milestones
+            caps = reply["capabilities"]
+            assert isinstance(caps, dict)
+            for cap_name in ("action", "latest_frame", "audio", "panel"):
+                assert caps.get(cap_name) is False
+            stop_reply = ch.send_priority_stop(reason="test_stop")
+            assert stop_reply["ok"] is True
+            assert stop_reply["stopped"] is True
+
+
+def test_m13_negative_rejects_bad_digest_oversize_unknown_op_and_lost_write_no_retry(tmp_path: Path) -> None:
+    """Negative: rejects tampered binary hash, oversized frame, unknown op, and prevents retrying lost write receipt."""
+    mc = _load_channel()
+    fake_bin = tmp_path / "helper"
+    fake_bin.write_bytes(b"abc")
+    with pytest.raises(ValueError, match="digest|hash"):
+        mc.MacChannel(binary_path=fake_bin, expected_sha256="0" * 64, run_id="r1")
+
+    # Oversized control frame rejected before writing
+    oversize = {"version": 1, "run_id": "r1", "epoch": 1, "sequence": 1, "operation": "ping", "request_id": "q1", "payload": "x" * (mc.MAX_CONTROL_BYTES + 10)}
+    with pytest.raises(ValueError, match="oversize|size|65536"):
+        mc.encode_frame(oversize)
+
+    # Unknown operation rejected
+    bad_op = {"version": 1, "run_id": "r1", "epoch": 1, "sequence": 1, "operation": "exec_shell", "request_id": "q2"}
+    with pytest.raises(ValueError, match="operation|unknown"):
+        mc.encode_frame(bad_op)
+
+    # Lost write receipt must NOT retry automatically
+    attempts = {"n": 0}
+
+    def fake_send(_pkt: dict[str, object]) -> dict[str, object]:
+        attempts["n"] += 1
+        return {"error": "incomplete_reply", "write_dispatched": True}
+
+    res = mc.dispatch_without_write_retry(fake_send, {"operation": "action", "request_id": "w1"}, is_write=True)
+    assert res["ok"] is False
+    assert attempts["n"] == 1
+    assert mc.dispatch_without_write_retry(lambda _p: {"ok": True, "ack": 1}, {"operation": "action"}, is_write=True)["ok"] is True
+
+
+def test_m13_boundary_malformed_partial_repeated_and_delayed_packets() -> None:
+    """Boundary: rejects malformed/partial JSON lines, duplicate request_id, and wrong version."""
+    mc = _load_channel()
+    for raw in (b"", b"not-json", b'{"version":1}\n', b'{"version":1', b"[1,2,3]\n"):
+        with pytest.raises(ValueError):
+            mc.decode_frame(raw)
+
+    encoded_uni = mc.encode_frame({"version": 1, "run_id": "r1", "epoch": 1, "sequence": 1, "operation": "ping", "request_id": "req-1", "note": "é"})
+    assert b"\\u00e9" in encoded_uni
+    assert mc.decode_frame(encoded_uni)["request_id"] == "req-1"
+    with pytest.raises(ValueError, match="Incomplete"):
+        mc.decode_frame(encoded_uni.rstrip(b"\n"))
+
+    with pytest.raises(ValueError, match="version"):
+        mc.encode_frame({"version": 99, "run_id": "r1", "epoch": 1, "sequence": 1, "operation": "ping", "request_id": "req-v"})
+
+    tracker = mc.RequestTracker(max_seen=2)
+    assert tracker.register("   ") is False
+    assert tracker.register("req-dup") is True
+    assert tracker.register("req-dup") is False
+    assert tracker.register("req-2") is True
+    assert tracker.register("req-3") is True
+    assert tracker.register("req-dup") is True
+
+
+def test_m13_resilience_child_death_and_priority_stop_non_droppable(tmp_path: Path) -> None:
+    """Resilience: non-droppable stop packet succeeds even when control queue is full; child death cleans up cleanly."""
+    mc = _load_channel()
+    status_q = mc.CoalescedStatusBuffer(limit=mc.MAX_COALESCED_STATUS)
+    for i in range(200):
+        status_q.push({"seq": i, "kind": "status"})
+    assert len(status_q) == mc.MAX_COALESCED_STATUS
+    # Latest status retained
+    assert status_q.snapshot()[-1]["seq"] == 199
+    # Priority stop is always admitted even when full
+    status_q.push_priority_stop({"seq": 200, "kind": "stop"})
+    assert status_q.has_pending_stop() is True
+
+    # Inert Swift binary exit handling
+    if sys.platform == "darwin":
+        helper_src = MAC_DIR / "LiveHelper.swift"
+        bin_path = tmp_path / "LiveHelper_close"
+        ok, err = compile_swift_sources([helper_src], bin_path)
+        assert ok, err
+        ch = mc.MacChannel(binary_path=bin_path, expected_sha256=_sha256_file(bin_path), run_id="r-die")
+        ch.handshake()
+        ch.close()
+        assert ch.is_alive() is False

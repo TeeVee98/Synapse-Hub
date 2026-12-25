@@ -1,0 +1,299 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+"""Private bounded stdin/stdout framed channel for the macOS LiveHelper child process."""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+import hashlib
+import json
+import logging
+from pathlib import Path
+import subprocess
+import threading
+from typing import Any, Callable, Deque, Dict, Optional, Set
+
+_LOGGER = logging.getLogger(__name__)
+
+PROTOCOL_VERSION = 1
+MAX_CONTROL_BYTES = 65536
+MAX_CROP_BYTES = 4194304
+MAX_PENDING_INPUT = 1
+MAX_IMAGE_BUFFERS = 2
+MAX_COALESCED_STATUS = 128
+
+ALLOWED_OPERATIONS = frozenset({
+    "handshake",
+    "ping",
+    "stop",
+    "action",
+    "latest_frame",
+    "audio",
+    "panel",
+    "observe_ax",
+})
+
+REQUIRED_ENVELOPE_KEYS = ("version", "run_id", "epoch", "sequence", "operation", "request_id")
+
+
+@dataclass(frozen=True)
+class MacPacket:
+    """Typed envelope exchanged over the private LiveHelper stdio channel."""
+
+    version: int
+    run_id: str
+    epoch: int
+    sequence: int
+    operation: str
+    request_id: str
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def encode_frame(payload: Dict[str, Any]) -> bytes:
+    """Validate and encode a control envelope to bounded UTF-8 NDJSON bytes."""
+    if not isinstance(payload, dict):
+        raise ValueError("Packet payload must be a JSON object")
+    for key in REQUIRED_ENVELOPE_KEYS:
+        if key not in payload:
+            raise ValueError(f"Missing required packet field: {key}")
+    if payload["version"] != PROTOCOL_VERSION or isinstance(payload["version"], bool):
+        raise ValueError(f"Unsupported protocol version: {payload['version']}")
+    op = str(payload["operation"])
+    if op not in ALLOWED_OPERATIONS:
+        raise ValueError(f"Unknown helper operation: {op}")
+    raw = (json.dumps(payload, separators=(",", ":"), ensure_ascii=True) + "\n").encode("utf-8")
+    limit = MAX_CROP_BYTES if op == "latest_frame" else MAX_CONTROL_BYTES
+    if len(raw) > limit:
+        raise ValueError(f"Oversized control frame ({len(raw)} > {limit})")
+    return raw
+
+
+def decode_frame(raw: bytes) -> Dict[str, Any]:
+    """Decode and validate one complete NDJSON line from the helper channel."""
+    if not raw or not raw.endswith(b"\n"):
+        raise ValueError("Incomplete or empty frame")
+    if len(raw) > MAX_CROP_BYTES:
+        raise ValueError("Oversized frame received")
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"Malformed frame JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("Decoded frame must be a JSON object")
+    for key in REQUIRED_ENVELOPE_KEYS:
+        if key not in parsed:
+            raise ValueError(f"Missing required packet field: {key}")
+    return parsed
+
+
+class RequestTracker:
+    """Prevents duplicate request_id replay within a helper session."""
+
+    def __init__(self, max_seen: int = 4096) -> None:
+        self._seen: Set[str] = set()
+        self._order: Deque[str] = deque(maxlen=max_seen)
+        self._lock = threading.Lock()
+
+    def register(self, request_id: str) -> bool:
+        clean = (request_id or "").strip()
+        if not clean:
+            return False
+        with self._lock:
+            if clean in self._seen:
+                return False
+            if self._order.maxlen is not None and len(self._order) >= self._order.maxlen:
+                evicted = self._order.popleft()
+                self._seen.discard(evicted)
+            self._order.append(clean)
+            self._seen.add(clean)
+            return True
+
+
+class CoalescedStatusBuffer:
+    """Bounded status queue preserving latest updates plus a non-droppable priority stop lane."""
+
+    def __init__(self, limit: int = MAX_COALESCED_STATUS) -> None:
+        self._limit = max(1, int(limit))
+        self._items: Deque[Dict[str, Any]] = deque(maxlen=self._limit)
+        self._stops: Deque[Dict[str, Any]] = deque()
+        self._lock = threading.Lock()
+
+    def push(self, item: Dict[str, Any]) -> None:
+        with self._lock:
+            self._items.append(dict(item))
+
+    def push_priority_stop(self, item: Dict[str, Any]) -> None:
+        with self._lock:
+            self._stops.append(dict(item))
+
+    def has_pending_stop(self) -> bool:
+        with self._lock:
+            return bool(self._stops)
+
+    def snapshot(self) -> list[Dict[str, Any]]:
+        with self._lock:
+            return list(self._items)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._items)
+
+
+def dispatch_without_write_retry(
+    send_fn: Callable[[Dict[str, Any]], Dict[str, Any]],
+    packet: Dict[str, Any],
+    *,
+    is_write: bool,
+) -> Dict[str, Any]:
+    """Send a packet once; never automatically retry an uncertain write after a lost receipt."""
+    reply = send_fn(packet)
+    if reply.get("ok") is True:
+        return reply
+    if is_write and reply.get("write_dispatched") is True:
+        return {
+            "ok": False,
+            "error": str(reply.get("error") or "lost_write_receipt"),
+            "retry_allowed": False,
+        }
+    return {
+        "ok": False,
+        "error": str(reply.get("error") or "helper_error"),
+        "retry_allowed": not is_write,
+    }
+
+
+class MacChannel:
+    """Serialized private stdio child manager bound to a SHA-256-verified LiveHelper binary."""
+
+    def __init__(
+        self,
+        *,
+        binary_path: Path,
+        expected_sha256: str,
+        run_id: str,
+        timeout_s: float = 5.0,
+    ) -> None:
+        self.binary_path = Path(binary_path)
+        self.expected_sha256 = (expected_sha256 or "").strip().lower()
+        self.run_id = (run_id or "").strip()
+        self.timeout_s = max(0.2, float(timeout_s))
+        if not self.binary_path.is_file() or self.binary_path.is_symlink():
+            raise ValueError("LiveHelper binary missing or symlinked")
+        actual = _sha256_file(self.binary_path).lower()
+        if not self.expected_sha256 or actual != self.expected_sha256:
+            raise ValueError("LiveHelper binary SHA-256 digest mismatch")
+        self._proc: Optional[subprocess.Popen[bytes]] = None
+        self._write_lock = threading.Lock()
+        self._epoch = 1
+        self._seq = 0
+        self._tracker = RequestTracker()
+        self.status_buffer = CoalescedStatusBuffer()
+        self.stopped = False
+
+    def __enter__(self) -> "MacChannel":
+        self._ensure_started()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def is_alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def _ensure_started(self) -> subprocess.Popen[bytes]:
+        if self._proc is not None and self._proc.poll() is None:
+            return self._proc
+        proc = subprocess.Popen(  # nosec B603
+            [str(self.binary_path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+        )
+        self._proc = proc
+        return proc
+
+    def _next_envelope(self, operation: str, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        self._seq += 1
+        req_id = f"{self.run_id}-e{self._epoch}-s{self._seq}"
+        env: Dict[str, Any] = {
+            "version": PROTOCOL_VERSION,
+            "run_id": self.run_id,
+            "epoch": self._epoch,
+            "sequence": self._seq,
+            "operation": operation,
+            "request_id": req_id,
+        }
+        if extra:
+            env.update(extra)
+        return env
+
+    def request(self, operation: str, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        with self._write_lock:
+            env = self._next_envelope(operation, extra)
+            if not self._tracker.register(str(env["request_id"])):
+                return {"ok": False, "error": "duplicate_request_id"}
+            frame = encode_frame(env)
+            proc = self._ensure_started()
+            timer = threading.Timer(self.timeout_s, proc.kill)
+            timer.daemon = True
+            timer.start()
+            try:
+                assert proc.stdin is not None and proc.stdout is not None
+                proc.stdin.write(frame)
+                proc.stdin.flush()
+                raw = proc.stdout.readline(MAX_CONTROL_BYTES + 1)
+                if not raw:
+                    return {"ok": False, "error": "helper_exited", "write_dispatched": operation == "action"}
+                reply = decode_frame(raw)
+                if not isinstance(reply.get("ok"), bool):
+                    reply["ok"] = False
+                return reply
+            except (OSError, ValueError) as exc:
+                _LOGGER.debug("MacChannel request failed (%s): %s", operation, exc)
+                self.close()
+                return {"ok": False, "error": str(exc), "write_dispatched": operation == "action"}
+            finally:
+                timer.cancel()
+
+    def handshake(self) -> Dict[str, Any]:
+        return self.request("handshake")
+
+    def send_priority_stop(self, *, reason: str = "user_stop") -> Dict[str, Any]:
+        self._epoch += 1
+        self.stopped = True
+        pkt = self._next_envelope("stop", {"reason": reason})
+        self.status_buffer.push_priority_stop(pkt)
+        return self.request("stop", {"reason": reason})
+
+    def close(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        try:
+            if proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.close()
+        except OSError as exc:
+            _LOGGER.debug("MacChannel stdin close error: %s", exc)
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=1.5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=1.5)
+        try:
+            if proc.stdout is not None and not proc.stdout.closed:
+                proc.stdout.close()
+        except OSError as exc:
+            _LOGGER.debug("MacChannel stdout close error: %s", exc)
