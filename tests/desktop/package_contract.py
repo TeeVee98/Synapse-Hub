@@ -448,3 +448,53 @@ def test_m34_positive_negative_boundary_resilience_bundle_receipt(tmp_path):
     assert miss_rec.helper_sha == ""
     assert miss_rec.smoke_ok is False
 
+
+def test_m57_positive_negative_boundary_resilience_portable_helper(tmp_path):
+    """M57: PortableHelper resolves an independently trusted helper without Studio running."""
+    from dataclasses import FrozenInstanceError
+    import hashlib
+    from desktop import package
+    from tools.computer_use.drivers import mac_channel as mc
+
+    assert hasattr(mc, "PortableHelper")
+    assert hasattr(package, "resolve_portable_mac_helper")
+
+    # Positive: trusted staged helper passes OS/arch/SHA verification without Studio
+    helper = tmp_path / "live-helper"
+    helper.write_bytes(b"portable-helper-bin")
+    sha = hashlib.sha256(b"portable-helper-bin").hexdigest()
+    ph = package.resolve_portable_mac_helper(
+        helper_path=helper,
+        expected_sha256=sha,
+        platform_name="darwin",
+        studio_running=False,
+    )
+    assert isinstance(ph, mc.PortableHelper)
+    assert ph.compatible is True
+    assert ph.identity == sha
+    assert ph.transport == "native_helper"
+    with pytest.raises(FrozenInstanceError):
+        ph.compatible = False  # type: ignore[misc]
+
+    # Negative: tampered digest, symlinked helper, missing helper fail closed cleanly
+    bad = package.resolve_portable_mac_helper(helper_path=helper, expected_sha256="0" * 64, platform_name="darwin")
+    assert bad.compatible is False
+    assert bad.transport == "rejected_untrusted_helper"
+    sym = tmp_path / "sym-helper"
+    sym.symlink_to(helper)
+    bad_sym = package.resolve_portable_mac_helper(helper_path=sym, expected_sha256=sha, platform_name="darwin")
+    assert bad_sym.compatible is False
+    assert bad_sym.transport == "rejected_untrusted_helper"
+
+    # Boundary: Windows and Linux report explicit non_darwin compatibility
+    for plat in ("win32", "linux"):
+        wp = package.resolve_portable_mac_helper(helper_path=None, expected_sha256="", platform_name=plat)
+        assert wp.compatible is False
+        assert wp.transport == "non_darwin"
+
+    # Resilience: absent helper reports jxa_legacy (never assumes Studio's helper or TCC grant)
+    miss = package.resolve_portable_mac_helper(helper_path=None, expected_sha256="", platform_name="darwin")
+    assert miss.compatible is False
+    assert miss.transport == "jxa_legacy"
+    assert "helper" in miss.reason.lower()
+

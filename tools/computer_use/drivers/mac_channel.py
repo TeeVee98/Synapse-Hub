@@ -50,6 +50,17 @@ class NativeSessionProof:
     capabilities: Tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class PortableHelper:
+    """Immutable compatibility descriptor for a Studio-independent native Mac helper."""
+
+    identity: str
+    compatible: bool
+    helper_path: str = ""
+    transport: str = "jxa_legacy"
+    reason: str = ""
+
+
 def verify_helper_trust(binary_path: Path, expected_sha256: str) -> str:
     """Reject missing, symlinked, unhashed, or digest-mismatched helper binaries."""
     target = Path(binary_path)

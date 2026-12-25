@@ -111,6 +111,53 @@ MAC_HELPER_SOURCE_NAMES = (
 )
 
 
+def resolve_portable_mac_helper(
+    *,
+    helper_path=None,
+    expected_sha256="",
+    platform_name=None,
+    studio_running=False,
+):
+    """Resolve an independently trusted macOS helper without relying on a running Studio app."""
+    from tools.computer_use.drivers.mac_channel import PortableHelper, verify_helper_trust
+
+    _ = studio_running
+    plat = sys.platform if platform_name is None else str(platform_name)
+    if plat != "darwin":
+        return PortableHelper(
+            identity="",
+            compatible=False,
+            helper_path="",
+            transport="non_darwin",
+            reason="Native macOS helper applies to darwin only.",
+        )
+    if helper_path is None:
+        return PortableHelper(
+            identity="",
+            compatible=False,
+            helper_path="",
+            transport="jxa_legacy",
+            reason="No staged native helper binary provided; fallback to legacy transport.",
+        )
+    try:
+        verified_sha = verify_helper_trust(Path(helper_path), str(expected_sha256))
+    except ValueError as exc:
+        return PortableHelper(
+            identity="",
+            compatible=False,
+            helper_path="",
+            transport="rejected_untrusted_helper",
+            reason=str(exc),
+        )
+    return PortableHelper(
+        identity=verified_sha,
+        compatible=True,
+        helper_path=str(Path(helper_path)),
+        transport="native_helper",
+        reason="ok",
+    )
+
+
 @dataclass(frozen=True)
 class HelperBuild:
     """Verified build metadata for the optional native macOS LiveHelper executable."""
