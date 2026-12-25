@@ -259,6 +259,35 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
 
 
+def verify_native_effect(
+    verb: str,
+    target: str,
+    reply: Mapping[str, Any],
+    *,
+    expected_binding: Mapping[str, int],
+    expected_value: str = "",
+) -> Tuple[bool, str]:
+    """Verify window identity, selected tab state, no-op semantics, and expected value."""
+    del verb, target
+    if reply.get("ok") is not True or reply.get("verified") is not True:
+        return False, str(reply.get("error") or "Native effect was not verified.")
+    exp_hwnd = expected_binding.get("hwnd")
+    exp_pid = expected_binding.get("pid")
+    if type(exp_hwnd) is not int or exp_hwnd <= 0 or type(exp_pid) is not int or exp_pid <= 0:
+        return False, "Missing or invalid expected window binding."
+    raw_hwnd = reply.get("hwnd")
+    raw_pid = reply.get("pid")
+    if type(raw_hwnd) is not int or raw_hwnd != exp_hwnd or type(raw_pid) is not int or raw_pid != exp_pid:
+        return False, "Window identity mismatch during native effect verification."
+    if "selected" in reply and reply.get("selected") is False:
+        return False, "Expected tab or item selection did not change."
+    if expected_value and reply.get("observed_value") != expected_value:
+        return False, "Observed control value did not match expected value."
+    if reply.get("noop") is True and reply.get("selected") is True:
+        return True, "verified_noop_selected"
+    return True, "verified"
+
+
 _STEP_SCREENSHOT_RE = re.compile(
     r"^(?:chup\s+man\s+hinh|screenshot|capture\s+screen)$",
     re.IGNORECASE,
@@ -524,10 +553,16 @@ class NativeDesktopDriver:
             self.last_human_interference = True
             self.last_detail = str(reply.get("error") or "Paused: user mouse movement detected.")
             return {}
+        err_lower = str(reply.get("error", "")).lower()
+        should_reobserve = (
+            "moved or disappeared" in err_lower
+            or reply.get("stale_focus") is True
+            or reply.get("ambiguous") is True
+        )
         if (not _retried and not opening and verb in ("click", "double_click", "right_click", "fill")
                 and target.startswith("@win") and reply.get("ok") is not True
-                and "moved or disappeared" in str(reply.get("error", "")).lower() and label):
-            # Single stale-ref self-heal retry: re-observe fresh controls and re-match by unique label.
+                and should_reobserve and label):
+            # Single stale-ref/focus/ambiguity self-heal retry: re-observe fresh controls and re-match by unique label.
             self._last_elements.clear()
             fresh_obs = self._windows_action("observe", "", "180")
             from tools.computer_use.drivers.windows_plan import match_control
@@ -552,6 +587,17 @@ class NativeDesktopDriver:
         if not opening and self._binding != binding:
             self.last_detail = str(reply.get("error") or "Windows could not verify the target window.")
             return {}
+        if not opening:
+            eff_ok, eff_reason = verify_native_effect(
+                verb,
+                target,
+                reply,
+                expected_binding=self._binding,
+                expected_value=value if verb in ("fill", "type") and "observed_value" in reply else "",
+            )
+            if not eff_ok:
+                self.last_detail = eff_reason
+                return {}
         self._binding = binding
         if opening:
             self.active_app = Path(target).stem

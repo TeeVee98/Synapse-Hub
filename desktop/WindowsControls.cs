@@ -397,6 +397,11 @@ internal static partial class WindowsAutomation
                 }
                 catch (Exception ex) { Trace.WriteLine(ex.Message); }
             }
+            if (matched.Count > 1)
+            {
+                Reply["ambiguous"] = true;
+                Require(false, "Duplicate control name; re-observe required.");
+            }
             if (matched.Count == 1) return matched[0];
         }
         var scanned = WalkCached(200).Where(e => {
@@ -439,6 +444,7 @@ internal static partial class WindowsAutomation
                 Require(!field.Current.IsReadOnly, "Field is read-only.");
                 field.SetValue(value);
                 Until(() => field.Current.Value == value, "Text did not match after entry.", 2500);
+                Reply["observed_value"] = value;
             }
             else
             {
@@ -450,8 +456,17 @@ internal static partial class WindowsAutomation
         else if (item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p))
         {
             var sel = (SelectionItemPattern)p;
+            if (sel.Current.IsSelected)
+            {
+                Reply["noop"] = true;
+                Reply["selected"] = true;
+                Reply["detail"] = app + " · " + name + " (already selected)";
+                return;
+            }
             sel.Select();
-            Until(() => sel.Current.IsSelected, "Selection could not be verified.", 2500);
+            Until(() => sel.Current.IsSelected && GetForegroundWindow() == window, "Selection could not be verified.", 2500);
+            Reply["selected"] = true;
+            Reply["noop"] = false;
         }
         else if (item.TryGetCurrentPattern(TogglePattern.Pattern, out p))
         {
@@ -469,6 +484,7 @@ internal static partial class WindowsAutomation
         }
         else if (item.TryGetCurrentPattern(InvokePattern.Pattern, out p))
         {
+            CheckWindow();
             string prevFast = FastStateSignature();
             string prevShotHash = QuickWindowVisualHash(0, 0, 220);
             bool invoked = false;
@@ -498,6 +514,13 @@ internal static partial class WindowsAutomation
             Until(() => FastStateSignature() != prevFast ||
                         (!String.IsNullOrEmpty(prevShotHash) && QuickWindowVisualHash(0, 0, 220) != prevShotHash),
                   "Invocation sent, but no UI change could be verified.", 1200);
+            object selPat;
+            if (item.Current.ControlType == ControlType.TabItem && item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out selPat))
+            {
+                bool isSel = ((SelectionItemPattern)selPat).Current.IsSelected;
+                Reply["selected"] = isSel;
+                Require(isSel, "Tab selection could not be verified.");
+            }
         }
         else throw new InvalidOperationException("This control exposes no supported UI Automation action.");
         Reply["detail"] = app + " · " + name;
@@ -526,6 +549,7 @@ internal static partial class WindowsAutomation
             if (requireEmpty) Require((field.Current.Value ?? "").Length == 0, "Only a blank editor can receive text.");
             field.SetValue(value);
             Until(() => field.Current.Value == value, "The application did not confirm the entered text.", 2500);
+            Reply["observed_value"] = value;
         }
         else
         {
