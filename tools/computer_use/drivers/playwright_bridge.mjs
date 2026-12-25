@@ -353,6 +353,12 @@ async function resolveRefTarget(raw, metadata, key = "locator") {
   requireInput(item && !item.frame.isDetached() && item.frame.page() === state.page, "Stale element reference");
   const loc = item.frame.locator('[data-synapse-ref="' + ref.slice(1) + '"]');
   requireInput(await loc.count() === 1, "Stale or ambiguous reference");
+  const connected = await loc.evaluate(el => Boolean(el && el.isConnected));
+  requireInput(connected, "Detached element reference");
+  const visible = await loc.isVisible();
+  requireInput(visible, "Hidden element reference");
+  const enabled = await loc.isEnabled();
+  requireInput(enabled, "Disabled element reference");
   const frames = [];
   for (let frame = item.frame; frame.parentFrame(); frame = frame.parentFrame()) {
     const owner = await frame.frameElement();
