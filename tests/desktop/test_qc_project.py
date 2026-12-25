@@ -362,3 +362,215 @@ def test_m2_platform_browser_and_helper_detection_and_size_boundary(tmp_path, mo
     drv.mkdir(parents=True)
     (drv / "studio-uia.exe").write_bytes(b"uia")
     assert workspace.runtime_capabilities({})["helper"] == "detected"
+
+
+def test_m24_positive_explain_scope_and_legacy_digest_compat(tmp_path):
+    import hashlib
+    import json
+    from desktop import qc_project
+    from tools.orchestration import qa_platform
+
+    proj = tmp_path / "proj"
+    tests_dir = proj / "tests"
+    tests_dir.mkdir(parents=True)
+    t1 = tests_dir / "test_smoke.py"
+    t2 = tests_dir / "test_extra.py"
+    t1.write_text("def test_s(): assert True\n", encoding="utf-8")
+    t2.write_text("def test_e(): assert True\n", encoding="utf-8")
+
+    # Legacy default digest matches original SHA-256 contract byte-for-byte
+    h1 = hashlib.sha256(t1.read_bytes()).hexdigest()
+    expected_legacy = hashlib.sha256(
+        json.dumps({"root": str(proj.resolve()), "files": [{"path": "tests/test_smoke.py", "sha256": h1}]}, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    assert qc_project._compute_selection_digest(proj, ("tests/test_smoke.py",)) == expected_legacy
+
+    expl = qa_platform.explain_regression_scope(
+        proj, ["tests"], ["tests/test_smoke.py"],
+        base_rev="r0", candidate_sha="r1", env="staging", role="qa",
+        budget_ms=1000, selection_mode="full",
+        floor_inputs={"smoke_tests": ["tests/test_smoke.py"]},
+        durations_ms={"tests/test_smoke.py": 120, "tests/test_extra.py": 80},
+    )
+    assert expl["approved_scope"] == ["tests/test_extra.py", "tests/test_smoke.py"]
+    assert expl["excluded_inventory"] == []
+    assert expl["runtime_estimate_ms"] == 200
+    assert expl["source_revisions"] == {"base_rev": "r0", "candidate_sha": "r1"}
+    assert expl["file_reasons"]["tests/test_smoke.py"] == ["smoke", "impacted"]
+    assert expl["file_reasons"]["tests/test_extra.py"] == ["full_suite_default"]
+    assert expl["shadow_result"]["mode"] == "deterministic_fallback"
+    assert expl["shadow_result"]["merged_into_approved"] is False
+    assert "shadow_order" in expl["shadow_result"]
+    assert expl["risk_floor"]["required"] == 1
+    assert len(expl["policy_digest"]) == 64
+
+    # Mandatory reduction surfaces excluded_untouched and exact runtime estimate for approved subset only
+    expl_mand = qa_platform.explain_regression_scope(
+        proj, ["tests"], ["tests/test_smoke.py"],
+        base_rev="r0", candidate_sha="r1", env="staging", role="qa",
+        budget_ms=1000, selection_mode="mandatory",
+        floor_inputs={"smoke_tests": ["tests/test_smoke.py"]},
+        durations_ms={"tests/test_smoke.py": 120, "tests/test_extra.py": 80},
+    )
+    assert expl_mand["approved_scope"] == ["tests/test_smoke.py"]
+    assert expl_mand["excluded_inventory"] == ["tests/test_extra.py"]
+    assert expl_mand["file_reasons"]["tests/test_smoke.py"] == ["smoke", "impacted"]
+    assert expl_mand["file_reasons"]["tests/test_extra.py"] == ["excluded_untouched"]
+    assert expl_mand["runtime_estimate_ms"] == 120
+
+    # Default ProjectPlan omits policy binding so legacy digest stays byte-for-byte identical
+    legacy_plan = qc_project.plan_project_regression(
+        proj, ["tests/test_smoke.py"], [], hub_python=sys.executable,
+    )
+    assert legacy_plan.selection_digest == expected_legacy
+    assert legacy_plan.policy_digest == ""
+    assert legacy_plan.source_revisions is None
+    assert legacy_plan.runtime_estimate_ms == 0
+
+    plan = qc_project.plan_project_regression(
+        proj,
+        ["tests/test_smoke.py", "tests/test_extra.py"],
+        ["tests/test_smoke.py"],
+        hub_python=sys.executable,
+        base_rev="r0",
+        candidate_sha="r1",
+        env="staging",
+        role="qa",
+        selection_mode="full",
+        floor_inputs={"smoke_tests": ["tests/test_smoke.py"]},
+        durations_ms={"tests/test_smoke.py": 120, "tests/test_extra.py": 80},
+    )
+    assert plan.candidate_sha == "r1"
+    assert plan.selection_mode == "full"
+    assert plan.runtime_estimate_ms == 200
+    assert plan.source_revisions == {"base_rev": "r0", "candidate_sha": "r1"}
+    assert len(plan.policy_digest) == 64
+    assert plan.evidence_digest == plan.risk_floor["evidence_digest"]
+    assert plan.selection_digest != expected_legacy
+    assert plan.shadow_result["mode"] == "deterministic_fallback"
+    assert qc_project.verify_selection_digest(plan) is True
+
+
+def test_m24_negative_policy_or_file_change_denies_execution(tmp_path):
+    from desktop import qc_project
+    from tools.orchestration import qa_platform
+
+    proj = tmp_path / "proj"
+    tests_dir = proj / "tests"
+    tests_dir.mkdir(parents=True)
+    t1 = tests_dir / "test_a.py"
+    t1.write_text("def test_a(): assert True\n", encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        qa_platform.explain_regression_scope(proj, ["tests"], [], selection_mode="unsafe_bypass")
+
+    plan = qc_project.plan_project_regression(
+        proj, ["tests/test_a.py"], [], hub_python=sys.executable,
+        base_rev="r0", candidate_sha="r1", selection_mode="full",
+    )
+    # Tampering policy_digest, selection_mode, or source_revisions invalidates SelectionProof
+    tampered_pol = qc_project.ProjectPlan(**{**plan.__dict__, "policy_digest": "0" * 64})
+    assert qc_project.verify_selection_digest(tampered_pol) is False
+    tampered_mode = qc_project.ProjectPlan(**{**plan.__dict__, "selection_mode": "mandatory"})
+    assert qc_project.verify_selection_digest(tampered_mode) is False
+    tampered_rev = qc_project.ProjectPlan(**{**plan.__dict__, "source_revisions": {"base_rev": "r0", "candidate_sha": "r9"}})
+    assert qc_project.verify_selection_digest(tampered_rev) is False
+
+    # Worker preview -> file modified -> execute MUST fail closed with stale
+    preview = qc_project.project_worker({
+        "op": "project-plan",
+        "project_root": str(proj),
+        "paths": ["tests/test_a.py"],
+        "selection_mode": "full",
+        "candidate_sha": "r1",
+    })
+    assert "file_reasons" in preview
+    assert "excluded_inventory" in preview
+    assert "shadow_result" in preview
+    assert "policy_digest" in preview
+    assert "selection_digest" in preview
+
+    # Changing policy/mode in execute payload without matching fresh preview is denied
+    stale_mode = qc_project.project_worker({
+        "op": "project-execute",
+        "project_root": str(proj),
+        "paths": ["tests/test_a.py"],
+        "confirmed": True,
+        "expires_at": preview["expires_at"],
+        "runtime_id": preview["runtime_id"],
+        "selection_digest": preview["selection_digest"],
+        "selection_mode": "mandatory",
+        "policy_digest": preview["policy_digest"],
+        "source_revisions": preview["source_revisions"],
+    })
+    assert stale_mode == {"ok": False, "error": "stale"}
+
+    # Modifying selected file after preview is also denied
+    t1.write_text("def test_a(): assert 1 == 1\n", encoding="utf-8")
+    stale_file = qc_project.project_worker({
+        "op": "project-execute",
+        "project_root": str(proj),
+        "paths": ["tests/test_a.py"],
+        "confirmed": True,
+        "expires_at": preview["expires_at"],
+        "runtime_id": preview["runtime_id"],
+        "selection_digest": preview["selection_digest"],
+        "selection_mode": preview["selection_mode"],
+        "policy_digest": preview["policy_digest"],
+        "source_revisions": preview["source_revisions"],
+    })
+    assert stale_file == {"ok": False, "error": "stale"}
+
+
+def test_m24_boundary_missing_runtime_permits_manual_review_and_separates_shadow(tmp_path):
+    from desktop import qc_project
+
+    proj = tmp_path / "proj"
+    tests_dir = proj / "tests"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "test_smoke.py").write_text("def test_s(): assert True\n", encoding="utf-8")
+    (tests_dir / "test_opt.py").write_text("def test_o(): assert True\n", encoding="utf-8")
+
+    spoof = tmp_path / "missing_python.exe"
+    plan = qc_project.plan_project_regression(
+        proj, ["tests/test_smoke.py", "tests/test_opt.py"], ["tests/test_smoke.py"],
+        hub_python=str(spoof),
+        base_rev="b0", candidate_sha="b1", env="ci", role="qa",
+        selection_mode="shadow",
+        floor_inputs={"smoke_tests": ["tests/test_smoke.py"]},
+        durations_ms={"tests/test_smoke.py": 50, "tests/test_opt.py": 60},
+    )
+    assert plan.runtime_ready is False
+    assert plan.status == "manual_review_ready"
+    assert plan.risk_floor["mandatory_files"] == ["tests/test_smoke.py"]
+    assert "smoke" in plan.file_reasons["tests/test_smoke.py"]
+    assert plan.shadow_result["mode"] == "deterministic_fallback"
+    assert "tests/test_smoke.py" in plan.file_reasons
+    assert "tests/test_opt.py" in plan.file_reasons
+    assert plan.shadow_result.get("merged_into_approved", False) is False
+
+
+def test_m24_resilience_corrupt_history_and_digest_binding(tmp_path, monkeypatch):
+    from tools.orchestration import qa_platform, qa_rank
+
+    proj = tmp_path / "proj"
+    (proj / "tests").mkdir(parents=True)
+    (proj / "tests/test_a.py").write_text("def test_a(): assert True\n", encoding="utf-8")
+    qa_dir = proj / ".synapse/runtime/qa"
+    qa_dir.mkdir(parents=True)
+    (qa_dir / "history.sqlite3").write_bytes(b"corrupt-sqlite")
+
+    e1 = qa_platform.explain_regression_scope(proj, ["tests"], [], candidate_sha="c1", selection_mode="full")
+    e2 = qa_platform.explain_regression_scope(proj, ["tests"], [], candidate_sha="c2", selection_mode="full")
+    assert e1["policy_digest"] != e2["policy_digest"]
+    assert e1["shadow_result"]["fallback_to_deterministic"] is True
+    assert e1["approved_scope"] == ["tests/test_a.py"]
+
+    def _boom(*a, **kw):
+        raise ValueError("corrupt shadow model")
+
+    monkeypatch.setattr(qa_rank, "evaluate_shadow_ranking", _boom)
+    e_err = qa_platform.explain_regression_scope(proj, ["tests"], [], candidate_sha="c3", selection_mode="full")
+    assert e_err["shadow_result"]["fallback_to_deterministic"] is True
+    assert e_err["shadow_result"]["fallback_reason"] == "history_unavailable"
+    assert e_err["shadow_result"]["merged_into_approved"] is False

@@ -721,6 +721,121 @@ def plan_regression_scope(
     }
 
 
+_VALID_SELECTION_MODES = ("full", "mandatory", "shadow")
+
+
+def explain_regression_scope(
+    root: Path,
+    paths: list[str],
+    changed: list[Any],
+    *,
+    base_rev: str = "",
+    candidate_sha: str = "",
+    env: str = "local",
+    role: str = "qa",
+    budget_ms: int | None = None,
+    selection_mode: str = "full",
+    floor_inputs: dict[str, Any] | None = None,
+    durations_ms: dict[str, int] | None = None,
+) -> Record:
+    """Explain per-file reasons, excluded inventory, runtime estimate, risk floor, and separate shadow rank."""
+    if selection_mode not in _VALID_SELECTION_MODES:
+        raise ValueError(f"Unsupported selection_mode: {selection_mode}")
+    resolved_root = Path(root).resolve()
+    eff_sha = candidate_sha or _resolve_revision(resolved_root)
+    allow_red = selection_mode == "mandatory"
+    scoped = plan_regression_scope(
+        resolved_root,
+        paths,
+        changed,
+        env=env,
+        role=role,
+        candidate_sha=eff_sha,
+        budget_ms=budget_ms,
+        allow_reduction=allow_red,
+        floor_inputs=floor_inputs,
+        durations_ms=durations_ms,
+    )
+    floor = scoped["floor"]
+    impact = scoped["impact"]
+    pinned_reasons: dict[str, list[str]] = floor["pinned_reasons"]
+    impacted_set = set(impact["selected_tests"])
+    approved_scope = sorted(scoped["selected_files"])
+    excluded_inventory = sorted(floor["excluded_files"])
+    file_reasons: dict[str, list[str]] = {}
+    for fp in impact["candidate_inventory"]:
+        reasons = list(pinned_reasons.get(fp, ()))
+        if fp in impacted_set and "impacted" not in reasons:
+            reasons.append("impacted")
+        if fp in excluded_inventory:
+            reasons.append("excluded_untouched")
+        elif not reasons:
+            reasons.append("full_suite_default" if floor["full_suite_enforced"] else "selected")
+        file_reasons[fp] = reasons
+
+    dur_map = durations_ms or {}
+    runtime_estimate_ms = sum(max(0, int(dur_map.get(fp, 0))) for fp in approved_scope)
+    source_revisions = {"base_rev": str(base_rev or ""), "candidate_sha": eff_sha}
+
+    try:
+        shadow_cmp = qa_rank.evaluate_shadow_ranking(
+            resolved_root,
+            eval_samples=(),
+            candidate_sha=eff_sha,
+            env=env,
+            budget_ms=budget_ms,
+        )
+        shadow_result: Record = {
+            "mode": shadow_cmp.mode,
+            "status": shadow_cmp.status,
+            "model_version": shadow_cmp.model_version,
+            "training_cutoff": shadow_cmp.training_cutoff,
+            "fallback_to_deterministic": shadow_cmp.fallback_to_deterministic,
+            "fallback_reason": shadow_cmp.fallback_reason,
+            "shadow_order": list(shadow_cmp.shadow_order),
+            "baseline_order": list(shadow_cmp.baseline_order),
+            "merged_into_approved": False,
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        shadow_result = {
+            "mode": "deterministic_fallback",
+            "status": "deterministic_fallback",
+            "model_version": "rules_baseline",
+            "training_cutoff": "",
+            "fallback_to_deterministic": True,
+            "fallback_reason": "history_unavailable",
+            "shadow_order": [],
+            "baseline_order": [],
+            "merged_into_approved": False,
+        }
+
+    policy_payload = {
+        "selection_mode": selection_mode,
+        "env": env,
+        "role": role,
+        "budget_ms": budget_ms,
+        "source_revisions": source_revisions,
+        "approved_scope": approved_scope,
+        "excluded_inventory": excluded_inventory,
+        "floor_digest": floor["evidence_digest"],
+    }
+    policy_digest = hashlib.sha256(
+        json.dumps(policy_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+    return {
+        "selection_mode": selection_mode,
+        "approved_scope": approved_scope,
+        "excluded_inventory": excluded_inventory,
+        "file_reasons": file_reasons,
+        "runtime_estimate_ms": runtime_estimate_ms,
+        "risk_floor": floor,
+        "source_revisions": source_revisions,
+        "shadow_result": shadow_result,
+        "policy_digest": policy_digest,
+        "impact": impact,
+    }
+
+
 def plan(root: Path, paths: list[str], changed: list[str], *, env: str | None = None) -> list[Record]:
     """Order the full selection using project impact and the latest result per file and case."""
     eff_env = _validate_env(env)

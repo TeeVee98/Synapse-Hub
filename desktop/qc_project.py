@@ -47,6 +47,17 @@ class ProjectPlan:
     paths: tuple[str, ...]
     runtime_ready: bool
     reason: str = ""
+    file_reasons: dict[str, list[str]] | None = None
+    excluded_inventory: tuple[str, ...] = ()
+    runtime_estimate_ms: int = 0
+    risk_floor: dict[str, Any] | None = None
+    source_revisions: dict[str, str] | None = None
+    shadow_result: dict[str, Any] | None = None
+    policy_digest: str = ""
+    selection_mode: str = "full"
+    candidate_sha: str = ""
+    evidence_digest: str = ""
+    status: str = ""
 
 
 def _file_digest(path: Path) -> str:
@@ -57,14 +68,26 @@ def _file_digest(path: Path) -> str:
     return h.hexdigest()
 
 
-def _compute_selection_digest(root: Path, ordered_paths: Sequence[str]) -> str:
+def _compute_selection_digest(
+    root: Path,
+    ordered_paths: Sequence[str],
+    *,
+    policy_digest: str = "",
+    selection_mode: str = "full",
+    source_revisions: dict[str, str] | None = None,
+) -> str:
     entries: list[dict[str, str]] = []
     for rel in ordered_paths:
         target = (root / rel).resolve()
         if not target.is_file() or root.resolve() not in target.parents:
             raise ValueError(f"Selected test file missing or outside root: {rel}")
         entries.append({"path": rel, "sha256": _file_digest(target)})
-    payload = json.dumps({"root": str(root.resolve()), "files": entries}, sort_keys=True)
+    body: dict[str, Any] = {"root": str(root.resolve()), "files": entries}
+    if policy_digest or selection_mode != "full" or source_revisions is not None:
+        body["policy_digest"] = str(policy_digest or "")
+        body["selection_mode"] = str(selection_mode or "full")
+        body["source_revisions"] = dict(source_revisions or {})
+    payload = json.dumps(body, sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -111,8 +134,16 @@ def plan_project_regression(
     changed: Sequence[str],
     *,
     hub_python: str,
+    base_rev: str = "",
+    candidate_sha: str = "",
+    env: str = "local",
+    role: str = "qa",
+    budget_ms: int | None = None,
+    selection_mode: str = "full",
+    floor_inputs: dict[str, Any] | None = None,
+    durations_ms: dict[str, int] | None = None,
 ) -> ProjectPlan:
-    """Create a read-only regression plan bound to exact file hashes."""
+    """Create a read-only regression plan bound to exact file hashes and scope policy."""
     root = Path(project_root).resolve()
     if not root.is_dir() or Path(project_root).is_symlink():
         raise ValueError("Invalid project root")
@@ -123,14 +154,45 @@ def plan_project_regression(
         p = Path(rel)
         if rel.startswith("-") or p.is_absolute() or p.drive or ".." in p.parts or p.suffix != ".py":
             raise ValueError(f"Invalid relative test path: {rel}")
+    if selection_mode not in ("full", "mandatory", "shadow"):
+        raise ValueError(f"Unsupported selection_mode: {selection_mode}")
     probe = probe_trusted_runtime(hub_python, project_root=root)
-    digest = _compute_selection_digest(root, ordered)
+    expl: dict[str, Any] = {}
+    try:
+        expl = qa_platform.explain_regression_scope(
+            root,
+            list(ordered),
+            list(changed),
+            base_rev=base_rev,
+            candidate_sha=candidate_sha,
+            env=env,
+            role=role,
+            budget_ms=budget_ms,
+            selection_mode=selection_mode,
+            floor_inputs=floor_inputs,
+            durations_ms=durations_ms,
+        )
+    except Exception as exc:
+        _LOGGER.debug("Hub qa_platform.explain_regression_scope unavailable for %s: %s", root, exc)
+    policy_digest = str(expl.get("policy_digest") or "")
+    source_revisions = dict(expl.get("source_revisions") or {}) if expl else None
+    bind_policy = bool(expl and (base_rev or candidate_sha or floor_inputs or durations_ms or budget_ms is not None or selection_mode != "full" or env != "local" or role != "qa"))
+    digest = _compute_selection_digest(
+        root,
+        ordered,
+        policy_digest=policy_digest if bind_policy else "",
+        selection_mode=selection_mode,
+        source_revisions=source_revisions if bind_policy else None,
+    )
     if probe["ready"]:
         try:
             qa_platform.plan(root, list(ordered), list(changed))
         except Exception as exc:
-            # Planning falls back cleanly to explicit file order on uninitialized project roots.
             _LOGGER.debug("Hub qa_platform.plan unavailable for %s: %s", root, exc)
+    risk_floor = expl.get("risk_floor") if isinstance(expl.get("risk_floor"), dict) else None
+    ev_digest = str((risk_floor or {}).get("evidence_digest") or policy_digest)
+    eff_sha = str((source_revisions or {}).get("candidate_sha") or candidate_sha)
+    status = "ready" if probe["ready"] else "manual_review_ready"
     return ProjectPlan(
         project_root=str(root),
         interpreter=str(probe.get("interpreter", "")),
@@ -138,13 +200,31 @@ def plan_project_regression(
         paths=ordered,
         runtime_ready=bool(probe["ready"]),
         reason=str(probe.get("reason") or ""),
+        file_reasons=dict(expl.get("file_reasons") or {}),
+        excluded_inventory=tuple(str(x) for x in expl.get("excluded_inventory") or ()),
+        runtime_estimate_ms=int(expl.get("runtime_estimate_ms") or 0),
+        risk_floor=risk_floor,
+        source_revisions=source_revisions if bind_policy else None,
+        shadow_result=dict(expl.get("shadow_result") or {"merged_into_approved": False}),
+        policy_digest=policy_digest if bind_policy else "",
+        selection_mode=selection_mode,
+        candidate_sha=eff_sha,
+        evidence_digest=ev_digest,
+        status=status,
     )
 
 
 def verify_selection_digest(plan: ProjectPlan) -> bool:
-    """Return True iff every planned file exists unchanged under project_root."""
+    """Return True iff every planned file and bound policy/revision metadata match."""
     try:
-        actual = _compute_selection_digest(Path(plan.project_root), plan.paths)
+        bind_policy = bool(plan.policy_digest and (plan.selection_mode != "full" or plan.source_revisions is not None))
+        actual = _compute_selection_digest(
+            Path(plan.project_root),
+            plan.paths,
+            policy_digest=plan.policy_digest if bind_policy else "",
+            selection_mode=plan.selection_mode,
+            source_revisions=plan.source_revisions if bind_policy else None,
+        )
         return actual == plan.selection_digest
     except (ValueError, OSError):
         return False
@@ -239,16 +319,50 @@ def project_worker(payload: dict[str, Any]) -> dict[str, Any]:
         if type(expiry) is not int or not now < expiry <= now + 300:
             return {"ok": False, "error": "expired"}
     interpreter = "" if getattr(sys, "frozen", False) else sys.executable
-    plan = plan_project_regression(root, paths, [], hub_python=interpreter)
+    sel_mode = str(payload.get("selection_mode") or "full")
+    cand_sha = str(payload.get("candidate_sha") or "")
+    base_rev = str(payload.get("base_rev") or "")
+    changed = [str(x) for x in payload.get("changed") or ()] if isinstance(payload.get("changed"), list) else []
+    plan = plan_project_regression(
+        root,
+        paths,
+        changed,
+        hub_python=interpreter,
+        base_rev=base_rev,
+        candidate_sha=cand_sha,
+        selection_mode=sel_mode,
+    )
     runtime_id = ""
     if plan.runtime_ready:
         runtime_id = hashlib.sha256((plan.interpreter + _file_digest(Path(plan.interpreter))).encode()).hexdigest()
     if op == "project-plan":
-        return {"project_root": plan.project_root, "paths": list(plan.paths), "selection_digest": plan.selection_digest,
-                "runtime_ready": plan.runtime_ready, "reason": plan.reason, "expires_at": now + 300, "runtime_id": runtime_id}
+        return {
+            "project_root": plan.project_root,
+            "paths": list(plan.paths),
+            "selection_digest": plan.selection_digest,
+            "runtime_ready": plan.runtime_ready,
+            "reason": plan.reason,
+            "expires_at": now + 300,
+            "runtime_id": runtime_id,
+            "file_reasons": dict(plan.file_reasons or {}),
+            "excluded_inventory": list(plan.excluded_inventory),
+            "runtime_estimate_ms": plan.runtime_estimate_ms,
+            "risk_floor": plan.risk_floor or {},
+            "source_revisions": dict(plan.source_revisions or {}),
+            "shadow_result": dict(plan.shadow_result or {"merged_into_approved": False}),
+            "policy_digest": plan.policy_digest,
+            "selection_mode": plan.selection_mode,
+            "candidate_sha": plan.candidate_sha,
+            "evidence_digest": plan.evidence_digest,
+            "status": plan.status,
+        }
     if not plan.runtime_ready:
         return {"ok": False, "error": "runtime_unavailable"}
     if runtime_id != payload.get("runtime_id") or plan.selection_digest != payload.get("selection_digest"):
+        return {"ok": False, "error": "stale"}
+    if "policy_digest" in payload and payload.get("policy_digest") != plan.policy_digest:
+        return {"ok": False, "error": "stale"}
+    if "source_revisions" in payload and payload.get("source_revisions") != (plan.source_revisions or {}):
         return {"ok": False, "error": "stale"}
     try:
         result = execute_project_regression(plan, confirmed=True)
