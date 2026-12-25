@@ -40,6 +40,96 @@ REQUIRED_ENVELOPE_KEYS = ("version", "run_id", "epoch", "sequence", "operation",
 
 
 @dataclass(frozen=True)
+class RunBarrier:
+    """Serialized cross-stack stop/pause/redirect barrier with terminal finality."""
+
+    run_seq: int
+    epoch: int
+    stopped: bool
+    pending_approval: Optional[str]
+
+
+class RunBarrierController:
+    """Thread-safe controller enforcing terminal finality and fresh resume verification."""
+
+    def __init__(self, *, run_seq: int = 0, epoch: int = 0) -> None:
+        self._lock = threading.Lock()
+        self._run_seq = int(run_seq)
+        self._epoch = int(epoch)
+        self._stopped = False
+        self._paused = False
+        self._pending_approval: Optional[str] = None
+        self._redirect_goal: Optional[str] = None
+
+    def snapshot(self) -> RunBarrier:
+        with self._lock:
+            return RunBarrier(
+                run_seq=self._run_seq,
+                epoch=self._epoch,
+                stopped=self._stopped,
+                pending_approval=self._pending_approval,
+            )
+
+    def set_pending_approval(self, approval_id: Optional[str]) -> bool:
+        with self._lock:
+            if self._stopped:
+                return False
+            self._pending_approval = str(approval_id) if approval_id else None
+            return True
+
+    def pause(self) -> bool:
+        with self._lock:
+            if self._stopped:
+                return False
+            self._paused = True
+            return True
+
+    def resume(self, *, fresh_verified: bool) -> bool:
+        with self._lock:
+            if self._stopped or not fresh_verified:
+                return False
+            self._paused = False
+            return True
+
+    def redirect(self, new_goal: str) -> bool:
+        clean = (new_goal or "").strip()
+        if not clean:
+            return False
+        with self._lock:
+            if self._stopped:
+                return False
+            self._epoch += 1
+            self._pending_approval = None
+            self._redirect_goal = clean
+            return True
+
+    def stop(self) -> bool:
+        """Seal the run permanently; return False if already stopped."""
+        with self._lock:
+            if self._stopped:
+                return False
+            self._stopped = True
+            self._paused = False
+            self._pending_approval = None
+            self._epoch += 1
+            return True
+
+    def on_helper_lost(self) -> bool:
+        """Fail closed into terminal stopped state if native helper dies."""
+        return self.stop()
+
+    def admit_dispatch(self, *, epoch: int) -> bool:
+        with self._lock:
+            return (not self._stopped) and (not self._paused) and int(epoch) == self._epoch
+
+    def reactivate_from_checkpoint(self, *, checkpoint_epoch: int) -> bool:
+        """Terminal finality forbids stale checkpoints from reviving a stopped run."""
+        _ = checkpoint_epoch
+        with self._lock:
+            return not self._stopped
+
+
+@dataclass(frozen=True)
 class MacPacket:
     """Typed envelope exchanged over the private LiveHelper stdio channel."""
 

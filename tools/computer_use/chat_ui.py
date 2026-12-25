@@ -31,6 +31,7 @@ import tools.computer_use._chat_ui_exec as chat_ui_exec
 import tools.computer_use.chat_workspace as workspace
 from tools.computer_use.contracts import CuMode, PlannerBackend
 from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
+from tools.computer_use.drivers.mac_channel import RunBarrier, RunBarrierController
 import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.killswitch import CuKillSwitch
 from tools.computer_use.planner_cli import (
@@ -224,6 +225,17 @@ class ChatState:
     def run_view(self) -> RunView:
         with self.condition:
             return self._run_view
+
+    def forward_native_stop(self, *, reason: str = "native_stop") -> RunBarrier:
+        """Forward native stop independently of normal requests and seal the active RunBarrier."""
+        with self.condition:
+            ctrl = getattr(self, "_run_barrier", None)
+            if ctrl is None:
+                ctrl = RunBarrierController(run_seq=self.run_seq, epoch=0)
+                self._run_barrier = ctrl
+            self.switch.trip(reason)
+            ctrl.stop()
+            return ctrl.snapshot()
 
     def publish(self, event: str, **fields: object) -> None:
         with self.condition:

@@ -469,3 +469,106 @@ def test_m6_workspace_pause_resume_redirect_retry_and_quota(tmp_path):
         assert err.provider == "codex_cli"
     finally:
         state.close_workspace()
+
+
+def test_m28_positive_run_barrier_stop_pause_redirect_and_finality(tmp_path):
+    """Positive: RunBarrier serializes pause/resume/redirect, forwards native stop independently, and locks terminal finality."""
+    from dataclasses import FrozenInstanceError
+    from tools.computer_use.drivers import mac_channel as mc
+    from tools.computer_use.chat_ui import ChatState
+
+    assert hasattr(mc, "RunBarrier")
+    assert hasattr(mc, "RunBarrierController")
+    ctrl = mc.RunBarrierController(run_seq=5, epoch=1)
+    snap = ctrl.snapshot()
+    assert isinstance(snap, mc.RunBarrier)
+    assert snap.run_seq == 5 and snap.stopped is False and snap.pending_approval is None
+    with pytest.raises(FrozenInstanceError):
+        snap.stopped = True  # type: ignore[misc]
+
+    # Set approval, redirect during planning clears old confirmation
+    assert ctrl.set_pending_approval("appr-1") is True
+    assert ctrl.redirect("new goal") is True
+    assert ctrl.snapshot().pending_approval is None
+    assert ctrl.snapshot().epoch == 2
+
+    # Pause & resume require fresh verification before dispatch
+    assert ctrl.pause() is True
+    assert ctrl.admit_dispatch(epoch=ctrl.snapshot().epoch) is False
+    assert ctrl.resume(fresh_verified=False) is False
+    assert ctrl.resume(fresh_verified=True) is True
+    assert ctrl.admit_dispatch(epoch=ctrl.snapshot().epoch) is True
+
+    # Terminal stop is final
+    assert ctrl.stop() is True
+    assert ctrl.stop() is False  # duplicate stop idempotent
+    assert ctrl.snapshot().stopped is True
+    assert ctrl.resume(fresh_verified=True) is False
+    assert ctrl.redirect("stale goal") is False
+    assert ctrl.admit_dispatch(epoch=ctrl.snapshot().epoch) is False
+
+    # ChatState exposes run barrier integration
+    state = ChatState(tmp_path / "m28", None, None)
+    try:
+        assert hasattr(state, "forward_native_stop")
+        bar = state.forward_native_stop(reason="native_hotkey")
+        assert isinstance(bar, mc.RunBarrier)
+        assert bar.stopped is True
+        assert bar.epoch == 1
+        assert state.switch.check_state() == "CU_E007_KILLSWITCH_TRIPPED"
+        assert state.switch.trip_reason == "native_hotkey"
+    finally:
+        state.close_workspace()
+
+
+def test_m28_negative_stale_epoch_and_checkpoint_cannot_revive_stopped_run():
+    """Negative: stale epochs and old checkpoints can never reactivate a stopped/terminal goal."""
+    from tools.computer_use.drivers import mac_channel as mc
+
+    ctrl = mc.RunBarrierController(run_seq=1, epoch=3)
+    assert ctrl.admit_dispatch(epoch=2) is False
+    ctrl.stop()
+    assert ctrl.reactivate_from_checkpoint(checkpoint_epoch=3) is False
+    assert ctrl.reactivate_from_checkpoint(checkpoint_epoch=99) is False
+    assert ctrl.snapshot().stopped is True
+
+
+def test_m28_boundary_duplicate_stop_and_non_mac_preserves_controls(tmp_path):
+    """Boundary: duplicate stop preserves epoch after first seal; ChatState works identically without MacChannel."""
+    from tools.computer_use.drivers import mac_channel as mc
+    from tools.computer_use.chat_ui import ChatState
+
+    ctrl = mc.RunBarrierController(run_seq=2, epoch=0)
+    assert ctrl.stop() is True
+    e_after = ctrl.snapshot().epoch
+    assert ctrl.stop() is False
+    assert ctrl.snapshot().epoch == e_after
+    assert ctrl.pause() is False
+
+    state = ChatState(tmp_path / "m28_nomac", None, None)
+    try:
+        assert state.forward_native_stop(reason="sigusr1").stopped is True
+        assert state.forward_native_stop(reason="dup").stopped is True
+    finally:
+        state.close_workspace()
+
+
+def test_m28_resilience_helper_loss_keeps_barrier_stopped():
+    """Resilience: losing the native helper process transitions RunBarrier cleanly into stopped/terminal state."""
+    from tools.computer_use.drivers import mac_channel as mc
+
+    default_ctrl = mc.RunBarrierController()
+    assert default_ctrl.snapshot().run_seq == 0
+    assert default_ctrl.snapshot().epoch == 0
+    assert default_ctrl.snapshot().stopped is False
+    assert default_ctrl.redirect("   ") is False
+    assert default_ctrl.set_pending_approval("ap-1") is True
+    assert default_ctrl.snapshot().pending_approval == "ap-1"
+    default_ctrl.stop()
+    assert default_ctrl.set_pending_approval("ap-2") is False
+
+    ctrl = mc.RunBarrierController(run_seq=7, epoch=1)
+    assert ctrl.on_helper_lost() is True
+    assert ctrl.snapshot().stopped is True
+    assert ctrl.snapshot().pending_approval is None
+    assert ctrl.admit_dispatch(epoch=ctrl.snapshot().epoch) is False
