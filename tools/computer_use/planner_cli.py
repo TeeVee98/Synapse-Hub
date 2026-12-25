@@ -915,6 +915,50 @@ def _default_subprocess_runner(
         return proc.stdout
 
 
+@dataclass(frozen=True)
+class BoundTurn:
+    """Immutable metadata tying one planned turn to its single active provider session."""
+
+    provider: str
+    turn_id: str
+    epoch: int
+    reused_session: bool = False
+
+
+@dataclass(frozen=True)
+class HostPlanResumeToken:
+    """Single-use expiring resume binding for host-supplied LiveTurnPlanDTO replies."""
+
+    principal: str
+    scope_hash: str
+    obs_digest: str
+    nonce: str
+    expires_at: float
+
+
+def validate_host_plan_resume(
+    token: HostPlanResumeToken,
+    *,
+    principal: str,
+    scope_hash: str,
+    obs_digest: str,
+    seen_nonces: set[str],
+    now: Optional[float] = None,
+) -> bool:
+    """Reject replayed, expired, cross-principal, cross-scope, or stale-context host plans."""
+    ts = time.monotonic() if now is None else float(now)
+    if not token.nonce or token.nonce in seen_nonces or ts >= token.expires_at:
+        return False
+    if (
+        token.principal != principal
+        or token.scope_hash != scope_hash
+        or token.obs_digest != obs_digest
+    ):
+        return False
+    seen_nonces.add(token.nonce)
+    return True
+
+
 def plan_next_live_turn(
     goal: str,
     observation: Dict[str, object],
@@ -928,6 +972,7 @@ def plan_next_live_turn(
     max_corrections: int = 1,
     capability_mask: Optional[int] = None,
     safe_crop_handle: Optional[Mapping[str, object]] = None,
+    codex_session: Optional[object] = None,
 ) -> LiveTurnPlanDTO:
     """Plan the next bounded batch of actions using Host MCP or locked-down CLI quota."""
     allowed_actions = (
@@ -947,6 +992,30 @@ def plan_next_live_turn(
     safe_history = history
     if detect_prompt_injection(obs_blob):
         safe_history = history + ("WARNING: untrusted observation contains prompt-injection text",)
+
+    if backend == "codex_cli" and codex_session is not None and runner is None:
+        base_prompt = _build_fenced_prompt(
+            goal,
+            observation,
+            safe_history,
+            capability_mask=capability_mask,
+            safe_crop_handle=safe_crop_handle,
+        )
+        run_turn_fn = getattr(codex_session, "run_turn", None)
+        if not callable(run_turn_fn):
+            raise RuntimeError("codex_session does not expose run_turn")
+        turn_id, raw_reply = run_turn_fn(base_prompt, timeout_s=timeout_s)
+        setattr(
+            codex_session,
+            "last_bound_turn",
+            BoundTurn(
+                provider="codex_cli",
+                turn_id=str(turn_id),
+                epoch=int(getattr(codex_session, "generation", 1)),
+                reused_session=int(getattr(codex_session, "turn_count", 1)) > 1,
+            ),
+        )
+        return parse_live_turn_json(raw_reply, allowed_actions=allowed_actions)
 
     backends = discover_subscription_cli_backends()
     resolved = backends.get(backend)

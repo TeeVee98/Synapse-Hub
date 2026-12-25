@@ -175,6 +175,8 @@ class CodexAppServerSession:
         self._next_id = 1
         self._overflowed = False
         self.active_lease: Optional[PlannerLease] = None
+        self.turn_count: int = 0
+        self.last_bound_turn: Optional[Any] = None
 
     def _alloc_id(self) -> int:
         rid = self._next_id
@@ -186,7 +188,10 @@ class CodexAppServerSession:
             stdout = getattr(proc, "stdout", None)
             if stdout is None:
                 return
-            for line in stdout:
+            while True:
+                line = stdout.readline()
+                if not line:
+                    break
                 if len(line.encode("utf-8", errors="replace")) > MAX_RPC_LINE_BYTES:
                     self._overflowed = True
                     break
@@ -295,6 +300,38 @@ class CodexAppServerSession:
             expires_ns=now_ns + self.ttl_ns,
         )
         return self.active_lease
+
+    def start(self, *, timeout_s: float = 15.0) -> PlannerLease:
+        """Convenience alias for start_and_handshake."""
+        return self.start_and_handshake(timeout_s=timeout_s)
+
+    def run_turn(self, prompt: str, *, timeout_s: float = 30.0) -> Tuple[str, str]:
+        """Execute one turn over the persistent stdio session without spawning a new process."""
+        if self._proc is None or self.active_lease is None:
+            raise RuntimeError("codex app-server session is not started")
+        rid = self._alloc_id()
+        self._send(
+            {
+                "jsonrpc": "2.0",
+                "id": rid,
+                "method": "turn/start",
+                "params": {
+                    "thread_id": self.active_lease.thread_id,
+                    "prompt": str(prompt),
+                },
+            }
+        )
+        reply = self._wait_reply(rid, timeout_s)
+        if reply is None or "error" in reply:
+            self.cancel_turn(f"pending-{rid}", timeout_s=1.0)
+            raise RuntimeError("codex app-server turn failed or timed out")
+        res = reply.get("result")
+        if not isinstance(res, Mapping):
+            raise RuntimeError("codex app-server turn returned invalid result")
+        turn_id = str(res.get("turn_id") or f"turn-{rid}")
+        content = str(res.get("content") or "")
+        self.turn_count += 1
+        return turn_id, content
 
     def cancel_turn(self, turn_id: str, *, timeout_s: float = 2.0) -> bool:
         """Send turn/interrupt and close owned process if acknowledgement does not arrive."""

@@ -649,3 +649,174 @@ def test_m26_resilience_delta_is_smaller_and_masks_sensitive_keys():
     assert prep_nonlist["app"] == "Demo"
     prep_zero = op.prepare_idle_masked_observation({"elements": [{"ref": "@1"}]}, max_elements=-3)
     assert prep_zero["elements"] == []
+
+
+def test_m47_positive_negative_boundary_resilience_bound_turn_and_resume_token() -> None:
+    """M47: CodexAppServerSession.run_turn reuses one process via plan_next_live_turn; host resume rejects replay/drift."""
+    from dataclasses import FrozenInstanceError
+    import io
+    import json
+    import time
+    import pytest
+    from tools.computer_use import codex_session as cs
+    from tools.computer_use import planner_cli as pc
+
+    assert hasattr(pc, "BoundTurn")
+    assert hasattr(pc, "HostPlanResumeToken")
+    assert hasattr(pc, "validate_host_plan_resume")
+    assert hasattr(cs.CodexAppServerSession, "run_turn")
+
+    spawns: list[list[str]] = []
+
+    class _FakeProc:
+        def __init__(self, responses: list[dict[str, object]]) -> None:
+            self._responses = list(responses)
+            self.stdin = io.StringIO()
+            self.stdout = _RespStream(self._responses)
+            self.stderr = io.StringIO("")
+            self._rc: int | None = None
+
+        def poll(self) -> int | None:
+            return self._rc
+
+        def terminate(self) -> None:
+            self._rc = 0
+
+        def kill(self) -> None:
+            self._rc = -9
+
+        def wait(self, timeout: float = 1.0) -> int:
+            _ = timeout
+            self._rc = 0 if self._rc is None else self._rc
+            return self._rc
+
+    class _RespStream:
+        def __init__(self, rows: list[dict[str, object]]) -> None:
+            self._rows = rows
+            self._idx = 0
+
+        def readline(self, _limit: int = -1) -> str:
+            if self._idx >= len(self._rows):
+                return ""
+            line = json.dumps(self._rows[self._idx]) + "\n"
+            self._idx += 1
+            return line
+
+    reply_payload = json.dumps({
+        "steps": [{"surface": "desktop_ax", "action": "click", "target": "@ax1", "value": "", "requires_confirmation": False}],
+        "done": False,
+        "summary": "Click OK",
+        "needs_human_reason": None,
+    })
+
+    created_procs: list[_FakeProc] = []
+
+    def fake_spawn(argv: list[str], _cwd: str, _env: dict[str, str]) -> _FakeProc:
+        spawns.append(list(argv))
+        p = _FakeProc([
+            {"jsonrpc": "2.0", "id": 1, "result": {"thread_id": "thr-1", "sandbox": "read-only"}},
+            {"jsonrpc": "2.0", "id": 2, "result": {"turn_id": "trn-1", "content": reply_payload}},
+            {"jsonrpc": "2.0", "id": 3, "result": {"turn_id": "trn-2", "content": reply_payload}},
+        ])
+        created_procs.append(p)
+        return p
+
+    sess = cs.CodexAppServerSession(
+        binary_path="/usr/bin/codex",
+        scope_hash=cs.compute_scope_hash(profile_id="p1", project_id="proj", model_id="m1", grant_digest="g1"),
+        spawn_fn=fake_spawn,
+    )
+    try:
+        sess.start(timeout_s=2.0)
+        assert sess.turn_count == 0
+        plan1 = pc.plan_next_live_turn(
+            "Click OK",
+            {"elements": [{"ref": "@ax1", "label": "OK"}]},
+            backend="codex_cli",
+            codex_session=sess,
+        )
+        assert "turn/start" in created_procs[0].stdin.getvalue()
+        plan2 = pc.plan_next_live_turn(
+            "Click OK again",
+            {"elements": [{"ref": "@ax1", "label": "OK"}]},
+            backend="codex_cli",
+            codex_session=sess,
+        )
+        # Positive: single subprocess reused across both turns, BoundTurn frozen
+        assert len(spawns) == 1
+        assert plan1.summary == "Click OK"
+        assert plan2.summary == "Click OK"
+        assert isinstance(sess.last_bound_turn, pc.BoundTurn)
+        assert sess.last_bound_turn.provider == "codex_cli"
+        assert sess.last_bound_turn.turn_id == "trn-2"
+        assert sess.last_bound_turn.reused_session is True
+        with pytest.raises(FrozenInstanceError):
+            sess.last_bound_turn.turn_id = "tamper"  # type: ignore[misc]
+    finally:
+        sess.close()
+
+    # Negative & Boundary: HostPlanResumeToken single-use nonce, expiry, principal, scope, obs_digest
+    now = time.monotonic()
+    tok = pc.HostPlanResumeToken(
+        principal="user-1",
+        scope_hash="sc-1",
+        obs_digest="obs-1",
+        nonce="n-1",
+        expires_at=now + 30.0,
+    )
+    seen: set[str] = set()
+    assert pc.validate_host_plan_resume(tok, principal="user-1", scope_hash="sc-1", obs_digest="obs-1", seen_nonces=seen, now=now + 1.0) is True
+    # Replay rejected
+    assert pc.validate_host_plan_resume(tok, principal="user-1", scope_hash="sc-1", obs_digest="obs-1", seen_nonces=seen, now=now + 2.0) is False
+    # Changed context / principal / scope / expired rejected
+    for kw in (
+        {"principal": "user-2", "nonce": "n-2"},
+        {"scope_hash": "sc-2", "nonce": "n-3"},
+        {"obs_digest": "obs-2", "nonce": "n-4"},
+        {"now": now + 31.0, "nonce": "n-5"},
+    ):
+        t2 = pc.HostPlanResumeToken(
+            principal="user-1",
+            scope_hash="sc-1",
+            obs_digest="obs-1",
+            nonce=str(kw.get("nonce", "n-x")),
+            expires_at=now + 30.0,
+        )
+        assert pc.validate_host_plan_resume(
+            t2,
+            principal=str(kw.get("principal", "user-1")),
+            scope_hash=str(kw.get("scope_hash", "sc-1")),
+            obs_digest=str(kw.get("obs_digest", "obs-1")),
+            seen_nonces=seen,
+            now=float(kw.get("now", now + 1.0)),
+        ) is False
+
+    # Resilience: unstarted codex_session raises instead of silently swapping provider
+    unstarted = cs.CodexAppServerSession(
+        binary_path="/usr/bin/codex",
+        scope_hash="sc-dead",
+        spawn_fn=fake_spawn,
+    )
+    with pytest.raises(RuntimeError, match="not started|inactive"):
+        unstarted.run_turn("hi", timeout_s=0.5)
+    unstarted.active_lease = cs.PlannerLease("sc-dead", "thr-x", "", 1, int(time.monotonic_ns() + 1e9))
+    with pytest.raises(RuntimeError, match="not started|inactive"):
+        unstarted.run_turn("hi", timeout_s=0.5)
+    # Turn error triggers turn/interrupt cancellation and raises without provider swap
+    err_procs: list[_FakeProc] = []
+    err_sess = cs.CodexAppServerSession(
+        binary_path="/usr/bin/codex",
+        scope_hash="sc-err",
+        spawn_fn=lambda _a, _c, _e: (err_procs.append(_FakeProc([
+            {"jsonrpc": "2.0", "id": 1, "result": {"thread_id": "thr-e", "sandbox": "read-only"}},
+            {"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "boom"}},
+            {"jsonrpc": "2.0", "id": 3, "result": {"interrupted": True}},
+        ])) or err_procs[-1]),
+    )
+    try:
+        err_sess.start(timeout_s=2.0)
+        with pytest.raises(RuntimeError, match="turn failed|timed out"):
+            err_sess.run_turn("fail me", timeout_s=1.0)
+        assert "turn/interrupt" in err_procs[0].stdin.getvalue()
+    finally:
+        err_sess.close()
