@@ -363,7 +363,7 @@ def test_standalone_script_bootstraps_repo_root_and_prints_help(
 
 def test_m59_rollback_drill_and_manifest_supplement(tmp_path: Path) -> None:
     from dataclasses import FrozenInstanceError
-    from tools.orchestration.qa_policy import evaluate_rollback_drill
+    from tools.report.qa_readiness import evaluate_rollback_drill
 
     sha = "e" * 40
     ok_drill = {

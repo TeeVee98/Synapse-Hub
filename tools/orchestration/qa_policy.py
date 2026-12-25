@@ -22,10 +22,6 @@ from tools.orchestration.qa_merge import RunBundle
 from tools.orchestration.qa_shards import label
 from tools.orchestration.qa_sync import ReplicaState
 from tools.orchestration.qa_view import QualityView
-from tools.report.qa_readiness import (
-    RollbackDrill as RollbackDrill,
-    evaluate_rollback_drill as evaluate_rollback_drill,
-)
 from tools.report.rc_evidence import verify_bundle
 
 _DECISIONS_REL = ".synapse/runtime/qa/decisions"

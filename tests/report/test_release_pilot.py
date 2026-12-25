@@ -378,3 +378,10 @@ def test_m58_reconcile_candidate_verdict() -> None:
     assert "missing_candidate_sha" in empty.blockers
     assert "missing_journey_proof" in empty.blockers
     assert "missing_supplement" in empty.blockers
+
+    # DTO immutability and key-order-independent canonical hashing
+    from tools.report.release_pilot import PilotArtifactVerificationDTO, _sha256_canonical
+    dto = PilotArtifactVerificationDTO("d1", "a.json", "0" * 64, "0" * 64, 1, 1)
+    with pytest.raises(FrozenInstanceError):
+        dto.verified_total = 2  # type: ignore[misc]
+    assert _sha256_canonical({"b": 2, "a": 1}) == _sha256_canonical({"a": 1, "b": 2})
