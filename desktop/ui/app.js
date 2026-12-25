@@ -26,7 +26,7 @@ const icons = {
   automation:"M7 7l-5 5 5 5M17 7l5 5-5 5M14 4 10 20",
   environment:"M3 3h18v13H3z M8 21h8M12 16v5M6 10h3l2-4 3 7 2-3h2",
   data:"M3 6c0-5 18-5 18 0S3 11 3 6v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0",
-  right:"M9 5l7 7-7 7",left:"M15 5l-7 7 7 7", lock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3",
+  right:"M9 5l7 7-7 7",left:"M15 5l-7 7 7 7",up:"M12 19V5M5 12l7-7 7 7",down:"M12 5v14M19 12l-7 7-7-7",lock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3",
   expand:"M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6",
   close:"M6 6l12 12M18 6 6 18",add:"M12 4v16M4 12h16",
   error:"M12 3a9 9 0 1 0 .01 0M12 8v5M12 16v.1",save:"M4 12l5 5L20 6",
@@ -65,10 +65,12 @@ const ms=n=>n==null?"—":format(n)+" ms";
 const origin=row=>row.origin==="ci"?"CI":t("local");
 const invoke=(cmd)=>window.__TAURI__.core.invoke("request",{input:cmd});
 const kinds=["product","automation","environment","data"];
-const tabs=["dashboard","review","results","computer","reports","performance","projects","sources","chat","skills"];
-const navGroups={dashboard:"navOverview",review:"navAnalysis",results:"navExecution",computer:"navAutomation",reports:"navReports",projects:"navProjects",chat:"navTools"};
+const tabs=["dashboard","results","review","computer","reports","performance","projects","sources","chat","skills"];
+const navGroups={dashboard:"navOverview",results:"navExecution",review:"navAnalysis",computer:"navAutomation",reports:"navReports",projects:"navProjects",chat:"navTools"};
 const assistantSkillsByTab={
   dashboard:["manual-qa-and-rtm-bridge","rbt-manual-testing"],
+  cases:["rbt-manual-testing","review-spec","manual-qa-and-rtm-bridge"],
+  runs:["manual-qa-and-rtm-bridge","verification-before-completion"],
   review:["failure-autopsy-and-healing","systematic-debugging"],
   results:["file-and-report-validator","verification-before-completion"],
   computer:["cu-live","playwright-live-interaction"],
@@ -76,8 +78,8 @@ const assistantSkillsByTab={
   performance:["web-vitals-and-performance-profiler","backend-load-and-stress-patterns"],
   projects:["manual-qa-and-rtm-bridge","graphify-impact-analyzer"],
   sources:["file-and-report-validator","review-spec"],
-  chat:["manual","rbt-manual-testing"],
-  skills:["manual-qa-and-rtm-bridge","solo"]
+  chat:["manual","rbt-manual-testing","e2e-testing-patterns"],
+  skills:["manual-qa-and-rtm-bridge","solo","e2e-testing-patterns"]
 };
 let railCollapsed=localStorage.getItem("railCollapsed")==="1";
 let lastAssistantTrigger=null;
@@ -101,20 +103,38 @@ function toast(text,problem=false){
   const note=$("notice");
   note.textContent=text;note.hidden=false;note.classList.toggle("problem",problem);
   note.onclick=()=>{note.hidden=true};
+  window.qcAnnounceStatus?.(text);
   toastTimer=setTimeout(()=>note.hidden=true,problem?7500:1900);
 }
 // Collector scope IDs are numeric. They never identify a local QC project.
-const qcScope = {projectId:"",build:undefined,epoch:0};
+const qcScope = {projectId:"",build:undefined,env:"",epoch:0};
+function updateContextStrip(){
+  const strip=$("qcContextStrip");
+  if(!strip)return;
+  const projects=window.qcCasesState?.projects?.length?window.qcCasesState.projects:(window.qcRunsUI?.projects||[]);
+  const proj=projects.find(p=>p.project_id===qcScope.projectId);
+  if(!proj){strip.hidden=true;strip.replaceChildren();return;}
+  const dup=projects.filter(p=>p.name===proj.name).length>1;
+  const labelText=dup?`${proj.name} #${proj.project_id.slice(-4)}`:proj.name;
+  const parts=[chip(labelText,"badgeMuted")];
+  if(qcScope.build)parts.push(chip(`${t("contextBuild")}: ${qcScope.build}`,"badgeMuted"));
+  if(qcScope.env)parts.push(chip(`${t("contextEnv")}: ${qcScope.env}`,"badgeMuted"));
+  strip.replaceChildren(...parts);
+  strip.hidden=false;
+}
+window.qcUpdateContextStrip=updateContextStrip;
 function selectQCProject(projectId){
-  if(projectId===qcScope.projectId)return true;
+  if(projectId===qcScope.projectId){updateContextStrip();return true;}
   if((window.qcCasesState?.dirty || window.qcRunDirty?.()) && !confirm(t("discardEdits")))return false;
-  Object.assign(qcScope,{projectId,build:undefined,epoch:qcScope.epoch+1});
+  Object.assign(qcScope,{projectId,build:undefined,env:"",epoch:qcScope.epoch+1});
   if(window.qcCasesState)window.qcCasesState.dirty=false;
   if(window.qcRunsUI)window.qcRunsUI.dirty=false;
+  clearVaultRetryBanner();
+  updateContextStrip();
   return true;
 }
 function selectQCBuild(build){
-  if(build!==qcScope.build){qcScope.build=build;qcScope.epoch++}
+  if(build!==qcScope.build){qcScope.build=build;qcScope.epoch++;updateContextStrip();}
 }
 window.addEventListener("beforeunload",e=>{
   if(window.qcCasesState?.dirty||window.qcRunDirty?.()){
@@ -123,32 +143,38 @@ window.addEventListener("beforeunload",e=>{
   }
 });
 let reportSequence=0;
-async function renderReportsEvidencePanel(){
+function renderReportsEvidencePanel(){
   const host=$("reports");
   if(!host||!window.qcReportSummaryEnabled)return;
   let bar=$("qcReportsBar");
   if(!bar){
-    bar=el("div","info");
+    bar=el("div","card panel sectionBlock");
     bar.id="qcReportsBar";
     host.prepend(bar);
   }
   const sequence=++reportSequence;
   const epoch=qcScope.epoch;
   const current=()=>sequence===reportSequence && epoch===qcScope.epoch && active==="reports";
-  bar.replaceChildren(hint(t("chooseReportScope")));
+  const head=el("div","between",el("h2","",t("manualReportSection")),chip(t("manualScopeBadge"),"badgeMuted"));
+  bar.replaceChildren(head,hint(t("chooseReportScope")));
+  (async()=>{
   try{
     const {projects}=await invoke({op:"qc_project_list"});
     if(!current())return;
     const pid=qcScope.projectId;
     const projectSelect=el("select");
     projectSelect.id="qcReportProject";
-    options(projectSelect,[["",t("activeProject")],...projects.map(p=>[p.project_id,p.name+" · "+p.project_id.slice(-5)])],pid);
+    const projectOpts=projects.map(p=>{
+      const dup=projects.filter(x=>x.name===p.name).length>1;
+      return [p.project_id,dup?`${p.name} #${p.project_id.slice(-4)}`:p.name];
+    });
+    options(projectSelect,[["",t("activeProject")],...projectOpts],pid);
     projectSelect.onchange=()=>{
       if(selectQCProject(projectSelect.value))renderReportsEvidencePanel();
       else projectSelect.value=pid;
     };
     const controls=el("div","line",label("activeProject",projectSelect));
-    bar.replaceChildren(controls,hint(t("chooseReportScope")));
+    bar.replaceChildren(head,controls,hint(t("chooseReportScope")));
     if(!pid||!projects.some(p=>p.project_id===pid))return;
     const {runs}=await invoke({op:"qc_run_list",project_id:pid});
     if(!current())return;
@@ -222,7 +248,7 @@ async function renderReportsEvidencePanel(){
         const xlsxBtn=saveButton("xlsx","qcExportXlsxBtn");
         const mdBtn=saveButton("md","qcSaveMarkdownBtn");
         dialog(t("reportsAnalytics"),[
-          el("div","scopeNote",chip(scopeText,"badgeMuted"),chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||"openpyxl unavailable"),"badgeMuted")),
+          el("div","scopeNote",chip(scopeText,"badgeMuted"),chip(`snapshot: ${String(sum.snapshot_id).slice(0,12)}`,"badgeMuted"),chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||t("unavailable")),"badgeMuted")),
           el("pre","",exp.markdown),
           el("div","line",copyBtn,mdBtn,exp.excel_capability?.supported?xlsxBtn:null)
         ],null,null,true);
@@ -256,10 +282,11 @@ async function renderReportsEvidencePanel(){
     const gapText=g=>gapLabels.has(g)?t(gapLabels.get(g)):
       String(g).replace(/^Legacy attempts without verified builds:/,t("legacyGap")+":");
     const gaps=(sum.stale_gaps||[]).length?el("div","scopeNote",...sum.stale_gaps.map(g=>chip(gapText(g),"badgeMuted"))):null;
-    bar.replaceChildren(controls,scopeStrip,sub,kpis,gaps);
+    bar.replaceChildren(head,controls,scopeStrip,sub,kpis,...(gaps?[gaps]:[]));
   }catch(_){
-    if(current())bar.replaceChildren(el("div","scopeNote",chip(t("unavailable"),"badgeMuted")));
+    if(current())bar.replaceChildren(head,el("div","scopeNote",chip(t("unavailable"),"badgeMuted")));
   }
+  })();
 }
 function switchTab(tab){
   if(!tabs.includes(tab))return;
@@ -267,19 +294,21 @@ function switchTab(tab){
     if(!["skills","chat","computer"].includes(tab))return refresh();
     $("boot").hidden=true;document.querySelector("main").hidden=false;
   }
-  if(active!==tab)$("notice").hidden=true;
+  if(active!==tab){$("notice").hidden=true;clearVaultRetryBanner();}
   for(const name of tabs){
     $(name).hidden=name!==tab;
     $("tab-"+name).setAttribute("aria-selected",String(name===tab));
     $("tab-"+name).tabIndex=name===tab?0:-1;
   }
   active=tab;
+  updateContextStrip();
   $("heading").textContent=t(tab);
   const ai=["skills","chat","computer"].includes(tab);
   $("refresh").title=t(ai?"refreshAI":"refresh");
   $("refresh").setAttribute("aria-label",$("refresh").title);
   $("refresh").onclick=ai?refreshProviders:refresh;
   if(tab==="dashboard")renderDashboard();
+  if(tab==="projects")renderSources();
   if(tab==="review")renderReviewOriginStrip();
   if(tab==="reports")renderReportsEvidencePanel();
   if(["skills","chat","computer"].includes(tab))showStudio(tab);
@@ -408,6 +437,13 @@ let visible=[];
 const title=row=>row.detail?.title||t("untitled");
 function renderQueue(preferred=selected){
   const keyword=$("query").value.trim().toLocaleLowerCase();
+  const clearQueryBtn=$("clearReviewQuery");
+  if(clearQueryBtn)clearQueryBtn.hidden=!keyword;
+  const filterSum=$("reviewFilterSummary");
+  if(filterSum){
+    const scopeTxt=scope?project(scope):t("allProjects");
+    filterSum.textContent=`${t("activeFilterLabel")}: ${t(filter)} · ${scopeTxt}${keyword?" · \""+keyword+"\"":""}`;
+  }
   visible=page.rows.filter(row=>[title(row),project(row.source),row.token,row.detail?.message].join(" ").toLocaleLowerCase().includes(keyword));
   const buttons=visible.map(row=>{
     const b=button("",()=>choose(row),"item");
@@ -468,6 +504,8 @@ function choose(row){
   skip.id="skip";skip.disabled=visible.length<2 && $("next").disabled && !page.page;
   controls.append(el("span","spacer"),skip,save);
   $("detail").replaceChildren(el("div","info",meta,headline,sub),box,el("div","",el("h3","",t("question")),choices),controls);
+  const kbdHint=controls.querySelector(".hint.keys");
+  if(kbdHint)kbdHint.textContent=t("queueNavHint");
 }
 function saveRow(row,value){
   if(!value||busy||selected!==row.id)return;
@@ -505,21 +543,80 @@ function renderTables(){
     options(select,[[0,t("allProjects")],...ids.map(id=>[id,project(id)])],resultScope);
     select.onchange=()=>{const id=Number(select.value);select.value=resultScope;selectScope(id,tab)};
     const results=tab==="results";
-    const titleBar=el("div","title",el("div","",el("h1","",t(results?"recent":tab==="reports"?"latest":"performance")),results?null:el("small","",t("reportHint"))),select);
-    const content=results?table(["project","code","status","origin","duration","attempt","date"],
-      data.recent.map(row=>[truncate(project(row.source)),el("code","",row.token),
-        chip(t(row.outcome),["fail","error"].includes(row.outcome)?"fail":""),origin(row),ms(row.duration),row.attempt||"—",date(row.day)]),"emptyResults"):
-      table(["project","format","origin","requests","failed","average","P95","date"],
-        data.reports.filter(row=>tab==="reports"||row.requests!=null).map(row=>[truncate(project(row.source)),el("div","",row.framework,el("small","",row.format)),origin(row),
-          row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),tab==="reports"?"emptyReports":"noPerf");
-    $(tab).replaceChildren(titleBar,content);
+    const isReports=tab==="reports";
+    const isPerf=tab==="performance";
+    const emptyActions=el("div","line",
+      button("add",addDialog,"primary","add"),
+      window.qcRunsUI?.enabled?button("manualTesting",()=>switchTab("runs"),"quiet","runs"):null);
+    if(results){
+      const failedCount=data.recent.filter(r=>["fail","error"].includes(r.outcome)).length;
+      const titleBar=el("div","title",el("div","",el("div","line",el("h1","",t("recent")),chip(t("functionalScopeBadge"),"badgeMuted"))),select);
+      const kpis=el("div","queueGrid",
+        el("div","queueCard",el("div","queueHead",el("span","",t("resultsSummaryTotal"))),el("strong","",format(data.recent.length))),
+        el("div","queueCard",el("div","queueHead",el("span","",t("resultsSummaryFailed"))),el("strong","",format(failedCount))));
+      const content=data.recent.length
+        ? table(["project","code","status","origin","duration","attempt","date"],
+          data.recent.map(row=>[truncate(project(row.source)),el("code","",row.token),
+            chip(t(row.outcome),["fail","error"].includes(row.outcome)?"fail":""),origin(row),ms(row.duration),row.attempt||"—",date(row.day)]),"emptyResults")
+        : el("div","card empty",icon("results"),el("h3","",t("emptyResults")),hint(t("emptyHintAddSource")),emptyActions);
+      $(tab).replaceChildren(titleBar,kpis,content);
+    }else if(isPerf){
+      const perfRows=data.reports.filter(row=>row.requests!=null);
+      const titleBar=el("div","title",el("div","",el("div","line",el("h1","",t("performance")),chip(t("perfScopeBadge"),"badgeMuted")),el("small","",t("reportHint"))),select);
+      const kpis=el("div","queueGrid",
+        el("div","queueCard",el("div","queueHead",el("span","",t("perfSummaryReports"))),el("strong","",format(perfRows.length))));
+      const content=perfRows.length
+        ? table(["project","format","origin","requests","failed","average","P95","date"],
+          perfRows.map(row=>[truncate(project(row.source)),el("div","",row.framework,el("small","",row.format)),origin(row),
+            row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),"noPerf")
+        : el("div","card empty",icon("performance"),el("h3","",t("noPerf")),hint(t("emptyHintAddSource")),emptyActions);
+      $(tab).replaceChildren(titleBar,kpis,content);
+    }else{
+      const collector=el("div","card panel sectionBlock");
+      collector.id="collectorReportsSection";
+      const titleBar=el("div","title",el("div","",el("div","line",el("h2","",t("collectorReportSection")),chip(t("autoScopeBadge"),"badgeMuted")),el("small","",t("reportHint"))),select);
+      const content=data.reports.length
+        ? table(["project","format","origin","requests","failed","average","P95","date"],
+          data.reports.map(row=>[truncate(project(row.source)),el("div","",row.framework,el("small","",row.format)),origin(row),
+            row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),"emptyReports")
+        : el("div","card empty",icon("reports"),el("h3","",t("emptyReports")),hint(t("emptyHintAddSource")),button("add",addDialog,"primary","add"));
+      collector.replaceChildren(titleBar,content);
+      const existingBar=$("qcReportsBar");
+      if(existingBar)$(tab).replaceChildren(existingBar,collector);
+      else $(tab).replaceChildren(collector);
+    }
   }
 }
 function renderSources(){
   const ids=[...new Set(data.entries.map(e=>e.scope))];
-  $("projects").replaceChildren(el("div","title",el("h1","",t("projects")+" · "+format(ids.length)),button("add",addDialog,"primary","add")),
+  const qcProjects=window.qcCasesState?.projects||[];
+  const localBlock=el("div","sectionBlock");
+  localBlock.id="localProjectsSection";
+  const localHead=el("div","between",el("h2","",t("localTestProjects")),chip(format(qcProjects.length),"badgeMuted"));
+  const localBody=qcProjects.length
+    ? table(["project",""],qcProjects.map(p=>{
+        const dup=qcProjects.filter(x=>x.name===p.name).length>1;
+        const name=dup?`${p.name} #${p.project_id.slice(-4)}`:p.name;
+        return [truncate(name),el("div","line",
+          button("openCases",()=>{if(selectQCProject(p.project_id))switchTab("cases")},"quiet"),
+          window.qcRunsUI?.enabled?button("openRuns",()=>{if(selectQCProject(p.project_id))switchTab("runs")},"quiet"):null,
+          window.qcReportSummaryEnabled?button("openReports",()=>{if(selectQCProject(p.project_id))switchTab("reports")},"quiet"):null)];
+      }),"stateEmpty")
+    : el("div","card empty",icon("projects"),hint(t("setupManual")),
+        window.qcCasesState?.caps?.enabled_ops?.includes("qc_project_save")?button("createLocalProject",()=>window.qcStartDesign(false),"primary","add"):null);
+  localBlock.append(localHead,localBody);
+  const collectorBlock=el("div","sectionBlock");
+  collectorBlock.id="collectorProjectsSection";
+  collectorBlock.append(
+    el("div","between",el("h2","",t("reportSourcesTitle")),chip(format(ids.length),"badgeMuted")),
     table(["project","sources",""],ids.map(id=>[truncate(project(id)),format(data.entries.filter(e=>e.scope===id).length),
       el("div","line",...["results","reports","performance"].map(key=>button(key,()=>selectScope(id,key))))]),"emptySources"));
+  $("projects").replaceChildren(
+    el("div","title",el("h1","",t("projects")),el("div","line",
+      window.qcCasesState?.caps?.enabled_ops?.includes("qc_project_save")?button("createLocalProject",()=>window.qcStartDesign(false),"","projects"):null,
+      button("add",addDialog,"primary","add"))),
+    ...(window.qcCasesState?.enabled?[localBlock]:[]),
+    collectorBlock);
   const stats=el("div","stats");
   for(const [key,value,glyph] of [["collected",format(data.observations),"results"],["archives",format(data.archives),"github"],
     ["used",(data.used/1048576).toFixed(1)+" / "+data.limit/1048576+" MiB","data"]]){
@@ -530,17 +627,22 @@ function renderSources(){
   const rows=data.entries.map(entry=>{
     const info=el("div","",el("b","",truncate(project(entry.scope))),truncate(entry.name,"muted"));
     const last=entry.at?new Date(entry.at*1000).toLocaleString(locale(),{dateStyle:"short",timeStyle:"short"}):t("never");
+    const statusNode=entry.issue
+      ? el("div","info",chip(t("issue"),"fail"),hint(t("sourceIssueHint")))
+      : el("div","line",chip(t(entry.ci?"sourceConnected":"sourceLocalWatch"),"badgeMuted"),el("span","muted",last));
+    const recheckBtn=entry.issue?button("recheckSource",refresh,"quiet","refresh"):null;
     const remove=button("remove",()=>dialog(t("confirm"),[el("h3","",project(entry.scope)),hint(entry.name),hint(t("preserve"))],
       "remove",()=>edit({op:"remove",id:entry.id})),"quiet");
     return [info,el("div","line",icon(entry.ci?"github":"sources"),entry.ci?"GitHub":t("local")),
-      chip(entry.kind==="auto"?t("auto"):entry.kind.toUpperCase()),entry.issue?chip(t("issue"),"fail"):last,
-      el("div","line",button("view",()=>selectScope(entry.scope,"results")),remove)];
+      chip(entry.kind==="auto"?t("auto"):entry.kind.toUpperCase()),statusNode,
+      el("div","line",recheckBtn,button("view",()=>selectScope(entry.scope,"results")),remove)];
   });
   $("sources").replaceChildren(el("div","title",el("h1","",t("sourceList")),el("div","line",pause,add)),stats,
     table(["project","source","format","lastCheck",""],rows,"emptySources"));
 }
 function dialog(title,fields,ok,submit,wide=false){
   const modal=$("modal");
+  if(!modal.open)window.__qcLastModalTrigger=document.activeElement;
   const form=el("form");
   const heading=el("h2","",title);heading.id="modalTitle";
   const close=button("",()=>modal.close(),"icon","close");close.setAttribute("aria-label",t("close"));
@@ -567,8 +669,15 @@ function edit(cmd){
 }
 function settings(){
   const field=input("number",{min:64,max:4096,value:data.limit/1048576});
-  const fields=[hint(t("schedule")),label(t("limit")+" (MiB)",field),hint(t("retention")),
-    button(data.enabled?"pause":"resume",()=>edit({op:data.enabled?"pause":"resume"}))];
+  const storageSec=el("div","settingsSection",
+    el("h3","",t("settingsStorageSection")),
+    hint(t("schedule")),
+    label(t("limit")+" (MiB)",field),
+    hint(t("retention")));
+  const collectSec=el("div","settingsSection",
+    el("h3","",t("settingsCollectionSection")),
+    button(data.enabled?"pause":"resume",()=>edit({op:data.enabled?"pause":"resume"})));
+  const permSec=el("div","settingsSection",el("h3","",t("settingsPermissionsSection")));
   if(computerUseAllowed()){
     const forget=button("forgetComputerUse",()=>{
       forgetComputerUse();
@@ -576,15 +685,24 @@ function settings(){
       forget.textContent=t("permissionRemoved");
     },"quiet");
     forget.id="forgetComputerUse";
-    fields.push(el("h3","",t("settingsPermissions")),forget);
+    permSec.append(forget);
+  }else{
+    permSec.append(hint(t("cuPermAsk")));
   }
-  dialog(t("settings"),fields,
-    "apply",()=>edit({op:"limit",mib:field.valueAsNumber}));
+  const fields=[storageSec,collectSec,permSec];
+  dialog(t("settings"),fields,"apply",()=>edit({op:"limit",mib:field.valueAsNumber}));
 }
 function addDialog(){
-  const detect=button("detect",()=>pick(true),"choice","search");detect.id="detect";
-  dialog(t("add"),[hint(t("access")),detect,button("folder",()=>pick(false),"choice","sources"),
-    button("GitHub Actions",githubDialog,"choice","github")]);
+  const mkChoice=(id,glyph,titleKey,hintKey,action)=>{
+    const b=el("button","intakeChoice",el("span","line",icon(glyph),el("strong","",titleKey.includes(" ")?titleKey:t(titleKey))),el("small","",t(hintKey)));
+    b.type="button";b.id=id;b.onclick=action;return b;
+  };
+  dialog(t("add"),[
+    hint(t("access")),
+    mkChoice("detect","search","detect","detectHint",()=>pick(true)),
+    mkChoice("addFolderChoice","sources","folder","folderHint",()=>pick(false)),
+    mkChoice("addGithubChoice","github","GitHub Actions","githubOptionHint",githubDialog)
+  ]);
 }
 function githubDialog(){
   const repo=input("number",{min:1,max:Number.MAX_SAFE_INTEGER});
@@ -666,13 +784,15 @@ function renderAssistantDrawer(){
   const recSection=el("div","drawerSection",el("h3","",t("assistantRecommended")));
   for(const sid of skillIds){
     const labelText=(language==="vi"&&typeof VI!=="undefined"&&VI["skill_"+sid.replaceAll("-","_")])||sid;
-    const item=button("",()=>{
+    const benefitKey="skillBenefit_"+sid.replaceAll("-","_");
+    const benefitText=(typeof EN!=="undefined"&&EN[benefitKey])?t(benefitKey):"";
+    const item=el("button","quiet skillSuggestBtn",el("span","line",icon("skills"),labelText),benefitText?el("small","benefitHint",benefitText):null);
+    item.type="button";
+    item.onclick=()=>{
       if(typeof chosen!=="undefined"&&chosen.size<4)chosen.add(sid);
       closeAssistantDrawer();
       switchTab("skills");
-    },"quiet","skills");
-    item.append(" "+labelText);
-    item.style.justifyContent="flex-start";
+    };
     recSection.append(item);
   }
   const actions=el("div","actionsRow",
@@ -749,11 +869,29 @@ function init(){
     if(choice && draft!==choice)document.querySelector('.options [data-key="'+choice+'"]')?.click();
   };
   $("query").oninput=()=>{if(!busy)renderQueue()};
+  const searchBox=document.querySelector("#review .search");
+  if(searchBox&&!$("clearReviewQuery")){
+    const clearBtn=button("",()=>{$("query").value="";renderQueue();$("query").focus();},"icon","close");
+    clearBtn.id="clearReviewQuery";clearBtn.hidden=true;
+    clearBtn.title=t("clearQuery");clearBtn.setAttribute("aria-label",t("clearQuery"));
+    searchBox.append(clearBtn);
+  }
+  const reviewHost=$("review");
+  if(reviewHost&&!$("reviewFilterSummary")){
+    const sumChip=el("div","filterSummary");sumChip.id="reviewFilterSummary";
+    reviewHost.querySelector(".toolbar")?.after(sumChip);
+  }
   $("scope").onchange=$("filter").onchange=()=>changePage();
   $("prev").onclick=()=>changePage(page.page-1);$("next").onclick=()=>changePage(page.page+1);
-  $("modal").onclose=()=>{if(!$("modal").open)$("modal").replaceChildren()};
+  $("modal").onclose=()=>{
+    if(!$("modal").open)$("modal").replaceChildren();
+    const trig=window.__qcLastModalTrigger;
+    window.__qcLastModalTrigger=null;
+    if(trig&&trig.isConnected&&typeof trig.focus==="function")trig.focus();
+  };
   $("refresh").onclick=refresh;$("settings").onclick=()=>{if(data)settings()};
   document.addEventListener("keydown",event=>{
+    if(event.isComposing||event.keyCode===229)return;
     if(event.key==="Escape"&&!$("modal").open&&!$("assistantDrawer").hidden&&!event.repeat){
       event.preventDefault();closeAssistantDrawer();return;
     }
@@ -762,11 +900,24 @@ function init(){
       event.preventDefault();$("save")?.click();return;
     }
     if($("modal").open||event.ctrlKey||event.altKey||event.metaKey)return;
-    if(event.target.closest("nav")&&["ArrowRight","ArrowLeft","ArrowDown","ArrowUp"].includes(event.key)){
-      event.preventDefault();const i=(tabs.indexOf(active)+(["ArrowRight","ArrowDown"].includes(event.key)?1:tabs.length-1))%tabs.length;
+    if(event.target.closest("nav")&&["ArrowRight","ArrowLeft","ArrowDown","ArrowUp","Home","End"].includes(event.key)){
+      event.preventDefault();
+      let i=tabs.indexOf(active);
+      if(event.key==="Home")i=0;
+      else if(event.key==="End")i=tabs.length-1;
+      else i=(i+(["ArrowRight","ArrowDown"].includes(event.key)?1:tabs.length-1))%tabs.length;
       switchTab(tabs[i]);$("tab-"+active).focus();return;
     }
-    if(active!=="review"||busy||event.target.closest("input,select")||event.repeat)return;
+    if(active==="review"&&!busy&&event.target.closest("#queue")&&["ArrowDown","ArrowUp"].includes(event.key)&&visible.length){
+      event.preventDefault();
+      const fBtn=event.target.closest("#queue button[data-id]");
+      const idx=fBtn?visible.findIndex(r=>r.id===fBtn.dataset.id):visible.findIndex(r=>r.id===selected);
+      const nextIdx=event.key==="ArrowDown"?(idx+1)%visible.length:(idx-1+visible.length)%visible.length;
+      choose(visible[nextIdx]);
+      $("queue").querySelector(`[data-id="${visible[nextIdx].id}"]`)?.focus();
+      return;
+    }
+    if(active!=="review"||busy||event.target.closest("input,select,textarea")||event.repeat)return;
     if(/^[1-4]$/.test(event.key))document.querySelectorAll(".options button")[Number(event.key)-1]?.click();
   });
   refresh();

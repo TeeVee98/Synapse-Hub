@@ -166,19 +166,27 @@
     const r = currentRun();
     if (r) {
       runUI.selectedRunId = r.run_id;
+      qcScope.env = r.environment || "";
       const a = currentAttempt(r);
       if (a) {
         runUI.selectedAttemptId = a.attempt_id;
         if (!runUI.dirty) syncDraftFromStep(a);
       }
+    } else {
+      qcScope.env = "";
     }
+    window.qcUpdateContextStrip?.();
     renderRunsView();
   }
   window.qcRefreshRuns = refreshRunsData;
 
   function openStartRunModal() {
-    if (!runUI.projectId || !runUI.approvedCases.length) {
-      toast(t("stateEmpty"), true);
+    if (!runUI.projectId) {
+      toast(t("prereqProject"), true);
+      return;
+    }
+    if (!runUI.approvedCases.length) {
+      toast(t("prereqApproved"), true);
       return;
     }
     confirmLeaveManualDraft(() => _showStartRunDialog());
@@ -356,9 +364,9 @@
     if (reductionBlocked) runUI.regChoice = "full";
 
     const scopeChoices = [
-      ["full", "qcRegChoiceFull", "Full suite"],
-      ["mandatory", "qcRegChoiceMandatory", "Mandatory floor"],
-      ["shadow", "qcRegChoiceShadow", "Shadow only"],
+      ["full", "qcRegChoiceFull", t("regFullSuite")],
+      ["mandatory", "qcRegChoiceMandatory", t("regMandatoryFloor")],
+      ["shadow", "qcRegChoiceShadow", t("regShadowOnly")],
     ];
     const scopeGroup = el("div", "line");
     scopeGroup.id = "qcRegScopeChoices";
@@ -381,6 +389,7 @@
       b.setAttribute("aria-checked", String(runUI.regChoice === mode));
       b.disabled = runUI.regBusy || (reductionBlocked && mode !== "full");
       b.onkeydown = (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === "ArrowRight" || e.key === "ArrowDown") {
           e.preventDefault();
           const next = scopeChoices[(idx + 1) % scopeChoices.length][0];
@@ -433,31 +442,49 @@
     previewBtn.id = "qcPreviewRegBtn";
     previewBtn.disabled = !runUI.regRoot || runUI.regBusy || !selection().length;
 
-    const execBtn = button("actionRun", async () => {
+    const execBtn = button("actionRun", () => {
       if (!runUI.regPlan?.runtime_ready || runUI.regBusy) return;
-      if (!confirm([t("projectGrantHint"),runUI.regRoot,...(runUI.regPlan.paths||[])].join("\n"))) return;
-      runUI.regBusy = true;
-      renderRunsView();
-      try {
-        const execPayload = {
-          op: "project-execute",
-          project_root: runUI.regRoot,
-          selection_digest: runUI.regPlan.selection_digest,
-          selection_mode: runUI.regChoice,
-          confirmed: true,
-        };
-        if (runUI.regPlan.policy_digest) execPayload.policy_digest = runUI.regPlan.policy_digest;
-        if (runUI.regPlan.source_revisions) execPayload.source_revisions = runUI.regPlan.source_revisions;
-        runUI.regResult = await window.__TAURI__.core.invoke("project_run", { input: execPayload });
-      } catch (err) {
-        toast(t(typeof VI !== "undefined" && VI[err] ? err : "unavailable"), true);
-      } finally {
-        runUI.regBusy = false;
-        runUI.regPlan = null;
-        runUI.regApprovedBuild = "";
-        runUI.regApprovedProjectId = "";
-        renderRunsView();
-      }
+      const planSnap = runUI.regPlan;
+      const filesSnap = Array.isArray(planSnap.paths) ? planSnap.paths : [];
+      dialog(
+        t("regConfirmTitle"),
+        [
+          hint(t("regConfirmHint")),
+          el("div", "scopeNote",
+            chip(`${t("activeProject")}: ${runUI.regRoot}`, "badgeMuted"),
+            chip(`${t("regFilesCount").replace("{count}", format(filesSnap.length))}`, "badgeMuted"),
+            chip(`digest: ${String(planSnap.selection_digest || "").slice(0, 12)}`, "badgeMuted")
+          ),
+          el("pre", "", filesSnap.join("\n"))
+        ],
+        "actionRun",
+        async () => {
+          $("modal").close();
+          runUI.regBusy = true;
+          renderRunsView();
+          try {
+            const execPayload = {
+              op: "project-execute",
+              project_root: runUI.regRoot,
+              selection_digest: planSnap.selection_digest,
+              selection_mode: runUI.regChoice,
+              confirmed: true,
+            };
+            if (planSnap.policy_digest) execPayload.policy_digest = planSnap.policy_digest;
+            if (planSnap.source_revisions) execPayload.source_revisions = planSnap.source_revisions;
+            runUI.regResult = await window.__TAURI__.core.invoke("project_run", { input: execPayload });
+          } catch (err) {
+            toast(t(typeof VI !== "undefined" && VI[err] ? err : "unavailable"), true);
+          } finally {
+            runUI.regBusy = false;
+            runUI.regPlan = null;
+            runUI.regApprovedBuild = "";
+            runUI.regApprovedProjectId = "";
+            renderRunsView();
+          }
+        },
+        true
+      );
     }, "", "runs");
     execBtn.id = "qcExecRegBtn";
     execBtn.disabled = !runUI.regPlan || !runUI.regPlan.runtime_ready || runUI.regBusy;
@@ -502,19 +529,19 @@
         preview.append(hint(t(runUI.regPlan.error ? "invalid" : "missingRuntime")));
       }
       if (blockReasons.length > 0) {
-        preview.append(el("div", "stateBanner warning", icon("shield"), el("span", "", `Full suite enforced: ${blockReasons.join(", ")}`)));
+        preview.append(el("div", "stateBanner warning", icon("shield"), el("span", "", `${t("regFullEnforced")}: ${blockReasons.join(", ")}`)));
       }
       preview.append(
         el("div", "scopeNote",
           chip(runUI.regPlan.runtime_ready ? t("offlineReady") : t("stateError")),
           chip(`digest: ${String(runUI.regPlan.selection_digest || "").slice(0, 12)}`, "badgeMuted"),
-          chip(`build: ${buildTag}`, "badgeMuted"),
-          chip(`${format(files.length)} files`, "badgeMuted"),
-          chip(`excluded: ${format(exclCount)}`, "badgeMuted"),
-          chip(`est: ${format(estMs)} ms`, "badgeMuted")
+          chip(`${t("buildLabel")}: ${buildTag}`, "badgeMuted"),
+          chip(t("regFilesCount").replace("{count}", format(files.length)), "badgeMuted"),
+          chip(t("regExcludedCount").replace("{count}", format(exclCount)), "badgeMuted"),
+          chip(t("regEstimate").replace("{ms}", format(estMs)), "badgeMuted")
         ),
         table(
-          ["code", "reason"],
+          ["code", "stepReason"],
           pageFiles.map((f) => [
             el("code", "", f),
             el("span", "muted", Array.isArray(reasonsMap[f]) && reasonsMap[f].length ? reasonsMap[f].join(", ") : "—"),
@@ -530,7 +557,7 @@
         }
       }, "quiet");
       pagePrev.id = "qcRegPagePrev";
-      pagePrev.textContent = "Prev";
+      pagePrev.textContent = t("prev");
       pagePrev.disabled = totalPages <= 1 || runUI.regPage <= 0;
       const pageNext = button("", () => {
         if (runUI.regPage + 1 < totalPages) {
@@ -539,7 +566,7 @@
         }
       }, "quiet");
       pageNext.id = "qcRegPageNext";
-      pageNext.textContent = "Next";
+      pageNext.textContent = t("next");
       pageNext.disabled = totalPages <= 1 || runUI.regPage + 1 >= totalPages;
       const pageInfo = el("span", "muted", totalPages === 0 ? "0 / 0" : `${runUI.regPage + 1} / ${totalPages}`);
       pageInfo.id = "qcRegPageInfo";
@@ -634,12 +661,29 @@
         // Ignore unavailable localStorage in restricted contexts
       }
     }
+    const stageLabels = {
+      plan: "cycleStagePlan",
+      execute: "cycleStageExecute",
+      review: "cycleStageReview",
+      evaluate_gate: "cycleStageGate",
+    };
+    const statusLabels = {
+      offline_ready: "cycleStatusOfflineReady",
+      manual_ready: "cycleStatusOfflineReady",
+      running: "cycleStatusRunning",
+      paused: "cycleStatusPaused",
+      interrupted: "cycleStatusInterrupted",
+      uncertain_effect: "cycleStatusUncertain",
+      escalated_to_human: "cycleStatusEscalated",
+    };
+    const stageText = stageLabels[cycStage] ? t(stageLabels[cycStage]) : cycStage;
+    const statusText = statusLabels[cycStatus] ? t(statusLabels[cycStatus]) : t("cycleStatusOfflineReady");
     cycleBar.append(
       chip(
-        `${activeProj ? qcRunProjectLabel(activeProj) : t("activeProject")} · ${cycStage} · ${cycStatus}`,
+        `${activeProj ? qcRunProjectLabel(activeProj) : t("activeProject")} · ${stageText} · ${statusText}`,
         "badgeMuted"
       ),
-      chip(`${language === "vi" ? "B\u1eb1ng ch\u1ee9ng l\u01b0u gi\u1eef" : "Retained evidence"}: ${evTotal}`, "badgeMuted")
+      chip(`${t("retainedEvidence")}: ${evTotal}`, "badgeMuted")
     );
 
     if (runUI.subview === "regression") {
@@ -651,12 +695,22 @@
 
     const run = currentRun();
     if (!run) {
-      host.replaceChildren(
-        toolbar,
-        subnav,
-        cycleBar,
-        el("div", "card empty", icon("runs"), hint(t("stateEmpty")))
+      const prereqs = el("div", "card firstLaunch");
+      prereqs.id = "qcManualPrereqs";
+      const hasProj = Boolean(runUI.projectId);
+      const hasApproved = runUI.approvedCases.length > 0;
+      const mkItem = (done, key) => el("div", "line", chip(done ? "✓" : "○", done ? "" : "badgeMuted"), el("span", "", t(key)));
+      prereqs.append(
+        el("h2", "", t("prereqTitle")),
+        mkItem(hasProj, "prereqProject"),
+        mkItem(hasApproved, "prereqApproved"),
+        mkItem(false, "prereqStart"),
+        el("div", "actionsRow",
+          !hasApproved ? button("openTestManagement", () => switchTab("cases"), "primary", "cases") : button("actionRun", openStartRunModal, "primary", "add"),
+          button("openTestManagement", () => switchTab("cases"), "quiet", "right")
+        )
       );
+      host.replaceChildren(toolbar, subnav, cycleBar, prereqs);
       return;
     }
 
@@ -807,6 +861,8 @@
       }, "", "save");
       finishBtn.id = "qcFinishAttemptBtn";
       const locked = finalized || run.status !== "active" || !activeStep;
+      const actionHint = hint("");
+      actionHint.id = "qcStepActionHint";
       actualInput.disabled = reasonInput.disabled = locked;
       for (const choice of verdictRow.children) choice.disabled = locked;
       function updateActions() {
@@ -819,6 +875,12 @@
           (activeStep.actual || "") !== runUI.draftActual ||
           (activeStep.reason || "") !== runUI.draftReason);
         finishBtn.disabled = locked || hasPending || !valid || runUI.dirty;
+        if (locked) actionHint.textContent = t("hintRunLocked");
+        else if (!selected) actionHint.textContent = t("hintSelectVerdict");
+        else if (!valid) actionHint.textContent = t("hintNeedObservation");
+        else if (runUI.dirty) actionHint.textContent = t("hintSaveStepFirst");
+        else if (hasPending) actionHint.textContent = t("hintPendingSteps");
+        else actionHint.textContent = t("hintReadyToFinish");
       }
       updateActions();
 
@@ -896,8 +958,8 @@
             dialog(
               t("bugReports"),
               [
+                el("div", "scopeNote", chip(t("localDraftOnly"), "badgeMuted"), chip(`${att.case_id} · ${att.build_id || run.build_id}`, "badgeMuted"), chip(`origin=${draft.origin}`, "badgeMuted")),
                 hint(t("noAutoPublish")),
-                chip(`origin=${draft.origin}`, "badgeMuted"),
                 el("pre", "", draft.preview_markdown),
                 copyBtn,
               ],
@@ -926,15 +988,20 @@
       }
 
       const caseAttempts = run.attempts.filter((x) => x.case_id === att.case_id);
-      const lineage = caseAttempts.length > 1
-        ? el(
-            "div",
-            "scopeNote",
-            chip(`${t("firstAttempt")}: ${verdictLabel(caseAttempts[0].result)}`, "badgeMuted"),
-            chip(`${t("latestOutcome")}: ${verdictLabel(caseAttempts[caseAttempts.length - 1].result)}`),
-            chip(t("manualTesting"), "badgeMuted")
-          )
-        : el("div", "scopeNote", chip(t("manualTesting"), "badgeMuted"));
+      const trailText = caseAttempts.map((x) => `${x.build_id || run.build_id}: ${verdictLabel(x.result)}`).join(" → ");
+      const lineage = el("div", "scopeNote");
+      lineage.id = "qcAttemptLineage";
+      if (caseAttempts.length > 1) {
+        lineage.append(
+          chip(`${t("buildTrail")}: ${trailText}`, "badgeMuted"),
+          chip(`${t("firstAttempt")}: ${verdictLabel(caseAttempts[0].result)}`, "badgeMuted"),
+          chip(`${t("latestOutcome")}: ${verdictLabel(caseAttempts[caseAttempts.length - 1].result)}`),
+        );
+      }
+      lineage.append(
+        chip(t("evidenceCount").replace("{count}", format((att.evidence || []).length)), "badgeMuted"),
+        chip(t("manualTesting"), "badgeMuted")
+      );
 
       right.append(
         el("div", "between", el("h2", "", `${att.case_id} · ${att.title}`), chip(verdictLabel(att.result), att.result === "failed" ? "fail" : "")),
@@ -948,6 +1015,7 @@
         label("actualResult", actualInput),
         verdictRow,
         label("stepReason", reasonInput),
+        actionHint,
         controls
       );
     }
@@ -976,7 +1044,7 @@
     origSwitchTab(tab);
     if (tab === "runs" && runUI.enabled) {
       $("heading").textContent = t("manualTesting");
-      refreshRunsData();
+      refreshRunsData().catch(() => toast(t("unavailable"), true));
     }
   };
 
@@ -989,7 +1057,9 @@
         window.qcReportSummaryEnabled = caps.enabled_ops.includes("qc_report_summary");
         if (!tabs.includes("runs")) {
           const idx = tabs.indexOf("results");
-          tabs.splice(idx >= 0 ? idx + 1 : 2, 0, "runs");
+          tabs.splice(idx >= 0 ? idx : 2, 0, "runs");
+          navGroups.runs = "navExecution";
+          delete navGroups.results;
         }
         translate();
         if (active) switchTab(active);

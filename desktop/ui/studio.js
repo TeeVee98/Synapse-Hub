@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 "use strict";
 
-function queueCard(titleKey,value,descKey,actionKey,action,supported=true){
+function queueCard(titleKey,value,descKey,actionKey,action,supported=true,quietBtn=false){
   const card=el("div","queueCard");
   card.dataset.supported=String(supported);
   const head=el("div","queueHead",el("span","",t(titleKey)),supported?chip(t("offlineReady")):chip(t("priorityP0"),"badgeMuted"));
-  const btn=button(actionKey,action,supported?"primary":"",supported?"right":"lock");
+  const btn=button(actionKey,action,supported?(quietBtn?"quiet":"primary"):"",supported?"right":"lock");
   btn.disabled=!supported;
   if(!supported)btn.title=t("phaseNotReady");
   card.append(head,el("strong","",value),el("p","",t(descKey)),btn);
@@ -83,7 +83,7 @@ async function populateManualQueue(host){
       if(current()&&runtime?.missing_count)setup.textContent=t("reviewBindings")+" "+t("optionalAccess");
     }).catch(()=>{if(current())setup.textContent=t("reviewBindings")});
     if(pid&&(ops.includes("qc_business_review")||ops.includes("qc_business_explain"))){
-      renderBusinessReviewPanel(host.parentElement,pid,qcScope.buildId||"B1");
+      renderBusinessReviewPanel(host.parentElement,pid,qcScope.build||"B1");
     }
     if(!pid||!window.qcRunsUI?.enabled)return;
     for(const [label,list] of [["queueResumeRun",open],["queueBlockedRetest",retest]]){
@@ -647,7 +647,7 @@ function renderBusinessReviewPanel(parent,projectId,buildId){
   const histBox=el("div","info");histBox.id="qcDecisionHistory";
   const reqInput=input("text",{maxLength:80,placeholder:"AC-20",required:false});
   reqInput.id="qcResolveReqInput";
-  const decInput=input("text",{maxLength:300,placeholder:"Decision...",required:false});
+  const decInput=input("text",{maxLength:300,placeholder:t("businessDecisionPlaceholder"),required:false});
   decInput.id="qcResolveDecisionInput";
   const resolveBtn=button("apply",async()=>{
     const pid=bizReviewState.projectId;
@@ -669,7 +669,7 @@ function renderBusinessReviewPanel(parent,projectId,buildId){
   resolveBtn.id="qcResolveBtn";
   resolveBtn.disabled=!ops.includes("qc_business_review");
 
-  const explainInput=input("text",{maxLength:400,placeholder:"Ask a requirement question (e.g. AC-20)...",required:false});
+  const explainInput=input("text",{maxLength:400,placeholder:t("businessQuestionPlaceholder"),required:false});
   explainInput.id="qcExplainInput";
   const explainResult=el("div","info");explainResult.id="qcExplainResult";
   const explainBtn=button("askAI",async()=>{
@@ -684,7 +684,7 @@ function renderBusinessReviewPanel(parent,projectId,buildId){
       const cites=(ans.citations||[]).map(c=>chip(`${c.doc_id}@${c.doc_version} ${c.source_anchor}`,"badgeMuted"));
       const nodes=[el("div","badgeRow",statusChip,...cites),el("p","",ans.answer||"")];
       if((ans.refused_instructions||[]).length){
-        nodes.push(chip("Refused embedded directive","fail"));
+        nodes.push(chip(t("refusedDirective"),"fail"));
       }
       explainResult.replaceChildren(...nodes);
     }catch(_){toast(t("unavailable"),true);}
@@ -693,7 +693,7 @@ function renderBusinessReviewPanel(parent,projectId,buildId){
   explainBtn.disabled=!ops.includes("qc_business_explain");
 
   const panel=el("div","card panel",
-    el("div","between",el("h3","","Business review"),scopeChip),
+    el("div","between",el("h3","",t("businessReviewTitle")),scopeChip),
     gapsBox,
     el("div","line",reqInput,decInput,resolveBtn),
     histBox,
@@ -741,7 +741,7 @@ function renderDashboard(){
     resultScope?chip(t("selectedSubset")+": "+project(resultScope)+" · "+format(subsetPending)+" "+t("pending").toLowerCase()):null,
     chip(t("globalTotal")+": "+format(data.observations)+" · "+format(page.pending)+" "+t("pending").toLowerCase(),"badgeMuted"));
   const queueGrid=el("div","queueGrid",
-    queueCard("queuePendingReview",format(subsetPending),"reviewProgress","startReview",()=>switchTab("review"),true),
+    queueCard("queuePendingReview",format(subsetPending),subsetPending?"reviewProgress":"noPendingReviews","startReview",()=>switchTab("review"),true,subsetPending===0),
 
     queueCard("queueOpenStudio",t("automationStudio"),"browserHint","open",()=>switchTab("computer"),true));
   populateManualQueue(queueGrid);
@@ -751,8 +751,7 @@ function renderDashboard(){
   const side=el("div","sidecards",
     el("div","card panel",el("h3","",t("reviewProgress")),
       el("strong","",format(page.classified)+" / "+format(page.total)),progress,
-      hint(format(page.pending)+" "+t("pending").toLowerCase()),
-      button("startReview",()=>switchTab("review"),"primary","review")),
+      hint(format(page.pending)+" "+t("pending").toLowerCase())),
     el("div","card panel",el("h3","",t("toolsAssistant")),
       ...["chat","computer","skills"].map(tab=>button(tab,()=>switchTab(tab),"shortcut",tab))));
   const latest=table(["project","code","status","duration"],recent.map(r=>[truncate(project(r.source)),
@@ -762,7 +761,7 @@ function renderDashboard(){
     el("div","title",el("h1","",t("workQueue")),el("div","line",scopeBar,button("add",addDialog,"","add"))),
     scopeNote,
     queueGrid,
-    el("div","overview",el("div","feed",titleBar,latest),side));
+    el("div",recent.length?"overview":"overview compactOverview",el("div",recent.length?"feed":"feed compactFeed",titleBar,latest),side));
 }
 
 function sanitizeClientPreview(text){
@@ -844,6 +843,7 @@ function refreshProviders(){
 }
 let escapeTime=-1000;
 document.addEventListener("keydown",event=>{
+  if(event.isComposing||event.keyCode===229)return;
   if(!running||event.key!=="Escape"||event.repeat)return;
   const now=performance.now();
   if(now-escapeTime<600){stopActiveRun();escapeTime=-1000}
@@ -998,26 +998,39 @@ function renderComposer(tab){
   });
   Array.from(source.querySelector("select").options).forEach((o,i)=>o.disabled=!available[i].installed);
   const bar=el("div","studioBar",source);
+  let recoverHint=null;
   if(!state.source)bar.append(hint(t("noProvider")));
-  else if(!direct&&!provider){
+  else if(!direct){
     const meta=catalog.sources.find(s=>s.id===state.source);
-    if(meta?.authenticated==="signed_in")bar.append(el("span","providerBadge",t("providerReady")));
-    else if(meta?.authenticated==="login_required")bar.append(el("span","providerBadge warn",t("providerLoginNeeded")));
+    let stLabel=t("providerInstalled"), stWarn=false;
+    if(!meta?.installed){stLabel=t("providerNotReady");stWarn=true;}
+    else if(provider){stLabel=t("providerConnected");}
+    else if(meta?.authenticated==="login_required"){stLabel=t("providerLoginNeeded");stWarn=true;}
+    else if(meta?.authenticated==="signed_in"){stLabel=t("providerSignedIn");}
+    const stBadge=el("span","providerBadge"+(stWarn?" warn":""),stLabel);
+    stBadge.id="providerStatusBadge";
+    bar.append(stBadge);
     if(meta?.quota_status==="quota_exhausted")bar.append(el("span","providerBadge warn",t("providerQuota")));
-    if(meta?.supports_vision)bar.append(el("span","providerBadge",t("providerVision")));
-    const b=button("allowAI",()=>connect(state),"primary","lock");b.id="connect";bar.append(b);
-  }else if(provider){
-    const pairs=provider.models.map(m=>[m.id,m.label]);
-    bar.append(selector("model",[["",t("defaultModel")],...pairs],state.model,id=>{
-      resetModel(state);state.model=id;redraw();
-    }));
-    const model=provider.models.find(m=>m.id===state.model);
-    if(model?.efforts.length)bar.append(selector("effort",[["",t("automatic")],...model.efforts.map(e=>[e,e])],state.effort,e=>state.effort=e));
-    if(model?.fast){
-      const fast=button("fast",()=>{state.fast=!state.fast;redraw()},"toggle","performance");
-      fast.setAttribute("aria-pressed",String(state.fast));bar.append(fast);
+    if(!provider){
+      if(meta?.supports_vision)bar.append(el("span","providerBadge",t("providerVision")));
+      const b=button("allowAI",()=>connect(state),"primary","lock");b.id="connect";bar.append(b);
+      if(meta?.authenticated==="login_required"||meta?.quota_status==="quota_exhausted"){
+        recoverHint=hint(t("providerRecover"));
+        recoverHint.id="providerRecoverHint";
+      }
+    }else{
+      const pairs=provider.models.map(m=>[m.id,m.label]);
+      bar.append(selector("model",[["",t("defaultModel")],...pairs],state.model,id=>{
+        resetModel(state);state.model=id;redraw();
+      }));
+      const model=provider.models.find(m=>m.id===state.model);
+      if(model?.efforts.length)bar.append(selector("effort",[["",t("automatic")],...model.efforts.map(e=>[e,e])],state.effort,e=>state.effort=e));
+      if(model?.fast){
+        const fast=button("fast",()=>{state.fast=!state.fast;redraw()},"toggle","performance");
+        fast.setAttribute("aria-pressed",String(state.fast));bar.append(fast);
+      }
+      if(state.source==="auto")bar.append(chip(providerName(provider.resolved)));
     }
-    if(state.source==="auto")bar.append(chip(providerName(provider.resolved)));
   }
   bar.append(el("span","spacer"));
   if(chat){
@@ -1073,14 +1086,31 @@ function renderComposer(tab){
     }
   }
   const composer=el("div","composer card");
-  let studioBanner=null;
+  let studioBanner=recoverHint?el("div","scopeNote",recoverHint):null;
   if(!chat){
     const turns=input("number",{value:state.turns,min:1,max:50});
     turns.oninput=()=>state.turns=turns.valueAsNumber;
+    const permAllowed=computerUseAllowed();
+    const managePermBtn=button("manageInSettings",()=>settings(),"quiet","settings");
+    managePermBtn.id="cuManagePermBtn";
+    const guideStrip=el("div","cuGuideStrip",
+      el("strong","",t("cuModeGuideTitle")),
+      el("span","",direct?t("cuModeDirect"):t("cuModeAI")),
+      chip(t("cuStageObserve"),"badgeMuted"),
+      el("span","muted","\u2192"),
+      chip(t("cuStageExecute"),"badgeMuted"),
+      el("span","muted","\u2192"),
+      chip(t("cuStageVerify"),"badgeMuted"),
+      chip(permAllowed?t("cuPermRemembered"):t("cuPermAsk"),permAllowed?"":"badgeMuted"),
+      managePermBtn
+    );
+    guideStrip.id="cuModeGuide";
+    studioBanner??=el("div","scopeNote");
+    studioBanner.append(guideStrip);
     const chips=[];
     if(state.mode==="dry-run")chips.push(chip(t("actionSimulate"),"badgeMuted"));
     if(state.linkedCase)chips.push(chip(`${state.linkedCase.case_id} · v${state.linkedCase.revision}`));
-    if(chips.length)studioBanner=el("div","scopeNote",...chips);
+    if(chips.length)studioBanner.append(...chips);
     if(state.recording){
       const stopRec=button("stop",async()=>{
         try{
@@ -1144,7 +1174,7 @@ function renderComposer(tab){
   draft.setAttribute("aria-label",draft.placeholder);
   draft.oninput=()=>state.draft=draft.value;
   draft.onkeydown=e=>{
-    if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!e.repeat){e.preventDefault();send.click()}
+    if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&!e.repeat){e.preventDefault();send.click()}
   };
   const buttons=el("div","line composeActions");
   if(!chat){

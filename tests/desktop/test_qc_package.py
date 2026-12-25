@@ -492,3 +492,43 @@ def test_m54_resilience_default_signature_label_and_blank_signature_flagged(tmp_
     assert blank.status == "hold"
     assert blank.unsigned_labeled is False
     assert "unsigned_candidate" in blank.hold_reasons
+
+
+def test_phase_b_locale_parity_and_staging(tmp_path):
+    """Phase B M13-M32: verify EN/VI parity, required keys, no null literals, and BOM-free staging."""
+    from desktop import package
+
+    ui_dir = Path(package.__file__).resolve().parent / "ui"
+    vi_md = Path(package.__file__).resolve().parent / "strings.vi.md"
+    en_js = ui_dir / "en.js"
+
+    mismatches = package.validate_locale_parity(en_js, vi_md)
+    assert mismatches == [], f"Locale mismatches: {mismatches}"
+
+    en_keys = package.parse_en_keys(en_js)
+    vi_labels = package.parse_vi_labels(vi_md)
+    assert len(en_keys) >= 560
+
+    required = [
+        "caseName",
+        "priorityLabel",
+        "copySuffix",
+        "businessReviewTitle",
+        "cuModeGuideTitle",
+        "suiteNamePlaceholder",
+        "cycleStagePlan",
+        "cycleStatusOfflineReady",
+        "retainedEvidence",
+        "settingsStorageSection",
+    ]
+    for key in required:
+        assert key in en_keys, f"Missing EN key: {key}"
+        assert key in vi_labels, f"Missing VI key: {key}"
+        assert vi_labels[key].strip().lower() not in ("", "null", "undefined")
+
+    staged = tmp_path / "staged-ui"
+    package.stage_ui_fixture(staged)
+    for rel in ("index.html", "vi.js", "en.js", "app.js", "studio.js", "cases.js", "runs.js"):
+        raw = (staged / rel).read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf"), f"BOM detected in {rel}"
+        raw.decode("utf-8")

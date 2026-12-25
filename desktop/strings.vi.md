@@ -510,3 +510,123 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | discardEditsTitle | Bỏ các thay đổi chưa lưu? |
 | buildLabel | Bản dựng |
 | stepListLabel | Các bước kiểm thử |
+| detectHint | Quét kho mã nguồn trên máy để tự gợi ý thư mục báo cáo. |
+| folderHint | Chọn một thư mục chứa báo cáo JUnit, Playwright hoặc Allure. |
+| githubOptionHint | Tải gói báo cáo GitHub Actions đã chọn (token chỉ đọc tùy chọn). |
+| sourceConnected | Đã kết nối |
+| sourceLocalWatch | Đang theo dõi trên máy |
+| sourceIssueHint | Kiểm tra quyền thư mục, tên gói hoặc token rồi làm mới. |
+| recheckSource | Kiểm tra lại |
+| localTestProjects | Dự án kiểm thử QA trên máy |
+| reportSourcesTitle | Nguồn báo cáo đã kết nối |
+| contextBuild | Bản dựng |
+| contextEnv | Môi trường |
+| requirementTitle | Tiêu đề yêu cầu |
+| checklist | Danh sách kiểm tra |
+| moveStepUp | Đưa bước lên |
+| moveStepDown | Đưa bước xuống |
+| removeStep | Xóa bước |
+| caseTitleRequired | Hãy nhập tên ca kiểm thử trước khi lưu. |
+| caseStepRequired | Mỗi bước cần có thao tác hoặc kết quả mong đợi. |
+| editSuiteMembers | Sửa thành viên |
+| suiteMembers | Ca trong bộ kiểm thử |
+| suiteSelectedCount | Đã chọn: {count} |
+| suiteDraftCount | {approved} đã duyệt · {draft} nháp |
+| importConflicts | Xung đột: {count} |
+| importErrors | Lỗi: {count} |
+| importRowsCount | Số dòng: {count} |
+| mapCaseId | Cột mã ca |
+| mapAction | Cột thao tác |
+| mapExpected | Cột kết quả mong đợi |
+| mapTitle | Cột tiêu đề |
+| mapTestData | Cột dữ liệu thử |
+| mapPriority | Cột độ ưu tiên |
+| mapRequirementRefs | Cột mã yêu cầu |
+| prereqTitle | Trước khi bắt đầu lượt kiểm thử thủ công |
+| prereqProject | Tạo hoặc chọn một dự án QA trên máy |
+| prereqApproved | Tạo và phê duyệt ít nhất một ca kiểm thử |
+| prereqStart | Bắt đầu lượt chạy cho bản dựng và môi trường |
+| openTestManagement | Mở Quản lý kiểm thử |
+| hintSelectVerdict | Chọn kết quả (Đạt, Không đạt, Bị chặn hoặc Bỏ qua). |
+| hintNeedObservation | Mức Đạt cần kết quả thực tế. Các mức khác cần ghi chú hoặc lý do. |
+| hintSaveStepFirst | Hãy lưu bước này trước khi kết thúc lượt thử. |
+| hintPendingSteps | Hoàn thành các bước đang chờ để mở khóa Kết thúc lượt thử. |
+| hintReadyToFinish | Đã ghi nhận đủ các bước. Nhấn Kết thúc lượt thử để chốt kết quả. |
+| hintRunLocked | Lượt thử này đã chốt hoặc đang tạm dừng. |
+| localDraftOnly | Chỉ bản nháp trên máy |
+| buildTrail | Lịch sử bản dựng |
+| evidenceCount | Tệp bằng chứng: {count} |
+| regFullSuite | Toàn bộ bộ test |
+| regMandatoryFloor | Nhóm bắt buộc |
+| regShadowOnly | Chỉ chạy đối chiếu |
+| regFullEnforced | Bắt buộc chạy toàn bộ bộ test |
+| regFilesCount | {count} tệp |
+| regExcludedCount | Loại trừ: {count} |
+| regEstimate | Ước tính: {ms} ms |
+| regConfirmTitle | Xác nhận thực thi hồi quy |
+| regConfirmHint | Kiểm tra phạm vi, thư mục dự án và mã bản dựng trước khi chạy test. |
+| clearQuery | Xóa tìm kiếm |
+| activeFilterLabel | Bộ lọc |
+| queueNavHint | Dùng phím Lên/Xuống để chuyển, 1–4 để phân loại, Ctrl/⌘+Enter để lưu. |
+| resultsSummaryTotal | Kết quả đang hiển thị |
+| resultsSummaryFailed | Thất bại / lỗi |
+| perfSummaryReports | Báo cáo tải |
+| functionalScopeBadge | Kết quả chức năng |
+| perfScopeBadge | Chỉ số tải & độ trễ |
+| manualScopeBadge | Dự án QA thủ công |
+| autoScopeBadge | Thu thập tự động |
+| manualReportSection | Báo cáo & xuất dự án QA thủ công |
+| collectorReportSection | Báo cáo từ nguồn thu thập tự động |
+| providerInstalled | Đã cài đặt |
+| providerSignedIn | Đã đăng nhập |
+| providerConnected | Đã kết nối |
+| providerNotReady | Chưa sẵn sàng |
+| cuModeGuideTitle | Chế độ thực thi |
+| cuModeDirect | Lệnh trực tiếp chạy ngoại tuyến, tất định và không dùng AI. |
+| cuModeAI | Chế độ hỗ trợ AI chỉ gửi ngữ cảnh hiển thị tới nhà cung cấp khi bạn bấm chạy. |
+| cuStageObserve | Quan sát |
+| cuStageExecute | Thực thi |
+| cuStageVerify | Xác minh |
+| cuPermRemembered | Đã ghi nhớ quyền trong hồ sơ này |
+| cuPermAsk | Sẽ hỏi quyền trước khi chạy |
+| manageInSettings | Quản lý trong Cài đặt |
+| skillBenefit_manual_qa_and_rtm_bridge | Liên kết đồng bộ yêu cầu, ca test, lỗi và cổng phát hành. |
+| skillBenefit_rbt_manual_testing | Sinh kịch bản thủ công theo rủi ro và kiểm tra 25 trường. |
+| skillBenefit_failure_autopsy_and_healing | Phân tích lỗi JUnit và đề xuất sửa chữa gọn. |
+| skillBenefit_systematic_debugging | Khoanh vùng nguyên nhân gốc trước khi sửa test hoặc code. |
+| skillBenefit_file_and_report_validator | Kiểm tra cấu trúc tệp báo cáo Excel, CSV và PDF đã xuất. |
+| skillBenefit_verification_before_completion | Thu bằng chứng chạy lệnh mới trước khi chốt hoàn thành. |
+| skillBenefit_cu_live | Điều khiển trực tiếp trình duyệt hoặc ứng dụng từng bước. |
+| skillBenefit_playwright_live_interaction | Kiểm tra nhanh bộ định vị DOM và trợ năng. |
+| skillBenefit_web_vitals_and_performance_profiler | Đo LCP, CLS, INP và nút thắt mạng. |
+| skillBenefit_backend_load_and_stress_patterns | Lập kịch bản tải và SLA bằng k6, Locust hoặc JMeter. |
+| skillBenefit_graphify_impact_analyzer | Xác định ca test bị ảnh hưởng từ thay đổi phụ thuộc. |
+| skillBenefit_review_spec | Phát hiện điểm mơ hồ trong đặc tả trước khi viết ca test. |
+| skillBenefit_manual | Rà soát yêu cầu và thiết kế bộ ca ISO 29119-3. |
+| skillBenefit_solo | Kiểm chứng tuần tự qua Red/Green/Mutation. |
+| skillBenefit_e2e_testing_patterns | Thiết kế E2E đa trình duyệt và ma trận tương thích. |
+| settingsStorageSection | Tùy chọn lưu trữ (áp dụng khi bấm Áp dụng) |
+| settingsCollectionSection | Điều khiển thu thập (áp dụng ngay) |
+| settingsPermissionsSection | Quyền truy cập (áp dụng ngay) |
+| businessReviewTitle | Rà soát nghiệp vụ |
+| businessDecisionPlaceholder | Ghi nhận quyết định rà soát… |
+| businessQuestionPlaceholder | Đặt câu hỏi về yêu cầu (VD: AC-20)… |
+| refusedDirective | Đã từ chối chỉ thị nhúng |
+| copySuffix |  (bản sao) |
+| openCases | Ca test |
+| openRuns | Lượt chạy |
+| openReports | Báo cáo |
+| noPendingReviews | Không còn mục nào chờ đánh giá |
+| emptyHintAddSource | Thêm thư mục báo cáo, nguồn GitHub hoặc bắt đầu kiểm thử thủ công. |
+| suiteNamePlaceholder | Bộ kiểm thử Smoke |
+| cycleStagePlan | Lập kế hoạch |
+| cycleStageExecute | Thực thi |
+| cycleStageReview | Rà soát |
+| cycleStageGate | Cổng kiểm tra |
+| cycleStatusOfflineReady | Sẵn sàng ngoại tuyến |
+| cycleStatusRunning | Đang chạy |
+| cycleStatusPaused | Tạm dừng |
+| cycleStatusInterrupted | Bị gián đoạn |
+| cycleStatusUncertain | Kết quả chưa chắc chắn |
+| cycleStatusEscalated | Chuyển người xử lý |
+| retainedEvidence | Bằng chứng lưu giữ |

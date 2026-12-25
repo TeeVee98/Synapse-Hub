@@ -303,7 +303,7 @@ try {
  assert.ok(await page.locator("#save").evaluate(b=>b.getBoundingClientRect().bottom<innerHeight));
  await page.locator("#tab-review").focus();
  await page.keyboard.press("ArrowRight");
- assert.equal(await page.locator("#tab-results").getAttribute("aria-selected"),"true");
+ assert.equal(await page.locator("#tab-computer").getAttribute("aria-selected"),"true");
  const layout=await pixels();
  assert.ok(layout.width<=840 && layout.height<=610,JSON.stringify(layout));
  for(const tab of ["results","reports","sources"]){
@@ -2178,5 +2178,326 @@ try {
  const m51Overflow=await m51Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  assert.equal(m51Overflow,false);
  await m51Page.close();
+ // Studio UX Overhaul v2.0 Phase B (M13-M32) contract verification.
+ const pbPage=await browser.newPage({viewport:{width:1150,height:776}});
+ pbPage.setDefaultTimeout(4000);
+ const pbErrors=[];
+ pbPage.on("pageerror",e=>pbErrors.push(e.message));
+ await pbPage.addInitScript(()=>{
+   window.pbConfirmCalls=0;
+   window.confirm=()=>{window.pbConfirmCalls++;return true;};
+   const projects=[{project_id:"p_pb",name:"Portal",revision:1}];
+   const cases=[
+     {project_id:"p_pb",case_id:"TC-1",revision:1,row_version:1,status:"approved",title:"Login check",priority:"P0",preconditions:"",test_data:"",requirement_refs:["AC-1"],steps:[{ordinal:1,action:"Open login",expected:"Form shown"},{ordinal:2,action:"Submit form",expected:"Home shown"}]},
+     {project_id:"p_pb",case_id:"TC-2",revision:1,row_version:1,status:"draft",title:"Logout check",priority:"P1",preconditions:"",test_data:"",requirement_refs:[],steps:[{ordinal:1,action:"Click logout",expected:"Signed out"}]}
+   ];
+   const suites=[{project_id:"p_pb",suite_id:"s_smoke",name:"Smoke",revision:1,cases:[{case_id:"TC-1",case_revision:1,position:0}]}];
+   const runs=[{run_id:"r_pb",project_id:"p_pb",suite_id:null,build_id:"B1",environment:"staging",status:"active",attempts:[
+     {attempt_id:"a_pb1",case_id:"TC-1",case_revision:1,title:"Login check",parent_id:null,build_id:"B1",result:"failed",reason:"500",row_version:1,evidence:[{origin:"manual",digest:"d".repeat(64),access_ref:"ev1.png"}],steps:[{ordinal:1,action:"Open login",expected:"Form shown",actual:"500",verdict:"failed",reason:"err"}]},
+     {attempt_id:"a_pb2",case_id:"TC-1",case_revision:1,title:"Login check",parent_id:"a_pb1",build_id:"B2",result:"passed",reason:"",row_version:1,evidence:[],steps:[{ordinal:1,action:"Open login",expected:"Form shown",actual:"200",verdict:"passed",reason:""}]}
+   ]}];
+   window.pbRunsEnabled=true;
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio"){
+       if(input.op==="catalog")return {
+         skills:[{id:"manual",domain:"workflow",summary:"/manual"},{id:"e2e-testing-patterns",domain:"testing",summary:"E2E"}],
+         sources:[
+           {id:"codex_cli",installed:true,authenticated:"login_required",quota_status:"ok"},
+           {id:"claude_cli",installed:true,authenticated:"signed_in",quota_status:"ok"},
+           {id:"gemini_cli",installed:false,authenticated:"unknown",quota_status:"ok"},
+           {id:"deterministic_only",installed:true}
+         ]
+       };
+       if(input.op==="models")return {resolved:input.backend,models:[{id:"m1",label:"Model 1",fast:false,efforts:[]}]};
+       return {ok:true};
+     }
+     if(action==="pick_project_root")return "/sample/pb-proj";
+     if(action==="pick_qc_file")return {source_handle:"pb.xlsx",size:64,grant:{purpose:"import",project_id:"p_pb",digest:"abc",expires_at_ms:Date.now()+60000,nonce:"n1"}};
+     if(action==="project_run"){
+       if(input.op==="project-plan")return {project_root:"/sample/pb-proj",paths:["tests/test_a.py"],selection_digest:"a".repeat(64),runtime_ready:true,file_reasons:{"tests/test_a.py":["smoke"]},excluded_inventory:[],runtime_estimate_ms:450,risk_floor:{required:1,reduction_blocked:false,full_suite_enforced:false,block_reasons:[]},source_revisions:{base_rev:"b1",candidate_sha:"c1"},shadow_result:{mode:"deterministic_fallback",shadow_order:[],merged_into_approved:false},policy_digest:"p1",selection_mode:input.selection_mode||"full"};
+       return {ok:true,exit_code:0};
+     }
+     const op=input?.op;
+     const pbQueue={rows:[{id:"q1",day:20800,source:1,origin:"local",token:"T1",attempt:1,duration:100,position:0,outcome:"fail",occurrences:1,retry:null,version:0,label:"reviewed",detail:{title:"Item 1",message:"Err 1"}},{id:"q2",day:20800,source:1,origin:"local",token:"T2",attempt:1,duration:120,position:1,outcome:"fail",occurrences:1,retry:null,version:0,label:"reviewed",detail:{title:"Item 2",message:"Err 2"}}],sources:[1],total:2,page_size:100,page:0,classified:2,pending:0,matches:2,used:2048};
+     if(op==="list")return structuredClone(pbQueue);
+     if(op==="view")return {enabled:true,level:"ok",used:2048,limit:268435456,observations:2,archives:1,projects:{"1":"Shop Demo"},
+       queue:structuredClone(pbQueue),
+       recent:[],reports:[],entries:[{id:"e1",scope:1,name:"/missing/path",kind:"junit",at:0,issue:true}]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_requirement_list","qc_requirement_save","qc_case_list","qc_case_save","qc_case_approve","qc_suite_list","qc_suite_save","qc_coverage_view","qc_run_list","qc_run_start","qc_run_step","qc_run_finish","qc_run_retest","qc_run_summary","qc_finding_list","qc_finding_save","qc_import_preview","qc_import_commit","qc_business_review","qc_business_explain","qc_report_summary","qc_report_export","qc_case_lint","qc_checklist_query"]};
+     if(op==="qc_project_list")return {projects};
+     if(op==="qc_requirement_list")return {requirements:[]};
+     if(op==="qc_case_list")return {cases};
+     if(op==="qc_suite_list")return {suites};
+     if(op==="qc_coverage_view")return {designed:1,total:1,verified_passed:1,design_ratio:"1/1",verified_ratio:"1/1",candidate_build:"B2",rows:[]};
+     if(op==="qc_run_list")return {runs:window.pbRunsEnabled?runs:[]};
+     if(op==="qc_finding_list")return {findings:[]};
+     if(op==="qc_finding_save")return {draft_id:"d1",project_id:"p_pb",case_id:"TC-1",case_revision:1,attempt_id:"a_pb1",origin:"manual",status:"draft",title:"Defect TC-1",preview_markdown:"# Defect"};
+     if(op==="qc_import_preview")return {source_handle:"pb.xlsx",filename:"pb.xlsx",sheet:"Sheet1",kind:"cases",row_count:2,column_mapping:{case_id:"ID",action:"Action",expected:"Expected"},cases:[],requirements:[],conflicts:["AC-X conflict"],errors:["Row 2 invalid"],digest:"abc",truncated:false};
+     if(op==="qc_business_review")return {project_id:"p_pb",build_id:"B1",gaps:[],contradictions:[],unresolved_count:0,decisions:[]};
+     if(op==="qc_business_explain")return {project:"p_pb",status:"supported",answer:"OK",citations:[],abstained:false,uncertainty:"low",build_id:"B1",refused_instructions:["ignore rules"],ai_used:false};
+     if(op==="qc_report_summary")return {project_id:"p_pb",build_id:input.build_id,snapshot_id:"snap_pb",manual:{pass_ratio:"1/2",denominator:2,blocked:0,skipped:0,failed:1,passed:1},vault:{attached:false,observations:0,sample_limit:100},performance:{attached:false,samples:0},stale_gaps:[]};
+     if(op==="qc_report_export")return {snapshot_id:"snap_pb",markdown:"# Report",excel_capability:{supported:false,reason:"none"}};
+     if(op==="qc_suite_save")return {project_id:"p_pb",suite_id:input.suite_id,name:input.name,count:input.cases.length};
+     return {ok:true};
+   }}};
+ });
+ await pbPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await pbPage.addScriptTag({content:LAYOUT_SENSOR_JS});
+ await pbPage.locator("#tab-runs").waitFor({state:"visible"});
+ // M13: User-goal navigation order + Home/End + collapsed rail indicator
+ const pbTabOrder=await pbPage.locator("nav [role=tab]").evaluateAll(ns=>ns.map(n=>n.id.replace("tab-","")));
+ assert.deepEqual(pbTabOrder,["dashboard","cases","runs","results","review","computer","reports","performance","projects","sources","chat","skills"],"M13 tab order mismatch");
+ await pbPage.locator("#tab-review").focus();
+ await pbPage.keyboard.press("Home");
+ assert.equal(await pbPage.locator("#tab-dashboard").getAttribute("aria-selected"),"true","M13 Home key must jump to first tab");
+ await pbPage.keyboard.press("End");
+ assert.equal(await pbPage.locator("#tab-skills").getAttribute("aria-selected"),"true","M13 End key must jump to last tab");
+ await pbPage.locator("#tab-dashboard").click();
+ await pbPage.locator("#toggleRail").click();
+ const railShadow=await pbPage.locator("nav button[aria-selected=true]").evaluate(el=>getComputedStyle(el).boxShadow);
+ assert.notEqual(railShadow,"none","M13 collapsed rail active indicator box-shadow missing");
+ await pbPage.locator("#toggleRail").click();
+ // M14: pending=0 demotes startReview CTA, no duplicate primary startReview in sidecards, compact empty feed
+ const dashText=await pbPage.locator("#dashboard").innerText();
+ assert.match(dashText,/Nothing left to review/i,"M14 pending=0 copy missing");
+ assert.equal(await pbPage.locator("#dashboard .sidecards button.primary").count(),0,"M14 duplicate primary button in sidecards");
+ assert.equal(await pbPage.locator("#dashboard .compactOverview").count(),1,"M14 compactOverview missing when recent empty");
+ assert.equal(await pbPage.locator("#dashboard .compactFeed").count(),1,"M14 compactFeed missing when recent empty");
+ // M15: Context strip + split projects tab
+ await pbPage.locator("#tab-runs").click();
+ await pbPage.locator("#qcContextStrip").waitFor({state:"visible"});
+ const ctxText=await pbPage.locator("#qcContextStrip").innerText();
+ assert.match(ctxText,/Portal/,"M15 context strip missing project name");
+ assert.match(ctxText,/Env:\s*staging/i,"M15 context strip missing env");
+ await pbPage.locator("#tab-projects").click();
+ assert.equal(await pbPage.locator("#localProjectsSection").count(),1,"M15 missing #localProjectsSection");
+ assert.equal(await pbPage.locator("#collectorProjectsSection").count(),1,"M15 missing #collectorProjectsSection");
+ // M16: Add source intake choice cards + source issue recheck
+ await pbPage.locator("#tab-sources").click();
+ assert.match(await pbPage.locator("#sources").innerText(),/Check again/i,"M16 missing recheck action on issue source");
+ await pbPage.locator("#add").click();
+ assert.equal(await pbPage.locator("dialog[open] .intakeChoice").count(),3,"M16 expected 3 .intakeChoice cards");
+ await pbPage.keyboard.press("Escape");
+ // M17: Two-row #cases toolbar zero overlap at 840x610
+ await pbPage.setViewportSize({width:840,height:610});
+ await pbPage.locator("#tab-cases").click();
+ await pbPage.locator("#cases .designSubbar").waitFor({state:"visible"});
+ const m17Geom=await pbPage.evaluate(()=>({
+   overlaps:window.probeRectOverlap(document.querySelectorAll("#cases .designSubbar button, #cases .designUtilities button")),
+   overflow:document.body.scrollWidth>document.body.clientWidth+1,
+ }));
+ assert.equal(m17Geom.overlaps.length,0,"M17 subbar overlap: "+JSON.stringify(m17Geom.overlaps));
+ assert.equal(m17Geom.overflow,false,"M17 horizontal overflow at 840x610");
+ await pbPage.setViewportSize({width:1150,height:776});
+ // M18: Case editor labels, move step up/down, inline validation errors, localized copy suffix
+ const caseFormText=await pbPage.locator("#cases article").innerText();
+ assert.match(caseFormText,/Case name/i,"M18 Case name label missing");
+ assert.match(caseFormText,/Priority/i,"M18 Priority label missing");
+ await pbPage.locator("#cases .stepActions button").nth(3).click();
+ assert.equal(await pbPage.locator("#qcStepAction0").inputValue(),"Submit form","M18 move step up failed");
+ assert.equal(await pbPage.evaluate(()=>document.activeElement?.id),"qcStepAction0","M31 move step up must restore focus");
+ await pbPage.locator("#qcCaseTitle").fill("");
+ await pbPage.locator("#qcSaveCase").click();
+ await pbPage.locator("#qcTitleError").waitFor({state:"visible"});
+ assert.equal(await pbPage.locator("#qcCaseTitle").getAttribute("aria-invalid"),"true","M18 aria-invalid missing");
+ await pbPage.locator("#qcCaseTitle").fill("Login check");
+ await pbPage.locator("#qcStepAction0").fill("");
+ await pbPage.locator("#qcStepExpected0").fill("");
+ await pbPage.locator("#qcSaveCase").click();
+ await pbPage.locator("#qcStepsError").waitFor({state:"visible"});
+ await pbPage.locator("#qcStepAction0").fill("Submit form");
+ await pbPage.locator("#qcStepExpected0").fill("Home shown");
+ await pbPage.getByRole("button",{name:"Duplicate"}).click();
+ assert.match(await pbPage.locator("#qcCaseTitle").inputValue(),/\(copy\)$/,"M18 EN copySuffix missing");
+ // Discard dirty before suites check
+ await pbPage.locator("#qcSubSuites").click();
+ assert.match(await pbPage.locator("#cases").innerText(),/1 approved · 0 draft/i,"M19 suite approved/draft count missing");
+ assert.match(await pbPage.locator("#cases").innerText(),/\bv1\b/,"M19 suite version badge missing");
+ await pbPage.getByRole("button",{name:"Edit members"}).click();
+ await pbPage.locator("#qcSuiteSelectedCount").waitFor({state:"visible"});
+ assert.match(await pbPage.locator("#qcSuiteSelectedCount").innerText(),/Selected: 1/,"M19 suite selected count mismatch");
+ await pbPage.keyboard.press("Escape");
+ await pbPage.locator("#qcImportCases").click();
+ const impText=await pbPage.locator("dialog[open]").innerText();
+ assert.match(impText,/Rows: 2/,"M19 import rows chip missing");
+ assert.match(impText,/Conflicts: 1/,"M19 import conflicts chip missing");
+ assert.match(impText,/Errors: 1/,"M19 import errors chip missing");
+ await pbPage.locator("#qcImportCancelBtn").waitFor({state:"visible"});
+ await pbPage.locator("#qcImportCancelBtn").click();
+ // M20 & M21 & M22: Runs hint, lineage, localDraftOnly, regression VI labels + confirm modal
+ await pbPage.locator("#tab-runs").click();
+ await pbPage.locator("#qcStepActionHint").waitFor({state:"visible"});
+ await pbPage.locator("#qcAttemptLineage").waitFor({state:"visible"});
+ const linText=await pbPage.locator("#qcAttemptLineage").innerText();
+ assert.match(linText,/B1:/,"M21 build trail missing B1");
+ assert.match(linText,/B2:/,"M21 build trail missing B2");
+ assert.match(linText,/Evidence files: 1/,"M21 evidence count missing");
+ await pbPage.locator("#qcSubRegression").click();
+ await pbPage.locator("#vi").click();
+ assert.match(await pbPage.locator("#qcRegScopeChoices").innerText(),/Toàn bộ|Bắt buộc|bóng/i,"M22 VI regression labels missing");
+ await pbPage.locator("#en").click();
+ await pbPage.locator("#qcBindProjectBtn").click();
+ await pbPage.locator("#qcRegressionPaths").fill("tests/test_a.py");
+ await pbPage.locator("#qcPreviewRegBtn").click();
+ await pbPage.locator("#qcExecRegBtn").click();
+ await pbPage.locator("dialog[open]").waitFor({state:"visible"});
+ assert.equal(await pbPage.evaluate(()=>window.pbConfirmCalls),0,"M22 must use modal dialog instead of bare confirm()");
+ await pbPage.keyboard.press("Escape");
+ // M23: Review clear query, filter summary, ArrowDown/ArrowUp, textarea ignores 1-4 hotkeys
+ await pbPage.locator("#tab-review").click();
+ await pbPage.locator("#filter").selectOption("reviewed");
+ await pbPage.locator("#reviewFilterSummary").waitFor({state:"visible"});
+ await pbPage.locator("#query").fill("Item 2");
+ await pbPage.locator("#clearReviewQuery").waitFor({state:"visible"});
+ await pbPage.locator("#clearReviewQuery").click();
+ assert.equal(await pbPage.locator("#query").inputValue(),"","M23 clear query failed");
+ await pbPage.locator("#queue button").first().focus();
+ await pbPage.keyboard.press("ArrowDown");
+ assert.match(await pbPage.locator("#caseTitle").innerText(),/Item 2/,"M23 ArrowDown nav failed");
+ await pbPage.keyboard.press("ArrowUp");
+ assert.match(await pbPage.locator("#caseTitle").innerText(),/Item 1/,"M23 ArrowUp nav failed");
+ // M24: Results & Performance KPIs + scope badges + empty states
+ await pbPage.locator("#tab-results").click();
+ assert.match(await pbPage.locator("#results").innerText(),/Functional outcomes/i,"M24 functional scope badge missing");
+ assert.match(await pbPage.locator("#results").innerText(),/Shown results/i,"M24 results KPI missing");
+ await pbPage.locator("#tab-performance").click();
+ assert.match(await pbPage.locator("#performance").innerText(),/Load & latency metrics/i,"M24 perf scope badge missing");
+ // M25: Reports separated manual vs collector sections + snapshot chip in export dialog
+ await pbPage.locator("#tab-reports").click();
+ await pbPage.locator("#qcReportsBar").waitFor({state:"visible"});
+ assert.equal(await pbPage.locator("#collectorReportsSection").count(),1,"M25 missing #collectorReportsSection");
+ await pbPage.locator("#qcReportProject").selectOption("p_pb");
+ assert.doesNotMatch(await pbPage.locator("#qcReportProject").innerText(),/p_pb/,"M32 internal project id leaked in report selector");
+ await pbPage.locator("#qcReportBuild").waitFor({state:"visible"});
+ await pbPage.locator("#qcReportBuild").selectOption("B1");
+ await pbPage.locator("#qcExportReportBtn").waitFor({state:"visible"});
+ await pbPage.locator("#qcExportReportBtn").click();
+ await pbPage.locator("dialog[open]").waitFor({state:"visible"});
+ assert.match(await pbPage.locator("dialog[open]").innerText(),/snapshot:\s*snap_pb/,"M25 export dialog missing snapshot chip");
+ await pbPage.keyboard.press("Escape");
+ // M26 & M27: Provider 5-state badge + recovery hint + draft retention + CU mode guide
+ await pbPage.locator("#tab-chat").click();
+ await pbPage.locator("#providerStatusBadge").waitFor({state:"visible"});
+ assert.match(await pbPage.locator("#providerStatusBadge").innerText(),/Sign-in needed/i,"M26 login_required badge missing");
+ await pbPage.locator("#providerRecoverHint").waitFor({state:"visible"});
+ await pbPage.locator("#chat textarea").fill("Draft stays across provider and locale switch");
+ await pbPage.locator('#chat select[aria-label="Provider"]').selectOption("claude_cli");
+ assert.match(await pbPage.locator("#providerStatusBadge").innerText(),/Signed in/i,"M26 signed_in badge missing");
+ assert.equal(await pbPage.locator("#chat textarea").inputValue(),"Draft stays across provider and locale switch","M26 draft lost on provider switch");
+ await pbPage.locator("#vi").click();
+ assert.equal(await pbPage.locator("#chat textarea").inputValue(),"Draft stays across provider and locale switch","M32 draft lost on locale switch");
+ await pbPage.locator("#en").click();
+ await pbPage.locator("#tab-computer").click();
+ await pbPage.locator("#cuModeGuide").waitFor({state:"visible"});
+ assert.match(await pbPage.locator("#cuModeGuide").innerText(),/Observe.*Execute.*Verify/is,"M27 CU stages missing");
+ assert.equal(await pbPage.locator("#cuManagePermBtn").count(),1,"M27 missing settings shortcut");
+ // M28: Assistant drawer skills + benefit hints on cases and runs tabs
+ await pbPage.locator("#tab-cases").click();
+ await pbPage.locator("#openAssistant").click();
+ await pbPage.locator("#assistantDrawer").waitFor({state:"visible"});
+ assert.ok(await pbPage.locator("#assistantDrawer .benefitHint").count()>=1,"M28 benefit hints missing in assistant drawer");
+ await pbPage.keyboard.press("Escape");
+ // M29: 3 grouped settings sections
+ await pbPage.locator("#settings").click();
+ assert.equal(await pbPage.locator("dialog[open] .settingsSection").count(),3,"M29 expected 3 settings sections");
+ await pbPage.keyboard.press("Escape");
+ // M30: toast updates #qcStatusAnnouncer
+ await pbPage.evaluate(()=>{toast("Status ping M30");});
+ assert.match(await pbPage.locator("#qcStatusAnnouncer").textContent(),/Status ping M30/,"M30 toast did not announce");
+ // M31: Modal Escape focus return + IME guard on chat Enter
+ await pbPage.locator("#settings").focus();
+ await pbPage.locator("#settings").click();
+ await pbPage.locator("dialog[open]").waitFor({state:"visible"});
+ await pbPage.keyboard.press("Escape");
+ await pbPage.waitForFunction(()=>!document.getElementById("modal")?.open);
+ assert.equal(await pbPage.evaluate(()=>document.activeElement?.id),"settings","M31 modal Escape did not restore trigger focus");
+ await pbPage.locator("#tab-chat").click();
+ const imePrevented=await pbPage.evaluate(()=>{
+   const ta=document.querySelector("#chat textarea");
+   const ev=new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true});
+   Object.defineProperty(ev,"isComposing",{value:true});
+   ta.dispatchEvent(ev);
+   return ev.defaultPrevented;
+ });
+ assert.equal(imePrevented,false,"M31 IME composing Enter must not be intercepted");
+ // M32: VI localization in business review panel (zero hardcoded English strings) + zero literal null/undefined nodes
+ await pbPage.locator("#tab-dashboard").click();
+ await pbPage.locator("#qcBusinessReview").waitFor({state:"visible"});
+ await pbPage.locator("#qcExplainInput").fill("AC-1");
+ await pbPage.locator("#qcExplainBtn").click();
+ await pbPage.locator("#qcExplainResult").waitFor({state:"visible"});
+ await pbPage.locator("#vi").click();
+ await pbPage.waitForFunction(()=>document.getElementById("qcBusinessReview")?.innerText.includes("Rà soát nghiệp vụ"));
+ await pbPage.locator("#qcExplainInput").fill("AC-1");
+ await pbPage.locator("#qcExplainBtn").click();
+ await pbPage.waitForFunction(()=>document.getElementById("qcExplainResult")?.innerText.toLowerCase().includes("từ chối"));
+ const bizVi=await pbPage.locator("#qcBusinessReview").innerText();
+ assert.doesNotMatch(bizVi,/Business review|Refused embedded directive/i,"M32 hardcoded English in VI business review");
+ const nullNodes=await pbPage.evaluate(()=>{
+   const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+   const hits=[];let n;
+   while((n=w.nextNode())){const v=(n.nodeValue||"").trim();if(v==="null"||v==="undefined")hits.push(v);}
+   return hits;
+ });
+ assert.equal(nullNodes.length,0,"M32 literal null/undefined text nodes: "+JSON.stringify(nullNodes));
+ // M20: prereqs checklist when no runs exist
+ await pbPage.evaluate(async()=>{window.pbRunsEnabled=false;await window.qcRefreshRuns("p_pb");});
+ await pbPage.locator("#tab-runs").click();
+ await pbPage.locator("#qcSubManual").click();
+ await pbPage.locator("#qcManualPrereqs").waitFor({state:"visible"});
+ assert.doesNotMatch(await pbPage.locator("#qcCycleBar").innerText(),/offline_ready/,"M32 raw offline_ready leaked in #qcCycleBar");
+ assert.deepEqual(pbErrors,[],"Phase B page errors: "+JSON.stringify(pbErrors));
+ await pbPage.close();
+ // Phase B Section 5 stress battery: empty/long-text/100-row/rapid-switch/invoke-error resilience.
+ const pbStressPage=await browser.newPage({viewport:{width:840,height:610}});
+ pbStressPage.setDefaultTimeout(4000);
+ const stressErrors=[];
+ pbStressPage.on("pageerror",e=>stressErrors.push(e.message));
+ await pbStressPage.addInitScript(()=>{
+   const longVi="Kiểm thử dữ liệu tiếng Việt rất dài có dấu đầy đủ ".repeat(5).trim();
+   window.stressMode="large";
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(window.stressMode==="fail")throw Error("simulated backend failure");
+     if(action==="studio"){
+       if(input.op==="catalog")return {skills:[],sources:[]};
+       return {ok:true};
+     }
+     const op=input?.op;
+     const emptyQ={rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0};
+     if(op==="list")return window.stressMode==="empty"?emptyQ:{rows:Array.from({length:100},(_,i)=>({id:"s."+i,day:20800,source:1,origin:"ci",token:"S"+i,attempt:1,duration:100+i,position:i,outcome:i%2?"fail":"pass",occurrences:1,retry:null,version:0,label:"pending",detail:{title:longVi+" #"+i,message:longVi}})),sources:[1],total:100,page_size:100,page:0,classified:0,pending:100,matches:100,used:1024};
+     if(op==="view")return {enabled:true,level:"ok",used:1024,limit:268435456,observations:window.stressMode==="empty"?0:100,archives:0,projects:{"1":longVi.slice(0,40)},queue:window.stressMode==="empty"?emptyQ:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:1024},recent:[],reports:[],entries:window.stressMode==="empty"?[]:[{id:"e1",scope:1,name:longVi.slice(0,60),kind:"junit",at:1780000000}]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_requirement_list","qc_case_list","qc_case_save","qc_suite_list","qc_coverage_view","qc_run_list","qc_run_start"]};
+     if(op==="qc_project_list")return {projects:window.stressMode==="empty"?[]:[{project_id:"p_st",name:longVi.slice(0,48),revision:1}]};
+     if(op==="qc_requirement_list")return {requirements:window.stressMode==="empty"?[]:Array.from({length:100},(_,i)=>({external_id:"AC-"+i,title:longVi+" "+i,body:"B",doc_version:"1.0",source_anchor:"p:"+i,content_digest:"d"+i,conflict_flag:false}))};
+     if(op==="qc_case_list")return {cases:window.stressMode==="empty"?[]:Array.from({length:100},(_,i)=>({project_id:"p_st",case_id:"TC-"+i,revision:1,row_version:1,status:"approved",title:longVi+" "+i,priority:"P1",preconditions:"",test_data:"",requirement_refs:[],steps:[{ordinal:1,action:"Act",expected:"Exp"}]}))};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_coverage_view")return {designed:0,total:window.stressMode==="empty"?0:100,verified_passed:0,design_ratio:"0/100",verified_ratio:"0/100",candidate_build:"B1",rows:[]};
+     if(op==="qc_run_list")return {runs:[]};
+     return {ok:true};
+   }}};
+ });
+ await pbStressPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await pbStressPage.locator("#tab-cases").waitFor({state:"visible"});
+ for(const tab of ["dashboard","cases","runs","review","reports","computer","skills","cases"]){
+   await pbStressPage.locator("#tab-"+tab).click();
+ }
+ const largeRes=await pbStressPage.evaluate(()=>{
+   const overflow=document.documentElement.scrollWidth>document.documentElement.clientWidth+1;
+   const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+   let nullHits=0,n;
+   while((n=w.nextNode())){const v=(n.nodeValue||"").trim();if(v==="null"||v==="undefined")nullHits++;}
+   return {overflow,nullHits,caseItems:document.querySelectorAll("#cases aside button.item").length};
+ });
+ assert.equal(largeRes.overflow,false,"Stress 100-row long-text overflow at 840x610");
+ assert.equal(largeRes.nullHits,0,"Stress literal null/undefined nodes");
+ assert.equal(largeRes.caseItems,100,"Stress expected 100 cases rendered");
+ await pbStressPage.evaluate(()=>{window.stressMode="empty";window.qcRefreshProjects("");});
+ await pbStressPage.locator("#tab-dashboard").click();
+ await pbStressPage.evaluate(()=>{window.stressMode="fail";});
+ await pbStressPage.locator("#tab-cases").click();
+ await pbStressPage.locator("#tab-runs").click();
+ await pbStressPage.locator("#tab-review").click();
+ assert.deepEqual(stressErrors,[],"Stress page errors: "+JSON.stringify(stressErrors));
+ await pbStressPage.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
