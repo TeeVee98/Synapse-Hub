@@ -197,3 +197,112 @@ def test_design_checklist_meipass_resolution_and_zero_denominator(tmp_path, monk
         assert cov.verified_ratio == "unknown"
         with pytest.raises(FrozenInstanceError):
             cov.total = 5  # type: ignore[misc]
+
+
+def test_studio_m2_evidence_fixture_matrix_and_superseded_attempt(tmp_path):
+    """Studio Phase A M2: freeze every coverage state, summary count, and B1/B2 retest separation for UI fixtures & Hub H18."""
+    from desktop import qc_design, qc_runs, qc_store
+
+    vault = tmp_path / "m2-vault"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("EvidenceMatrix")
+        # Zero denominator before any requirement exists
+        empty_cov = qc_design.compute_coverage(store, pid, candidate_build="B1")
+        assert (empty_cov.total, empty_cov.designed, empty_cov.verified_passed) == (0, 0, 0)
+        assert empty_cov.design_ratio == "unknown" and empty_cov.verified_ratio == "unknown"
+
+        reqs = {}
+        for rid, title, body in (
+            ("AC-UNLINKED", "Unlinked req", "No case attached"),
+            ("AC-DRAFT", "Draft only", "Only draft case"),
+            ("AC-NO-ORACLE", "Missing oracle", "Draft with blank expected"),
+            ("AC-REVIEWED", "Approved never run", "Approved but no run"),
+            ("AC-FAILED", "Failed on B1", "Approved and failed on B1"),
+            ("AC-B1-ONLY", "Passed on B1 only", "Approved, passed B1, unrun B2"),
+            ("AC-MIXED", "Mixed approved cases", "One passed, one unrun"),
+            ("AC-STALE", "Changed body", "Body changed after link"),
+            ("AC-RETEST", "Failed B1 retested B2", "B1 fail retained, B2 pass"),
+        ):
+            reqs[rid] = store.save_requirement_version(pid, rid, "spec", "1.0", f"p:{rid}", title, body)
+
+        def _make_approved(cid, title, req_ids, expected="Expected outcome visible"):
+            c = store.save_case_draft(
+                pid, cid, title,
+                (qc_store.StepDraft(1, "Execute action", expected),),
+                requirement_refs=tuple(req_ids), preconditions="Pre", test_data="Data", priority="P1",
+            )
+            return qc_store.approve_case(store, c, expected_revision=1, request_id=f"app-{cid}")
+
+        def _link(rid, case_rec):
+            r = reqs[rid]
+            store.save_requirement_link(
+                pid, rid, "1.0", f"p:{rid}", r["content_digest"],
+                case_rec.case_id, case_rec.revision, build_id="B1",
+            )
+
+        c_draft = store.save_case_draft(pid, "TC-DRAFT", "Draft", (qc_store.StepDraft(1, "Do", "Check"),), requirement_refs=("AC-DRAFT",))
+        c_blank = store.save_case_draft(pid, "TC-BLANK", "Blank", (qc_store.StepDraft(1, "Do", "   "),), requirement_refs=("AC-NO-ORACLE",))
+        _link("AC-DRAFT", c_draft)
+        _link("AC-NO-ORACLE", c_blank)
+
+        c_rev = _make_approved("TC-REV", "Never run", ["AC-REVIEWED"])
+        c_fail = _make_approved("TC-FAIL", "Fails B1", ["AC-FAILED"])
+        c_b1 = _make_approved("TC-B1", "Passes B1", ["AC-B1-ONLY"])
+        c_mix1 = _make_approved("TC-MIX1", "Mix pass", ["AC-MIXED"])
+        c_mix2 = _make_approved("TC-MIX2", "Mix unrun", ["AC-MIXED"])
+        c_stale = _make_approved("TC-STALE", "Stale", ["AC-STALE"])
+        c_ret = _make_approved("TC-RET", "Retested", ["AC-RETEST"])
+
+        _link("AC-REVIEWED", c_rev)
+        _link("AC-FAILED", c_fail)
+        _link("AC-B1-ONLY", c_b1)
+        _link("AC-MIXED", c_mix1)
+        _link("AC-MIXED", c_mix2)
+        _link("AC-STALE", c_stale)
+        _link("AC-RETEST", c_ret)
+
+        # Mutate AC-STALE body after linking
+        store.save_requirement_version(pid, "AC-STALE", "spec", "1.0", "p:AC-STALE", "Changed body", "Updated rule")
+
+        # Real manual run: B1 fails TC-RET, B2 retest passes TC-RET (B1 failure stays intact)
+        run = qc_runs.start_manual(store, pid, [(c_ret.case_id, c_ret.revision)], "B1", "staging", request_id="m2-start")
+        att_b1 = run["attempts"][0]
+        qc_runs.append_step(store, run["run_id"], att_b1["attempt_id"], 1, "Saw 500", "failed", 1, "m2-s1", reason="Server error")
+        qc_runs.finish_attempt(store, run["run_id"], att_b1["attempt_id"], 2, "m2-f1")
+        att_b2 = qc_runs.retest_attempt(store, run["run_id"], att_b1["attempt_id"], "B2", request_id="m2-ret")
+        qc_runs.append_step(store, run["run_id"], att_b2.attempt_id, 1, "Saw 200", "passed", 1, "m2-s2")
+        qc_runs.finish_attempt(store, run["run_id"], att_b2.attempt_id, 2, "m2-f2")
+
+        junit_map = {
+            ("TC-FAIL", "B1"): "failed",
+            ("TC-B1", "B1"): "passed",
+            ("TC-MIX1", "B1"): "passed",
+            ("TC-STALE", "B1"): "passed",
+            ("TC-RET", "B1"): "failed",
+            ("TC-RET", "B2"): "passed",
+        }
+        cov_b1 = qc_design.compute_coverage(store, pid, candidate_build="B1", junit_results=junit_map)
+        by_b1 = {r["requirement_id"]: r for r in cov_b1.rows}
+        assert by_b1["AC-UNLINKED"]["state"] == "untested" and by_b1["AC-UNLINKED"]["missing_oracle"] is False
+        assert by_b1["AC-UNLINKED"]["linked_cases"] == []
+        assert by_b1["AC-DRAFT"]["state"] == "proposed" and by_b1["AC-DRAFT"]["missing_oracle"] is False
+        assert by_b1["AC-NO-ORACLE"]["state"] == "proposed" and by_b1["AC-NO-ORACLE"]["missing_oracle"] is True
+        assert by_b1["AC-REVIEWED"]["state"] == "reviewed"
+        assert by_b1["AC-FAILED"]["state"] == "reviewed"
+        assert by_b1["AC-B1-ONLY"]["state"] == "covered"
+        assert by_b1["AC-MIXED"]["state"] == "reviewed"
+        assert by_b1["AC-STALE"]["state"] == "stale"
+        assert by_b1["AC-RETEST"]["state"] == "reviewed"
+        # Designed: REVIEWED, FAILED, B1-ONLY, MIXED, RETEST = 5/9 (stale/unlinked/draft excluded)
+        assert cov_b1.total == 9
+        assert cov_b1.designed == 5 and cov_b1.design_ratio == "5/9"
+        assert cov_b1.verified_passed == 1 and cov_b1.verified_ratio == "1/9"
+
+        cov_b2 = qc_design.compute_coverage(store, pid, candidate_build="B2", junit_results=junit_map)
+        by_b2 = {r["requirement_id"]: r for r in cov_b2.rows}
+        assert by_b2["AC-B1-ONLY"]["state"] == "reviewed"
+        assert by_b2["AC-RETEST"]["state"] == "covered"
+        assert cov_b2.verified_passed == 1 and cov_b2.verified_ratio == "1/9"
+        # B1 attempt remains failed even after B2 passed
+        persisted = qc_runs.list_runs(store, pid)[0]
+        assert {a["build_id"]: a["result"] for a in persisted["attempts"]} == {"B1": "failed", "B2": "passed"}
