@@ -5,9 +5,11 @@
 """Normalize JUnit evidence before recording a QA verdict."""
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 import hashlib
 import hmac
+import json
 import math
 from pathlib import Path
 import re
@@ -697,3 +699,200 @@ def to_case_attempts(rows: list[dict[str, Any]]) -> list[CaseAttempt]:
         )
         for row in rows
     ]
+
+
+ALLOWED_ATTEMPT_SOURCES = frozenset({"manual", "pytest", "browser", "junit"})
+_OUTCOME_ALIASES = {
+    "passed": "passed",
+    "pass": "passed",
+    "failed": "failed",
+    "fail": "failed",
+    "error": "failed",
+    "skipped": "skipped",
+    "skip": "skipped",
+    "blocked": "blocked",
+}
+_MAX_ACTUAL_RESULT_LEN = 500
+
+
+@dataclass(frozen=True)
+class NormalizedAttempt:
+    """Immutable normalized attempt across manual, pytest, browser, and JUnit sources."""
+
+    case_id: str
+    name: str
+    source: str
+    param_token: str
+    env: str
+    run_id: str
+    runner_version: str
+    outcome: str
+    actual_result: str
+    artifact_ref: str
+    duration_ms: int | None = None
+    attempt: int = 1
+    exit_code: int = 0
+    killed: bool = False
+    require_artifact: bool = False
+    blocked_reason: str = ""
+
+
+@dataclass(frozen=True)
+class AttemptSet:
+    """Scoped immutable attempt collection with explicit collector gaps and digest."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    attempts: int
+    records: tuple[NormalizedAttempt, ...]
+    missing_collectors: tuple[str, ...]
+    blocked_reasons: tuple[str, ...]
+    expected_env: str
+
+
+def _attempt_set_digest(
+    candidate_sha: str,
+    expected_env: str,
+    status: str,
+    attempts: int,
+    missing_collectors: tuple[str, ...],
+    blocked_reasons: tuple[str, ...],
+    records: tuple[NormalizedAttempt, ...],
+) -> str:
+    raw = json.dumps(
+        {
+            "candidate_sha": candidate_sha,
+            "expected_env": expected_env,
+            "status": status,
+            "attempts": attempts,
+            "missing_collectors": list(missing_collectors),
+            "blocked_reasons": list(blocked_reasons),
+            "records": [asdict(r) for r in records],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _normalize_single_attempt(
+    entry: Mapping[str, Any],
+    *,
+    expected_env: str,
+    secret: bytes,
+) -> NormalizedAttempt:
+    source = str(entry.get("source") or "").strip().lower()
+    name = sanitize_display_name(str(entry.get("name") or ""), kind="case")
+    raw_param = entry.get("param")
+    existing_token = str(entry.get("param_token") or "").strip()
+    key = bytes(secret) if secret else b"synapse-attempt-default"
+    if existing_token:
+        param_token = existing_token[:32]
+    elif raw_param is not None and str(raw_param) != "":
+        param_token = hmac.new(key, str(raw_param).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+    else:
+        param_token = ""
+    base_case_id = str(entry.get("case_id") or "").strip()
+    if not base_case_id:
+        seed = f"{source}|{name}|{param_token}"
+        case_id = "case_" + hmac.new(key, seed.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+    elif param_token and raw_param is not None and str(raw_param) != "":
+        case_id = f"{base_case_id}:{param_token[:8]}"
+    else:
+        case_id = base_case_id
+    env = str(entry.get("env") or "unknown").strip() or "unknown"
+    run_id = str(entry.get("run_id") or "").strip()
+    runner_version = str(entry.get("runner_version") or "").strip()[:64]
+    artifact_ref = str(entry.get("artifact_ref") or "").strip()
+    require_artifact = bool(entry.get("require_artifact", False))
+    killed = bool(entry.get("killed", False))
+    exit_code = int(entry.get("exit_code", 0) or 0)
+    raw_outcome = str(entry.get("outcome") or "").strip().lower()
+    outcome = _OUTCOME_ALIASES.get(raw_outcome, "")
+    actual_result = normalize_volatile_tokens(str(entry.get("actual_result") or "")).strip()[:_MAX_ACTUAL_RESULT_LEN]
+    duration_raw = entry.get("duration_ms")
+    duration_ms = int(duration_raw) if isinstance(duration_raw, int) and not isinstance(duration_raw, bool) and duration_raw >= 0 else None
+    attempt_num = int(entry.get("attempt", 1) or 1)
+    blocked_reason = str(entry.get("blocked_reason") or "").strip()
+    if source not in ALLOWED_ATTEMPT_SOURCES:
+        outcome, blocked_reason = "blocked", "unsupported_source"
+    elif env != expected_env:
+        outcome, blocked_reason = "blocked", "env_mismatch"
+    elif killed:
+        outcome, blocked_reason = "blocked", "process_killed"
+    elif not outcome:
+        outcome, blocked_reason = "blocked", blocked_reason or "unknown_outcome"
+    elif outcome == "passed" and exit_code != 0:
+        outcome, blocked_reason = "blocked", "nonzero_exit"
+    elif require_artifact and not artifact_ref:
+        outcome, blocked_reason = "blocked", "missing_attachment"
+    elif outcome == "blocked" and not blocked_reason:
+        blocked_reason = "blocked_attempt"
+    return NormalizedAttempt(
+        case_id=case_id,
+        name=name,
+        source=source,
+        param_token=param_token,
+        env=env,
+        run_id=run_id,
+        runner_version=runner_version,
+        outcome=outcome,
+        actual_result=actual_result,
+        artifact_ref=artifact_ref,
+        duration_ms=duration_ms,
+        attempt=attempt_num,
+        exit_code=exit_code,
+        killed=killed,
+        require_artifact=require_artifact,
+        blocked_reason=blocked_reason,
+    )
+
+
+def normalize_scoped_attempts(
+    entries: Sequence[Mapping[str, Any]],
+    *,
+    candidate_sha: str,
+    expected_env: str,
+    required_collectors: Sequence[str] = (),
+    secret: bytes = b"",
+    extra_blocked_reasons: Sequence[str] = (),
+) -> AttemptSet:
+    """Normalize scoped multi-runner attempts with fail-closed env, artifact, and collector gates."""
+    clean_env = str(expected_env or "").strip()
+    if not clean_env:
+        raise ValueError("expected_env must be a non-empty string")
+    req_cols = tuple(sorted({str(c).strip().lower() for c in required_collectors if str(c).strip()}))
+    records = tuple(_normalize_single_attempt(item, expected_env=clean_env, secret=secret) for item in entries)
+    reasons = {str(r).strip() for r in extra_blocked_reasons if str(r).strip()}
+    if not records:
+        reasons.add("empty_report")
+    seen_valid_collectors: set[str] = set()
+    for rec in records:
+        if rec.blocked_reason:
+            reasons.add(rec.blocked_reason)
+        if rec.source in ALLOWED_ATTEMPT_SOURCES and rec.env == clean_env and not rec.killed:
+            seen_valid_collectors.add(rec.source)
+    missing_collectors = tuple(c for c in req_cols if c not in seen_valid_collectors)
+    blocked_reasons = tuple(sorted(reasons))
+    outcomes = {rec.outcome for rec in records}
+    if "failed" in outcomes:
+        status = "failed"
+    elif records and not blocked_reasons and not missing_collectors and outcomes == {"passed"}:
+        status = "passed"
+    else:
+        status = "blocked"
+    ev_digest = _attempt_set_digest(
+        str(candidate_sha), clean_env, status, len(records), missing_collectors, blocked_reasons, records
+    )
+    return AttemptSet(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=ev_digest,
+        status=status,
+        attempts=len(records),
+        records=records,
+        missing_collectors=missing_collectors,
+        blocked_reasons=blocked_reasons,
+        expected_env=clean_env,
+    )
