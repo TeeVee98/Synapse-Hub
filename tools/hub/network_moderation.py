@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import re
-from typing import Sequence
+from typing import AbstractSet, Any, Mapping, Sequence
 
 from tools.orchestration.network_bundle import card_digest, parse_card_json_bytes
 from tools.core.gates.base import GateFindingDTO
@@ -119,3 +119,74 @@ def format_moderation_annotations(record: ModerationRecord) -> str:
         )
         lines.append(format_workflow_command(finding))
     return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class ModeratedBatch:
+    """Summary of moderated card submissions or a rehearsed staged release batch."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    accepted: int
+    rejected: int = 0
+    quarantined_digests: tuple[str, ...] = ()
+    accepted_digests: tuple[str, ...] = ()
+    reason_codes: tuple[str, ...] = ()
+
+
+def review_moderation_batch(
+    submissions: Sequence[Mapping[str, Any]],
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+    existing_digests: AbstractSet[str] | None = None,
+) -> ModeratedBatch:
+    """Moderate a batch of candidate PR submissions enforcing uniqueness and independent review."""
+    seen: set[str] = {str(d).strip().lower() for d in (existing_digests or ()) if str(d).strip()}
+    accepted_digests: list[str] = []
+    quarantined_digests: list[str] = []
+    reasons: list[str] = []
+    for sub in submissions:
+        record = validate_card_pr(
+            changed_files=sub.get("changed_files") or (),
+            card_bytes=bytes(sub.get("card_bytes") or b""),
+            head_sha=str(sub.get("head_sha") or ""),
+            expected_head_sha=str(sub.get("expected_head_sha") or ""),
+            author=str(sub.get("author") or ""),
+            reviewers=sub.get("reviewers") or (),
+            fixture_passed=sub.get("fixture_passed") is True,
+            negative_control_failed=sub.get("negative_control_failed") is True,
+        )
+        dig = record.card_digest.lower()
+        if record.decision != "approved":
+            quarantined_digests.append(dig or "invalid")
+            reasons.extend(record.reason_codes)
+            continue
+        if dig in seen:
+            quarantined_digests.append(dig)
+            reasons.append("duplicate_submission")
+            continue
+        seen.add(dig)
+        accepted_digests.append(dig)
+
+    acc_count = len(accepted_digests)
+    rej_count = len(quarantined_digests)
+    if acc_count == 0 and rej_count == 0:
+        status = "empty"
+    elif rej_count == 0:
+        status = "accepted"
+    elif acc_count == 0:
+        status = "quarantined"
+    else:
+        status = "partial"
+    return ModeratedBatch(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status=status,
+        accepted=acc_count,
+        rejected=rej_count,
+        quarantined_digests=tuple(quarantined_digests),
+        accepted_digests=tuple(accepted_digests),
+        reason_codes=tuple(dict.fromkeys(reasons)),
+    )

@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 from typing import AbstractSet, Mapping, Sequence
 
+from tools.hub.network_moderation import ModeratedBatch
 from tools.orchestration.network_bundle import canonical_card_bytes, card_digest, parse_card_json_bytes
 from tools.orchestration.network_trust import (
     canonical_manifest_bytes,
@@ -197,3 +198,76 @@ def verify_staged_release(
         if hashlib.sha256(data).hexdigest() != str(meta.get("sha256", "")):
             return False
     return True
+
+
+def rehearse_staged_release(
+    release: KnowledgeRelease,
+    *,
+    pinned_keys: Mapping[str, str],
+    min_sequence: int,
+    now_utc: str,
+    candidate_sha: str,
+    evidence_digest: str,
+    expected_manifest_digest: str = "",
+    allow_production_publish: bool = False,
+    pilot_only: bool = True,
+    node_bin: str | None = None,
+) -> ModeratedBatch:
+    """Rehearse staged release verification while blocking production publication in pilot mode."""
+    if pilot_only and allow_production_publish:
+        return ModeratedBatch(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=str(evidence_digest),
+            status="blocked_production_publish",
+            accepted=0,
+            rejected=1,
+            reason_codes=("production_publish_forbidden_in_pilot",),
+        )
+    if pilot_only and release.draft is not True:
+        return ModeratedBatch(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=str(evidence_digest),
+            status="quarantined",
+            accepted=0,
+            rejected=1,
+            reason_codes=("draft_required_in_pilot",),
+        )
+    if expected_manifest_digest and release.manifest_digest != expected_manifest_digest:
+        return ModeratedBatch(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=str(evidence_digest),
+            status="quarantined",
+            accepted=0,
+            rejected=1,
+            reason_codes=("manifest_digest_mismatch",),
+        )
+    if not verify_staged_release(
+        release,
+        pinned_keys=pinned_keys,
+        min_sequence=min_sequence,
+        now_utc=now_utc,
+        node_bin=node_bin,
+    ):
+        return ModeratedBatch(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=str(evidence_digest),
+            status="quarantined",
+            accepted=0,
+            rejected=1,
+            reason_codes=("staged_verification_failed",),
+        )
+    digests: list[str] = []
+    for data in (release.assets or {}).values():
+        pack = json.loads(data.decode("utf-8"))
+        for raw_card in pack.get("cards", []):
+            encoded = json.dumps(raw_card, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+            digests.append(card_digest(parse_card_json_bytes(encoded)))
+    ordered = tuple(sorted(set(digests)))
+    return ModeratedBatch(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status="accepted" if ordered else "empty",
+        accepted=len(ordered),
+        rejected=0,
+        accepted_digests=ordered,
+    )
