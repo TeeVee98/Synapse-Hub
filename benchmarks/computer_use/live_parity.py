@@ -91,6 +91,80 @@ def evaluate_surface_parity(
 
 
 @dataclass(frozen=True)
+class JointVerdict:
+    """Joint Studio + Hub shared-runtime acceptance verdict across all four entries."""
+
+    candidate: str
+    coverage: int
+    verdict: str
+
+
+def build_joint_acceptance_manifest(
+    *,
+    candidate_sha: str,
+    reference_sha: str,
+    m38_decision: str,
+    tarball_sha256: str,
+    p2_budget_passed: bool,
+    empty_client_verified: bool,
+    surface_verdicts: Sequence[SurfaceParity],
+    native_receipts: Mapping[str, Any],
+    hold_reasons: Sequence[str] = (),
+) -> Dict[str, Any]:
+    """Combine M38 Studio verdict, offline tarball proof, and per-entry verdicts (fail closed)."""
+    reasons: List[str] = list(hold_reasons)
+    if not candidate_sha or not reference_sha:
+        reasons.append("missing_build_sha")
+    if str(m38_decision).upper() != "PASS":
+        reasons.append(f"m38_status_{str(m38_decision).lower() or 'missing'}")
+    if len(str(tarball_sha256 or "")) != 64:
+        reasons.append("missing_tarball_sha256")
+    if not p2_budget_passed:
+        reasons.append("p2_budget_not_passed")
+    if not empty_client_verified:
+        reasons.append("empty_client_not_verified")
+
+    by_entry = {sv.entry: sv for sv in surface_verdicts}
+    for req in REQUIRED_HUB_ENTRIES:
+        if req not in by_entry:
+            reasons.append(f"missing_entry:{req}")
+        elif by_entry[req].verdict == "HOLD":
+            reasons.append(f"entry_hold:{req}")
+
+    if any(sv.verdict == "FAIL" for sv in surface_verdicts):
+        decision = "FAIL"
+        reasons.append("entry_parity_failed")
+    elif reasons or any(sv.verdict != "PASS" for sv in surface_verdicts):
+        decision = "HOLD"
+    else:
+        decision = "PASS"
+
+    coverage = sum(int(sv.coverage) for sv in surface_verdicts)
+    jv = JointVerdict(candidate=str(candidate_sha), coverage=coverage, verdict=decision)
+    body = {
+        "schema_version": 2,
+        "candidate_sha": str(candidate_sha),
+        "reference_sha": str(reference_sha),
+        "m38_decision": str(m38_decision),
+        "tarball_sha256": str(tarball_sha256),
+        "p2_budget_passed": bool(p2_budget_passed),
+        "empty_client_verified": bool(empty_client_verified),
+        "surface_verdicts": [asdict(sv) for sv in surface_verdicts],
+        "native_receipts": dict(native_receipts),
+        "joint_verdict": asdict(jv),
+        "reasons": list(dict.fromkeys(reasons)),
+    }
+    digest = digest_manifest(body)
+    rec = AcceptanceRecord(
+        candidate_sha=str(candidate_sha),
+        reference_sha=str(reference_sha),
+        report_digest=digest,
+        decision=decision,
+    )
+    return {**body, "acceptance_record": asdict(rec)}
+
+
+@dataclass(frozen=True)
 class AcceptanceRecord:
     """Sealed local acceptance verdict binding candidate, reference, digest, and parity decision."""
 

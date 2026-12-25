@@ -1048,3 +1048,90 @@ def test_m59_positive_negative_boundary_resilience_surface_parity() -> None:
             entry="unknown", pairs=good, expected_candidate_sha="a" * 40, actual_candidate_sha="a" * 40,
             expected_tarball_sha="b" * 64, actual_tarball_sha="b" * 64,
         )
+
+
+def test_m61_positive_negative_boundary_resilience_joint_verdict(tmp_path: Path) -> None:
+    """M61: JointVerdict combines M38, offline tarball, and per-entry verdicts; fails closed on HOLD/FAIL."""
+    lp = _load_live_parity()
+    assert hasattr(lp, "JointVerdict")
+    assert hasattr(lp, "build_joint_acceptance_manifest")
+
+    ok_surfaces = [lp.SurfaceParity(entry=e, coverage=100, verdict="PASS") for e in ("studio", "cli", "mcp", "solo")]
+    ok_native = {
+        **{k: {"passed": True, "score": 100.0} for k in ("M15", "M17", "M19", "M30")},
+        "M31_rust": {"passed": True},
+        "M32_js": {"passed": True},
+        "M34_bundle": {"usage_keys": True, "smoke_ok": True},
+    }
+    # Positive: full valid joint manifest passes verify --require-parity
+    m_pass = lp.build_joint_acceptance_manifest(
+        candidate_sha="a" * 40, reference_sha="b" * 40, m38_decision="PASS",
+        tarball_sha256="c" * 64, p2_budget_passed=True, empty_client_verified=True,
+        surface_verdicts=ok_surfaces, native_receipts=ok_native,
+    )
+    assert m_pass["joint_verdict"]["verdict"] == "PASS"
+    assert m_pass["joint_verdict"]["coverage"] == 400
+    assert lp.verify_acceptance_manifest(m_pass, require_parity=True)["eligible"] is True
+
+    # Negative: M38 HOLD or missing entry forces HOLD and exit 1 on CLI
+    m_hold = lp.build_joint_acceptance_manifest(
+        candidate_sha="a" * 40, reference_sha="b" * 40, m38_decision="HOLD",
+        tarball_sha256="c" * 64, p2_budget_passed=True, empty_client_verified=True,
+        surface_verdicts=ok_surfaces[:3], native_receipts=ok_native,
+        hold_reasons=("live_11200_pair_holdout_not_executed",),
+    )
+    assert m_hold["acceptance_record"]["decision"] == "HOLD"
+    assert "missing_entry:solo" in m_hold["reasons"]
+    p_hold = tmp_path / "joint_hold.json"
+    p_hold.write_text(json.dumps(m_hold), encoding="utf-8")
+    r_hold = subprocess.run(  # nosec B603
+        [sys.executable, str(LIVE_PARITY_PATH), "verify", "--manifest", str(p_hold), "--require-parity", "--json"],
+        capture_output=True, text=True, timeout=20, shell=False, check=False,
+    )
+    assert r_hold.returncode != 0
+    assert json.loads(r_hold.stdout)["decision"] == "HOLD"
+
+    # Boundary & Resilience: one FAIL entry overrides everything to FAIL; missing sha/budget/client/entry HOLDs
+    fail_surfaces = [*ok_surfaces[:3], lp.SurfaceParity(entry="solo", coverage=100, verdict="FAIL")]
+    m_fail = lp.build_joint_acceptance_manifest(
+        candidate_sha="a" * 40, reference_sha="b" * 40, m38_decision="PASS",
+        tarball_sha256="c" * 64, p2_budget_passed=True, empty_client_verified=True,
+        surface_verdicts=fail_surfaces, native_receipts=ok_native,
+    )
+    assert m_fail["acceptance_record"]["decision"] == "FAIL"
+    assert "entry_parity_failed" in m_fail["reasons"]
+    assert lp.verify_acceptance_manifest(m_fail, require_parity=True)["eligible"] is False
+
+    m_bad_meta = lp.build_joint_acceptance_manifest(
+        candidate_sha="", reference_sha="b" * 40, m38_decision="PASS",
+        tarball_sha256="short", p2_budget_passed=False, empty_client_verified=False,
+        surface_verdicts=[lp.SurfaceParity(entry="studio", coverage=0, verdict="HOLD")],
+        native_receipts=ok_native,
+    )
+    assert m_bad_meta["acceptance_record"]["decision"] == "HOLD"
+    for r in ("missing_build_sha", "missing_tarball_sha256", "p2_budget_not_passed", "empty_client_not_verified", "entry_hold:studio", "missing_entry:cli", "missing_entry:mcp", "missing_entry:solo"):
+        assert r in m_bad_meta["reasons"], r
+    m_no_ref = lp.build_joint_acceptance_manifest(
+        candidate_sha="a" * 40, reference_sha="", m38_decision="PASS",
+        tarball_sha256="c" * 64, p2_budget_passed=True, empty_client_verified=True,
+        surface_verdicts=ok_surfaces, native_receipts=ok_native,
+    )
+    assert "missing_build_sha" in m_no_ref["reasons"]
+    assert m_no_ref["acceptance_record"]["decision"] == "HOLD"
+    m_no_m38 = lp.build_joint_acceptance_manifest(
+        candidate_sha="a" * 40, reference_sha="b" * 40, m38_decision="",
+        tarball_sha256="c" * 64, p2_budget_passed=True, empty_client_verified=True,
+        surface_verdicts=ok_surfaces, native_receipts=ok_native,
+    )
+    assert "m38_status_missing" in m_no_m38["reasons"]
+    assert m_no_m38["p2_budget_passed"] is True
+    assert m_no_m38["empty_client_verified"] is True
+    assert m_bad_meta["p2_budget_passed"] is False
+    assert m_bad_meta["empty_client_verified"] is False
+    assert m_fail["joint_verdict"]["verdict"] == "FAIL"
+    assert m_hold["joint_verdict"]["verdict"] == "HOLD"
+    assert m_hold["m38_decision"] == "HOLD"
+    assert m_pass["m38_decision"] == "PASS"
+    assert m_pass["tarball_sha256"] == "c" * 64
+    assert m_pass["schema_version"] == 2
+    assert m_pass["reasons"] == []

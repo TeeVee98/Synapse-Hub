@@ -58,3 +58,8 @@ Adopt **Branch C: Reuse Synapse Hub with a Persistent Native macOS Helper (`Live
   - Extension baseline commit: `222b984777074d131eb8bf8a27415ede7b2715ea`.
 - **Authorization & Defaults:** Default `computer_use.enabled = false`, MCP live tools opt-in only, `/solo` never infers desktop authority from plans or titles, and npm packaging stays strictly inside existing P2 limits (`3,500,000` packed, `12,000,000` unpacked, `800` files) with zero new dependencies.
 - **Inherited Gaps Verified at M39:** `cli_desktop_uses_freefall`, `mcp_observe_uses_freefall`, `solo_surface_unwired`, `npm_missing_cu_runtime`, and `m38_verdict_hold`. Routing success alone cannot clear gaps without independent effect verification.
+- **Closure Status (M39-M61):** All 23 extension milestones are implemented under `.synapse/runtime/hub-cu-live/` with:
+  - Shared runtime contract (`tools/computer_use/runtime.py`), scoped lease registry, Studio/CLI/MCP/explicit-`/solo` convergence, and `cu-live` v2.0.0 skill.
+  - Native macOS Swift helper wiring (`observe_ax`, `latest_frame`, `action`, `panel`, `stop`) verified with `swiftc` 100% mutation receipts (`M42`–`M45`).
+  - Deterministic offline `tools/core/cu_runtime.tar.xz` payload + lossless JSON whitespace compaction in `prepack`/`postpack` passing P2 budget (`800/800` files, `11.84 MB` unpacked, `3.22 MB` packed), lazy SHA-256 `0o700` cache materializer (`tools/__init__.py`), and verified empty-client offline install (`--ignore-scripts`, bin, `npx`, stdio MCP, zero checkout fallback, corrupt refusal).
+  - Joint acceptance verdict remains honestly **`HOLD`** in `.synapse/runtime/hub-cu-live/acceptance.json` until the 11,200-pair disposable-Mac live holdout, TCC grants, and Codex/Antigravity live quota are provisioned.
