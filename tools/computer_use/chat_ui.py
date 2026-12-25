@@ -210,6 +210,17 @@ class ChatState:
             if self.preference.read_bytes() == b"vi":
                 self.language = "vi"
 
+    def attach_native_driver(
+        self,
+        driver: native_desktop_driver.NativeDesktopDriver,
+    ) -> native_desktop_driver.NativeDesktopDriver:
+        """Attach at most one active native desktop driver across Chat and Computer Use."""
+        with self.condition:
+            if self.desktop_driver is not None and not self.desktop_driver.stopped:
+                return self.desktop_driver
+            self.desktop_driver = driver
+            return driver
+
     def run_view(self) -> RunView:
         with self.condition:
             return self._run_view

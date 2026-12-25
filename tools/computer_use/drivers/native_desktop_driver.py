@@ -44,6 +44,24 @@ from tools.computer_use.drivers._native_desktop_helpers import (  # noqa: F401
 from tools.computer_use.policy_guard import evaluate_cu_policy, redact_sensitive_summary
 
 @dataclass(frozen=True)
+class NativeSession:
+    """Single active persistent Mac helper session bound to workspace and grant digest."""
+
+    session_id: str
+    capabilities: int
+    epoch: int
+    fallback_reason: str = ""
+
+
+_GESTURE_CAPABILITY_BITS: Dict[str, int] = {
+    "observe_ax": 0b0001,
+    "pointer_key": 0b0010,
+    "crop_transport": 0b0100,
+    "panel_overlay": 0b1000,
+}
+
+
+@dataclass(frozen=True)
 class WindowBinding:
     """Verified frontmost window identity shared between instant launch and multi-step execution."""
 
@@ -325,6 +343,9 @@ class NativeDesktopDriver:
         self._last_elements: Dict[str, Dict[str, object]] = {}
         self._bound_targets: Dict[str, BoundTarget] = {}
         self._window_binding: Optional[WindowBinding] = None
+        self.active_native_session: Optional[NativeSession] = None
+        self._session_scope_key: Optional[Tuple[str, str]] = None
+        self._session_epoch = 0
         self._session_id: str = uuid.uuid4().hex[:10]
         self._shot_counter = 0
         self._binding: Dict[str, int] = {}
@@ -414,8 +435,55 @@ class NativeDesktopDriver:
             supports_draw=self._use_windows,
         )
 
+    def ensure_native_session(
+        self,
+        *,
+        workspace_id: str,
+        grant_digest: str,
+        capabilities_mask: int = 0,
+    ) -> NativeSession:
+        """Reuse one helper session per workspace+grant; rotate epoch on scope or grant change."""
+        if self.platform != "darwin":
+            self._session_epoch += 1
+            sess = NativeSession(
+                session_id=f"fallback-{uuid.uuid4().hex[:8]}",
+                capabilities=0,
+                epoch=self._session_epoch,
+                fallback_reason="non_darwin_platform",
+            )
+            self.active_native_session = sess
+            return sess
+        key = (str(workspace_id or ""), str(grant_digest or ""))
+        if self.active_native_session is not None and self._session_scope_key == key and not self.stopped:
+            return self.active_native_session
+        self._session_epoch += 1
+        self._session_scope_key = key
+        sess = NativeSession(
+            session_id=f"mac-{uuid.uuid4().hex[:8]}",
+            capabilities=int(capabilities_mask),
+            epoch=self._session_epoch,
+            fallback_reason="",
+        )
+        self.active_native_session = sess
+        return sess
+
+    def supports_negotiated_gesture(self, gesture: str) -> bool:
+        """Check whether a typed gesture/crop capability bit is negotiated on the active session."""
+        if self.active_native_session is None:
+            return False
+        bit = _GESTURE_CAPABILITY_BITS.get(gesture, 0)
+        return bit != 0 and bool(self.active_native_session.capabilities & bit)
+
+    def allow_retry_after_failure(self, *, operation: str, write_dispatched: bool) -> bool:
+        """Forbid automatic replay after any uncertain dispatched write; reads may retry safely."""
+        if write_dispatched:
+            return False
+        return (operation or "").strip().lower() in ("observe", "list_apps", "ping", "handshake")
+
     def interrupt(self) -> None:
         self.stopped = True
+        self.active_native_session = None
+        self._session_scope_key = None
         if self.channel:
             self.channel.close()
 

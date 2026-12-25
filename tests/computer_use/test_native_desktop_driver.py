@@ -324,3 +324,65 @@ def test_m10_resilience_shared_chat_ui_exec_window_binding_helper():
     assert exec_mod.verify_front_window_binding(expected, {"bundle_id": "com.apple.Notes", "pid": 500, "process_start": 1234, "window_id": "win-a", "generation": 1}) is True
     assert exec_mod.verify_front_window_binding(expected, {"bundle_id": "com.apple.Notes", "pid": 999, "process_start": 1234, "window_id": "win-a", "generation": 1}) is False
     assert exec_mod.verify_front_window_binding(expected, {}) is False
+
+
+def test_m16_positive_native_session_reuse_and_single_helper_in_chat_state(tmp_path):
+    """Positive: NativeSession reuses one helper per workspace/grant and ChatState shares one active driver slot."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+
+    drv = nd.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
+    ns1 = drv.ensure_native_session(workspace_id="ws-1", grant_digest="g1", capabilities_mask=0b0011)
+    assert isinstance(ns1, nd.NativeSession)
+    assert ns1.epoch == 1
+    assert ns1.capabilities == 0b0011
+    assert ns1.fallback_reason == ""
+    with pytest.raises(FrozenInstanceError):
+        ns1.epoch = 2  # type: ignore[misc]
+
+    # Same workspace + grant reuses identical session_id and epoch
+    ns2 = drv.ensure_native_session(workspace_id="ws-1", grant_digest="g1", capabilities_mask=0b0011)
+    assert ns2.session_id == ns1.session_id
+    assert ns2.epoch == 1
+
+    # ChatState attaches one shared desktop driver slot
+    st = chat_ui.ChatState(tmp_path / "m16", driver_factory=None, planner_runner=None)
+    assert st.attach_native_driver(drv) is drv
+    assert st.desktop_driver is drv
+    assert st.attach_native_driver(nd.NativeDesktopDriver(platform="darwin", runner=lambda _a: (0, "{}", ""))) is drv
+    st.close_workspace()
+
+
+def test_m16_negative_reset_on_grant_change_and_no_replay_after_uncertain_dispatch():
+    """Negative: grant/workspace change rotates epoch & session; uncertain write never replays; unsupported gestures stay disabled."""
+    drv = nd.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
+    ns1 = drv.ensure_native_session(workspace_id="ws-1", grant_digest="g1", capabilities_mask=0b0001)
+    ns_grant = drv.ensure_native_session(workspace_id="ws-1", grant_digest="g2", capabilities_mask=0b0001)
+    assert ns_grant.session_id != ns1.session_id
+    assert ns_grant.epoch == ns1.epoch + 1
+
+    ns_ws = drv.ensure_native_session(workspace_id="ws-2", grant_digest="g2", capabilities_mask=0b0001)
+    assert ns_ws.session_id != ns_grant.session_id
+    assert ns_ws.epoch == ns_grant.epoch + 1
+
+    # Unsupported gesture bit stays disabled
+    assert drv.supports_negotiated_gesture("crop_transport") is False
+    assert drv.supports_negotiated_gesture("observe_ax") is True
+
+    # Uncertain dispatch forbids automatic replay
+    assert drv.allow_retry_after_failure(operation="click", write_dispatched=True) is False
+    assert drv.allow_retry_after_failure(operation="observe", write_dispatched=False) is True
+
+
+def test_m16_boundary_and_resilience_windows_linux_fallback_and_stop():
+    """Boundary & Resilience: non-macOS reports explicit fallback_reason and interrupt clears active session."""
+    drv_linux = nd.NativeDesktopDriver(platform="linux", runner=lambda _argv: (0, "{}", ""))
+    ns_l = drv_linux.ensure_native_session(workspace_id="ws-l", grant_digest="gl", capabilities_mask=0)
+    assert ns_l.fallback_reason == "non_darwin_platform"
+    drv_win = nd.NativeDesktopDriver(platform="win32", runner=lambda _argv: (0, "{}", ""))
+    ns_w = drv_win.ensure_native_session(workspace_id="ws-w", grant_digest="gw", capabilities_mask=0)
+    assert ns_w.fallback_reason == "non_darwin_platform"
+    drv_mac = nd.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
+    drv_mac.ensure_native_session(workspace_id="ws-m", grant_digest="gm", capabilities_mask=1)
+    drv_mac.interrupt()
+    assert drv_mac.active_native_session is None
