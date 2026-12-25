@@ -80,7 +80,7 @@ def test_m3_persistent_stream_resume_quota_and_delta_prompt(monkeypatch):
     )
     assert "delta_mode" in prompt
     assert "draw_strokes" in prompt
-    assert "up to 5" in prompt.lower() or "1-5" in prompt
+    assert "1-3" in prompt
 
 
 def test_m10_positive_provider_lease_reuse_and_explicit_fresh_resume():
@@ -325,3 +325,172 @@ def test_m7_resilience_injected_clock_propagates_through_session_events(tmp_path
     assert res.status == "done"
     assert any("turn_clocks" in ev for ev in events)
     assert next(ticks) == 1000
+
+
+def test_m24_positive_codex_app_server_lease_handshake_and_correlation():
+    """Positive: PlannerLease binds scope, verifies handshake restrictions, correlates events, and cancels via turn/interrupt."""
+    from dataclasses import FrozenInstanceError
+    import importlib
+    import io
+    import json
+    from pathlib import Path
+
+    cs_path = Path(__file__).resolve().parents[2] / "tools" / "computer_use" / "codex_session.py"
+    assert cs_path.is_file(), f"Missing module: {cs_path}"
+    cs = importlib.import_module("tools.computer_use.codex_session")
+
+    assert cs.MAX_RPC_LINE_BYTES == 1_048_576
+    assert cs.MAX_EVENT_QUEUE_SIZE == 256
+    assert cs.MAX_STDERR_LINES == 20
+
+    sh = cs.compute_scope_hash(profile_id="p1", project_id="prj1", model_id="gpt-5", grant_digest="g" * 64)
+    lease = cs.PlannerLease(scope_hash=sh, thread_id="thr-1", turn_id="trn-1", generation=1, expires_ns=5000)
+    assert cs.can_reuse_planner_lease(lease, scope_hash=sh, now_ns=1000, expected_generation=1) is True
+    with pytest.raises(FrozenInstanceError):
+        lease.generation = 2  # type: ignore[misc]
+
+    # Stripped env removes API keys and parent CODEX_* except CODEX_HOME
+    env = cs.build_stripped_codex_env({
+        "PATH": "/usr/bin",
+        "OPENAI_API_KEY": "sk-secret",
+        "CODEX_HOME": "/tmp/cxhome",
+        "CODEX_SESSION_ID": "parent-leak",
+        "GITHUB_TOKEN": "ghp-leak",
+    })
+    assert env["CODEX_HOME"] == "/tmp/cxhome"
+    assert "OPENAI_API_KEY" not in env
+    assert "CODEX_SESSION_ID" not in env
+    assert "GITHUB_TOKEN" not in env
+
+    # Strict event correlation
+    assert cs.correlate_rpc_event(
+        {"id": 7, "thread_id": "thr-1", "turn_id": "trn-1", "epoch": 2},
+        expected_request_id=7, expected_thread_id="thr-1", expected_turn_id="trn-1", expected_epoch=2,
+    ) is True
+    assert cs.correlate_rpc_event(
+        {"id": 8, "thread_id": "thr-1", "turn_id": "trn-1", "epoch": 2},
+        expected_request_id=7, expected_thread_id="thr-1", expected_turn_id="trn-1", expected_epoch=2,
+    ) is False
+
+    # Fake stdio app-server verifying initialize -> initialized -> turn/interrupt ack
+    written: list[dict[str, object]] = []
+    out_r = io.StringIO()
+
+    class _FakeProc:
+        def __init__(self) -> None:
+            self.pid = 99999
+            self.returncode: int | None = None
+            self.stdin = self
+            self.stdout = self
+            self.stderr = io.StringIO("warn line\n")
+            self._lines = [
+                json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"sandbox": "read-only", "delegated_tools": False, "thread_id": "thr-9"}}) + "\n",
+                json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"interrupted": True}}) + "\n",
+            ]
+            self._idx = 0
+
+        def write(self, data: str) -> int:
+            written.append(json.loads(data))
+            return len(data)
+
+        def flush(self) -> None:
+            return None
+
+        def readline(self) -> str:
+            if self._idx < len(self._lines):
+                ln = self._lines[self._idx]
+                self._idx += 1
+                return ln
+            return ""
+
+        def __iter__(self):
+            while self._idx < len(self._lines):
+                yield self.readline()
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self) -> None:
+            self.returncode = 0
+
+        def kill(self) -> None:
+            self.returncode = -9
+
+        def wait(self, timeout=None) -> int:
+            self.returncode = 0 if self.returncode is None else self.returncode
+            return self.returncode
+
+    sess = cs.CodexAppServerSession(
+        binary_path="codex",
+        scope_hash=sh,
+        spawn_fn=lambda _argv, _cwd, _env: _FakeProc(),
+    )
+    active_lease = sess.start_and_handshake(timeout_s=2.0)
+    assert active_lease.scope_hash == sh
+    assert active_lease.thread_id == "thr-9"
+    assert written[0]["method"] == "initialize"
+    assert written[1]["method"] == "initialized"
+    assert sess.cancel_turn("trn-1", timeout_s=2.0) is True
+    assert written[2]["method"] == "turn/interrupt"
+    sess.close()
+    assert out_r.getvalue() == ""
+
+
+def test_m24_negative_rejects_unsafe_handshake_mismatched_scope_and_post_output_fallback():
+    """Negative: rejects delegated tools / non-readonly sandbox, expired/mismatched leases, and post-output exec fallback."""
+    import importlib
+    from pathlib import Path
+
+    cs_path = Path(__file__).resolve().parents[2] / "tools" / "computer_use" / "codex_session.py"
+    assert cs_path.is_file(), f"Missing module: {cs_path}"
+    cs = importlib.import_module("tools.computer_use.codex_session")
+
+    assert cs.validate_handshake_restrictions({"sandbox": "workspace-write", "delegated_tools": False})[0] is False
+    assert cs.validate_handshake_restrictions({"sandbox": "read-only", "delegated_tools": True})[0] is False
+    assert cs.validate_handshake_restrictions({"sandbox": "read-only", "approval_bypass": True})[0] is False
+    assert cs.validate_handshake_restrictions({"sandbox": "read-only", "delegated_tools": False})[0] is True
+
+    lease = cs.PlannerLease("s1", "t1", "tr1", 1, 100)
+    assert cs.can_reuse_planner_lease(lease, scope_hash="s2", now_ns=10) is False
+    assert cs.can_reuse_planner_lease(lease, scope_hash="s1", now_ns=100) is False
+    assert cs.can_reuse_planner_lease(lease, scope_hash="s1", now_ns=10, expected_generation=2) is False
+    assert cs.can_reuse_planner_lease(None, scope_hash="s1", now_ns=10) is False
+
+    # Fallback to codex exec allowed ONLY before any output, never on cancel/quota/post-output
+    assert cs.should_fallback_to_exec(emitted_output=False, provider_error=True, cancelled=False, quota_exhausted=False) is True
+    assert cs.should_fallback_to_exec(emitted_output=True, provider_error=True, cancelled=False, quota_exhausted=False) is False
+    assert cs.should_fallback_to_exec(emitted_output=False, provider_error=True, cancelled=True, quota_exhausted=False) is False
+    assert cs.should_fallback_to_exec(emitted_output=False, provider_error=True, cancelled=False, quota_exhausted=True) is False
+    assert cs.should_fallback_to_exec(emitted_output=False, provider_error=False, cancelled=False, quota_exhausted=False) is False
+
+
+def test_m24_boundary_correlate_rejects_thread_turn_epoch_drift():
+    """Boundary: any mismatch on thread_id, turn_id, or epoch fails correlation immediately."""
+    import importlib
+    from pathlib import Path
+
+    cs_path = Path(__file__).resolve().parents[2] / "tools" / "computer_use" / "codex_session.py"
+    assert cs_path.is_file(), f"Missing module: {cs_path}"
+    cs = importlib.import_module("tools.computer_use.codex_session")
+
+    assert cs.correlate_rpc_event({"thread_id": "t2", "turn_id": "tr1", "epoch": 1}, expected_thread_id="t1", expected_turn_id="tr1", expected_epoch=1) is False
+    assert cs.correlate_rpc_event({"thread_id": "t1", "turn_id": "tr2", "epoch": 1}, expected_thread_id="t1", expected_turn_id="tr1", expected_epoch=1) is False
+    assert cs.correlate_rpc_event({"thread_id": "t1", "turn_id": "tr1", "epoch": 9}, expected_thread_id="t1", expected_turn_id="tr1", expected_epoch=1) is False
+
+
+def test_m24_resilience_chat_workspace_tracks_planner_lease():
+    """Resilience: chat_workspace Turn tracks active PlannerLease and clears it on close/cancel."""
+    import importlib
+    from pathlib import Path
+
+    cs_path = Path(__file__).resolve().parents[2] / "tools" / "computer_use" / "codex_session.py"
+    assert cs_path.is_file(), f"Missing module: {cs_path}"
+    cs = importlib.import_module("tools.computer_use.codex_session")
+
+    turn = ws.Turn("codex_cli", "codex", ws.validate({}, [], False), None)
+    assert hasattr(turn, "attach_planner_lease")
+    lease = cs.PlannerLease("sc-1", "thr-1", "trn-1", 1, 9_999_999)
+    turn.attach_planner_lease(lease)
+    assert turn.active_planner_lease == lease
+    turn.cancel()
+    assert turn.active_planner_lease is None

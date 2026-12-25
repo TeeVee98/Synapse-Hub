@@ -18,6 +18,7 @@ import threading
 import time
 from typing import Callable, Optional
 
+from tools.computer_use.codex_session import PlannerLease
 from tools.computer_use.contracts import PlannerBackend
 from tools.computer_use.planner_cli import (
     CliRunnerFn,
@@ -304,11 +305,17 @@ class Turn:
         self._warm_dir: Optional[tempfile.TemporaryDirectory[str]] = None
         self._codex_thread_id: Optional[str] = None
         self._codex_dir: Optional[tempfile.TemporaryDirectory[str]] = None
+        self.active_planner_lease: Optional[PlannerLease] = None
         self.last_telemetry: dict[str, object] = {}
         self._last_ttfa_ms: float = 0.0
         self._last_tokens_in: int = 0
         self._last_tokens_out: int = 0
         self.on_delta: Optional[Callable[[str], None]] = None
+
+    def attach_planner_lease(self, lease: Optional[PlannerLease]) -> None:
+        """Bind one validated scoped PlannerLease to this turn lifecycle."""
+        with self.lock:
+            self.active_planner_lease = lease
 
     def cancel(self) -> None:
         with self.lock:
@@ -325,6 +332,7 @@ class Turn:
             wdir, self._warm_dir = self._warm_dir, None
             cdir, self._codex_dir = self._codex_dir, None
             self._codex_thread_id = None
+            self.active_planner_lease = None
         if agy_proc is not None:
             try:
                 if agy_proc.stdin and not agy_proc.stdin.closed:
@@ -552,6 +560,7 @@ class Turn:
                 last_err = exc
                 if is_resume:
                     self._codex_thread_id = None
+                    self.active_planner_lease = None
                     continue
                 raise
         if last_err:
