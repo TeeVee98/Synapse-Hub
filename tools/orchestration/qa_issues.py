@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
+from urllib.parse import quote
 
 from tools.contrib.jira_sync import JiraClient
 from tools.orchestration.qa_diagnosis import Diagnosis, Triage
@@ -444,6 +445,107 @@ class GitHubDefectAdapter:
         return gh_state
 
 
+_KNOWN_GITLAB_STATES = frozenset({"opened", "closed", "locked"})
+
+
+@dataclass(frozen=True)
+class GitLabLink:
+    """Immutable project- and instance-scoped link for a GitLab issue."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    project_key: str
+    iid: int
+    instance_host: str
+    fingerprint: str
+    correlation_token: str
+    remote_state: str = "opened"
+
+
+def encode_gitlab_project_path(project_path: str) -> str:
+    """Percent-encode a GitLab namespace/project path preserving slash boundaries as %2F."""
+    cleaned = str(project_path or "").strip().strip("/")
+    if not cleaned:
+        raise ValueError("project_path is required")
+    return quote(cleaned, safe="")
+
+
+def _normalize_gitlab_state(raw_state: Any) -> str:
+    val = str(raw_state or "").strip().lower()
+    return val if val in _KNOWN_GITLAB_STATES else "unknown_state"
+
+
+class GitLabDefectAdapter:
+    """TrackerAdapter implementation scoping GitLab issue IDs by instance and project path."""
+
+    def __init__(self, client: Any, *, instance_host: str, project_path: str) -> None:
+        host = str(instance_host or "").strip().lower()
+        proj = str(project_path or "").strip().strip("/")
+        if not host or not proj:
+            raise ValueError("instance_host and project_path are required")
+        client_host = str(getattr(client, "instance_host", "") or "").strip().lower()
+        if client_host and client_host != host:
+            raise ValueError(f"GitLab instance_host mismatch: expected '{host}', got '{client_host}'")
+        self.client = client
+        self.instance_host = host
+        self.project_path = proj
+        self.encoded_path = encode_gitlab_project_path(proj)
+        self._last_remote_state = "opened"
+
+    @property
+    def destination_id(self) -> str:
+        return f"gitlab:{self.instance_host}/{self.project_path}"
+
+    def _base_issues_url(self) -> str:
+        return f"https://{self.instance_host}/api/v4/projects/{self.encoded_path}/issues"
+
+    def preview(self, intent: TrackerIntent) -> dict[str, Any]:
+        return {
+            "offline": True,
+            "method": "POST",
+            "endpoint": self._base_issues_url(),
+            "title": redact_text(str(intent.fields.get("summary") or "Synapse defect"))[:240],
+        }
+
+    def lookup(self, intent: TrackerIntent) -> str | None:
+        res = self.client.request(f"{self._base_issues_url()}?labels={quote(intent.correlation_token, safe='')}", method="GET")
+        items = res.get("items") if isinstance(res, Mapping) else res
+        if not isinstance(items, list) or not items:
+            return None
+        first = items[0]
+        self._last_remote_state = _normalize_gitlab_state(first.get("state"))
+        return f"{self.instance_host}/{self.project_path}#{int(first['iid'])}"
+
+    def submit(self, intent: TrackerIntent) -> str:
+        payload = {
+            "title": redact_text(str(intent.fields.get("summary") or "Synapse defect"))[:240],
+            "description": redact_text(str(intent.fields.get("description") or "")),
+            "labels": [str(lbl) for lbl in (intent.fields.get("labels") or ())],
+        }
+        res = self.client.request(self._base_issues_url(), method="POST", data=payload)
+        self._last_remote_state = _normalize_gitlab_state(res.get("state"))
+        return f"{self.instance_host}/{self.project_path}#{int(res['iid'])}"
+
+    def get_issue(self, issue_key: str) -> dict[str, Any]:
+        iid = int(str(issue_key).rsplit("#", 1)[-1])
+        res = dict(self.client.request(f"{self._base_issues_url()}/{iid}", method="GET"))
+        res["state"] = _normalize_gitlab_state(res.get("state"))
+        return res
+
+    def transition_issue(self, issue_key: str, target_name: str) -> str:
+        iid = int(str(issue_key).rsplit("#", 1)[-1])
+        norm = target_name.strip().lower()
+        event = "close" if norm in ("closed", "verified", "done") else "reopen"
+        try:
+            res = self.client.request(f"{self._base_issues_url()}/{iid}", method="PUT", data={"state_event": event})
+            return _normalize_gitlab_state(res.get("state"))
+        except Exception as exc:
+            if _http_code(exc) in _THROTTLE_CODES:
+                return "throttled_open"
+            raise
+
+
 def _link_from_dict(data: Mapping[str, Any]) -> IssueLink:
     return IssueLink(
         fingerprint=str(data["fingerprint"]),
@@ -836,4 +938,40 @@ class DefectIssueStore:
             correlation_token=link.correlation_token,
             project=link.project,
             withheld_fields=intent.withheld_fields,
+        )
+
+    def submit_gitlab_intent(
+        self,
+        intent: TrackerIntent,
+        policy: DefectPolicy,
+        adapter: GitLabDefectAdapter,
+        *,
+        approved: bool = False,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> GitLabLink:
+        """Promote a TrackerIntent to GitLab preserving project path and instance boundaries."""
+        if not approved:
+            return GitLabLink(
+                candidate_sha=intent.candidate_sha,
+                evidence_digest=intent.evidence_digest,
+                status="preview_only",
+                project_key="",
+                iid=0,
+                instance_host=adapter.instance_host,
+                fingerprint=intent.fingerprint,
+                correlation_token=intent.correlation_token,
+                remote_state="opened",
+            )
+        link = self.submit_intent(intent, policy, adapter, approved=True, sleep_fn=sleep_fn)
+        iid = int(link.issue_key.rsplit("#", 1)[-1]) if link.issue_key and "#" in link.issue_key else 0
+        return GitLabLink(
+            candidate_sha=intent.candidate_sha,
+            evidence_digest=intent.evidence_digest,
+            status=link.state,
+            project_key=link.issue_key or "",
+            iid=iid,
+            instance_host=adapter.instance_host,
+            fingerprint=link.fingerprint,
+            correlation_token=link.correlation_token,
+            remote_state=adapter._last_remote_state,
         )

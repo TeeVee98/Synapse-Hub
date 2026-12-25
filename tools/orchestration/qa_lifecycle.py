@@ -425,6 +425,54 @@ def parse_hook_event(raw_payload: Mapping[str, Any], default_project: str) -> Li
     )
 
 
+_GITLAB_KNOWN_STATES = frozenset({"opened", "closed", "locked"})
+
+
+def parse_gitlab_hook_event(
+    raw_payload: Mapping[str, Any],
+    *,
+    instance_host: str,
+    default_project: str,
+    webhook_token: str = "",
+    expected_token: str = "",
+    webhook_secret: bytes | None = None,
+) -> LifecycleEvent:
+    """Validate and normalize a GitLab issue hook event preserving instance and project scope."""
+    host = str(instance_host or "").strip().lower()
+    if not host:
+        raise ValueError("instance_host is required")
+    if expected_token and not hmac.compare_digest(str(webhook_token or ""), str(expected_token)):
+        raise PermissionError("Invalid GitLab webhook token")
+    if str(raw_payload.get("object_kind") or "").strip().lower() != "issue":
+        raise ValueError("GitLab hook requires object_kind='issue'")
+    project_obj = raw_payload.get("project")
+    proj_path = str((project_obj or {}).get("path_with_namespace") or "").strip().strip("/") if isinstance(project_obj, Mapping) else ""
+    attrs = raw_payload.get("object_attributes")
+    if not proj_path or not isinstance(attrs, Mapping):
+        raise ValueError("GitLab hook missing project.path_with_namespace or object_attributes")
+    iid = attrs.get("iid")
+    if type(iid) is not int or iid < 1:
+        raise ValueError("GitLab hook requires positive integer iid")
+    raw_state = str(attrs.get("state") or "").strip().lower()
+    norm_state = raw_state if raw_state in _GITLAB_KNOWN_STATES else "unknown_state"
+    updated = str(attrs.get("updated_at") or "").strip()
+    raw_id = attrs.get("id") or iid
+    seq = int(attrs.get("event_seq") if type(attrs.get("event_seq")) is int else raw_id)
+    seed = f"{host}|{proj_path}|{iid}|{norm_state}|{updated}|{seq}"
+    event = LifecycleEvent(
+        event_id="gl-" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:20],
+        project=str(raw_payload.get("synapse_project") or default_project).strip(),
+        issue_key=f"{host}:{proj_path}#{iid}",
+        to_state=norm_state,
+        recorded_utc=updated,
+        event_seq=max(seq, 1),
+        signature=str(raw_payload.get("signature") or "").strip(),
+    )
+    if webhook_secret is not None:
+        verify_lifecycle_event(webhook_secret, event)
+    return event
+
+
 def run_cli_retest(
     root: Path,
     adapter: JiraDefectAdapter,

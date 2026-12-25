@@ -567,3 +567,189 @@ def test_w5_02a_frozen_dtos_canonical_json_and_signing_guards(tmp_path: Path) ->
     )
     expected_sig = hmac.new(WEBHOOK_SECRET, expected_canonical, hashlib.sha256).hexdigest()
     assert lc.sign_lifecycle_event(WEBHOOK_SECRET, payload) == expected_sig
+
+
+def test_m37_positive_gitlab_project_isolation_encoding_and_submit(tmp_path: Path) -> None:
+    """M37 positive: two GitLab projects with local #1 remain distinct; path encoded as %2F."""
+    from tools.orchestration import qa_issues
+    from tools.orchestration.qa_diagnosis import Diagnosis
+
+    lc = _lifecycle()
+    assert qa_issues.encode_gitlab_project_path("group/sub/payments") == "group%2Fsub%2Fpayments"
+
+    class _FakeGitLabClient:
+        def __init__(self, instance_host: str) -> None:
+            self.instance_host = instance_host
+            self.calls: list[tuple[str, str]] = []
+            self.store: dict[str, dict[str, Any]] = {}
+
+        def request(self, url: str, method: str = "GET", data: Any = None) -> dict[str, Any]:
+            self.calls.append((method, url))
+            if method == "GET" and "/issues?labels=" in url:
+                tok = url.split("labels=", 1)[1].split("&", 1)[0]
+                for key, item in self.store.items():
+                    if tok in item.get("labels", []):
+                        return {"items": [item]}
+                return {"items": []}
+            if method == "POST" and url.endswith("/issues"):
+                item = {"iid": 1, "state": "opened", "labels": list(data.get("labels", [])), "title": data["title"], "description": data["description"]}
+                self.store[url] = item
+                return item
+            if method == "GET" and url.endswith("/issues/1"):
+                return {"iid": 1, "state": "opened"}
+            if method == "PUT":
+                return {"iid": 1, "state": "closed" if data.get("state_event") == "close" else "opened"}
+            return {}
+
+    gl_client = _FakeGitLabClient("gitlab.internal.example")
+    ad_a = qa_issues.GitLabDefectAdapter(gl_client, instance_host="gitlab.internal.example", project_path="team/alpha/app")
+    ad_b = qa_issues.GitLabDefectAdapter(gl_client, instance_host="gitlab.internal.example", project_path="team/beta/app")
+    assert ad_a.destination_id == "gitlab:gitlab.internal.example/team/alpha/app"
+    assert isinstance(ad_a, qa_issues.TrackerAdapter)
+
+    diag = Diagnosis(cluster_id="c1", category="product", confidence=0.9, reason="boom", evidence=("e",))
+    pol_a = qa_issues.DefectPolicy(project="alpha", jira_project_key="ALPHA")
+    pol_b = qa_issues.DefectPolicy(project="beta", jira_project_key="BETA")
+    ev_a = qa_issues.OccurrenceEvent("gl-1", "alpha", "c1", "pay", "fh1", "step", "b1", "stg", diag, summary="Pay fail")
+    ev_b = qa_issues.OccurrenceEvent("gl-2", "beta", "c1", "pay", "fh1", "step", "b1", "stg", diag, summary="Pay fail")
+    in_a = qa_issues.build_tracker_intent(ev_a, pol_a, destination=ad_a.destination_id, candidate_sha="sha-a", evidence_digest="a" * 64)
+    in_b = qa_issues.build_tracker_intent(ev_b, pol_b, destination=ad_b.destination_id, candidate_sha="sha-b", evidence_digest="b" * 64)
+
+    store = qa_issues.DefectIssueStore(tmp_path)
+    lnk_a = store.submit_gitlab_intent(in_a, pol_a, ad_a, approved=True, sleep_fn=lambda _: None)
+    lnk_b = store.submit_gitlab_intent(in_b, pol_b, ad_b, approved=True, sleep_fn=lambda _: None)
+    assert isinstance(lnk_a, qa_issues.GitLabLink)
+    with pytest.raises(FrozenInstanceError):
+        lnk_a.status = "closed"  # type: ignore[misc]
+    assert lnk_a.project_key == "gitlab.internal.example/team/alpha/app#1"
+    assert lnk_b.project_key == "gitlab.internal.example/team/beta/app#1"
+    assert lnk_a.project_key != lnk_b.project_key
+    assert lnk_a.iid == 1 and lnk_b.iid == 1
+    assert lnk_a.remote_state == "opened"
+    assert any("team%2Falpha%2Fapp" in url for _, url in gl_client.calls)
+    assert any("team%2Fbeta%2Fapp" in url for _, url in gl_client.calls)
+    created_a = gl_client.store["https://gitlab.internal.example/api/v4/projects/team%2Falpha%2Fapp/issues"]
+    assert created_a["title"] == "Pay fail"
+    assert "Component: pay" in created_a["description"]
+    assert in_a.correlation_token in created_a["labels"]
+    assert ad_a.lookup(in_a) == "gitlab.internal.example/team/alpha/app#1"
+
+    # Preview offline makes zero remote writes
+    calls_before = len(gl_client.calls)
+    prev = ad_a.preview(in_a)
+    assert prev["offline"] is True and prev["title"] == "Pay fail" and "team%2Falpha%2Fapp" in prev["endpoint"]
+    assert store.submit_gitlab_intent(in_a, pol_a, ad_a).status == "preview_only"
+    assert len(gl_client.calls) == calls_before
+
+    # Inbound hook normalizes distinct project_key identities
+    raw_a = {"object_kind": "issue", "project": {"path_with_namespace": "team/alpha/app"}, "object_attributes": {"iid": 1, "state": "opened", "updated_at": "2026-12-25T07:00:00Z", "id": 101}}
+    raw_b = {"object_kind": "issue", "project": {"path_with_namespace": "team/beta/app"}, "object_attributes": {"iid": 1, "state": "opened", "updated_at": "2026-12-25T07:00:00Z", "id": 102}}
+    ev_ha = lc.parse_gitlab_hook_event(raw_a, instance_host="gitlab.internal.example", default_project="alpha", webhook_token="tok-123", expected_token="tok-123")
+    ev_hb = lc.parse_gitlab_hook_event(raw_b, instance_host="gitlab.internal.example", default_project="beta", webhook_token="tok-123", expected_token="tok-123")
+    assert ev_ha.issue_key == "gitlab.internal.example:team/alpha/app#1"
+    assert ev_hb.issue_key == "gitlab.internal.example:team/beta/app#1"
+    assert ev_ha.issue_key != ev_hb.issue_key
+    assert ev_ha.to_state == "opened"
+    assert ev_ha.recorded_utc == "2026-12-25T07:00:00Z"
+    assert ev_ha.event_seq == 101
+    # Fallback id->iid when id absent
+    raw_noid = {"object_kind": "issue", "project": {"path_with_namespace": "team/alpha/app"}, "object_attributes": {"iid": 3, "state": "closed"}}
+    ev_noid = lc.parse_gitlab_hook_event(raw_noid, instance_host="gitlab.internal.example", default_project="alpha")
+    assert ev_noid.event_seq == 3 and ev_noid.to_state == "closed"
+
+
+def test_m37_negative_forged_stale_replayed_and_429_or_unknown_state(tmp_path: Path) -> None:
+    """M37 negative: forged token, stale/replayed event, HTTP 429, and unknown state never close defect."""
+    from tools.orchestration import qa_issues
+    from tools.orchestration.qa_diagnosis import Diagnosis
+
+    lc = _lifecycle()
+    raw = {"object_kind": "issue", "project": {"path_with_namespace": "team/alpha/app"}, "object_attributes": {"iid": 5, "state": "mystery_custom_state", "updated_at": "2026-12-25T07:00:00Z", "id": 205}}
+    with pytest.raises(PermissionError, match="token"):
+        lc.parse_gitlab_hook_event(raw, instance_host="gitlab.internal.example", default_project="alpha", webhook_token="wrong", expected_token="secret-tok")
+
+    ev_unknown = lc.parse_gitlab_hook_event(raw, instance_host="gitlab.internal.example", default_project="alpha", webhook_token="secret-tok", expected_token="secret-tok")
+    assert ev_unknown.to_state == "unknown_state"
+
+    # Replayed and stale events rejected by process_lifecycle_event
+    class _NoopClient:
+        def request(self, *_a: Any, **_kw: Any) -> dict[str, Any]:
+            return {}
+
+    policy = lc.LifecyclePolicy(project="alpha", jira_project_key="ALPHA")
+    r1 = lc.process_lifecycle_event(tmp_path, _NoopClient(), policy, ev_unknown)  # type: ignore[arg-type]
+    r_dup = lc.process_lifecycle_event(tmp_path, _NoopClient(), policy, ev_unknown)  # type: ignore[arg-type]
+    assert r1["action"] == "observed"
+    assert r_dup["action"] == "duplicate"
+
+    stale = lc.LifecycleEvent(event_id="gl-stale", project="alpha", issue_key=ev_unknown.issue_key, to_state="closed", event_seq=0)
+    assert lc.process_lifecycle_event(tmp_path, _NoopClient(), policy, stale)["action"] == "out_of_order_ignored"  # type: ignore[arg-type]
+
+    # 429 and unknown state in GitLabDefectAdapter never close the defect
+    class _ThrottleClient:
+        instance_host = "gitlab.internal.example"
+
+        def request(self, url: str, method: str = "GET", data: Any = None) -> dict[str, Any]:
+            if method == "PUT":
+                raise RuntimeError("GitLab API Error [429] Too Many Requests")
+            return {"iid": 5, "state": "weird_state"}
+
+    gl_ad = qa_issues.GitLabDefectAdapter(_ThrottleClient(), instance_host="gitlab.internal.example", project_path="team/alpha/app")
+    assert gl_ad.transition_issue("gitlab.internal.example/team/alpha/app#5", "Verified") == "throttled_open"
+    assert gl_ad.get_issue("gitlab.internal.example/team/alpha/app#5")["state"] == "unknown_state"
+    diag = Diagnosis(cluster_id="c1", category="product", confidence=0.9, reason="boom", evidence=("e",))
+    pol_i = qa_issues.DefectPolicy(project="alpha", jira_project_key="ALPHA", max_retries=1)
+    ev_i = qa_issues.OccurrenceEvent("gl-t", "alpha", "c1", "pay", "fht", "step", "b1", "stg", diag)
+    in_i = qa_issues.build_tracker_intent(ev_i, pol_i, destination=gl_ad.destination_id)
+    assert gl_ad.transition_issue("gitlab.internal.example/team/alpha/app#5", "Reopened") == "throttled_open"
+    assert isinstance(in_i.correlation_token, str)
+
+
+def test_m37_boundary_instance_host_and_malformed_hook_rejected() -> None:
+    """M37 boundary: mismatched instance host, empty project path, and wrong object_kind rejected."""
+    from tools.orchestration import qa_issues
+
+    lc = _lifecycle()
+    with pytest.raises(ValueError, match="project_path"):
+        qa_issues.encode_gitlab_project_path("   ")
+    with pytest.raises(ValueError, match="instance_host"):
+        class _C:
+            instance_host = "other.host"
+        qa_issues.GitLabDefectAdapter(_C(), instance_host="gitlab.internal.example", project_path="a/b")
+    with pytest.raises(ValueError, match="instance_host"):
+        qa_issues.GitLabDefectAdapter(object(), instance_host="gitlab.internal.example", project_path="")
+    with pytest.raises(ValueError, match="object_kind"):
+        lc.parse_gitlab_hook_event({"object_kind": "push"}, instance_host="gitlab.internal.example", default_project="alpha")
+    with pytest.raises(ValueError, match="path_with_namespace"):
+        lc.parse_gitlab_hook_event({"object_kind": "issue", "project": {"path_with_namespace": ""}, "object_attributes": {"iid": 1, "state": "opened"}}, instance_host="gitlab.internal.example", default_project="alpha")
+    with pytest.raises(ValueError, match="iid"):
+        lc.parse_gitlab_hook_event({"object_kind": "issue", "project": {"path_with_namespace": "a/b"}, "object_attributes": {"iid": 0, "state": "opened"}}, instance_host="gitlab.internal.example", default_project="alpha")
+    with pytest.raises(ValueError, match="iid"):
+        lc.parse_gitlab_hook_event({"object_kind": "issue", "project": {"path_with_namespace": "a/b"}, "object_attributes": {"state": "opened"}}, instance_host="gitlab.internal.example", default_project="alpha")
+    with pytest.raises(ValueError, match="instance_host"):
+        lc.parse_gitlab_hook_event({"object_kind": "issue", "project": {"path_with_namespace": "a/b"}, "object_attributes": {"iid": 1, "state": "opened"}}, instance_host="  ", default_project="alpha")
+
+
+def test_m37_contract_gitlab_unknown_remote_state_preserved_in_link(tmp_path: Path) -> None:
+    """M37 contract: unknown remote state from create stays unknown_state and never closes."""
+    from tools.orchestration import qa_issues
+    from tools.orchestration.qa_diagnosis import Diagnosis
+
+    class _WeirdCreateClient:
+        instance_host = "gitlab.example.test"
+
+        def request(self, url: str, method: str = "GET", data: Any = None) -> dict[str, Any]:
+            if method == "GET":
+                return {"items": []}
+            return {"iid": 9, "state": "custom_pending"}
+
+    ad = qa_issues.GitLabDefectAdapter(_WeirdCreateClient(), instance_host="gitlab.example.test", project_path="org/repo")
+    diag = Diagnosis(cluster_id="c1", category="product", confidence=0.9, reason="boom", evidence=("e",))
+    pol = qa_issues.DefectPolicy(project="alpha", jira_project_key="A")
+    ev = qa_issues.OccurrenceEvent("gl-u", "alpha", "c1", "pay", "fhu", "step", "b1", "stg", diag)
+    intent = qa_issues.build_tracker_intent(ev, pol, destination=ad.destination_id, candidate_sha="s1", evidence_digest="c" * 64)
+    lnk = qa_issues.DefectIssueStore(tmp_path).submit_gitlab_intent(intent, pol, ad, approved=True, sleep_fn=lambda _: None)
+    assert lnk.status == "open"
+    assert lnk.remote_state == "unknown_state"
+    assert lnk.iid == 9
+    assert lnk.instance_host == "gitlab.example.test"
