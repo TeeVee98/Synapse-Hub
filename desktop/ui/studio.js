@@ -77,6 +77,7 @@ async function populateManualQueue(host){
     host.prepend(guide);
     renderGuidedCycleCard(host,project,runs,current);
     renderSyncControlCard(host,project,current);
+    renderNetworkDecisionCard(host,project,current);
     studio("catalog").then(({runtime})=>{
       if(current()&&runtime?.missing_count)setup.textContent=t("reviewBindings")+" "+t("optionalAccess");
     }).catch(()=>{if(current())setup.textContent=t("reviewBindings")});
@@ -113,6 +114,12 @@ function clearBusinessReview(){
   syncControlState.disputed=0;
   syncControlState.remoteId="";
   syncControlState.preview=null;
+  const netCard=$("qcNetworkDecisionCard");if(netCard)netCard.remove();
+  networkDecisionState.status="disabled";
+  networkDecisionState.verdict="HOLD";
+  networkDecisionState.provenance="offline";
+  networkDecisionState.candidateSha="";
+  networkDecisionState.evidenceDigest="";
 }
 window.qcClearBusinessReview=clearBusinessReview;
 
@@ -281,6 +288,96 @@ function renderSyncControlCard(host,project,current){
   const controls=el("div","actionsRow",destSelect,previewBtn,approveBtn,declineBtn,resumeBtn,withdrawBtn);
   card.append(head,el("div","line",withheldChip),info,controls);
   syncUI();
+  host.append(card);
+}
+
+const networkDecisionState={
+  status:"disabled",
+  verdict:"HOLD",
+  provenance:"offline",
+  candidateSha:"",
+  evidenceDigest:"",
+};
+window.qcNetworkDecisionView=function(){
+  return {
+    candidate_sha:networkDecisionState.candidateSha,
+    evidence_digest:networkDecisionState.evidenceDigest,
+    status:networkDecisionState.status,
+    verdict:networkDecisionState.verdict,
+  };
+};
+function networkStatusLabel(s){
+  if(s==="pending")return m33Text("Pending review","Ch\u1edd r\u00e0 so\u00e1t");
+  if(s==="approved")return m33Text("Approved","\u0110\u00e3 ph\u00ea duy\u1ec7t");
+  if(s==="revoked")return m33Text("Revoked","\u0110\u00e3 thu h\u1ed3i");
+  return m33Text("Disabled","\u0110\u00e3 t\u1eaft");
+}
+function renderNetworkDecisionCard(host,project,current){
+  host.querySelectorAll("#qcNetworkDecisionCard").forEach(node=>node.remove());
+  const pid=project?.project_id||"";
+  const card=el("div","queueCard");
+  card.id="qcNetworkDecisionCard";
+  card.dataset.projectId=pid;
+  card.style.gridColumn="1 / -1";
+  const statusChip=chip("","badgeMuted");
+  statusChip.id="qcNetworkStatusChip";
+  const provChip=chip("","badgeMuted");
+  provChip.id="qcNetworkProvenanceChip";
+  const head=el("div","queueHead",el("b","",m33Text("Knowledge Network Governance","Qu\u1ea3n tr\u1ecb m\u1ea1ng tri th\u1ee9c")),statusChip);
+  const info=hint("");
+  info.id="qcNetworkDecisionHint";
+  const previewBtn=el("button","",m33Text("Preview Lesson","Xem tr\u01b0\u1edbc b\u00e0i h\u1ecdc"));
+  previewBtn.id="qcNetworkPreviewBtn";previewBtn.type="button";
+  const withdrawBtn=el("button","quiet",m33Text("Withdraw","Thu h\u1ed3i"));
+  withdrawBtn.id="qcNetworkWithdrawBtn";withdrawBtn.type="button";
+  const disableBtn=el("button","quiet",m33Text("Disable Sharing","T\u1eaft chia s\u1ebb"));
+  disableBtn.id="qcNetworkDisableBtn";disableBtn.type="button";
+  const syncNetUI=()=>{
+    statusChip.textContent=networkStatusLabel(networkDecisionState.status);
+    statusChip.dataset.state=networkDecisionState.status;
+    provChip.textContent=`${m33Text("Provenance","Ngu\u1ed3n g\u1ed1c")}: ${networkDecisionState.provenance||"offline"} | ${networkDecisionState.verdict}`;
+    if(networkDecisionState.status==="approved"&&networkDecisionState.verdict==="ALLOW"){
+      info.textContent=m33Text("Approved for scoped pilot — zero background upload.","\u0110\u00e3 ph\u00ea duy\u1ec7t th\u00ed \u0111i\u1ec3m c\u00f3 ph\u1ea1m vi — kh\u00f4ng t\u1ea3i ng\u1ea7m.");
+    }else if(networkDecisionState.status==="revoked"){
+      info.textContent=m33Text("Revoked — excluded from future suggestions; receipts preserved.","\u0110\u00e3 thu h\u1ed3i — lo\u1ea1i kh\u1ecfi g\u1ee3i \u00fd ti\u1ebfp theo; gi\u1eef nguy\u00ean bi\u00ean lai.");
+    }else if(networkDecisionState.status==="pending"){
+      info.textContent=m33Text("Pending review — live sharing remains off while trial verdict is HOLD.","Ch\u1edd r\u00e0 so\u00e1t — chia s\u1ebb tr\u1ef1c ti\u1ebfp v\u1eabn t\u1eaft khi ph\u00e1n quy\u1ebft l\u00e0 HOLD.");
+    }else{
+      info.textContent=m33Text("Sharing disabled — offline local learning remains active.","Chia s\u1ebb \u0111\u00e3 t\u1eaft — h\u1ecdc c\u1ee5c b\u1ed9 ngo\u1ea1i tuy\u1ebfn v\u1eabn ho\u1ea1t \u0111\u1ed9ng.");
+    }
+    withdrawBtn.disabled=!["pending","approved"].includes(networkDecisionState.status);
+    disableBtn.disabled=networkDecisionState.status==="disabled";
+  };
+  previewBtn.onclick=async()=>{
+    if(!current())return;
+    const res=await invokeProjectCycle({op:"project-network-review",project_id:pid});
+    if(!current()||!res)return;
+    networkDecisionState.status=String(res.status||"pending");
+    networkDecisionState.verdict=String(res.verdict||"HOLD");
+    networkDecisionState.candidateSha=String(res.candidate_sha||"");
+    networkDecisionState.evidenceDigest=String(res.evidence_digest||"");
+    networkDecisionState.provenance=String(res.metadata?.provenance||"offline");
+    syncNetUI();
+  };
+  withdrawBtn.onclick=async()=>{
+    if(!current())return;
+    const res=await invokeProjectCycle({op:"project-network-withdraw",project_id:pid,grant_kind:"network",confirmed:true});
+    if(!current()||!res)return;
+    networkDecisionState.status=String(res.status||"revoked");
+    networkDecisionState.verdict=String(res.verdict||networkDecisionState.verdict);
+    syncNetUI();
+  };
+  disableBtn.onclick=async()=>{
+    if(!current())return;
+    const res=await invokeProjectCycle({op:"project-network-disable",project_id:pid});
+    if(!current()||!res)return;
+    networkDecisionState.status=String(res.status||"disabled");
+    networkDecisionState.verdict="HOLD";
+    syncNetUI();
+  };
+  const controls=el("div","actionsRow",previewBtn,withdrawBtn,disableBtn);
+  card.append(head,el("div","line",provChip),info,controls);
+  syncNetUI();
   host.append(card);
 }
 

@@ -2045,5 +2045,82 @@ try {
  const m42Overflow=await m42Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  assert.equal(m42Overflow,false);
  await m42Page.close();
+ // Hub v9.8.0 M49: Network decision card with disabled/pending/approved/revoked states, provenance, HOLD lock, and zero background upload.
+ const m49Page=await browser.newPage({viewport:{width:1150,height:776}});
+ m49Page.setDefaultTimeout(3500);
+ await m49Page.addInitScript(()=>{
+   window.m49Ops=[];
+   window.m49Uploads=0;
+   window.m49Verdict="HOLD";
+   window.m49NextStatus="pending";
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     if(action==="project_run"){
+       window.m49Ops.push(input);
+       if(input.op==="project-network-review"){
+         return {candidate_sha:"c49".padEnd(40,"0"),evidence_digest:"a".repeat(64),status:window.m49NextStatus,opt_in:false,disabled:false,verdict:window.m49Verdict,reason:"offline_review_only",metadata:{provenance:"local_synthetic"}};
+       }
+       if(input.op==="project-network-contribute"){
+         window.m49Uploads++;
+         return {candidate_sha:"c49".padEnd(40,"0"),evidence_digest:"a".repeat(64),status:window.m49Verdict==="ALLOW"?"approved":"pending",opt_in:window.m49Verdict==="ALLOW",disabled:false,verdict:window.m49Verdict,reason:"authorized"};
+       }
+       if(input.op==="project-network-withdraw"){
+         return {candidate_sha:"c49".padEnd(40,"0"),evidence_digest:"a".repeat(64),status:"revoked",opt_in:false,disabled:false,verdict:window.m49Verdict,reason:"user_withdrawn"};
+       }
+       if(input.op==="project-network-disable"){
+         return {candidate_sha:"c49".padEnd(40,"0"),evidence_digest:"a".repeat(64),status:"disabled",opt_in:false,disabled:true,verdict:"HOLD",reason:"user_disabled"};
+       }
+       if(input.op==="project-network-status"){
+         return {candidate_sha:"c49".padEnd(40,"0"),evidence_digest:"a".repeat(64),status:"disabled",opt_in:false,disabled:true,verdict:"HOLD",reason:"trial_hold_offline_only",metadata:{provenance:"local_synthetic"}};
+       }
+       return {ok:true,status:"paused",stage:"execute",cursor:1,recoverable:true,error:""};
+     }
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_project_save","qc_import_preview","qc_case_list","qc_case_save","qc_run_start","qc_run_list","qc_suite_list"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_m49_a",name:"Alpha",revision:1},{project_id:"p_m49_b",name:"Beta",revision:1}]};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_run_list")return {runs:[]};
+     throw Error("Unexpected M49 op "+op);
+   }}};
+ });
+ await m49Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await m49Page.locator("#qcNetworkDecisionCard").waitFor({state:"visible"});
+ // Starts disabled with HOLD verdict and zero hidden background uploads
+ const initView=await m49Page.evaluate(()=>window.qcNetworkDecisionView());
+ assert.equal(initView.status,"disabled");
+ assert.equal(initView.verdict,"HOLD");
+ assert.equal(await m49Page.evaluate(()=>window.m49Uploads),0);
+ // Preview transitions to pending with provenance visible and live sharing still off under HOLD
+ await m49Page.locator("#qcNetworkPreviewBtn").click();
+ await m49Page.waitForFunction(()=>document.getElementById("qcNetworkStatusChip")?.dataset?.state==="pending");
+ assert.match(await m49Page.locator("#qcNetworkProvenanceChip").innerText(),/local_synthetic|offline|ngo\u1ea1i tuy\u1ebfn/i);
+ assert.equal((await m49Page.evaluate(()=>window.qcNetworkDecisionView())).verdict,"HOLD");
+ assert.equal(await m49Page.evaluate(()=>window.m49Uploads),0);
+ // Approved synthetic lifecycle preview (explicitly authorized via mocked pilot verdict)
+ await m49Page.evaluate(()=>{window.m49Verdict="ALLOW";window.m49NextStatus="approved";});
+ await m49Page.locator("#qcNetworkPreviewBtn").click();
+ await m49Page.waitForFunction(()=>document.getElementById("qcNetworkStatusChip")?.dataset?.state==="approved");
+ assert.equal((await m49Page.evaluate(()=>window.qcNetworkDecisionView())).verdict,"ALLOW");
+ // Withdraw transitions to revoked
+ await m49Page.locator("#qcNetworkWithdrawBtn").click();
+ await m49Page.waitForFunction(()=>document.getElementById("qcNetworkStatusChip")?.dataset?.state==="revoked");
+ assert.equal((await m49Page.evaluate(()=>window.qcNetworkDecisionView())).status,"revoked");
+ // Disable forces disabled + HOLD and persists no hidden upload
+ await m49Page.locator("#qcNetworkDisableBtn").click();
+ await m49Page.waitForFunction(()=>document.getElementById("qcNetworkStatusChip")?.dataset?.state==="disabled");
+ const disView=await m49Page.evaluate(()=>window.qcNetworkDecisionView());
+ assert.equal(disView.status,"disabled");
+ assert.equal(disView.verdict,"HOLD");
+ assert.equal(await m49Page.evaluate(()=>window.m49Uploads),0);
+ // Project switch wipes transient network decision state
+ await m49Page.evaluate(()=>{window.qcClearBusinessReview?.();});
+ assert.equal(await m49Page.locator("#qcNetworkDecisionCard").count(),0);
+ await m49Page.locator("#tab-dashboard").click();
+ await m49Page.locator("#qcNetworkDecisionCard").waitFor({state:"visible"});
+ const m49Overflow=await m49Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
+ assert.equal(m49Overflow,false);
+ await m49Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
