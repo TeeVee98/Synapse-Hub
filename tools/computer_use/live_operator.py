@@ -14,7 +14,7 @@ import logging
 from pathlib import Path
 import threading
 import time
-from typing import TYPE_CHECKING, Callable, Dict, List, Literal, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Literal, Mapping, Optional, Sequence, Tuple
 import uuid
 
 from tools.computer_use.contracts import (
@@ -31,7 +31,9 @@ from tools.computer_use.drivers.live_browser_driver import (
 )
 from tools.computer_use.drivers.native_desktop_driver import (
     BoundTarget,
+    FreshState,
     NativeDesktopDriver,
+    await_fresh_state,
     revalidate_bound_target,
 )
 from tools.computer_use.evidence_collector import CuEvidenceCollector

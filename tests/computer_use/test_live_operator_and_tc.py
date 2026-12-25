@@ -1256,3 +1256,147 @@ def test_m22_resilience_plan_next_live_turn_forwards_safe_crop_handle_metadata_o
     assert res.steps[0].action == "observe"
     assert "<SAFE_CROP_HANDLE>" in seen[0]
     assert "deadbeef" * 8 in seen[0]
+
+
+def test_m23_positive_fresh_state_ignores_noise_and_accepts_post_action_frame() -> None:
+    """Positive: FreshState waits for ack + post-action AX/frame event while ignoring caret/animation/unrelated noise."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+
+    op = _load_operator()
+    assert hasattr(op, "FreshState")
+    assert hasattr(op, "await_fresh_state")
+
+    events = [
+        {"event_id": 1, "kind": "frame_presented", "present_ns": 900, "event_epoch": 2, "window_id": "w1"},
+        {"event_id": 2, "kind": "caret_blink", "present_ns": 1100, "event_epoch": 2, "window_id": "w1"},
+        {"event_id": 3, "kind": "animation_tick", "present_ns": 1150, "event_epoch": 2, "window_id": "w1"},
+        {"event_id": 4, "kind": "ax_update", "present_ns": 1200, "event_epoch": 2, "window_id": "w-other"},
+        {"event_id": 5, "kind": "ax_update", "present_ns": 1250, "event_epoch": 1, "window_id": "w1"},
+        {"event_id": 6, "kind": "frame_presented", "present_ns": 1300, "event_epoch": 2, "window_id": "w1", "after_action_id": "click-1"},
+        {"event_id": 7, "kind": "frame_presented", "present_ns": 1400, "event_epoch": 2, "window_id": "w1", "after_action_id": "click-2"},
+    ]
+    st = op.await_fresh_state(
+        action_id="click-2",
+        ack_ns=1000,
+        ack_received=True,
+        events=events,
+        min_event_epoch=2,
+        target_window_id="w1",
+        deadline_ns=2000,
+        now_ns=1500,
+    )
+    assert isinstance(st, op.FreshState)
+    assert st.ready is True
+    assert st.event_id == 7
+    assert st.present_ns == 1400
+    assert st.pending_reason == "event_ready"
+    with pytest.raises(FrozenInstanceError):
+        st.ready = False  # type: ignore[misc]
+
+    # Empty delta with valid unchanged postcondition avoids starvation via fresh read
+    reads = {"n": 0}
+
+    def _reobs() -> dict[str, object]:
+        reads["n"] += 1
+        return {"ok": True, "postcondition_met": True, "event_id": 9, "present_ns": 1500}
+
+    unchanged = op.await_fresh_state(
+        action_id="click-3",
+        ack_ns=1000,
+        ack_received=True,
+        events=[],
+        reobserve_fn=_reobs,
+        valid_unchanged_postcondition=True,
+        now_ns=1500,
+    )
+    assert unchanged.ready is True
+    assert unchanged.pending_reason == "unchanged_postcondition_verified"
+    assert reads["n"] == 1
+
+
+def test_m23_negative_missing_ack_stale_events_and_deadline_uncertain() -> None:
+    """Negative: rejects missing ack, pre-action/wrong-epoch events, and returns uncertain on unresolved deadline."""
+    op = _load_operator()
+
+    no_ack = op.await_fresh_state(
+        action_id="a1",
+        ack_ns=1000,
+        ack_received=False,
+        events=[{"event_id": 1, "kind": "frame_presented", "present_ns": 1500, "event_epoch": 2}],
+    )
+    assert no_ack.ready is False
+    assert no_ack.pending_reason == "missing_ack"
+
+    reobs_calls = {"n": 0}
+
+    def _unresolved() -> dict[str, object]:
+        reobs_calls["n"] += 1
+        return {"ok": True, "postcondition_met": False}
+
+    unc = op.await_fresh_state(
+        action_id="a2",
+        ack_ns=1000,
+        ack_received=True,
+        events=[
+            {"event_id": 1, "kind": "ax_update", "present_ns": 500, "event_epoch": 2},
+            {"event_id": 2, "kind": "ax_update", "present_ns": True, "event_epoch": 2},
+            {"event_id": 3, "kind": "caret_blink", "present_ns": 1500, "event_epoch": 2},
+        ],
+        reobserve_fn=_unresolved,
+        deadline_ns=2000,
+        now_ns=2500,
+    )
+    assert unc.ready is False
+    assert unc.pending_reason == "uncertain"
+    assert reobs_calls["n"] == 1
+
+
+def test_m23_boundary_before_deadline_and_deadline_reobserve_recovery() -> None:
+    """Boundary: returns awaiting before deadline and recovers if deadline reobserve proves postcondition."""
+    op = _load_operator()
+
+    waiting = op.await_fresh_state(
+        action_id="b1",
+        ack_ns=1000,
+        ack_received=True,
+        events=[],
+        deadline_ns=2000,
+        now_ns=1500,
+    )
+    assert waiting.ready is False
+    assert waiting.pending_reason == "awaiting_post_action_event"
+
+    recovered = op.await_fresh_state(
+        action_id="b2",
+        ack_ns=1000,
+        ack_received=True,
+        events=[],
+        reobserve_fn=lambda: {"ok": True, "postcondition_met": True, "event_id": 12, "present_ns": 2100},
+        deadline_ns=2000,
+        now_ns=2100,
+    )
+    assert recovered.ready is True
+    assert recovered.pending_reason == "deadline_reobserve_verified"
+    assert recovered.event_id == 12
+
+
+def test_m23_resilience_driver_wait_for_fresh_state_has_no_fixed_sleep() -> None:
+    """Resilience: NativeDesktopDriver.wait_for_fresh_state delegates event-driven readiness with zero sleeps."""
+    import inspect
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    drv = nd_mod.NativeDesktopDriver(platform="darwin")
+    assert hasattr(drv, "wait_for_fresh_state")
+    assert "sleep" not in inspect.getsource(drv.wait_for_fresh_state)
+
+    st = drv.wait_for_fresh_state(
+        action_id="rep-2",
+        ack_ns=500,
+        ack_received=True,
+        events=[
+            {"event_id": 1, "kind": "frame_presented", "present_ns": 600, "after_action_id": "rep-1"},
+            {"event_id": 2, "kind": "value_change", "present_ns": 650, "after_action_id": "rep-2"},
+        ],
+    )
+    assert st.ready is True
+    assert st.event_id == 2

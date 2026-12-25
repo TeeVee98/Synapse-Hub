@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import uuid
 
 from tools.computer_use.contracts import (
@@ -42,6 +42,99 @@ from tools.computer_use.drivers._native_desktop_helpers import (  # noqa: F401
     verify_native_effect,
 )
 from tools.computer_use.policy_guard import evaluate_cu_policy, redact_sensitive_summary
+
+_IGNORED_NOISE_KINDS = frozenset({
+    "caret_blink",
+    "animation_tick",
+    "hover_pulse",
+    "cursor_blink",
+    "unrelated_window",
+})
+_READY_EVENT_KINDS = frozenset({
+    "ax_update",
+    "frame_presented",
+    "state_change",
+    "value_change",
+    "focus_change",
+})
+
+
+@dataclass(frozen=True)
+class FreshState:
+    """Event-driven post-action readiness state rejecting pre-action/noise events."""
+
+    action_id: str
+    event_id: int
+    present_ns: int
+    ready: bool
+    pending_reason: str
+
+
+def await_fresh_state(
+    *,
+    action_id: str,
+    ack_ns: int,
+    ack_received: bool,
+    events: Sequence[Mapping[str, object]],
+    reobserve_fn: Optional[Callable[[], Mapping[str, object]]] = None,
+    valid_unchanged_postcondition: bool = False,
+    min_event_epoch: int = 0,
+    target_window_id: str = "",
+    deadline_ns: int = 0,
+    now_ns: int = 0,
+) -> FreshState:
+    """Synchronize on ack + post-action AX/presented frame without fixed settling delays."""
+    if not ack_received:
+        return FreshState(action_id=action_id, event_id=0, present_ns=int(ack_ns), ready=False, pending_reason="missing_ack")
+    for ev in events:
+        kind = str(ev.get("kind") or "").strip().lower()
+        if kind in _IGNORED_NOISE_KINDS or kind not in _READY_EVENT_KINDS:
+            continue
+        ev_win = str(ev.get("window_id") or "")
+        if target_window_id and ev_win and ev_win != target_window_id:
+            continue
+        ev_epoch = ev.get("event_epoch", min_event_epoch)
+        if isinstance(ev_epoch, bool) or not isinstance(ev_epoch, int) or ev_epoch < min_event_epoch:
+            continue
+        raw_ns = ev.get("present_ns")
+        if isinstance(raw_ns, bool) or not isinstance(raw_ns, int) or raw_ns < ack_ns:
+            continue
+        after_id = str(ev.get("after_action_id") or "")
+        if after_id and after_id != action_id:
+            continue
+        ev_id = int(ev.get("event_id", 0)) if not isinstance(ev.get("event_id", 0), bool) else 0
+        return FreshState(action_id=action_id, event_id=ev_id, present_ns=raw_ns, ready=True, pending_reason="event_ready")
+
+    if valid_unchanged_postcondition and reobserve_fn is not None:
+        fresh = reobserve_fn()
+        if fresh.get("ok") is True and fresh.get("postcondition_met") is True:
+            ev_id = int(fresh.get("event_id", 0))  # type: ignore[arg-type]
+            raw_p = fresh.get("present_ns", now_ns or ack_ns)
+            present_ns = max(int(ack_ns), int(raw_p)) if not isinstance(raw_p, bool) else int(ack_ns)
+            return FreshState(
+                action_id=action_id,
+                event_id=ev_id,
+                present_ns=present_ns,
+                ready=True,
+                pending_reason="unchanged_postcondition_verified",
+            )
+    if deadline_ns > 0 and now_ns >= deadline_ns:
+        if reobserve_fn is not None:
+            fresh = reobserve_fn()
+            if fresh.get("ok") is True and fresh.get("postcondition_met") is True:
+                ev_id = int(fresh.get("event_id", 0))  # type: ignore[arg-type]
+                raw_p = fresh.get("present_ns", now_ns)
+                present_ns = max(int(ack_ns), int(raw_p)) if not isinstance(raw_p, bool) else int(now_ns)
+                return FreshState(
+                    action_id=action_id,
+                    event_id=ev_id,
+                    present_ns=present_ns,
+                    ready=True,
+                    pending_reason="deadline_reobserve_verified",
+                )
+        return FreshState(action_id=action_id, event_id=0, present_ns=int(now_ns), ready=False, pending_reason="uncertain")
+    return FreshState(action_id=action_id, event_id=0, present_ns=int(now_ns), ready=False, pending_reason="awaiting_post_action_event")
+
 
 @dataclass(frozen=True)
 class NativeSession:
@@ -542,6 +635,34 @@ class NativeDesktopDriver:
         if write_dispatched:
             return False
         return (operation or "").strip().lower() in ("observe", "list_apps", "ping", "handshake")
+
+    def wait_for_fresh_state(
+        self,
+        *,
+        action_id: str,
+        ack_ns: int,
+        ack_received: bool,
+        events: List[Mapping[str, Any]],
+        reobserve_fn: Optional[Callable[[], Mapping[str, Any]]] = None,
+        valid_unchanged_postcondition: bool = False,
+        min_event_epoch: int = 0,
+        target_window_id: str = "",
+        deadline_ns: int = 0,
+        now_ns: int = 0,
+    ) -> Any:
+        """Delegate event-driven post-action readiness synchronization."""
+        return await_fresh_state(
+            action_id=action_id,
+            ack_ns=ack_ns,
+            ack_received=ack_received,
+            events=events,
+            reobserve_fn=reobserve_fn,
+            valid_unchanged_postcondition=valid_unchanged_postcondition,
+            min_event_epoch=min_event_epoch,
+            target_window_id=target_window_id,
+            deadline_ns=deadline_ns,
+            now_ns=now_ns,
+        )
 
     def interrupt(self) -> None:
         self.stopped = True
