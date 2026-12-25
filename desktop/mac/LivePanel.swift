@@ -132,3 +132,20 @@ final class LivePanelController {
         return text
     }
 }
+
+/// Bounded push-to-talk audio envelope sent over the private helper audio channel.
+struct VoiceAudioEnvelope: Equatable {
+    static let maxAudioBytes: Int = 3_840_000
+    let language: String
+    let sampleRate: Int
+    let byteCount: Int
+    let micGranted: Bool
+    let cancelled: Bool
+
+    func isValid() -> Bool {
+        if cancelled || !micGranted { return false }
+        if language != "vi" && language != "en" { return false }
+        if sampleRate <= 0 || byteCount <= 0 || byteCount > VoiceAudioEnvelope.maxAudioBytes { return false }
+        return true
+    }
+}

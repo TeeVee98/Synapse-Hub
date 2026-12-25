@@ -149,6 +149,68 @@ def _steps(goal: str, testcase: Optional[str]) -> Optional[Payload]:
 
 
 @dataclass(frozen=True)
+class VoiceIntent:
+    """Reviewable push-to-talk transcript draft requiring confirmation before dispatch."""
+
+    language: str
+    draft_id: str
+    final: bool
+    confirmed: bool
+    transcript: str = ""
+
+
+def stage_voice_intent(
+    *,
+    language: str,
+    transcript: str,
+    final: bool,
+    mic_granted: bool,
+    cancelled: bool = False,
+) -> VoiceIntent:
+    """Stage a bounded VI/EN transcript without launching automated input."""
+    if cancelled:
+        raise InterruptedError("Voice capture cancelled")
+    if not mic_granted:
+        raise PermissionError("Denied microphone permission")
+    if language not in ("vi", "en"):
+        raise ValueError("Unsupported voice language")
+    clean = (transcript or "").strip()
+    if not clean:
+        raise ValueError("Empty silence transcript rejected")
+    return VoiceIntent(
+        language=language,
+        draft_id=secrets.token_hex(8),
+        final=bool(final),
+        confirmed=False,
+        transcript=clean[:16000],
+    )
+
+
+def confirm_voice_intent(
+    intent: VoiceIntent,
+    *,
+    user_confirmed: bool,
+    edited_text: Optional[str] = None,
+) -> tuple[VoiceIntent, str]:
+    """Require final transcript and explicit confirmation before routing to goal handler."""
+    if not intent.final:
+        raise ValueError("Cannot dispatch partial speech before final transcript")
+    if not user_confirmed:
+        raise ValueError("Explicit confirmation required for voice intent")
+    text = (intent.transcript if edited_text is None else edited_text).strip()
+    if not text:
+        raise ValueError("Confirmed voice text cannot be empty")
+    confirmed = VoiceIntent(
+        language=intent.language,
+        draft_id=intent.draft_id,
+        final=True,
+        confirmed=True,
+        transcript=text[:16000],
+    )
+    return confirmed, confirmed.transcript
+
+
+@dataclass(frozen=True)
 class PanelRoundTrip:
     """Shared compact/full Studio state cursor linking run ownership, route, and pending approval."""
 

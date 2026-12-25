@@ -145,3 +145,76 @@ def test_voice_vi_cli_resilience_cloud_payload_and_defaults(
     assert b'name="language"' in seen[0]
     assert b"vi" in seen[0]
     assert b"Jira Playwright" in seen[0]
+
+
+def test_m33_positive_negative_boundary_resilience_voice_intent_review_gate() -> None:
+    """M33: VoiceIntent requires final + explicit confirmation before routing; partial speech never dispatches."""
+    from dataclasses import FrozenInstanceError
+    import json
+    import subprocess
+    import sys
+    import tempfile
+    from tools.computer_use import chat_ui
+
+    assert hasattr(chat_ui, "VoiceIntent")
+    assert hasattr(chat_ui, "stage_voice_intent")
+    assert hasattr(chat_ui, "confirm_voice_intent")
+
+    # Positive: final Vietnamese transcript staged, then confirmed before dispatch
+    draft = chat_ui.stage_voice_intent(
+        language="vi",
+        transcript="Mở ứng dụng Notes",
+        final=True,
+        mic_granted=True,
+        cancelled=False,
+    )
+    assert isinstance(draft, chat_ui.VoiceIntent)
+    assert draft.language == "vi"
+    assert draft.final is True
+    assert draft.confirmed is False
+    with pytest.raises(FrozenInstanceError):
+        draft.confirmed = True  # type: ignore[misc]
+
+    confirmed, text = chat_ui.confirm_voice_intent(draft, user_confirmed=True, edited_text="Mở Notes và kiểm tra")
+    assert confirmed.confirmed is True
+    assert text == "Mở Notes và kiểm tra"
+
+    # Negative: partial speech cannot launch input even if user_confirmed=True
+    partial = chat_ui.stage_voice_intent(language="vi", transcript="Mở...", final=False, mic_granted=True)
+    with pytest.raises(ValueError, match="partial|final"):
+        chat_ui.confirm_voice_intent(partial, user_confirmed=True)
+
+    # Boundary: denied microphone, silence, cancel, unsupported language fail cleanly
+    with pytest.raises(PermissionError, match="microphone"):
+        chat_ui.stage_voice_intent(language="vi", transcript="abc", final=True, mic_granted=False)
+    with pytest.raises(ValueError, match="empty|silence"):
+        chat_ui.stage_voice_intent(language="en", transcript="   ", final=True, mic_granted=True)
+    with pytest.raises(InterruptedError, match="cancel"):
+        chat_ui.stage_voice_intent(language="en", transcript="open", final=True, mic_granted=True, cancelled=True)
+    with pytest.raises(ValueError, match="language"):
+        chat_ui.stage_voice_intent(language="fr", transcript="ouvrir", final=True, mic_granted=True)
+
+    # Resilience: Swift LivePanel audio envelope compiles and enforces bounds
+    if sys.platform == "darwin":
+        panel_src = REPO_ROOT / "desktop" / "mac" / "LivePanel.swift"
+        assert "VoiceAudioEnvelope" in panel_src.read_text(encoding="utf-8")
+        mac = REPO_ROOT / "desktop" / "mac"
+        with tempfile.TemporaryDirectory() as tmp:
+            out_bin = Path(tmp) / "helper_voice"
+            proc = subprocess.run(  # nosec B603
+                [
+                    "swiftc", "-parse-as-library",
+                    str(mac / "LiveHelper.swift"),
+                    str(mac / "AXSession.swift"),
+                    str(mac / "WindowCapture.swift"),
+                    str(panel_src),
+                    "-framework", "AppKit",
+                    "-framework", "ApplicationServices",
+                    "-framework", "ScreenCaptureKit",
+                    "-o", str(out_bin),
+                ],
+                capture_output=True, text=True, check=False, shell=False,
+            )
+            assert proc.returncode == 0, proc.stderr
+            res = subprocess.run([str(out_bin), "--self-test-panel"], capture_output=True, text=True, check=False, shell=False)  # nosec B603
+            assert res.returncode == 0 and json.loads(res.stdout)["hidden_in_capture"] is True
