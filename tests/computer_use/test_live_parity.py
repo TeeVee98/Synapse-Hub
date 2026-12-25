@@ -980,3 +980,71 @@ def test_m38_positive_negative_boundary_resilience_acceptance_record_gate(tmp_pa
     )
     assert r_pass.returncode == 0, r_pass.stdout
     assert json.loads(r_pass.stdout)["decision"] == "PASS"
+
+
+def test_m59_positive_negative_boundary_resilience_surface_parity() -> None:
+    """M59: SurfaceParity enforces per-entry parity and rejects reference-only, stale hash, mixed route, or slower tail."""
+    lp = _load_live_parity()
+    assert hasattr(lp, "SurfaceParity")
+    assert hasattr(lp, "evaluate_surface_parity")
+
+    # Positive: clean matching entry with >= 100 pairs and p50/p95 <= 0 passes
+    good = [
+        {"pair_id": f"p{i}", "stratum": "F1:codex:warm", "provider": "codex", "entry": "cli",
+         "candidate_ms": 180.0, "live_ms": 200.0, "candidate_first_correct": True, "candidate_verified": True,
+         "live_first_correct": True, "live_verified": True, "wrong_click": False, "hidden_failure": False}
+        for i in range(100)
+    ]
+    sp = lp.evaluate_surface_parity(
+        entry="cli", pairs=good, expected_candidate_sha="a" * 40, actual_candidate_sha="a" * 40,
+        expected_tarball_sha="b" * 64, actual_tarball_sha="b" * 64,
+    )
+    assert isinstance(sp, lp.SurfaceParity)
+    assert sp.entry == "cli"
+    assert sp.coverage == 100
+    assert sp.verdict == "PASS"
+    with pytest.raises(FrozenInstanceError):
+        sp.verdict = "FAIL"  # type: ignore[misc]
+
+    # Negative: faster median but slower p95 tail MUST FAIL
+    slower_tail = [
+        {**r, "candidate_ms": (120.0 if i < 90 else 450.0)} for i, r in enumerate(good)
+    ]
+    sp_tail = lp.evaluate_surface_parity(
+        entry="cli", pairs=slower_tail, expected_candidate_sha="a" * 40, actual_candidate_sha="a" * 40,
+        expected_tarball_sha="b" * 64, actual_tarball_sha="b" * 64,
+    )
+    assert sp_tail.verdict == "FAIL"
+
+    # Negative: stale candidate SHA or stale tarball SHA fails closed
+    stale_sha = lp.evaluate_surface_parity(
+        entry="cli", pairs=good, expected_candidate_sha="a" * 40, actual_candidate_sha="c" * 40,
+        expected_tarball_sha="b" * 64, actual_tarball_sha="b" * 64,
+    )
+    assert stale_sha.verdict == "FAIL"
+    stale_tgz = lp.evaluate_surface_parity(
+        entry="cli", pairs=good, expected_candidate_sha="a" * 40, actual_candidate_sha="a" * 40,
+        expected_tarball_sha="b" * 64, actual_tarball_sha="d" * 64,
+    )
+    assert stale_tgz.verdict == "FAIL"
+
+    # Boundary: zero samples HOLDs; mixed entry routes FAIL
+    empty = lp.evaluate_surface_parity(
+        entry="mcp", pairs=[], expected_candidate_sha="a" * 40, actual_candidate_sha="a" * 40,
+        expected_tarball_sha="b" * 64, actual_tarball_sha="b" * 64,
+    )
+    assert empty.coverage == 0 and empty.verdict == "HOLD"
+
+    mixed = [{**good[0], "entry": "mcp"}, *good[1:]]
+    with pytest.raises(ValueError, match="mixed|entry"):
+        lp.evaluate_surface_parity(
+            entry="cli", pairs=mixed, expected_candidate_sha="a" * 40, actual_candidate_sha="a" * 40,
+            expected_tarball_sha="b" * 64, actual_tarball_sha="b" * 64,
+        )
+
+    # Resilience: invalid entry name rejected
+    with pytest.raises(ValueError, match="entry"):
+        lp.evaluate_surface_parity(
+            entry="unknown", pairs=good, expected_candidate_sha="a" * 40, actual_candidate_sha="a" * 40,
+            expected_tarball_sha="b" * 64, actual_tarball_sha="b" * 64,
+        )

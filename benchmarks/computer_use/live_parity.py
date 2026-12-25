@@ -49,6 +49,45 @@ _SHA_HEX_RE = re.compile(r"^[0-9a-fA-F]{40,64}$")
 
 REQUIRED_SWIFT_RECEIPTS = ("M15", "M17", "M19", "M30")
 REQUIRED_EXTERNAL_RECEIPTS = ("M31_rust", "M32_js", "M34_bundle")
+REQUIRED_HUB_ENTRIES = ("studio", "cli", "mcp", "solo")
+
+
+@dataclass(frozen=True)
+class SurfaceParity:
+    """Per-entry parity verdict enforcing matching build/tarball provenance and zero pooling."""
+
+    entry: str
+    coverage: int
+    verdict: str
+
+
+def evaluate_surface_parity(
+    *,
+    entry: str,
+    pairs: Sequence[Mapping[str, Any]],
+    expected_candidate_sha: str,
+    actual_candidate_sha: str,
+    expected_tarball_sha: str,
+    actual_tarball_sha: str,
+) -> SurfaceParity:
+    """Evaluate one Hub entry (studio, cli, mcp, solo) without mixing routes or forgiving slow tails."""
+    clean_entry = str(entry or "").strip().lower()
+    if clean_entry not in REQUIRED_HUB_ENTRIES:
+        raise ValueError(f"Unsupported parity entry: {entry!r}")
+    if (
+        not expected_candidate_sha
+        or expected_candidate_sha != actual_candidate_sha
+        or not expected_tarball_sha
+        or expected_tarball_sha != actual_tarball_sha
+    ):
+        return SurfaceParity(entry=clean_entry, coverage=len(pairs), verdict="FAIL")
+    seen_entries = {str(p.get("entry") or "").strip().lower() for p in pairs if str(p.get("entry") or "").strip()}
+    if seen_entries and seen_entries != {clean_entry}:
+        raise ValueError(f"Mixed entry routes rejected for {clean_entry}: {sorted(seen_entries)}")
+    if not pairs:
+        return SurfaceParity(entry=clean_entry, coverage=0, verdict="HOLD")
+    verdict = evaluate_parity_verdict(pairs, profile=f"{clean_entry}:holdout", resamples=1000, min_pairs=100)
+    return SurfaceParity(entry=clean_entry, coverage=verdict.pairs, verdict=verdict.state)
 
 
 @dataclass(frozen=True)
