@@ -982,3 +982,63 @@ def test_m44_positive_negative_boundary_resilience_action_envelope(tmp_path: Pat
     receipt = _write_hub_swift_receipt("M44", helper_src, mutants, _probe_m44_binary)
     assert receipt["passed"] is True, receipt
     assert float(receipt["score"]) >= 80.0
+
+
+def _probe_m45_binary(bin_path: Path) -> Tuple[bool, str]:
+    mc = _load_channel()
+    digest = _sha256_file(bin_path)
+    with mc.MacChannel(binary_path=bin_path, expected_sha256=digest, run_id="m45-run") as ch:
+        # Positive: authorized Studio owner updates panel cleanly without stealing focus or enabling capture
+        p_ok = ch.request("panel", {
+            "owner": "studio", "panel_grant_active": True, "headless": False,
+            "panel_action": "update", "label": "Click Save", "show_pointer": True,
+        })
+        if p_ok.get("ok") is not True or p_ok.get("hidden_in_capture") is not True or p_ok.get("pointer_visible") is not True:
+            return False, f"panel_pos_bad:{p_ok}"
+        # Negative: CLI/MCP headless default or non-studio owner denied panel control
+        p_cli = ch.request("panel", {"owner": "cli", "panel_grant_active": True, "headless": True, "panel_action": "update"})
+        if p_cli.get("ok") is not False or p_cli.get("error") != "panel_owner_denied":
+            return False, f"cli_panel_allowed:{p_cli}"
+        p_ng = ch.request("panel", {"owner": "studio", "panel_grant_active": False, "headless": False, "panel_action": "update"})
+        if p_ng.get("ok") is not False or p_ng.get("error") != "panel_grant_required":
+            return False, f"no_grant_panel_allowed:{p_ng}"
+        # Boundary: hold drag then send global stop; StopReceipt returns epoch, pending=0, held_count=0, clears panel
+        drag = ch.request("action", {
+            "action_grant_active": True, "fixture_mode": True,
+            "action_id": "m45-drag", "verb": "drag", "target_hash": "th",
+            "x": 10.0, "y": 20.0, "hold_mouse": True,
+            "focus_ok": True, "binding_ok": True, "geometry_ok": True, "visible": True, "hit_test_ok": True, "in_scope": True,
+        })
+        if drag.get("held_count") != 1:
+            return False, f"drag_setup_bad:{drag}"
+        stop_r = ch.send_priority_stop(reason="global_esc")
+        if stop_r.get("ok") is not True or stop_r.get("stopped") is not True or stop_r.get("pending") != 0 or stop_r.get("held_count") != 0 or stop_r.get("panel_cleared") is not True:
+            return False, f"stop_receipt_bad:{stop_r}"
+        # Late command after stop rejected
+        late = ch.request("panel", {"owner": "studio", "panel_grant_active": True, "headless": False, "panel_action": "update"})
+        if late.get("ok") is not False or late.get("error") != "stopped":
+            return False, f"late_panel_accepted:{late}"
+    return True, "ok"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS Swift helper test")
+def test_m45_positive_negative_boundary_resilience_panel_and_stop_barrier(tmp_path: Path) -> None:
+    """M45: panel ownership enforced, CLI/MCP stay headless, and stop tears down panel/capture/held inputs."""
+    helper_src = MAC_DIR / "LiveHelper.swift"
+    srcs, fws = _swift_sources_and_frameworks()
+    bin_path = tmp_path / "LiveHelper_m45"
+    ok_c, err_c = compile_swift_sources(srcs, bin_path, frameworks=fws)
+    assert ok_c, f"swiftc failed: {err_c}"
+    ok, reason = _probe_m45_binary(bin_path)
+    assert ok, reason
+
+    mutants = [
+        {"id": "M45-ALLOW-NON-STUDIO-PANEL", "find": "guard owner == \"studio\", !headless else {", "replace": "guard true || (owner == \"studio\" && !headless) else {"},
+        {"id": "M45-SKIP-PANEL-GRANT", "find": "guard (msg[\"panel_grant_active\"] as? Bool) == true else {", "replace": "guard true || ((msg[\"panel_grant_active\"] as? Bool) == true) else {"},
+        {"id": "M45-SKIP-PANEL-TEARDOWN-ON-STOP", "find": "state.panelController.teardown()", "replace": "// mutant skipped teardown"},
+        {"id": "M45-DROP-PENDING-ZERO", "find": "\"pending\": 0,", "replace": "\"pending\": 1,"},
+        {"id": "M45-ALLOW-PANEL-AFTER-STOP", "find": "if state.isStopped() {\n            return [\"ok\": false, \"version\": protocolVersion, \"run_id\": runId, \"epoch\": epoch, \"sequence\": seq, \"operation\": op, \"request_id\": reqId, \"error\": \"stopped\"]", "replace": "if false && state.isStopped() {\n            return [\"ok\": false, \"version\": protocolVersion, \"run_id\": runId, \"epoch\": epoch, \"sequence\": seq, \"operation\": op, \"request_id\": reqId, \"error\": \"stopped\"]"},
+    ]
+    receipt = _write_hub_swift_receipt("M45", helper_src, mutants, _probe_m45_binary)
+    assert receipt["passed"] is True, receipt
+    assert float(receipt["score"]) >= 80.0

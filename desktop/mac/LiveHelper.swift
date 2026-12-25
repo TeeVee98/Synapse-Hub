@@ -28,6 +28,7 @@ final class HelperState {
     let axSession = AXSession()
     var captureSession: WindowCaptureSession? = nil
     let handsController = NativeHandsController(syntheticFixtureMode: true)
+    let panelController = LivePanelController()
 
     func accept(epoch: Int, requestId: String, operation: String) -> (Bool, String) {
         lock.lock()
@@ -176,6 +177,8 @@ func handleHelperEnvelope(_ msg: [String: Any], state: HelperState) -> [String: 
         ]
     case "stop":
         state.handsController.letGo()
+        state.captureSession = nil
+        state.panelController.teardown()
         return [
             "ok": true,
             "version": protocolVersion,
@@ -185,6 +188,50 @@ func handleHelperEnvelope(_ msg: [String: Any], state: HelperState) -> [String: 
             "operation": op,
             "request_id": reqId,
             "stopped": true,
+            "pending": 0,
+            "held_count": state.handsController.heldCount,
+            "panel_cleared": state.panelController.isCleared(),
+        ]
+    case "panel":
+        if state.isStopped() {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "stopped"]
+        }
+        let owner = (msg["owner"] as? String) ?? ""
+        let headless = (msg["headless"] as? Bool) ?? true
+        guard owner == "studio", !headless else {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "panel_owner_denied"]
+        }
+        guard (msg["panel_grant_active"] as? Bool) == true else {
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "panel_grant_required"]
+        }
+        let pAction = (msg["panel_action"] as? String) ?? "update"
+        if pAction == "takeover" {
+            state.panelController.onHumanMouseTakeover()
+        } else if pAction == "teardown" {
+            state.panelController.teardown()
+        } else {
+            state.panelController.update(
+                runSeq: seq,
+                epoch: epoch,
+                actionLabel: (msg["label"] as? String) ?? "",
+                target: .zero,
+                showPointer: (msg["show_pointer"] as? Bool) ?? false,
+                reducedMotion: (msg["reduced_motion"] as? Bool) ?? false
+            )
+        }
+        let snap = state.panelController.snapshot()
+        return [
+            "ok": true,
+            "version": protocolVersion,
+            "run_id": runId,
+            "epoch": snap.epoch,
+            "sequence": seq,
+            "operation": op,
+            "request_id": reqId,
+            "hidden_in_capture": snap.hiddenInCapture,
+            "nonactivating_panel": state.panelController.nonActivating,
+            "pointer_visible": snap.pointerVisible,
+            "focus_owner": snap.focusOwner,
         ]
     case "action":
         if state.isStopped() {

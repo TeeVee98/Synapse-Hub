@@ -79,6 +79,10 @@ final class LivePanelController {
         panelWindow = nil
     }
 
+    func isCleared() -> Bool {
+        return pendingActionLabel.isEmpty && targetRect == .zero && !pointerVisible
+    }
+
     func snapshot() -> PanelState {
         return PanelState(
             runSeq: runSeq,
