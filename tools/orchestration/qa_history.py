@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -17,12 +17,17 @@ import sqlite3
 import tempfile
 from typing import Any
 
-from tools.orchestration.qa_case import canonical_project_id, sanitize_display_name
+from tools.orchestration.qa_case import (
+    build_business_edge_id,
+    canonical_project_id,
+    sanitize_display_name,
+)
 
 SCHEMA_USER_VERSION = 1
 _INDEX_REL = ".synapse/runtime/qa/history.sqlite3"
 _STORE_REL = ".synapse/runtime/qa"
 _TRACE_FILE_REL = ".synapse/runtime/qa/trace_links.json"
+_BUSINESS_TRACE_REL = ".synapse/runtime/qa/business_trace.json"
 _RUN_RE = re.compile(r"^[0-9]{19}-[a-f0-9]{20}$")
 _MAX_REPORT = 8 * 1024 * 1024
 _VALID_OUTCOMES = frozenset({"passed", "failed", "skipped"})
@@ -108,6 +113,14 @@ def init_db(db: sqlite3.Connection, project_id: str) -> None:
         db.execute(f"PRAGMA user_version={SCHEMA_USER_VERSION}")
     elif version != SCHEMA_USER_VERSION:
         raise ValueError(f"Unsupported QA history schema version: {version}")
+    # Additive v9.4.0 M16 table keeping SCHEMA_USER_VERSION = 1.
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS business_trace_edges("
+        "edge_id TEXT PRIMARY KEY, project TEXT NOT NULL, requirement_id TEXT NOT NULL, "
+        "role TEXT NOT NULL, case_id TEXT NOT NULL, build_id TEXT NOT NULL, env TEXT NOT NULL, "
+        "revision TEXT NOT NULL, edge_kind TEXT NOT NULL, outcome TEXT NOT NULL, "
+        "retest_of TEXT NOT NULL DEFAULT '', provenance TEXT NOT NULL, grant_id TEXT NOT NULL DEFAULT '')"
+    )
 
 
 def _extract_run_fields(report: dict[str, Any], run_id: str, report_sha256: str) -> dict[str, Any]:
@@ -298,6 +311,133 @@ def query_trace_links_db(
     return [dict(zip(cols, row)) for row in rows]
 
 
+def _normalize_business_edge(raw: Any) -> dict[str, str]:
+    data = asdict(raw) if is_dataclass(raw) and not isinstance(raw, type) else dict(raw)
+    project = str(data.get("project") or "").strip()
+    provenance = str(data.get("provenance") or "").strip()
+    if not project:
+        raise ValueError("project is required for business trace edge")
+    if not provenance:
+        raise ValueError("provenance is required for business trace edge")
+    norm = {
+        "project": project,
+        "requirement_id": str(data.get("requirement_id") or "").strip() or "unknown",
+        "role": str(data.get("role") or "").strip() or "unknown",
+        "case_id": str(data.get("case_id") or "").strip() or "unknown",
+        "build_id": str(data.get("build_id") or "").strip() or "unknown",
+        "env": str(data.get("env") or "").strip() or "unknown",
+        "revision": str(data.get("revision") or "").strip() or "unknown",
+        "edge_kind": str(data.get("edge_kind") or "").strip() or "trace",
+        "outcome": str(data.get("outcome") or "").strip() or "unknown",
+        "retest_of": str(data.get("retest_of") or "").strip(),
+        "provenance": provenance,
+        "grant_id": str(data.get("grant_id") or "").strip(),
+    }
+    norm["edge_id"] = str(data.get("edge_id") or "").strip() or build_business_edge_id(
+        project=norm["project"],
+        requirement_id=norm["requirement_id"],
+        role=norm["role"],
+        case_id=norm["case_id"],
+        build_id=norm["build_id"],
+        env=norm["env"],
+        revision=norm["revision"],
+        edge_kind=norm["edge_kind"],
+        outcome=norm["outcome"],
+        retest_of=norm["retest_of"],
+    )
+    return norm
+
+
+def store_business_trace_edges_db(db: sqlite3.Connection, edges: list[Any]) -> int:
+    """Idempotently store project-scoped business trace edges preserving explicit unknown fields."""
+    inserted = 0
+    for raw in edges:
+        edge = _normalize_business_edge(raw)
+        cur = db.execute(
+            "INSERT OR IGNORE INTO business_trace_edges("
+            "edge_id, project, requirement_id, role, case_id, build_id, env, revision, "
+            "edge_kind, outcome, retest_of, provenance, grant_id"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                edge["edge_id"], edge["project"], edge["requirement_id"], edge["role"],
+                edge["case_id"], edge["build_id"], edge["env"], edge["revision"],
+                edge["edge_kind"], edge["outcome"], edge["retest_of"], edge["provenance"],
+                edge["grant_id"],
+            ),
+        )
+        inserted += cur.rowcount
+    return inserted
+
+
+def query_business_trace_edges_db(
+    db: sqlite3.Connection,
+    *,
+    project: str,
+    requirement_id: str | None = None,
+    role: str | None = None,
+    case_id: str | None = None,
+    build_id: str | None = None,
+    env: str | None = None,
+    active_grants: frozenset[str] | None = None,
+) -> list[dict[str, str]]:
+    """Query business trace edges strictly scoped to one project and active grants."""
+    clean_project = str(project or "").strip()
+    if not clean_project:
+        raise ValueError("project is required to query business trace edges")
+    rows = db.execute(
+        "SELECT edge_id, project, requirement_id, role, case_id, build_id, env, revision, "
+        "edge_kind, outcome, retest_of, provenance, grant_id "
+        "FROM business_trace_edges "
+        "WHERE project = ? "
+        "AND (? IS NULL OR requirement_id = ?) "
+        "AND (? IS NULL OR role = ?) "
+        "AND (? IS NULL OR case_id = ?) "
+        "AND (? IS NULL OR build_id = ?) "
+        "AND (? IS NULL OR env = ?) "
+        "ORDER BY edge_id ASC",
+        (
+            clean_project,
+            requirement_id, requirement_id,
+            role, role,
+            case_id, case_id,
+            build_id, build_id,
+            env, env,
+        ),
+    ).fetchall()
+    cols = (
+        "edge_id", "project", "requirement_id", "role", "case_id", "build_id",
+        "env", "revision", "edge_kind", "outcome", "retest_of", "provenance", "grant_id",
+    )
+    out: list[dict[str, str]] = []
+    for row in rows:
+        item = dict(zip(cols, row))
+        if active_grants is not None and item["grant_id"] and item["grant_id"] not in active_grants:
+            continue
+        out.append(item)
+    return out
+
+
+def rebuild_business_trace_projection(root: Path, approved_edges: list[Any]) -> dict[str, Any]:
+    """Persist sorted approved business trace edges and rebuild the disposable SQLite projection."""
+    resolved = Path(root).resolve()
+    normed = sorted(
+        (_normalize_business_edge(e) for e in approved_edges),
+        key=lambda item: item["edge_id"],
+    )
+    dedup: dict[str, dict[str, str]] = {}
+    for edge in normed:
+        dedup.setdefault(edge["edge_id"], edge)
+    ordered = [dedup[k] for k in sorted(dedup)]
+    target = resolved / _BUSINESS_TRACE_REL
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+        tmp = Path(staging) / "business_trace.json"
+        tmp.write_text(json.dumps(ordered, sort_keys=True, ensure_ascii=True, indent=2), encoding="utf-8")
+        os.replace(tmp, target)
+    rebuild_receipt = rebuild_index(resolved)
+    return {"edges": len(ordered), "edge_ids": [e["edge_id"] for e in ordered], "rebuild": rebuild_receipt}
+
+
 def _verify_report_file(path: Path, run_id: str) -> tuple[dict[str, Any], str]:
     if not path.is_file() or path.is_symlink() or path.stat().st_size > _MAX_REPORT:
         raise ValueError("Missing or oversized QA report")
@@ -390,14 +530,21 @@ def _ingest_report_path(db: sqlite3.Connection, store_dir: Path, path: Path) -> 
 
 def _restore_trace_file(db: sqlite3.Connection, resolved: Path, rejected: list[str]) -> None:
     trace_file = resolved / _TRACE_FILE_REL
-    if not trace_file.is_file() or trace_file.is_symlink():
-        return
-    try:
-        trace_data = json.loads(trace_file.read_text(encoding="utf-8"))
-        if isinstance(trace_data, list):
-            store_trace_links_db(db, trace_data)
-    except (OSError, ValueError, KeyError, TypeError):
-        rejected.append("trace_links.json")
+    if trace_file.is_file() and not trace_file.is_symlink():
+        try:
+            trace_data = json.loads(trace_file.read_text(encoding="utf-8"))
+            if isinstance(trace_data, list):
+                store_trace_links_db(db, trace_data)
+        except (OSError, ValueError, KeyError, TypeError):
+            rejected.append("trace_links.json")
+    business_file = resolved / _BUSINESS_TRACE_REL
+    if business_file.is_file() and not business_file.is_symlink():
+        try:
+            business_data = json.loads(business_file.read_text(encoding="utf-8"))
+            if isinstance(business_data, list):
+                store_business_trace_edges_db(db, business_data)
+        except (OSError, ValueError, KeyError, TypeError):
+            rejected.append("business_trace.json")
 
 
 def rebuild_index(root: Path) -> dict[str, Any]:

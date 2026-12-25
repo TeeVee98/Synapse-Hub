@@ -435,3 +435,141 @@ def test_w1_06_history_sanitizes_canary_in_name_and_suite_before_db_and_on_load(
     clean_db = qh.load_attempts(clean_dir, case_id="case_tax_001")
     assert clean_db[0]["suite"] == "TestTax"
     assert clean_db[0]["name"] == "test_tax"
+
+
+def test_m16_positive_business_trace_edges_and_deterministic_rebuild(tmp_path: Path) -> None:
+    from tools.orchestration import qa_case
+
+    qh = _qa_history()
+    e_fail = qa_case.BusinessTraceEdge(
+        edge_id=qa_case.build_business_edge_id(
+            project="proj_a", requirement_id="AC-10", role="admin",
+            case_id="TC-10", build_id="B1", env="staging", revision="r1",
+            edge_kind="defect", outcome="failed",
+        ),
+        project="proj_a", requirement_id="AC-10", role="admin",
+        case_id="TC-10", build_id="B1", env="staging", revision="r1",
+        edge_kind="defect", outcome="failed", provenance="manual:run_1", grant_id="g_a",
+    )
+    e_retest = qa_case.BusinessTraceEdge(
+        edge_id=qa_case.build_business_edge_id(
+            project="proj_a", requirement_id="AC-10", role="admin",
+            case_id="TC-10", build_id="B2", env="staging", revision="r2",
+            edge_kind="retest", outcome="passed", retest_of=e_fail.edge_id,
+        ),
+        project="proj_a", requirement_id="AC-10", role="admin",
+        case_id="TC-10", build_id="B2", env="staging", revision="r2",
+        edge_kind="retest", outcome="passed", retest_of=e_fail.edge_id,
+        provenance="manual:run_2", grant_id="g_a",
+    )
+    # Rebuild projection from approved evidence and verify sorted edge IDs
+    receipt = qh.rebuild_business_trace_projection(tmp_path, [e_retest, e_fail])
+    assert receipt["edges"] == 2
+    expected_ids = sorted([e_fail.edge_id, e_retest.edge_id])
+    assert receipt["edge_ids"] == expected_ids
+
+    with closing(qh._connect(qh.index_path(tmp_path))) as db:
+        rows = qh.query_business_trace_edges_db(db, project="proj_a", active_grants=frozenset({"g_a"}))
+        assert [r["edge_id"] for r in rows] == expected_ids
+        assert rows[0]["provenance"] in ("manual:run_1", "manual:run_2")
+        # Idempotent re-insert inserts 0 duplicates
+        assert qh.store_business_trace_edges_db(db, [vars(e_fail)]) == 0
+        # Revoking grant hides derived detail immediately
+        assert qh.query_business_trace_edges_db(db, project="proj_a", active_grants=frozenset()) == []
+
+
+def test_m16_negative_cross_project_isolation_and_provenance_required(tmp_path: Path) -> None:
+    from tools.orchestration import qa_case
+
+    qh = _qa_history()
+    id_a = qa_case.build_business_edge_id(
+        project="proj_alpha", requirement_id="AC-01", role="buyer",
+        case_id="Checkout", build_id="B1", env="prod", revision="r1",
+        edge_kind="execution", outcome="passed",
+    )
+    id_b = qa_case.build_business_edge_id(
+        project="proj_beta", requirement_id="AC-01", role="buyer",
+        case_id="Checkout", build_id="B1", env="prod", revision="r1",
+        edge_kind="execution", outcome="passed",
+    )
+    assert id_a != id_b
+
+    db_path = tmp_path / "iso.sqlite3"
+    with closing(qh._connect(db_path)) as db, db:
+        qh.init_db(db, "proj_alpha")
+        qh.store_business_trace_edges_db(db, [
+            {"project": "proj_alpha", "requirement_id": "AC-01", "role": "buyer", "case_id": "Checkout",
+             "build_id": "B1", "env": "prod", "revision": "r1", "edge_kind": "execution",
+             "outcome": "passed", "provenance": "ev:alpha"},
+        ])
+        assert qh.query_business_trace_edges_db(db, project="proj_beta") == []
+        with pytest.raises(ValueError, match="provenance"):
+            qh.store_business_trace_edges_db(db, [
+                {"project": "proj_alpha", "requirement_id": "AC-02", "provenance": ""},
+            ])
+        with pytest.raises(ValueError, match="project"):
+            qh.query_business_trace_edges_db(db, project="")
+
+
+def test_m16_boundary_unknown_edges_and_field_sensitivity(tmp_path: Path) -> None:
+    from tools.orchestration import qa_case
+
+    base_kw = dict(
+        project="p1", requirement_id="AC-1", role="editor", case_id="TC-1",
+        build_id="B1", env="local", revision="r1", edge_kind="trace", outcome="passed", retest_of="e0",
+    )
+    base_id = qa_case.build_business_edge_id(**base_kw)
+    for k, alt in (
+        ("project", "p2"), ("requirement_id", "AC-2"), ("role", "viewer"),
+        ("case_id", "TC-2"), ("build_id", "B2"), ("env", "ci"),
+        ("revision", "r2"), ("edge_kind", "defect"), ("outcome", "failed"), ("retest_of", "e9"),
+    ):
+        changed = dict(base_kw)
+        changed[k] = alt
+        assert qa_case.build_business_edge_id(**changed) != base_id
+
+    # Absent optional fields stay explicit "unknown" (never inferred)
+    unk_id = qa_case.build_business_edge_id(project="p1", requirement_id="", role="", case_id="")
+    assert unk_id.startswith("bte_")
+    assert qa_case.build_business_edge_id(project="p1", requirement_id=None, role=None, case_id=None) == unk_id  # type: ignore[arg-type]
+    # Exact ASCII-escaped digest check with Unicode fields
+    uni_expected = "bte_" + hashlib.sha256(
+        json.dumps(["p1", "AC-1", "quản trị", "TC-1", "B1", "local", "r1", "trace", "passed", ""], separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()[:20]
+    assert qa_case.build_business_edge_id(
+        project="p1", requirement_id="AC-1", role="quản trị", case_id="TC-1",
+        build_id="B1", env="local", revision="r1", edge_kind="trace", outcome="passed",
+    ) == uni_expected
+    assert qa_case.build_business_edge_id(project="  p1  ") == qa_case.build_business_edge_id(project="p1")
+    with pytest.raises(ValueError, match="project"):
+        qa_case.build_business_edge_id(project="")
+    with pytest.raises(ValueError, match="project"):
+        qa_case.build_business_edge_id(project="   ")
+
+    db_path = tmp_path / "unk.sqlite3"
+    qh = _qa_history()
+    with closing(qh._connect(db_path)) as db, db:
+        qh.init_db(db, "p1")
+        assert qh.store_business_trace_edges_db(db, [{"project": "p1", "provenance": "audit:1"}]) == 1
+        rows = qh.query_business_trace_edges_db(db, project="p1")
+        assert len(rows) == 1
+        assert rows[0]["requirement_id"] == "unknown"
+        assert rows[0]["role"] == "unknown"
+        assert rows[0]["case_id"] == "unknown"
+        assert rows[0]["build_id"] == "unknown"
+        assert rows[0]["env"] == "unknown"
+        assert rows[0]["outcome"] == "unknown"
+
+
+def test_m16_resilience_rebuild_restores_edges_after_db_delete(tmp_path: Path) -> None:
+    qh = _qa_history()
+    qh.rebuild_business_trace_projection(tmp_path, [
+        {"project": "p1", "requirement_id": "AC-9", "role": "owner", "case_id": "TC-9",
+         "build_id": "B9", "env": "ci", "revision": "r9", "edge_kind": "retest",
+         "outcome": "passed", "provenance": "ci:9"},
+    ])
+    qh.index_path(tmp_path).unlink()
+    qh.rebuild_index(tmp_path)
+    with closing(qh._connect(qh.index_path(tmp_path))) as db:
+        rows = qh.query_business_trace_edges_db(db, project="p1")
+        assert len(rows) == 1 and rows[0]["requirement_id"] == "AC-9"

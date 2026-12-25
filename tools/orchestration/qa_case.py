@@ -366,3 +366,63 @@ def parse_playwright_case(
         secret=secret,
         aliases=aliases,
     )
+
+
+@dataclass(frozen=True)
+class BusinessTraceEdge:
+    """Project-scoped immutable trace link connecting requirement, role, case, build, defect, and retest."""
+
+    edge_id: str
+    project: str
+    requirement_id: str
+    role: str
+    case_id: str
+    build_id: str
+    env: str
+    revision: str
+    edge_kind: str
+    outcome: str
+    provenance: str
+    retest_of: str = ""
+    grant_id: str = ""
+
+
+def _edge_token(value: str | None, default: str = "unknown") -> str:
+    cleaned = str(value).strip() if value is not None else ""
+    return cleaned if cleaned else default
+
+
+def build_business_edge_id(
+    *,
+    project: str,
+    requirement_id: str = "unknown",
+    role: str = "unknown",
+    case_id: str = "unknown",
+    build_id: str = "unknown",
+    env: str = "unknown",
+    revision: str = "unknown",
+    edge_kind: str = "trace",
+    outcome: str = "unknown",
+    retest_of: str = "",
+) -> str:
+    """Build a deterministic project-scoped edge ID keeping missing attributes explicitly unknown."""
+    clean_project = str(project or "").strip()
+    if not clean_project:
+        raise ValueError("project is required for business trace edge identity")
+    payload = json.dumps(
+        [
+            clean_project,
+            _edge_token(requirement_id),
+            _edge_token(role),
+            _edge_token(case_id),
+            _edge_token(build_id),
+            _edge_token(env),
+            _edge_token(revision),
+            _edge_token(edge_kind, "trace"),
+            _edge_token(outcome),
+            _edge_token(retest_of, ""),
+        ],
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return "bte_" + hashlib.sha256(payload).hexdigest()[:20]
