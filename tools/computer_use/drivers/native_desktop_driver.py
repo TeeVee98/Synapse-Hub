@@ -334,6 +334,7 @@ class NativeDesktopDriver:
         platform: Optional[str] = None,
         runner: Optional[DesktopRunner] = None,
         active_app: str = "",
+        external_vision_consent: bool = False,
     ) -> None:
         self.screenshot_dir = screenshot_dir
         self.platform = platform or sys.platform
@@ -359,7 +360,8 @@ class NativeDesktopDriver:
         self._last_screenshot_path: str = ""
         self.last_mode: str = ""
         self.last_render_mode: str = ""
-        self.external_vision_consent: bool = False
+        self.external_vision_consent: bool = bool(external_vision_consent)
+        self._active_ephemeral_crops: List[Any] = []
         self.roi_count: int = 0
         self.last_human_interference: bool = False
         self._linux_pid: Optional[int] = None
@@ -388,13 +390,34 @@ class NativeDesktopDriver:
         except (OSError, RuntimeError, ValueError):
             return False
 
+    def revoke_visual_crops(self) -> int:
+        """Expire and remove every short-lived redacted crop file created by this driver."""
+        from tools.computer_use.grounding.visual_healer_bridge import expire_safe_crop
+
+        removed = 0
+        for crop in list(self._active_ephemeral_crops):
+            if expire_safe_crop(crop):
+                removed += 1
+        self._active_ephemeral_crops.clear()
+        return removed
+
     def capture_visual_roi(
         self,
         *,
         region: Mapping[str, int],
         external_vision: bool = False,
+        frame_id: int = 0,
+        raw_rgba: Optional[bytes] = None,
+        mask_boxes: Tuple[Tuple[int, int, int, int], ...] = (),
+        mask_verified: bool = False,
+        consent_id: str = "",
+        geometry_hash: str = "",
+        scope_id: str = "",
+        now_ns: int = 0,
+        ttl_ns: int = 15_000_000_000,
+        ephemeral_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """Bind an authorized ROI crop to the active window; require explicit consent for external vision."""
+        """Bind an authorized masked ROI crop to the active window; require explicit consent for external vision."""
         if not self._binding or self._binding.get("hwnd", 0) <= 0 or self._binding.get("pid", 0) <= 0:
             return {"ok": False, "error": "Active window binding required for visual ROI."}
         if external_vision and not self.external_vision_consent:
@@ -403,8 +426,45 @@ class NativeDesktopDriver:
         height = int(region.get("height", 0))
         if width <= 0 or height <= 0:
             return {"ok": False, "error": "ROI region width and height must be positive."}
+        safe_crop_info: Optional[Dict[str, Any]] = None
+        if raw_rgba is not None:
+            if not mask_verified:
+                return {"ok": False, "error": "Unverified mask rejected before crop egress."}
+            from tools.computer_use.grounding.visual_healer_bridge import (
+                build_safe_crop,
+                redact_masked_crop_regions,
+            )
+
+            try:
+                redacted, _ = redact_masked_crop_regions(
+                    raw_rgba, width=width, height=height, mask_boxes=mask_boxes
+                )
+                crop = build_safe_crop(
+                    frame_id=frame_id,
+                    masked_pixels=redacted,
+                    mask_verified=True,
+                    consent_id=consent_id or ("local" if not external_vision else ""),
+                    region=region,
+                    geometry_hash=geometry_hash or f"hwnd:{self._binding['hwnd']}",
+                    scope_id=scope_id or self._session_id,
+                    now_ns=now_ns,
+                    ttl_ns=ttl_ns,
+                    ephemeral_dir=ephemeral_dir,
+                )
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+            self._active_ephemeral_crops.append(crop)
+            safe_crop_info = {
+                "frame_id": crop.frame_id,
+                "masked_digest": crop.masked_digest,
+                "consent_id": crop.consent_id,
+                "bounds_hash": crop.bounds_hash,
+                "expires_ns": crop.expires_ns,
+                "ephemeral_path": crop.ephemeral_path,
+                "mask_verified": crop.mask_verified,
+            }
         self.roi_count += 1
-        return {
+        result: Dict[str, Any] = {
             "ok": True,
             "hwnd": self._binding["hwnd"],
             "pid": self._binding["pid"],
@@ -418,6 +478,9 @@ class NativeDesktopDriver:
             "external_vision": bool(external_vision),
             "roi_count": self.roi_count,
         }
+        if safe_crop_info is not None:
+            result["safe_crop"] = safe_crop_info
+        return result
 
     def capabilities(self) -> CuSidecarCapabilitiesDTO:
         os_name: SidecarOsName = "macos" if self.platform == "darwin" else ("windows" if self.platform == "win32" else "linux")
@@ -484,6 +547,7 @@ class NativeDesktopDriver:
         self.stopped = True
         self.active_native_session = None
         self._session_scope_key = None
+        self.revoke_visual_crops()
         if self.channel:
             self.channel.close()
 
@@ -670,10 +734,14 @@ class NativeDesktopDriver:
     def _capture_shot(self) -> Optional[str]:
         if self.platform != "darwin" or self.screenshot_dir is None:
             return None
+        win_id = int(self._binding.get("window_id") or self._binding.get("hwnd") or 0) if self._binding else 0
+        if self._binding and self._binding.get("require_window_only") and win_id <= 0:
+            return None
         self.screenshot_dir.mkdir(parents=True, exist_ok=True)
         self._shot_counter += 1
         dest = self.screenshot_dir / f"desktop-{self._shot_counter}.png"
-        rc, _, _ = self._runner(["/usr/sbin/screencapture", "-x", str(dest)])
+        cmd = ["/usr/sbin/screencapture", "-x", "-o", "-l", str(win_id), str(dest)] if win_id > 0 else ["/usr/sbin/screencapture", "-x", str(dest)]
+        rc, _, _ = self._runner(cmd)
         if rc == 0 and dest.is_file():
             return dest.name
         return None
