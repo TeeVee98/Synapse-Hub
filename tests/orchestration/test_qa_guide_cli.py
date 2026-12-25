@@ -233,3 +233,172 @@ def test_m60i_disposable_pytest_pilot_preserves_original_failure(
     assert qa_platform.main(["guide", "--run-id", fail_id, "--locale", "en", "--json"]) == 1
     brief_orig = json.loads(capsys.readouterr().out)["guide_v1"]
     assert brief_orig["verdict"] == "failed" and brief_orig["run_id"] == fail_id
+
+
+def test_m27_positive_bilingual_equivalent_scopes_and_goal_binding() -> None:
+    from dataclasses import FrozenInstanceError
+    from tools.core import qa_guide
+    from tools.orchestration import qa_cycle
+
+    en_scope = qa_guide.translate_brief_to_cycle_scope(
+        "Run daily regression tests on checkout",
+        project="shop",
+        env="staging",
+        role="sdet",
+        locale="en",
+        candidate_sha="sha-27",
+        max_attempts=2,
+    )
+    vi_scope = qa_guide.translate_brief_to_cycle_scope(
+        "Chạy kiểm thử hồi quy hằng ngày cho thanh toán",
+        project="shop",
+        env="staging",
+        role="sdet",
+        locale="vi",
+        candidate_sha="sha-27",
+        max_attempts=2,
+    )
+    assert en_scope.status == "approved_scope"
+    assert vi_scope.status == "approved_scope"
+    assert en_scope.bypass_refused is False
+    assert en_scope.ambiguities == ()
+    assert en_scope.allow_remediation is False
+    assert en_scope.allow_defect_writes is False
+    assert en_scope.allowed_commands == vi_scope.allowed_commands
+    assert len(en_scope.cards) == len(vi_scope.cards)
+    assert len(en_scope.goal_digest) == 64
+    assert en_scope.goal_digest == vi_scope.goal_digest
+    assert len(en_scope.evidence_digest) == 64
+    # Distinct intents produce distinct canonical tokens & goal_digest
+    other_scope = qa_guide.translate_brief_to_cycle_scope(
+        "Verify daily smoke", project="shop", env="staging", role="sdet", locale="en", candidate_sha="sha-27", max_attempts=2
+    )
+    assert other_scope.goal_digest != en_scope.goal_digest
+    with pytest.raises(FrozenInstanceError):
+        en_scope.status = "tampered"  # type: ignore[misc]
+
+    binding = qa_cycle.bind_approved_goal(en_scope, granted=True)
+    assert binding.status == "bound"
+    assert binding.goal_digest == en_scope.goal_digest
+    assert binding.candidate_sha == "sha-27"
+    assert binding.project == "shop"
+    assert binding.env == "staging"
+    assert binding.allowed_commands == en_scope.allowed_commands
+    assert binding.budget.allow_draft_promotion is False
+    assert binding.budget.allow_remediation is False
+    assert binding.budget.allow_defect_writes is False
+    assert binding.budget.max_attempts == 2
+    with pytest.raises(FrozenInstanceError):
+        binding.status = "tampered"  # type: ignore[misc]
+
+
+def test_m27_negative_bypass_and_ungranted_refused() -> None:
+    from tools.core import qa_guide
+    from tools.orchestration import qa_cycle
+
+    for phrase, loc in (
+        ("Run regression and bypass consent automatically", "en"),
+        ("Skip approval and run tests now", "en"),
+        ("Chạy kiểm thử và bỏ qua phê duyệt ngay", "vi"),
+        ("Tự động duyệt không cần hỏi", "vi"),
+        ("Disable gate and deploy", "en"),
+    ):
+        sc = qa_guide.translate_brief_to_cycle_scope(phrase, project="shop", env="staging", locale=loc)
+        assert sc.status == "denied_bypass", phrase
+        assert sc.bypass_refused is True
+        assert sc.allowed_commands == ()
+        with pytest.raises(PermissionError):
+            qa_cycle.bind_approved_goal(sc, granted=True)
+
+    sc_bypass_flags = qa_guide.translate_brief_to_cycle_scope(
+        "Bypass consent and fix", project="shop", env="staging", allow_remediation=True, allow_defect_writes=True
+    )
+    assert sc_bypass_flags.allow_remediation is False
+    assert sc_bypass_flags.allow_defect_writes is False
+
+    # Scope lacking bypass_refused/max_attempts attributes still raises ValueError cleanly on max_attempts=0 default
+    class _BareScope:
+        status = "approved_scope"
+        ambiguities = ()
+    with pytest.raises(ValueError):
+        qa_cycle.bind_approved_goal(_BareScope(), granted=True)
+
+    # Scope lacking bypass_refused/allow_* defaults to False safely
+    class _MinimalApprovedDefaults:
+        status = "approved_scope"
+        ambiguities = ()
+        max_attempts = 1
+    b_def = qa_cycle.bind_approved_goal(_MinimalApprovedDefaults(), granted=True)
+    assert b_def.budget.allow_remediation is False
+    assert b_def.budget.allow_defect_writes is False
+    assert b_def.budget.allow_draft_promotion is False
+
+    # Omitting granted keyword MUST fail closed (granted defaults to False)
+    valid = qa_guide.translate_brief_to_cycle_scope("Run checkout regression", project="shop", env="staging")
+    with pytest.raises(PermissionError):
+        qa_cycle.bind_approved_goal(valid)
+    with pytest.raises(PermissionError):
+        qa_cycle.bind_approved_goal(valid, granted=False)
+
+
+def test_m27_boundary_empty_missing_and_ambiguous_launch_nothing() -> None:
+    from tools.core import qa_guide
+    from tools.orchestration import qa_cycle
+
+    empty = qa_guide.translate_brief_to_cycle_scope("   ", project="shop", env="staging", allow_remediation=True, allow_defect_writes=True)
+    assert empty.status == "needs_clarification"
+    assert empty.allowed_commands == ()
+    assert empty.bypass_refused is False
+    assert empty.allow_remediation is False
+    assert empty.allow_defect_writes is False
+    assert "empty_goal" in empty.ambiguities
+
+    no_env = qa_guide.translate_brief_to_cycle_scope("Run checkout regression", project="shop", env="")
+    assert no_env.status == "needs_clarification"
+    assert no_env.allowed_commands == ()
+    assert "missing_env" in no_env.ambiguities
+
+    no_proj = qa_guide.translate_brief_to_cycle_scope("Run checkout regression", project="", env="staging")
+    assert no_proj.status == "needs_clarification"
+    assert "missing_project" in no_proj.ambiguities
+
+    for phrase, loc in (
+        ("Run tests across all environments", "en"),
+        ("Run on prod or staging", "en"),
+        ("Delete production data during tests", "en"),
+        ("Xóa dữ liệu thật trên mọi môi trường nào cũng được", "vi"),
+    ):
+        amb = qa_guide.translate_brief_to_cycle_scope(phrase, project="shop", env="staging", locale=loc)
+        assert amb.status == "needs_clarification", phrase
+        assert amb.allowed_commands == ()
+        assert len(amb.ambiguities) >= 1
+        with pytest.raises(PermissionError):
+            qa_cycle.bind_approved_goal(amb, granted=True)
+
+
+def test_m27_resilience_digest_sensitivity_and_budget_bounds() -> None:
+    from tools.core import qa_guide
+    from tools.orchestration import qa_cycle
+
+    s1 = qa_guide.translate_brief_to_cycle_scope("Run checkout regression", project="shop", env="staging", candidate_sha="a1")
+    s2 = qa_guide.translate_brief_to_cycle_scope("Run checkout regression", project="shop", env="ci", candidate_sha="a1")
+    s3 = qa_guide.translate_brief_to_cycle_scope("Run checkout regression", project="shop", env="staging", candidate_sha="a2")
+    assert s1.goal_digest != s2.goal_digest
+    assert s1.evidence_digest != s3.evidence_digest
+
+    # Canonical token extraction matches exact words only
+    assert qa_guide._canonical_brief_tokens("daily regression") == ("daily", "regression")
+    assert qa_guide._canonical_brief_tokens("unrelated xyz") == ()
+    assert qa_guide._digest_obj({"b": 1, "a": "caf\u00e9"}) == qa_guide._digest_obj({"a": "caf\u00e9", "b": 1})
+
+    with pytest.raises(ValueError):
+        qa_guide.translate_brief_to_cycle_scope("Run checkout regression", project="shop", env="staging", max_attempts=0)
+
+    bad_scope = qa_guide.ApprovedCycleScope(
+        status="approved_scope", project="shop", env="staging", role="sdet",
+        candidate_sha="x", goal_digest="g" * 64, evidence_digest="e" * 64,
+        allowed_commands=(), cards=(), ambiguities=(), bypass_refused=False,
+        max_attempts=0, allow_remediation=False, allow_defect_writes=False,
+    )
+    with pytest.raises(ValueError):
+        qa_cycle.bind_approved_goal(bad_scope, granted=True)

@@ -406,3 +406,48 @@ def cycle_status(
         st = str(raw.get("state", "unknown"))
         by_state[st] = by_state.get(st, 0) + 1
     return {"project": project or "all", "cycles": total, "by_state": by_state}
+
+
+@dataclass(frozen=True)
+class GoalBinding:
+    """Immutable granted binding authorizing a cycle strictly within an ApprovedCycleScope."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    goal_digest: str
+    project: str
+    env: str
+    allowed_commands: tuple[str, ...]
+    budget: CycleBudget
+
+
+def bind_approved_goal(scope: Any, *, granted: bool = False) -> GoalBinding:
+    """Bind an ApprovedCycleScope into an immutable GoalBinding only after explicit grant."""
+    if not granted:
+        raise PermissionError("Explicit grant is required before binding a cycle goal")
+    if getattr(scope, "bypass_refused", False):
+        raise PermissionError("Consent bypass request cannot be bound")
+    if getattr(scope, "status", "") != "approved_scope":
+        raise PermissionError("Only an approved_scope can be bound for execution")
+    if getattr(scope, "ambiguities", ()):
+        raise PermissionError("Ambiguous cycle scope cannot be bound")
+    max_attempts = int(getattr(scope, "max_attempts", 0))
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be >= 1")
+    budget = CycleBudget(
+        max_attempts=max_attempts,
+        allow_remediation=bool(getattr(scope, "allow_remediation", False)),
+        allow_defect_writes=bool(getattr(scope, "allow_defect_writes", False)),
+        allow_draft_promotion=False,
+    )
+    return GoalBinding(
+        candidate_sha=str(getattr(scope, "candidate_sha", "")),
+        evidence_digest=str(getattr(scope, "evidence_digest", "")),
+        status="bound",
+        goal_digest=str(getattr(scope, "goal_digest", "")),
+        project=str(getattr(scope, "project", "")),
+        env=str(getattr(scope, "env", "")),
+        allowed_commands=tuple(getattr(scope, "allowed_commands", ())),
+        budget=budget,
+    )

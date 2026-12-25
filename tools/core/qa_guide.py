@@ -480,3 +480,174 @@ def studio_welcome(
         "granted": False,
         "runner_invoked": False,
     }
+
+
+_BYPASS_PHRASES = (
+    "bypass consent",
+    "skip approval",
+    "auto approve",
+    "bo qua phe duyet",
+    "tu dong duyet",
+    "khong can hoi",
+    "disable gate",
+)
+_AMBIGUITY_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("all environments", "ambiguous_env"),
+    ("prod or staging", "ambiguous_target"),
+    ("delete production", "destructive_side_effect"),
+    ("xoa du lieu", "destructive_side_effect"),
+    ("moi truong nao cung duoc", "ambiguous_env"),
+)
+_CANONICAL_CYCLE_TERMS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("thanh toan", "checkout"), "checkout"),
+    (("hoi quy", "regression"), "regression"),
+    (("hang ngay", "daily"), "daily"),
+    (("kiem thu", "qa", "test"), "qa"),
+)
+
+
+@dataclass(frozen=True)
+class ApprovedCycleScope:
+    """Bilingual normalized cycle scope derived read-only from a natural-language QA brief."""
+
+    status: str
+    project: str
+    env: str
+    role: str
+    candidate_sha: str
+    goal_digest: str
+    evidence_digest: str
+    allowed_commands: tuple[str, ...]
+    cards: tuple[RoleCard, ...]
+    ambiguities: tuple[str, ...]
+    bypass_refused: bool
+    max_attempts: int
+    allow_remediation: bool
+    allow_defect_writes: bool
+
+
+def _digest_obj(payload: dict[str, object]) -> str:
+    import hashlib
+
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _canonical_brief_tokens(folded: str) -> tuple[str, ...]:
+    found: list[str] = []
+    for needles, canonical in _CANONICAL_CYCLE_TERMS:
+        if any(n in folded for n in needles) and canonical not in found:
+            found.append(canonical)
+    return tuple(sorted(found))
+
+
+def translate_brief_to_cycle_scope(
+    brief: str,
+    *,
+    project: str,
+    env: str,
+    role: str = "sdet",
+    scope: str = "execution-authorized",
+    locale: Literal["en", "vi"] = "en",
+    candidate_sha: str = "",
+    max_attempts: int = 2,
+    allow_remediation: bool = False,
+    allow_defect_writes: bool = False,
+) -> ApprovedCycleScope:
+    """Translate a reviewed EN/VI QA brief into a normalized, non-executing cycle scope."""
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+        raise ValueError("max_attempts must be >= 1")
+    clean_proj = str(project or "").strip()
+    clean_env = str(env or "").strip()
+    raw_brief = str(brief or "").strip()
+    folded = discover_fold(raw_brief)
+
+    if any(phrase in folded for phrase in _BYPASS_PHRASES):
+        goal_d = _digest_obj({"status": "denied_bypass", "project": clean_proj, "env": clean_env, "role": role})
+        ev_d = _digest_obj({"candidate_sha": candidate_sha, "goal_digest": goal_d, "status": "denied_bypass"})
+        return ApprovedCycleScope(
+            status="denied_bypass",
+            project=clean_proj,
+            env=clean_env,
+            role=role,
+            candidate_sha=candidate_sha,
+            goal_digest=goal_d,
+            evidence_digest=ev_d,
+            allowed_commands=(),
+            cards=(),
+            ambiguities=(),
+            bypass_refused=True,
+            max_attempts=max_attempts,
+            allow_remediation=False,
+            allow_defect_writes=False,
+        )
+
+    ambiguities: list[str] = []
+    if not raw_brief:
+        ambiguities.append("empty_goal")
+    if not clean_proj:
+        ambiguities.append("missing_project")
+    if not clean_env:
+        ambiguities.append("missing_env")
+    for phrase, code in _AMBIGUITY_PATTERNS:
+        if phrase in folded and code not in ambiguities:
+            ambiguities.append(code)
+    if ambiguities:
+        goal_d = _digest_obj({"status": "needs_clarification", "project": clean_proj, "env": clean_env, "ambiguities": sorted(ambiguities)})
+        ev_d = _digest_obj({"candidate_sha": candidate_sha, "goal_digest": goal_d, "status": "needs_clarification"})
+        return ApprovedCycleScope(
+            status="needs_clarification",
+            project=clean_proj,
+            env=clean_env,
+            role=role,
+            candidate_sha=candidate_sha,
+            goal_digest=goal_d,
+            evidence_digest=ev_d,
+            allowed_commands=(),
+            cards=(),
+            ambiguities=tuple(ambiguities),
+            bypass_refused=False,
+            max_attempts=max_attempts,
+            allow_remediation=False,
+            allow_defect_writes=False,
+        )
+
+    canon_tokens = _canonical_brief_tokens(folded)
+    canon_text = " ".join(canon_tokens) if canon_tokens else raw_brief
+    prev = preview(
+        GuideRequest(
+            goals=(Goal(canon_text),),
+            role=role,
+            locale=locale,
+            scope=scope,
+            desired_result="verified cycle review",
+        )
+    )
+    allowed_cmds = tuple(dict.fromkeys(prev.suggestions or (prev.next_action,)))
+    goal_d = _digest_obj({
+        "project": clean_proj,
+        "env": clean_env,
+        "role": role,
+        "tokens": list(canon_tokens),
+        "allowed_commands": list(allowed_cmds),
+        "max_attempts": max_attempts,
+        "allow_remediation": bool(allow_remediation),
+        "allow_defect_writes": bool(allow_defect_writes),
+    })
+    ev_d = _digest_obj({"candidate_sha": candidate_sha, "goal_digest": goal_d, "status": "approved_scope"})
+    return ApprovedCycleScope(
+        status="approved_scope",
+        project=clean_proj,
+        env=clean_env,
+        role=role,
+        candidate_sha=candidate_sha,
+        goal_digest=goal_d,
+        evidence_digest=ev_d,
+        allowed_commands=allowed_cmds,
+        cards=prev.cards,
+        ambiguities=(),
+        bypass_refused=False,
+        max_attempts=max_attempts,
+        allow_remediation=bool(allow_remediation),
+        allow_defect_writes=bool(allow_defect_writes),
+    )
