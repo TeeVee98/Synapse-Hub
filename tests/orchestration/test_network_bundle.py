@@ -184,3 +184,234 @@ def test_w5_03b_path_guards_kill_network_bundle_survivors() -> None:
         nb._normalize_rel("   ")
     with pytest.raises(ValueError, match="traversal"):
         nb._normalize_rel("a/../b.md")
+
+
+def test_m43_positive_repeatable_lesson_extraction_and_stable_preview() -> None:
+    """M43 positive: reviewed repeatable entries yield stripped LessonPreview with stable identity."""
+    from tools.orchestration import qa_knowledge as qk
+
+    pol = np_mod.resolve_sharing_policy(
+        {"mode": "community", "receive": True, "contribute": True, "provider": "github"}
+    )
+    view = qk.KnowledgeView(
+        scope="project",
+        version=1,
+        lessons=1,
+        withdrawn=0,
+        project="acme-private-proj",
+        entries=(
+            {
+                "entry_id": "ent-1",
+                "source_event_id": "ev-1",
+                "status": "active",
+                "support_count": 2,
+                "conflict_ids": (),
+                "verified": True,
+                "verifier_backed": True,
+                "summary": {
+                    "domain": "web_pom",
+                    "trigger": "after_list_refresh",
+                    "check": "repeat_permission_check",
+                    "expected": "forbidden_action_stays_denied",
+                    "support_band": "multiple",
+                    "verdict": "helped",
+                    "raw_payload": "must-be-stripped",
+                    "selector": "#secret-btn",
+                    "client_name": "Acme Corp",
+                },
+            },
+        ),
+    )
+    candidates = qk.extract_repeatable_lesson_candidates(view, min_occurrences=2)
+    assert len(candidates) == 1
+    cand = candidates[0]
+    assert cand["domain"] == "web_pom"
+    assert cand["support_band"] == "multiple"
+    assert cand["verdict"] == "helped"
+    assert cand["verified"] is True
+    assert cand["verifier_backed"] is True
+    assert cand["quarantined"] is False
+    assert cand["verification_status"] == "verified"
+    assert len(cand["local_trace_digest"]) == 64
+    import hashlib
+
+    expected_seed = json.dumps(
+        {
+            "domain": "web_pom",
+            "entry_id": "ent-1",
+            "project": "acme-private-proj",
+            "source_event_id": "ev-1",
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    assert cand["local_trace_digest"] == hashlib.sha256(expected_seed).hexdigest()
+    assert "acme-private-proj" not in json.dumps(cand)
+    assert "raw_payload" not in cand
+    assert "selector" not in cand
+    assert "client_name" not in cand
+
+    p1 = nb.prepare_lesson_preview(candidates, pol, candidate_sha="sha-43", evidence_digest="a" * 64)
+    p2 = nb.prepare_lesson_preview(candidates, pol, candidate_sha="sha-43", evidence_digest="a" * 64)
+    assert isinstance(p1, nb.LessonPreview)
+    with pytest.raises(FrozenInstanceError):
+        p1.status = "tampered"  # type: ignore[misc]
+    assert p1.status == "preview_ready"
+    assert p1.candidate_sha == "sha-43"
+    assert p1.evidence_digest == "a" * 64
+    assert p1.suppressed == 0
+    assert len(p1.cards) == 1
+    assert p1.cards == p2.cards
+    assert p1.traceability_digests == (cand["local_trace_digest"],)
+    assert p1.rejected_reasons == ()
+
+
+def test_m43_negative_pii_credentials_prose_selectors_and_executables_refused() -> None:
+    """M43 negative: synthetic PII, credentials, free prose, selectors, and executables are suppressed."""
+    pol = np_mod.resolve_sharing_policy(
+        {"mode": "community", "receive": True, "contribute": True, "provider": "github"}
+    )
+    base = {
+        "domain": "web_pom",
+        "trigger": "after_list_refresh",
+        "check": "repeat_permission_check",
+        "expected": "forbidden_action_stays_denied",
+        "support_band": "multiple",
+        "verdict": "helped",
+        "verified": True,
+        "verifier_backed": True,
+        "quarantined": False,
+        "verification_status": "verified",
+        "local_trace_digest": "1" * 64,
+    }
+    unsafe_candidates = [
+        {**base, "note": "user@example.com"},
+        {**base, "note": "+84 912-345-6789"},
+        {**base, "note": "CANARY_SECRET_TOKEN"},
+        {**base, "note": "Bearer eyJhbGciOiJIUzI1NiJ9"},
+        {**base, "note": "line1\nline2 free prose explanation"},
+        {**base, "note": "button#checkout-submit"},
+        {**base, "note": "//div[@id='main']"},
+        {**base, "note": "data-testid=pay-btn"},
+        {**base, "note": ".login-modal"},
+        {**base, "path": "plugins/evil.py"},
+        {**base, "source_path": ".codex/hooks.json"},
+        {**base, "local_trace_digest": "not-a-hex-digest"},
+        "not-a-mapping",
+    ]
+    preview = nb.prepare_lesson_preview(
+        unsafe_candidates, pol, candidate_sha="sha-neg", evidence_digest="b" * 64
+    )
+    assert preview.status == "all_suppressed"
+    assert preview.suppressed == len(unsafe_candidates)
+    assert preview.cards == ()
+    assert "selector_pii_or_prose" in preview.rejected_reasons
+    assert "protected_marker_detected" in preview.rejected_reasons
+    assert "executable_or_hook_path" in preview.rejected_reasons
+    assert "invalid_trace_digest" in preview.rejected_reasons
+    assert "invalid_candidate" in preview.rejected_reasons
+    assert "user@example.com" not in json.dumps(preview.rejected_reasons)
+    assert "CANARY_SECRET_TOKEN" not in json.dumps(preview.rejected_reasons)
+    assert "evil.py" not in json.dumps(preview.rejected_reasons)
+
+
+def test_m43_boundary_empty_single_occurrence_conflicted_and_disabled_policy() -> None:
+    """M43 boundary: single-occurrence, conflicted, expired, withdrawn, empty, and private policy handled."""
+    from tools.orchestration import qa_knowledge as qk
+
+    view = qk.KnowledgeView(
+        scope="project",
+        version=1,
+        lessons=4,
+        withdrawn=1,
+        project="proj-b",
+        entries=(
+            {"entry_id": "e1", "support_count": 1, "status": "active", "summary": {"domain": "web_pom"}},
+            {"entry_id": "e2", "support_count": 3, "status": "active", "conflict_ids": ("c1",), "summary": {"domain": "web_pom"}},
+            {"entry_id": "e3", "support_count": 3, "status": "withdrawn", "summary": {"domain": "web_pom"}},
+            {"entry_id": "e4", "support_count": 3, "status": "active", "expired": True, "summary": {"domain": "web_pom"}},
+            {"entry_id": "e4b", "support_count": 3, "status": "active", "withdrawn": True, "summary": {"domain": "web_pom"}},
+            {"entry_id": "e5", "support_count": True, "status": "active", "summary": {"domain": "web_pom"}},
+            {"entry_id": "e5b", "support_count": 0, "status": "active", "summary": {"domain": "web_pom"}},
+            {"entry_id": "e6", "evidence_count": 2, "status": "active", "verified": False, "summary": {"domain": "web_pom"}},
+            {"entry_id": "e7", "evidence_count": 2, "status": "reviewed", "summary": {
+                "domain": "api_contract", "trigger": "on_schema_update",
+                "check": "validate_error_envelope", "expected": "schema_contract_preserved",
+            }},
+        ),
+    )
+    cands = qk.extract_repeatable_lesson_candidates(view, min_occurrences=2)
+    assert len(cands) == 1
+    assert cands[0]["domain"] == "api_contract"
+    assert cands[0]["support_band"] == "multiple"
+
+    cands_min0 = qk.extract_repeatable_lesson_candidates(view, min_occurrences=0)
+    assert len(cands_min0) == 2
+    assert {c["domain"] for c in cands_min0} == {"web_pom", "api_contract"}
+    assert all(c["support_band"] in ("single", "multiple") for c in cands_min0)
+    assert all(
+        c["local_trace_digest"]
+        not in {
+            __import__("hashlib").sha256(
+                json.dumps(
+                    {"domain": "web_pom", "entry_id": eid, "project": "proj-b", "source_event_id": ""},
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=True,
+                ).encode("utf-8")
+            ).hexdigest()
+            for eid in ("e4", "e4b", "e5", "e5b")
+        }
+        for c in cands_min0
+    )
+
+    pol_priv = np_mod.resolve_sharing_policy(None)
+    priv_prev = nb.prepare_lesson_preview(cands, pol_priv, candidate_sha="s", evidence_digest="c" * 64)
+    assert priv_prev.status == "all_suppressed"
+    assert priv_prev.suppressed == 1
+    assert priv_prev.cards == ()
+    assert "policy_contribute_disabled" in priv_prev.rejected_reasons
+
+    pol_ok = np_mod.resolve_sharing_policy(
+        {"mode": "community", "receive": True, "contribute": True, "provider": "github"}
+    )
+    empty_prev = nb.prepare_lesson_preview((), pol_ok, candidate_sha="s", evidence_digest="c" * 64)
+    assert empty_prev.status == "empty"
+    assert empty_prev.suppressed == 0
+    assert empty_prev.cards == ()
+
+
+def test_m43_resilience_dedup_and_local_trace_digest_isolation() -> None:
+    """M43 resilience: duplicate candidates collapse deterministically to one card while preserving trace digests."""
+    pol = np_mod.resolve_sharing_policy(
+        {"mode": "community", "receive": True, "contribute": True, "provider": "github"}
+    )
+    c1 = {
+        "domain": "flaky_triage",
+        "trigger": "on_retry_transition",
+        "check": "isolate_shared_fixture",
+        "expected": "deterministic_pass_without_sleep",
+        "support_band": "multiple",
+        "verdict": "helped",
+        "verified": True,
+        "verifier_backed": True,
+        "quarantined": False,
+        "verification_status": "verified",
+        "local_trace_digest": "a" * 64,
+    }
+    c2 = {**c1, "local_trace_digest": "b" * 64}
+    c2_empty = {**c1, "local_trace_digest": ""}
+    c3 = {**c1, "domain": "security_dast", "trigger": "on_auth_expiry", "check": "verify_boundary_payload", "expected": "boundary_rejected_cleanly", "local_trace_digest": "c" * 64}
+    preview = nb.prepare_lesson_preview(
+        [c3, c1, c2, c2_empty], pol, candidate_sha="sha-res", evidence_digest="d" * 64
+    )
+    assert preview.status == "preview_ready"
+    assert len(preview.cards) == 2
+    assert preview.suppressed == 0
+    assert preview.traceability_digests == ("a" * 64, "b" * 64, "c" * 64)
+    # Deterministic card ordering independent of input order
+    preview_rev = nb.prepare_lesson_preview(
+        [c2, c1, c3], pol, candidate_sha="sha-res", evidence_digest="d" * 64
+    )
+    assert preview.cards == preview_rev.cards

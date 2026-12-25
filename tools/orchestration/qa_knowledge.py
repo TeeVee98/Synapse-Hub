@@ -480,3 +480,66 @@ def explain_with_citations(
         build_id=clean_build, refused_instructions=tuple(refused_all),
         ai_used=bool(allow_ai and False),
     )
+
+
+def _positive_int(raw: Any) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return 0
+    return raw
+
+
+def extract_repeatable_lesson_candidates(
+    view: KnowledgeView,
+    *,
+    min_occurrences: int = 2,
+) -> tuple[dict[str, Any], ...]:
+    """Derive minimal allowlisted candidates from active reviewed repeatable entries."""
+    threshold = max(1, int(min_occurrences))
+    out: list[dict[str, Any]] = []
+    for entry in view.entries:
+        if not isinstance(entry, Mapping):
+            continue
+        status = str(entry.get("status", "active") or "").strip().lower()
+        if status not in ("active", "reviewed"):
+            continue
+        if entry.get("expired") is True or entry.get("withdrawn") is True:
+            continue
+        if entry.get("conflict_ids"):
+            continue
+        if entry.get("verified") is False or entry.get("verifier_backed") is False:
+            continue
+        summary = entry.get("summary") if isinstance(entry.get("summary"), Mapping) else entry
+        count = max(
+            _positive_int(entry.get("support_count")),
+            _positive_int(summary.get("support_count")),
+            _positive_int(entry.get("evidence_count")),
+            _positive_int(summary.get("evidence_count")),
+        )
+        if count < threshold:
+            continue
+        domain = str(summary.get("domain") or "").strip()
+        trace_seed = json.dumps(
+            {
+                "project": view.project,
+                "entry_id": str(entry.get("entry_id") or ""),
+                "source_event_id": str(entry.get("source_event_id") or ""),
+                "domain": domain,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+        out.append({
+            "domain": domain,
+            "trigger": str(summary.get("trigger") or "").strip(),
+            "check": str(summary.get("check") or "").strip(),
+            "expected": str(summary.get("expected") or "").strip(),
+            "support_band": "multiple" if count >= 2 else "single",
+            "verdict": str(summary.get("verdict") or "helped").strip(),
+            "verified": True,
+            "verifier_backed": True,
+            "quarantined": False,
+            "verification_status": "verified",
+            "local_trace_digest": hashlib.sha256(trace_seed).hexdigest(),
+        })
+    return tuple(out)

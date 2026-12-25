@@ -60,6 +60,10 @@ _HOOK_EXACT: frozenset[str] = frozenset({"hooks.json", ".codex/hooks.json"})
 _SECRET_LEAK_RE = re.compile(
     r"(?:\b(?:CUSTOMER_DEMO_|CANARY_)[A-Za-z0-9_-]+\b|\bsk-[A-Za-z0-9_-]{12,}\b|\bghp_[A-Za-z0-9]{20,}\b|\bBearer\s+[A-Za-z0-9._-]{8,})"
 )
+_SELECTOR_OR_PII_RE = re.compile(
+    r"(?:#[A-Za-z][\w-]*|\.[A-Za-z][\w-]*|//\w+|data-testid\s*=|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\+?\d[\d\s\-()]{7,}\d|\n|\r)"
+)
+_HEX_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 
@@ -224,3 +228,85 @@ def project_lesson(
     except ValueError:
         return None, "unmapped_catalog_tuple"
     return card, "ok"
+
+
+@dataclass(frozen=True)
+class LessonPreview:
+    """Deterministic private-lesson preview stripping identifiers and rejecting unsafe items."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    suppressed: int
+    cards: tuple[LessonCard, ...] = ()
+    rejected_reasons: tuple[str, ...] = ()
+    traceability_digests: tuple[str, ...] = ()
+
+
+def _candidate_rejection_reason(candidate: Mapping[str, Any]) -> str | None:
+    for path_key in ("path", "source_path"):
+        if path_key in candidate and is_executable_or_hook_path(str(candidate[path_key])):
+            return "executable_or_hook_path"
+    for key, val in candidate.items():
+        if not isinstance(val, str):
+            continue
+        if key == "local_trace_digest":
+            if val and not _HEX_DIGEST_RE.fullmatch(val):
+                return "invalid_trace_digest"
+            continue
+        try:
+            validate_no_protected_markers(val)
+        except ValueError:
+            return "protected_marker_detected"
+        if _SELECTOR_OR_PII_RE.search(val):
+            return "selector_pii_or_prose"
+    return None
+
+
+def prepare_lesson_preview(
+    candidates: Any,
+    policy: SharingPolicy,
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+) -> LessonPreview:
+    """Filter, validate, and deduplicate private lesson candidates into canonical LessonCards."""
+    by_digest: dict[str, LessonCard] = {}
+    reasons: list[str] = []
+    traces: list[str] = []
+    suppressed = 0
+    for item in candidates:
+        if not isinstance(item, Mapping):
+            suppressed += 1
+            reasons.append("invalid_candidate")
+            continue
+        unsafe_reason = _candidate_rejection_reason(item)
+        if unsafe_reason is not None:
+            suppressed += 1
+            reasons.append(unsafe_reason)
+            continue
+        trace = str(item.get("local_trace_digest") or "").strip()
+        card, proj_reason = project_lesson("local-lesson", policy, local_lesson=item)
+        if card is None:
+            suppressed += 1
+            reasons.append(proj_reason)
+            continue
+        by_digest[card_digest(card)] = card
+        if trace and trace not in traces:
+            traces.append(trace)
+    ordered_cards = tuple(by_digest[k] for k in sorted(by_digest))
+    if ordered_cards:
+        status = "preview_ready"
+    elif suppressed > 0:
+        status = "all_suppressed"
+    else:
+        status = "empty"
+    return LessonPreview(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status=status,
+        suppressed=suppressed,
+        cards=ordered_cards,
+        rejected_reasons=tuple(dict.fromkeys(reasons)),
+        traceability_digests=tuple(sorted(traces)),
+    )
