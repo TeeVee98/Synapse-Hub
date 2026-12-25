@@ -16,12 +16,19 @@ import sys
 from typing import Any, Callable, Optional
 
 from tools.computer_use.drivers import native_desktop_driver, paint_plan
+from tools.computer_use.fast_compiler import RouteTrace
 from tools.computer_use.grounding.ax_matcher import fold_diacritics
 import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.live_operator import run_autonomous_qa_session
 from tools.orchestration.qa_event_stream import QaEventStream
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def build_instant_route_trace(action_kind: str, *, ok: bool) -> RouteTrace:
+    """Emit zero-provider RouteTrace for an instant local command."""
+    reason = f"instant:{action_kind}" if ok else f"instant_failed:{action_kind}"
+    return RouteTrace(surface="instant", reason=reason, provider_calls=0, verified=bool(ok))
 
 
 def verify_front_window_binding(expected: native_desktop_driver.WindowBinding, observed: dict[str, object]) -> bool:
