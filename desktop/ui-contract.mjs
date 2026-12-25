@@ -1140,5 +1140,82 @@ try {
    assert.ok(ac01ChipClasses.every(cls=>cls.includes("badgeMuted")||cls.includes("fail")),`${langBtn} AC-01 has positive chip: ${JSON.stringify(ac01ChipClasses)}`);
  }
  await s4Page.close();
+ // Studio Phase A M5: Reports and retest summary truth, explicit scope, zero denominator, and stale response drop.
+ const s5Page=await browser.newPage({viewport:{width:1150,height:776}});
+ s5Page.setDefaultTimeout(3000);
+ await s5Page.addInitScript(()=>{
+   window.s5ReleaseOld=null;
+   window.s5SummaryMode="unknown";
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_case_list","qc_suite_list","qc_run_list","qc_run_start","qc_run_summary","qc_report_summary","qc_report_export"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_s5",name:"ReportProj",revision:1}]};
+     if(op==="qc_case_list")return {cases:[]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_run_list")return {runs:[{run_id:"r_s5",project_id:"p_s5",build_id:"B1",environment:"staging",status:"active",attempts:[{attempt_id:"a1",case_id:"TC-1",case_revision:1,title:"Login",build_id:"B1",result:"failed",row_version:1,steps:[{ordinal:1,action:"A",expected:"E",actual:"500",verdict:"failed",reason:"err"}]},{attempt_id:"a2",parent_id:"a1",case_id:"TC-1",case_revision:1,title:"Login",build_id:"B2",result:"passed",row_version:1,steps:[{ordinal:1,action:"A",expected:"E",actual:"200",verdict:"passed",reason:""}]}]}]};
+     if(op==="qc_run_summary"){
+       if(window.s5SummaryMode==="late"){
+         return new Promise(resolve=>{window.s5ReleaseOld=()=>resolve({passed:99,failed:0,blocked:0,skipped:0,pending:0,pass_ratio:"99/99",markdown:"STALE_SUMMARY"});});
+       }
+       return {passed:0,failed:0,blocked:0,skipped:1,pending:2,pass_ratio:"unknown",verified_evidence:false,markdown:"Empty build"};
+     }
+     if(op==="qc_report_summary"){
+       const b=input.build_id;
+       return {
+         project_id:input.project_id,build_id:b,snapshot_id:"snap_"+(b||"all"),
+         manual:{pass_ratio:b==="B1"?"0/1":(b==="B2"?"1/1":"1/2"),denominator:b===null?2:1,blocked:0,skipped:0,failed:b==="B1"?1:(b===null?1:0),passed:b==="B2"?1:(b===null?1:0)},
+         vault:{attached:false,observations:0,sample_limit:100},
+         performance:{attached:false,samples:0},
+         stale_gaps:[],
+       };
+     }
+     if(op==="qc_report_export"){
+       return {snapshot_id:"snap_"+(input.build_id||"all"),markdown:"# Report",excel_capability:{supported:false,reason:"none"}};
+     }
+     throw Error("Unexpected S5 op "+op);
+   }}};
+ });
+ await s5Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await s5Page.locator("#tab-runs").waitFor({state:"visible"});
+ await s5Page.locator("#tab-runs").click();
+ await s5Page.locator("#qcRunSummaryBtn").waitFor({state:"visible"});
+ // Summary modal must show build, zeroDenominator, evidenceUnconfirmed, skipped & pending
+ await s5Page.locator("#qcRunSummaryBtn").click();
+ await s5Page.locator("dialog[open]").waitFor({state:"visible"});
+ const sumText=await s5Page.locator("dialog[open]").innerText();
+ assert.match(sumText,/Build B1|B1/);
+ assert.match(sumText,/Unknown \(no eligible cases\)/);
+ assert.match(sumText,/Evidence unconfirmed/i);
+ assert.match(sumText,/Skipped/i);
+ assert.match(sumText,/Pending/i);
+ await s5Page.keyboard.press("Escape");
+ // Late stale summary response after epoch change must NOT open modal
+ const staleDropped=await s5Page.evaluate(async()=>{
+   window.s5SummaryMode="late";
+   const p=document.getElementById("qcRunSummaryBtn").click();
+   await new Promise(r=>setTimeout(r,20));
+   qcScope.epoch++;
+   window.s5ReleaseOld?.();
+   await new Promise(r=>setTimeout(r,30));
+   return !document.querySelector("dialog[open]")?.innerText.includes("STALE_SUMMARY");
+ });
+ assert.equal(staleDropped,true,"Late qc_run_summary must be discarded after scope change");
+ // Reports panel shows explicit project + build scope and keeps B1 failure distinct from B2 pass
+ await s5Page.locator("#tab-reports").click();
+ await s5Page.locator("#qcReportProject").selectOption("p_s5");
+ await s5Page.locator("#qcReportBuild").waitFor({state:"visible"});
+ await s5Page.locator("#qcReportBuild").selectOption("B1");
+ await s5Page.waitForFunction(()=>document.getElementById("qcReportsBar")?.innerText.includes("0/1"));
+ const repB1=await s5Page.locator("#qcReportsBar").innerText();
+ assert.match(repB1,/ReportProj/);
+ assert.match(repB1,/B1/);
+ assert.match(repB1,/Failed=1|Không đạt=1/i);
+ await s5Page.locator("#qcExportReportBtn").click();
+ await s5Page.locator("dialog[open]").waitFor({state:"visible"});
+ assert.match(await s5Page.locator("dialog[open]").innerText(),/ReportProj.*B1|B1/);
+ await s5Page.keyboard.press("Escape");
+ await s5Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}

@@ -163,6 +163,9 @@ async function renderReportsEvidencePanel(){
     const sum=await invoke({op:"qc_report_summary",...scopeInput});
     if(!current())return;
     if(sum.project_id!==pid||sum.build_id!==build||!sum.snapshot_id)throw Error("scope");
+    const projName=(projects.find(p=>p.project_id===pid)?.name||pid);
+    const buildLabel=build===null?t("allBuilds"):build;
+    const scopeText=`${projName} · ${t("buildLabel")} ${buildLabel}`;
     async function exportSnapshot(format){
       if(!current())throw Error("stale");
       const result=await invoke({op:"qc_report_export",...scopeInput,format,snapshot_id:sum.snapshot_id});
@@ -171,6 +174,7 @@ async function renderReportsEvidencePanel(){
     }
     const exportBtn=button("exportSummary",async()=>{
       try{
+        if(!current())return toast(t("staleReport"),true);
         const exp=await exportSnapshot("markdown");
         const copyBtn=button("copy",async()=>{
           try{
@@ -212,7 +216,7 @@ async function renderReportsEvidencePanel(){
         const xlsxBtn=saveButton("xlsx","qcExportXlsxBtn");
         const mdBtn=saveButton("md","qcSaveMarkdownBtn");
         dialog(t("reportsAnalytics"),[
-          chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||"openpyxl unavailable"),"badgeMuted"),
+          el("div","scopeNote",chip(scopeText,"badgeMuted"),chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||"openpyxl unavailable"),"badgeMuted")),
           el("pre","",exp.markdown),
           el("div","line",copyBtn,mdBtn,exp.excel_capability?.supported?xlsxBtn:null)
         ],null,null,true);
@@ -227,10 +231,11 @@ async function renderReportsEvidencePanel(){
       button("results",()=>switchTab("results")),
       el("span","spacer"),
       exportBtn);
+    const scopeStrip=el("div","scopeNote",chip(scopeText,"badgeMuted"),chip(sum.manual.verified_evidence===true?t("evidenceVerified"):t("evidenceUnconfirmed"),"badgeMuted"));
     const kpis=el("div","queueGrid",
       el("div","queueCard",el("div","queueHead",el("span","",t("manualTesting")),chip("source=manual","badgeMuted")),
         el("strong","",sum.manual.pass_ratio==="unknown"?t("zeroDenominator"):sum.manual.pass_ratio),
-        el("p","",`n=${sum.manual.denominator} · ${t("markBlocked")}=${sum.manual.blocked} · ${t("markSkipped")}=${sum.manual.skipped}`)),
+        el("p","",`n=${sum.manual.denominator} · ${t("markPassed")}=${sum.manual.passed??0} · ${t("markFailed")}=${sum.manual.failed??0} · ${t("markBlocked")}=${sum.manual.blocked} · ${t("markSkipped")}=${sum.manual.skipped}`)),
       el("div","queueCard",el("div","queueHead",el("span","",t("localQA")),chip("source=vault","badgeMuted")),
         el("strong","",sum.vault.attached?format(sum.vault.observations):"—"),
         el("p","",`${t("recentLimit")}: ${sum.vault.sample_limit}`)),
@@ -245,7 +250,7 @@ async function renderReportsEvidencePanel(){
     const gapText=g=>gapLabels.has(g)?t(gapLabels.get(g)):
       String(g).replace(/^Legacy attempts without verified builds:/,t("legacyGap")+":");
     const gaps=(sum.stale_gaps||[]).length?el("div","scopeNote",...sum.stale_gaps.map(g=>chip(gapText(g),"badgeMuted"))):null;
-    bar.replaceChildren(controls,sub,kpis,gaps);
+    bar.replaceChildren(controls,scopeStrip,sub,kpis,gaps);
   }catch(_){
     if(current())bar.replaceChildren(el("div","scopeNote",chip(t("unavailable"),"badgeMuted")));
   }

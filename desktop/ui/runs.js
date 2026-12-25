@@ -195,14 +195,22 @@
   }
 
   async function openSummaryModal(run) {
+    const pid = runUI.projectId;
+    const epoch = qcScope.epoch;
+    const buildId = currentAttempt(run)?.build_id || run.build_id || "";
     try {
       const res = await invoke({
         op: "qc_run_summary",
-        project_id: runUI.projectId,
-        build_id: currentAttempt(run)?.build_id || null,
+        project_id: pid,
+        build_id: buildId || null,
         run_id: run.run_id,
       });
+      if (pid !== runUI.projectId || epoch !== qcScope.epoch) return;
       const text = res.markdown || JSON.stringify(res, null, 2);
+      const ratioText = res.pass_ratio === "unknown" ? t("zeroDenominator") : res.pass_ratio;
+      const evChip = res.verified_evidence === true
+        ? chip(t("evidenceVerified"))
+        : chip(t("evidenceUnconfirmed"), "badgeMuted");
       const copyBtn = button("copy", async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -214,7 +222,8 @@
       dialog(
         t("exportSummary"),
         [
-          hint(`${t("pass")}: ${res.passed} · ${t("fail")}: ${res.failed} · ${t("markBlocked")}: ${res.blocked} · Ratio: ${res.pass_ratio}`),
+          el("div", "scopeNote", chip(`${t("buildLabel")} ${buildId || "?"}`, "badgeMuted"), evChip),
+          hint(`${t("pass")}: ${res.passed ?? 0} · ${t("fail")}: ${res.failed ?? 0} · ${t("markBlocked")}: ${res.blocked ?? 0} · ${t("markSkipped")}: ${res.skipped ?? 0} · ${t("pending")}: ${res.pending ?? 0} · ${ratioText}`),
           el("pre", "", text),
           copyBtn,
         ],
