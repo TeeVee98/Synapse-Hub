@@ -271,3 +271,47 @@ class ScopedLeaseRegistry:
                 return False
             del self._leases[key]
             return True
+
+
+@dataclass(frozen=True)
+class VerifiedRun:
+    """Immutable summary of a bounded operator run routed through the shared runtime."""
+
+    run_id: str
+    status: str
+    effects: int
+    verified: bool = False
+
+
+def run_operator_via_runtime(
+    binding: HubTurnBinding,
+    *,
+    goal: str,
+    enabled: bool = False,
+    mode: CuMode = "read-only",
+    grant_owner: str = "",
+    grant_project: str = "",
+    operator_fn: Optional[Callable[[], object]] = None,
+    postcondition_verified: bool = False,
+) -> VerifiedRun:
+    """Gate operator execution on shared binding checks and require independent postconditions."""
+    _ = goal
+    bound = bind_runtime_request(
+        binding,
+        enabled=enabled,
+        mode=mode,
+        grant_owner=grant_owner,
+        grant_project=grant_project,
+    )
+    if not bound.enabled:
+        return VerifiedRun(run_id=bound.run_id, status="disabled", effects=0, verified=False)
+    if operator_fn is None:
+        return VerifiedRun(run_id=bound.run_id, status="no_operator", effects=0, verified=False)
+    outcome = operator_fn()
+    raw_status = str(getattr(outcome, "status", "error") or "error")
+    passed = int(getattr(outcome, "passed_steps", 0) or 0)
+    if raw_status == "stopped":
+        return VerifiedRun(run_id=bound.run_id, status="stopped", effects=passed, verified=False)
+    if not postcondition_verified:
+        return VerifiedRun(run_id=bound.run_id, status="needs_observation", effects=passed, verified=False)
+    return VerifiedRun(run_id=bound.run_id, status="verified", effects=passed, verified=True)

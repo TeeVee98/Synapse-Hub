@@ -1134,8 +1134,16 @@ def run_autonomous_qa_session(
     prefer_planner: bool = False,
     pause_event: Optional[threading.Event] = None,
     redirect_goal_fn: Optional[RedirectGoalFn] = None,
+    runtime_binding: Optional[object] = None,
+    allow_nested_agent: bool = False,
 ) -> LiveSessionResultDTO:
     """Execute a bounded, policy-guarded autonomous QA session across Web and Desktop."""
+    if allow_nested_agent:
+        raise ValueError("nested_agent_invocation_forbidden")
+    if runtime_binding is not None:
+        from tools.computer_use.contracts import HubTurnBinding
+        if not isinstance(runtime_binding, HubTurnBinding) or not runtime_binding.run_id.strip():
+            raise ValueError("Invalid HubTurnBinding for run_autonomous_qa_session")
     ks = killswitch or CuKillSwitch()
     ev_dir = evidence_dir or Path(".synapse/runtime/computer_use/latest")
     return _run_session_sync_step(

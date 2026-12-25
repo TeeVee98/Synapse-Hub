@@ -1488,3 +1488,99 @@ def test_m37_positive_negative_boundary_resilience_tuning_decision_holdout_seale
         {"plan_ms": 500.0, "ttfa_ms": 200.0},
     ])
     assert tails == [("plan_ms", 500.0), ("ttfa_ms", 200.0)]
+
+
+def test_m48_positive_negative_boundary_resilience_verified_run_operator(tmp_path: Path) -> None:
+    """M48: run_autonomous_qa_session binds to shared runtime, halts uncertain outcomes, and forbids nested agents."""
+    from dataclasses import FrozenInstanceError
+    from tools.computer_use.contracts import HubTurnBinding
+    from tools.computer_use import runtime
+
+    op = _load_operator()
+    assert hasattr(runtime, "VerifiedRun")
+    assert hasattr(runtime, "run_operator_via_runtime")
+
+    # Positive: valid binding delegates once through run_autonomous_qa_session and yields frozen VerifiedRun
+    binding = HubTurnBinding(
+        run_id="run-m48-1",
+        entry="cli",
+        owner_id="user-1",
+        project_id="proj-a",
+        surface="desktop_ax",
+        epoch=1,
+        observation_id="obs-1",
+        grant_id="grant-1",
+    )
+    vr = runtime.run_operator_via_runtime(
+        binding,
+        goal="Open note",
+        enabled=True,
+        mode="dry-run",
+        grant_owner="user-1",
+        grant_project="proj-a",
+        operator_fn=lambda: op.run_autonomous_qa_session(
+            "Check login",
+            mode="dry-run",
+            backend="host_mcp",
+            max_turns=1,
+            evidence_dir=tmp_path / "ev_m48",
+            runtime_binding=binding,
+        ),
+        postcondition_verified=True,
+    )
+    assert isinstance(vr, runtime.VerifiedRun)
+    assert vr.run_id == "run-m48-1"
+    assert vr.verified is True
+    assert vr.status == "verified"
+    with pytest.raises(FrozenInstanceError):
+        vr.verified = False  # type: ignore[misc]
+
+    # Negative: nested agent invocation forbidden; disabled runtime launches zero operators
+    with pytest.raises(ValueError, match="nested"):
+        op.run_autonomous_qa_session(
+            "Check login",
+            mode="dry-run",
+            backend="host_mcp",
+            evidence_dir=tmp_path / "ev_nest",
+            allow_nested_agent=True,
+        )
+    called = {"n": 0}
+    dis = runtime.run_operator_via_runtime(
+        binding,
+        goal="Open note",
+        enabled=False,
+        mode="dry-run",
+        operator_fn=lambda: (called.__setitem__("n", called["n"] + 1) or op.LiveSessionResultDTO("done", 1, 1, 0, str(tmp_path))),
+        postcondition_verified=True,
+    )
+    assert dis.verified is False
+    assert dis.status == "disabled"
+    assert called["n"] == 0
+
+    # Boundary: uncertain/unverified outcome never reports verified=True
+    unc = runtime.run_operator_via_runtime(
+        binding,
+        goal="Open note",
+        enabled=True,
+        mode="dry-run",
+        grant_owner="user-1",
+        grant_project="proj-a",
+        operator_fn=lambda: op.LiveSessionResultDTO("done", 1, 1, 0, str(tmp_path)),
+        postcondition_verified=False,
+    )
+    assert unc.verified is False
+    assert unc.status == "needs_observation"
+
+    # Resilience: stopped result propagates stopped status with verified=False
+    stp = runtime.run_operator_via_runtime(
+        binding,
+        goal="Open note",
+        enabled=True,
+        mode="dry-run",
+        grant_owner="user-1",
+        grant_project="proj-a",
+        operator_fn=lambda: op.LiveSessionResultDTO("stopped", 1, 0, 0, str(tmp_path)),
+        postcondition_verified=True,
+    )
+    assert stp.verified is False
+    assert stp.status == "stopped"
