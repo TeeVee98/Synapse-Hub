@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
-from typing import Dict, List, Mapping, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 VALID_EXECUTION_MODES = ("simulator", "local_shortcut", "true_provider", "file_generation")
 VALID_TASK_STATUSES = ("PASS", "FAIL", "BLOCKED", "NOT_RUN", "NOT_APPLICABLE")
