@@ -315,5 +315,28 @@ def attach_adoption_supplement(
     return 0, {"updated": not dry_run, "adoption_supplement": supplement}
 
 
+def attach_rollback_drill_supplement(
+    manifest_path: str | Path,
+    *,
+    drill: dict[str, Any],
+    candidate_sha: str,
+    dry_run: bool = False,
+) -> tuple[int, dict[str, Any]]:
+    """Attach a versioned M59 rollback_drill_supplement without mutating existing closure keys."""
+    from tools.orchestration.qa_policy import evaluate_rollback_drill
+
+    mpath = Path(manifest_path).resolve()
+    try:
+        data = _load_json_object(mpath)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return 2, _error_payload(f"invalid_manifest:{type(exc).__name__}", str(exc))
+    result = evaluate_rollback_drill(drill, candidate_sha=candidate_sha)
+    supplement = {"version": 1, **asdict(result)}
+    if not dry_run:
+        data["rollback_drill_supplement"] = supplement
+        _write_json_lf(mpath, data)
+    return 0, {"updated": not dry_run, "rollback_drill_supplement": supplement}
+
+
 if __name__ == "__main__":
     sys.exit(main())
