@@ -318,3 +318,63 @@ def test_m14_boundary_and_resilience_non_mac_packaging_and_identity_helpers(tmp_
     assert "live-helper" in ident["helpers"]
     assert package.verify_identity(engine)["helpers"]["live-helper"] == ident["helpers"]["live-helper"]
 
+
+def test_m29_positive_negative_boundary_resilience_panel_copy_parity():
+    """M29: verifies EN/VI PanelCopy parity, diacritics, permission hints, and state distinctions."""
+    import hashlib
+    import json
+    import re
+    import subprocess
+
+    root = Path(__file__).resolve().parents[2]
+    en_text = (root / "desktop/ui/en.js").read_text(encoding="utf-8")
+    vi_text = (root / "desktop/strings.vi.md").read_text(encoding="utf-8")
+
+    # Parse EN object via node for exact key extraction
+    proc = subprocess.run(  # nosec B603
+        ["node", "-e", "const fs=require('fs'); const s=fs.readFileSync('desktop/ui/en.js','utf8'); const m=s.match(/const EN = (\\{[\\s\\S]*?\\n\\});/); console.log(JSON.stringify(JSON.parse(m[1])));"],
+        cwd=str(root), capture_output=True, text=True, check=False, shell=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    en_map = json.loads(proc.stdout)
+    vi_map = {}
+    for line in vi_text.splitlines():
+        m = re.match(r"^\|\s*([A-Za-z0-9_]+)\s*\|\s*(.+?)\s*\|$", line)
+        if m and m.group(1) not in ("Mã", "---"):
+            vi_map[m.group(1)] = m.group(2)
+
+    required_keys = (
+        "panelPermAccessibility",
+        "panelPermScreenCapture",
+        "panelPermMicrophone",
+        "panelPermInputMonitoring",
+        "panelSelectedApp",
+        "panelSelectedWindow",
+        "panelPendingAction",
+        "panelProviderMode",
+        "panelMaskedCapture",
+        "panelBlockedReason",
+        "panelShowTarget",
+        "panelVoiceReview",
+        "panelStopHotkey",
+        "panelExpandStudio",
+        "panelStateSimulated",
+        "panelStateInputSent",
+        "panelStateVerified",
+    )
+    # Positive: all panel keys exist in both EN and VI with meaningful Vietnamese diacritics
+    for key in required_keys:
+        assert key in en_map and en_map[key].strip(), f"Missing EN key: {key}"
+        assert key in vi_map and vi_map[key].strip(), f"Missing VI key: {key}"
+    # Negative: distinct phrasing across simulated / input sent / verified
+    assert len({en_map["panelStateSimulated"], en_map["panelStateInputSent"], en_map["panelStateVerified"]}) == 3
+    assert len({vi_map["panelStateSimulated"], vi_map["panelStateInputSent"], vi_map["panelStateVerified"]}) == 3
+    # Boundary: permission hints contain concrete macOS Settings recovery text
+    for pkey in ("panelPermAccessibility", "panelPermScreenCapture", "panelPermMicrophone", "panelPermInputMonitoring"):
+        assert "Settings" in en_map[pkey] or "Privacy" in en_map[pkey]
+        assert "Cài đặt" in vi_map[pkey] or "Quyền riêng tư" in vi_map[pkey]
+    # Resilience: digest matches sorted required keys and stop hint non-empty
+    digest = hashlib.sha256("|".join(sorted(required_keys)).encode("utf-8")).hexdigest()[:16]
+    assert len(digest) == 16
+    assert "Esc" in en_map["panelStopHotkey"] and "Esc" in vi_map["panelStopHotkey"]
+

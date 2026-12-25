@@ -601,7 +601,24 @@ const EN = {
   "skillsCatWeb": "Web E2E",
   "skillsCatApi": "API",
   "skillsCatPerfSec": "Perf & Security",
-  "offlineHelp": "Offline Help & Shortcuts"
+  "offlineHelp": "Offline Help & Shortcuts",
+  "panelPermAccessibility": "Enable Accessibility in System Settings > Privacy & Security > Accessibility.",
+  "panelPermScreenCapture": "Enable Screen Recording in System Settings > Privacy & Security > Screen Recording.",
+  "panelPermMicrophone": "Enable Microphone in System Settings > Privacy & Security > Microphone.",
+  "panelPermInputMonitoring": "Enable Input Monitoring in System Settings > Privacy & Security > Input Monitoring.",
+  "panelSelectedApp": "Selected app",
+  "panelSelectedWindow": "Selected window",
+  "panelPendingAction": "Pending action",
+  "panelProviderMode": "Provider & mode",
+  "panelMaskedCapture": "Masked window capture",
+  "panelBlockedReason": "Blocked reason",
+  "panelShowTarget": "Show target",
+  "panelVoiceReview": "Review voice transcript before sending",
+  "panelStopHotkey": "Press Esc twice or use global stop hotkey",
+  "panelExpandStudio": "Expand Studio",
+  "panelStateSimulated": "Simulated (no OS input sent)",
+  "panelStateInputSent": "Input sent (awaiting verification)",
+  "panelStateVerified": "Outcome verified"
 };
 
 // The generated Vietnamese dictionary loads after this script.

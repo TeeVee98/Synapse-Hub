@@ -666,3 +666,20 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | skillsCatApi | API |
 | skillsCatPerfSec | Hiệu năng & Bảo mật |
 | offlineHelp | Hướng dẫn ngoại tuyến & phím tắt |
+| panelPermAccessibility | Bật Trợ năng trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Trợ năng. |
+| panelPermScreenCapture | Bật Ghi màn hình trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Ghi màn hình. |
+| panelPermMicrophone | Bật Micro trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Micro. |
+| panelPermInputMonitoring | Bật Theo dõi đầu vào trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Theo dõi đầu vào. |
+| panelSelectedApp | Ứng dụng đang chọn |
+| panelSelectedWindow | Cửa sổ đang chọn |
+| panelPendingAction | Thao tác đang chờ duyệt |
+| panelProviderMode | Nhà cung cấp & chế độ |
+| panelMaskedCapture | Chụp cửa sổ đã che thông tin nhạy cảm |
+| panelBlockedReason | Lý do bị chặn |
+| panelShowTarget | Hiện vùng mục tiêu |
+| panelVoiceReview | Xem lại nội dung giọng nói trước khi gửi |
+| panelStopHotkey | Nhấn Esc hai lần hoặc phím tắt dừng khẩn cấp toàn cục |
+| panelExpandStudio | Mở rộng Studio |
+| panelStateSimulated | Mô phỏng (chưa gửi thao tác hệ thống) |
+| panelStateInputSent | Đã gửi thao tác (đang chờ xác minh) |
+| panelStateVerified | Đã xác minh kết quả thực tế |
