@@ -341,3 +341,211 @@ def test_m8_cli_resilience_emits_execution_mode_and_cohort() -> None:
     assert payload["cohort_summary"]["total_tasks"] == 2
     assert set(bench_keys := payload["stage_breakdown_ms"].keys()) >= {"ui_ack_ms", "observe_ms", "action_ms", "verify_ms", "total_ms"}
     assert len(bench_keys) >= 5
+
+
+def test_m2_positive_correlated_transport_trace_sample_and_dto() -> None:
+    """Positive: SessionTelemetryDTO keeps backward defaults and TraceSample correlates transport events."""
+    contracts = importlib.import_module("tools.computer_use.contracts")
+    bench = _load_bench()
+
+    # Existing positional/keyword constructor remains backward compatible
+    legacy = contracts.SessionTelemetryDTO(
+        observe_ms=1.0,
+        ttfa_ms=2.0,
+        plan_ms=3.0,
+        act_ms=4.0,
+        verify_ms=5.0,
+        total_ms=15.0,
+        turns=1,
+        ai_calls=1,
+        tokens_in=10,
+        tokens_out=5,
+        self_healed_count=0,
+        execution_mode="true_provider",
+    )
+    assert legacy.provider_invoked is False
+    assert legacy.outcome == "PASS"
+    assert legacy.first_effect_ns is None
+    assert legacy.verified_ns is None
+    assert legacy.stage_timestamps_ns == ()
+
+    sample = bench.validate_trace_sample(
+        attempt_id="att-001",
+        execution_mode="true_provider",
+        requested_outcome="PASS",
+        transport_event={
+            "attempt_id": "att-001",
+            "kind": "provider_response",
+            "sent_ns": 1_000_000,
+            "received_ns": 5_000_000,
+        },
+        stage_timestamps_ns=(
+            ("start_ns", 1_000_000),
+            ("provider_response_ns", 5_000_000),
+            ("first_effect_ns", 6_500_000),
+            ("verified_ns", 8_000_000),
+        ),
+        final_evidence_digest="a" * 64,
+        ack_received=True,
+    )
+    assert isinstance(sample, bench.TraceSample)
+    assert sample.attempt_id == "att-001"
+    assert sample.provider_invoked is True
+    assert sample.outcome == "PASS"
+    assert sample.first_effect_ns == 6_500_000
+    assert sample.verified_ns == 8_000_000
+    from dataclasses import FrozenInstanceError
+    with pytest.raises(FrozenInstanceError):
+        sample.outcome = "FAIL"  # type: ignore[misc]
+    # Wrong kind, bool timestamps, non-int timestamps, and negative/regressed timestamps must not correlate
+    for bad_ev in (
+        {"attempt_id": "att-001", "kind": "other", "sent_ns": 1, "received_ns": 2},
+        {"attempt_id": "att-001", "kind": "provider_response", "sent_ns": True, "received_ns": 2},
+        {"attempt_id": "att-001", "kind": "provider_response", "sent_ns": 1, "received_ns": False},
+        {"attempt_id": "att-001", "kind": "provider_response", "sent_ns": "1", "received_ns": 2},
+        {"attempt_id": "att-001", "kind": "provider_response", "sent_ns": 1, "received_ns": 2.5},
+        {"attempt_id": "att-001", "kind": "provider_response", "sent_ns": 10, "received_ns": 5},
+    ):
+        assert bench._is_correlated_provider_event("att-001", bad_ev) is False
+    for bad_ts in (True, "100", -1):
+        with pytest.raises(ValueError, match="non-negative integer"):
+            bench.validate_trace_sample(
+                attempt_id="att-badts",
+                execution_mode="local_shortcut",
+                requested_outcome="PASS",
+                stage_timestamps_ns=(("start_ns", bad_ts),),  # type: ignore[arg-type]
+                final_evidence_digest="a" * 64,
+                ack_received=True,
+            )
+
+
+def test_m2_negative_missing_host_response_dry_run_and_lost_ack() -> None:
+    """Negative: missing host response yields BLOCKED (never invoked), rejects dry-run live claims and lost ack."""
+    bench = _load_bench()
+
+    # Missing host response in true_provider mode -> BLOCKED, provider_invoked=False
+    blocked = bench.validate_trace_sample(
+        attempt_id="att-blocked",
+        execution_mode="true_provider",
+        requested_outcome="PASS",
+        transport_event=None,
+        stage_timestamps_ns=(("start_ns", 100),),
+        final_evidence_digest="a" * 64,
+        ack_received=True,
+    )
+    assert blocked.provider_invoked is False
+    assert blocked.outcome == "BLOCKED"
+    assert blocked.first_effect_ns is None
+    assert blocked.verified_ns is None
+
+    # Mismatched transport correlation ID -> still BLOCKED, never invoked
+    mismatch = bench.validate_trace_sample(
+        attempt_id="att-1",
+        execution_mode="true_provider",
+        requested_outcome="PASS",
+        transport_event={
+            "attempt_id": "att-other",
+            "kind": "provider_response",
+            "sent_ns": 100,
+            "received_ns": 200,
+        },
+        final_evidence_digest="a" * 64,
+        ack_received=True,
+    )
+    assert mismatch.provider_invoked is False
+    assert mismatch.outcome == "BLOCKED"
+
+    # Dry run or simulator cannot claim provider_invoked=True
+    with pytest.raises(ValueError, match="dry|simulator"):
+        bench.validate_trace_sample(
+            attempt_id="att-sim",
+            execution_mode="simulator",
+            requested_outcome="PASS",
+            transport_event={
+                "attempt_id": "att-sim",
+                "kind": "provider_response",
+                "sent_ns": 100,
+                "received_ns": 200,
+            },
+            dry_run=True,
+            final_evidence_digest="a" * 64,
+            ack_received=True,
+        )
+
+    # Lost acknowledgement cannot produce PASS
+    with pytest.raises(ValueError, match="ack"):
+        bench.validate_trace_sample(
+            attempt_id="att-noack",
+            execution_mode="local_shortcut",
+            requested_outcome="PASS",
+            final_evidence_digest="a" * 64,
+            ack_received=False,
+        )
+
+    # Non-monotonic stage timestamps rejected
+    with pytest.raises(ValueError, match="monotonic"):
+        bench.validate_trace_sample(
+            attempt_id="att-clock",
+            execution_mode="local_shortcut",
+            requested_outcome="PASS",
+            stage_timestamps_ns=(
+                ("start_ns", 500),
+                ("first_effect_ns", 400),
+            ),
+            final_evidence_digest="a" * 64,
+            ack_received=True,
+        )
+
+    # Duplicate task_id in cohort rejected
+    zero_stages = {k: 1.0 for k in bench.STAGE_KEYS}
+    r1 = bench.record_timing_trace(
+        task_id="DUP-1",
+        execution_mode="local_shortcut",
+        status="PASS",
+        stages_ms=zero_stages,
+        final_evidence_digest="e" * 64,
+    )
+    r2 = bench.record_timing_trace(
+        task_id="DUP-1",
+        execution_mode="local_shortcut",
+        status="PASS",
+        stages_ms=zero_stages,
+        final_evidence_digest="e" * 64,
+    )
+    with pytest.raises(ValueError, match="duplicate"):
+        bench.summarize_task_cohort([r1, r2])
+
+
+def test_m2_boundary_empty_cohort_and_live_mode_no_host_response() -> None:
+    """Boundary: empty cohort yields zero denominators; --live without host response is BLOCKED not invoked."""
+    bench = _load_bench()
+    empty = bench.summarize_task_cohort([])
+    assert empty["total_tasks"] == 0
+    assert empty["attempted_count"] == 0
+    assert empty["attempted_success_rate"] is None
+    assert empty["provider_invoked_count"] == 0
+    assert empty["completed_latency_ms"]["sample_count"] == 0
+
+    live_rep = bench.run_cu_benchmark(runs=1, simulator=False)
+    assert live_rep["cohort_summary"]["provider_invoked_count"] == 0
+    assert live_rep["cohort_summary"]["blocked_count"] == 1
+    assert live_rep["cohort_summary"]["completed_latency_ms"]["sample_count"] == 0
+    assert live_rep["cohort_summary"]["passed_count"] == 0
+
+
+def test_m2_cli_resilience_live_flag_reports_blocked_honestly() -> None:
+    """CLI Resilience: --live --runs 1 --json never fabricates a provider invocation without host response."""
+    proc = subprocess.run(  # nosec B603
+        [sys.executable, str(BENCH_PATH), "--live", "--runs", "1", "--json"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        shell=False,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["execution_mode"] == "true_provider"
+    assert payload["cohort_summary"]["provider_invoked_count"] == 0
+    assert payload["cohort_summary"]["blocked_count"] == 1
+    assert payload["cohort_summary"]["completed_latency_ms"]["sample_count"] == 0

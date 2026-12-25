@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
@@ -19,6 +20,97 @@ from typing import Dict, List, Mapping, Optional, Sequence
 VALID_EXECUTION_MODES = ("simulator", "local_shortcut", "true_provider", "file_generation")
 VALID_TASK_STATUSES = ("PASS", "FAIL", "BLOCKED", "NOT_RUN", "NOT_APPLICABLE")
 STAGE_KEYS = ("ui_ack_ms", "ipc_ms", "provider_ms", "observe_ms", "action_ms", "verify_ms", "total_ms")
+
+
+@dataclass(frozen=True)
+class TraceSample:
+    """Immutable correlated measurement sample separating real invocation from blocked/dry runs."""
+
+    attempt_id: str
+    provider_invoked: bool
+    outcome: str
+    first_effect_ns: Optional[int]
+    verified_ns: Optional[int]
+
+
+def _validate_stage_timestamps(
+    stage_timestamps_ns: Sequence[tuple[str, int]],
+) -> Dict[str, int]:
+    """Validate strictly monotonic non-negative nanosecond stage timestamps."""
+    parsed: Dict[str, int] = {}
+    prev_ns = -1
+    for name, raw_ns in stage_timestamps_ns:
+        clean_name = str(name or "").strip()
+        if not clean_name:
+            raise ValueError("Stage timestamp name must be non-empty")
+        if isinstance(raw_ns, bool) or not isinstance(raw_ns, int) or raw_ns < 0:
+            raise ValueError(f"Stage timestamp '{clean_name}' must be a non-negative integer ns")
+        if raw_ns < prev_ns:
+            raise ValueError(f"Stage timestamps must be monotonic: '{clean_name}' regressed")
+        prev_ns = raw_ns
+        parsed[clean_name] = raw_ns
+    return parsed
+
+
+def _is_correlated_provider_event(attempt_id: str, transport_event: Optional[Mapping[str, object]]) -> bool:
+    if not isinstance(transport_event, Mapping):
+        return False
+    if str(transport_event.get("attempt_id", "")).strip() != attempt_id:
+        return False
+    if str(transport_event.get("kind", "")).strip() != "provider_response":
+        return False
+    sent_ns = transport_event.get("sent_ns")
+    received_ns = transport_event.get("received_ns")
+    if isinstance(sent_ns, bool) or isinstance(received_ns, bool):
+        return False
+    if not isinstance(sent_ns, int) or not isinstance(received_ns, int):
+        return False
+    return sent_ns >= 0 and received_ns >= sent_ns
+
+
+def validate_trace_sample(
+    *,
+    attempt_id: str,
+    execution_mode: str,
+    requested_outcome: str,
+    transport_event: Optional[Mapping[str, object]] = None,
+    stage_timestamps_ns: Sequence[tuple[str, int]] = (),
+    final_evidence_digest: str = "",
+    ack_received: bool = True,
+    dry_run: bool = False,
+) -> TraceSample:
+    """Derive provider_invoked strictly from correlated transport events and fail closed on gaps."""
+    clean_id = (attempt_id or "").strip()
+    if not clean_id:
+        raise ValueError("attempt_id must be non-empty")
+    if execution_mode not in VALID_EXECUTION_MODES:
+        raise ValueError(f"Unknown execution mode: {execution_mode}")
+    if requested_outcome not in VALID_TASK_STATUSES:
+        raise ValueError(f"Unknown task status: {requested_outcome}")
+    stamps = _validate_stage_timestamps(stage_timestamps_ns)
+    correlated = _is_correlated_provider_event(clean_id, transport_event)
+    if (execution_mode == "simulator" or dry_run) and correlated:
+        raise ValueError("Cannot record live provider invocation during dry-run or simulator mode")
+    if execution_mode == "true_provider" and not correlated:
+        return TraceSample(
+            attempt_id=clean_id,
+            provider_invoked=False,
+            outcome="BLOCKED",
+            first_effect_ns=None,
+            verified_ns=None,
+        )
+    if requested_outcome == "PASS":
+        if not ack_received:
+            raise ValueError("Lost acknowledgement cannot yield PASS")
+        if not (final_evidence_digest or "").strip():
+            raise ValueError("PASS status requires non-empty final_evidence_digest")
+    return TraceSample(
+        attempt_id=clean_id,
+        provider_invoked=correlated,
+        outcome=requested_outcome,
+        first_effect_ns=stamps.get("first_effect_ns"),
+        verified_ns=stamps.get("verified_ns"),
+    )
 
 _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
@@ -100,14 +192,24 @@ def summarize_task_cohort(records: Sequence[Mapping[str, object]]) -> Dict[str, 
     counts = {st: 0 for st in VALID_TASK_STATUSES}
     mode_counts = {m: 0 for m in VALID_EXECUTION_MODES}
     completed_totals: List[float] = []
+    seen_ids: set[str] = set()
+    provider_invoked_count = 0
     for rec in records:
+        rid = str(rec.get("attempt_id") or rec.get("task_id") or "").strip()
+        if rid:
+            if rid in seen_ids:
+                raise ValueError(f"Found duplicate task/attempt ID in cohort: {rid}")
+            seen_ids.add(rid)
         st = str(rec.get("status", ""))
         mode = str(rec.get("execution_mode", ""))
         if st in counts:
             counts[st] += 1
         if mode in mode_counts:
             mode_counts[mode] += 1
-        if st == "PASS":
+        invoked = bool(rec.get("provider_invoked", False))
+        if invoked:
+            provider_invoked_count += 1
+        if st == "PASS" and (mode != "true_provider" or invoked):
             stages = rec.get("stages_ms")
             if isinstance(stages, Mapping) and isinstance(stages.get("total_ms"), (int, float)):
                 completed_totals.append(float(stages["total_ms"]))
@@ -120,6 +222,7 @@ def summarize_task_cohort(records: Sequence[Mapping[str, object]]) -> Dict[str, 
         "not_run_count": counts["NOT_RUN"],
         "not_applicable_count": counts["NOT_APPLICABLE"],
         "attempted_count": attempted,
+        "provider_invoked_count": provider_invoked_count,
         "attempted_success_rate": round(counts["PASS"] / float(attempted), 4) if attempted > 0 else None,
         "mode_counts": mode_counts,
         "completed_latency_ms": {
@@ -223,16 +326,28 @@ def run_cu_benchmark(*, runs: int = 10, simulator: bool = True) -> Dict[str, obj
             }
             for k in STAGE_KEYS:
                 stage_samples[k].append(stages[k])
-            status = "PASS" if res.status == "done" else ("BLOCKED" if res.status == "needs_human" else "FAIL")
-            ev_digest = hashlib.sha256(f"{kind}:{i}:{res.status}".encode("utf-8")).hexdigest() if status == "PASS" else ""
+            raw_status = "PASS" if res.status == "done" else ("BLOCKED" if res.status == "needs_human" else "FAIL")
+            ev_digest = hashlib.sha256(f"{kind}:{i}:{res.status}".encode("utf-8")).hexdigest() if raw_status == "PASS" else ""
+            t_start_ns = int(t0 * 1e9)
+            t_end_ns = int(time.perf_counter() * 1e9)
+            sample = validate_trace_sample(
+                attempt_id=f"bench-{i}",
+                execution_mode=execution_mode,
+                requested_outcome=raw_status,
+                transport_event=None,
+                stage_timestamps_ns=(("start_ns", t_start_ns), ("end_ns", max(t_start_ns, t_end_ns))),
+                final_evidence_digest=ev_digest,
+                ack_received=(raw_status == "PASS"),
+                dry_run=simulator,
+            )
             cohort_records.append(
                 record_timing_trace(
-                    task_id=f"bench-{i}",
+                    task_id=sample.attempt_id,
                     execution_mode=execution_mode,
-                    status=status,
+                    status=sample.outcome,
                     stages_ms=stages,
-                    final_evidence_digest=ev_digest,
-                    provider_invoked=not simulator,
+                    final_evidence_digest=ev_digest if sample.outcome == "PASS" else "",
+                    provider_invoked=sample.provider_invoked,
                 )
             )
 

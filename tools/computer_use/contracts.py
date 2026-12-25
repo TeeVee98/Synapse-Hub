@@ -201,6 +201,11 @@ class SessionTelemetryDTO:
     tokens_out: int
     self_healed_count: int
     execution_mode: str
+    provider_invoked: bool = False
+    outcome: str = "PASS"
+    first_effect_ns: Optional[int] = None
+    verified_ns: Optional[int] = None
+    stage_timestamps_ns: Tuple[Tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
