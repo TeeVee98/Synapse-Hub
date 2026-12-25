@@ -86,8 +86,17 @@ def compute_observation_delta(
     ]
     changed = [e for ref, e in curr_els.items() if ref in prev_els and prev_els[ref] != e]
     unchanged_count = len(curr_els) - len(added) - len(changed)
+    prev_app = str(prev_obs.get("app") or "")
+    curr_app = str(curr_obs.get("app") or "")
+    prev_hwnd = prev_obs.get("hwnd")
+    curr_hwnd = curr_obs.get("hwnd")
+    stale = bool(
+        (prev_app and curr_app and prev_app != curr_app)
+        or (prev_hwnd and curr_hwnd and prev_hwnd != curr_hwnd)
+    )
     return {
         "delta_mode": True,
+        "stale": stale,
         "unchanged_count": max(0, unchanged_count),
         "added": added,
         "removed": removed,

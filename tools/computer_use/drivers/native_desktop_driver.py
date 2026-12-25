@@ -259,6 +259,44 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
 
 
+_DRAW_MODE_ALIASES: Dict[str, str] = {
+    "direct_canvas": "direct_strokes",
+    "direct_strokes": "direct_strokes",
+    "file_render": "rendered_file",
+    "rendered_file": "rendered_file",
+}
+
+
+def map_window_canvas_point(
+    rel_x: float,
+    rel_y: float,
+    *,
+    window_rect: Mapping[str, int],
+    dpi_scale: float = 1.0,
+) -> Tuple[int, int]:
+    """Map normalized canvas coordinates [0, 1] into DPI-scaled screen coordinates inside window_rect."""
+    width = int(window_rect.get("width", 0))
+    height = int(window_rect.get("height", 0))
+    if width <= 0 or height <= 0 or dpi_scale <= 0:
+        raise ValueError("Window dimensions and dpi_scale must be strictly positive.")
+    origin_x = int(window_rect.get("x", 0))
+    origin_y = int(window_rect.get("y", 0))
+    scaled_w = max(1, int(round(width * dpi_scale)))
+    scaled_h = max(1, int(round(height * dpi_scale)))
+    clamped_x = max(0.0, min(1.0, float(rel_x)))
+    clamped_y = max(0.0, min(1.0, float(rel_y)))
+    px = min(origin_x + scaled_w - 1, max(origin_x, origin_x + int(round(clamped_x * scaled_w))))
+    py = min(origin_y + scaled_h - 1, max(origin_y, origin_y + int(round(clamped_y * scaled_h))))
+    return px, py
+
+
+def satisfies_drawing_mode(requested_mode: str, actual_mode: str) -> bool:
+    """Return True only when normalized requested and actual rendering modes match."""
+    req = _DRAW_MODE_ALIASES.get(str(requested_mode or "").strip().lower(), "")
+    act = _DRAW_MODE_ALIASES.get(str(actual_mode or "").strip().lower(), "")
+    return bool(req and act and req == act)
+
+
 def verify_native_effect(
     verb: str,
     target: str,
@@ -418,6 +456,9 @@ class NativeDesktopDriver:
         self._obs_tree_hash: str = ""
         self._last_screenshot_path: str = ""
         self.last_mode: str = ""
+        self.last_render_mode: str = ""
+        self.external_vision_consent: bool = False
+        self.roi_count: int = 0
         self.last_human_interference: bool = False
         self._linux_pid: Optional[int] = None
         self._linux_names: List[str] = []
@@ -444,6 +485,37 @@ class NativeDesktopDriver:
             return reply.get("ok") is True
         except (OSError, RuntimeError, ValueError):
             return False
+
+    def capture_visual_roi(
+        self,
+        *,
+        region: Mapping[str, int],
+        external_vision: bool = False,
+    ) -> Dict[str, Any]:
+        """Bind an authorized ROI crop to the active window; require explicit consent for external vision."""
+        if not self._binding or self._binding.get("hwnd", 0) <= 0 or self._binding.get("pid", 0) <= 0:
+            return {"ok": False, "error": "Active window binding required for visual ROI."}
+        if external_vision and not self.external_vision_consent:
+            return {"ok": False, "error": "External vision disabled without explicit image consent."}
+        width = int(region.get("width", 0))
+        height = int(region.get("height", 0))
+        if width <= 0 or height <= 0:
+            return {"ok": False, "error": "ROI region width and height must be positive."}
+        self.roi_count += 1
+        return {
+            "ok": True,
+            "hwnd": self._binding["hwnd"],
+            "pid": self._binding["pid"],
+            "app": self.active_app,
+            "region": {
+                "x": int(region.get("x", 0)),
+                "y": int(region.get("y", 0)),
+                "width": width,
+                "height": height,
+            },
+            "external_vision": bool(external_vision),
+            "roi_count": self.roi_count,
+        }
 
     def capabilities(self) -> CuSidecarCapabilitiesDTO:
         os_name: SidecarOsName = "macos" if self.platform == "darwin" else ("windows" if self.platform == "win32" else "linux")
@@ -551,6 +623,7 @@ class NativeDesktopDriver:
         reply = self._windows_call(payload)
         if reply.get("human_interference") is True:
             self.last_human_interference = True
+            self.clear_overlay()
             self.last_detail = str(reply.get("error") or "Paused: user mouse movement detected.")
             return {}
         err_lower = str(reply.get("error", "")).lower()
@@ -602,7 +675,11 @@ class NativeDesktopDriver:
         if opening:
             self.active_app = Path(target).stem
         if reply.get("mode"):
-            self.last_mode = str(reply["mode"])
+            raw_mode = str(reply["mode"])
+            self.last_mode = raw_mode
+            mapped_mode = _DRAW_MODE_ALIASES.get(raw_mode.strip().lower(), "")
+            if mapped_mode:
+                self.last_render_mode = mapped_mode
         if reply.get("screenshot_path"):
             self._last_screenshot_path = str(reply["screenshot_path"])
         if reply.get("tree_hash"):

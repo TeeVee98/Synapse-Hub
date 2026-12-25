@@ -111,3 +111,117 @@ def test_m2_overlay_sta_thread_human_interference_and_direct_canvas():
 
     # Resilience: clean shutdown disposes overlay thread cleanly
     assert "DisposeOverlay" in draw_src or "Hide()" in draw_src
+
+
+def test_m13_positive_dpi_multi_display_mapping_roi_and_drawing_modes():
+    """Positive: DPI/multi-display mapping, drawing mode normalization, ROI binding, and fresh delta."""
+    import importlib
+    op = importlib.import_module("tools.computer_use.live_operator")
+
+    assert nd.map_window_canvas_point(0.5, 0.5, window_rect={"x": 0, "y": 0, "width": 800, "height": 600}) == (400, 300)
+    assert nd.map_window_canvas_point(0.5, 0.5, window_rect={"width": 100, "height": 80}) == (50, 40)
+    assert nd.map_window_canvas_point(0.5, 0.5, window_rect={"x": 0, "y": 0, "width": 1, "height": 1}, dpi_scale=0.1) == (0, 0)
+    assert nd.map_window_canvas_point(0.5, 0.5, window_rect={"x": 0, "y": 0, "width": 800, "height": 600}, dpi_scale=1.0) == (400, 300)
+    assert nd.map_window_canvas_point(0.5, 0.5, window_rect={"x": 0, "y": 0, "width": 800, "height": 600}, dpi_scale=1.5) == (600, 450)
+    assert nd.map_window_canvas_point(0.25, 0.5, window_rect={"x": 1920, "y": 0, "width": 800, "height": 600}, dpi_scale=1.5) == (2220, 450)
+    assert nd.map_window_canvas_point(0.5, 0.5, window_rect={"x": -1920, "y": 0, "width": 800, "height": 600}, dpi_scale=1.0) == (-1520, 300)
+
+    assert nd.satisfies_drawing_mode("direct_strokes", "direct_strokes") is True
+    assert nd.satisfies_drawing_mode("direct_canvas", "direct_strokes") is True
+    assert nd.satisfies_drawing_mode("rendered_file", "file_render") is True
+    assert nd.satisfies_drawing_mode("file_render", "rendered_file") is True
+
+    driver = nd.NativeDesktopDriver(platform="win32")
+    driver._binding = {"hwnd": 42, "pid": 99}
+    driver.active_app = "mspaint"
+    roi = driver.capture_visual_roi(region={"x": 10, "y": 20, "width": 200, "height": 150})
+    assert roi["ok"] is True and roi["hwnd"] == 42 and roi["pid"] == 99
+    assert roi["external_vision"] is False and driver.roi_count == 1
+
+    fresh = op.compute_observation_delta(
+        {"app": "mspaint", "hwnd": 42, "elements": []},
+        {"app": "mspaint", "hwnd": 42, "elements": []},
+    )
+    assert fresh["stale"] is False
+
+
+def test_m13_negative_external_vision_without_consent_png_cannot_satisfy_direct_and_stale_delta():
+    """Negative: external vision requires explicit consent, PNG cannot satisfy direct strokes, stale delta detected."""
+    import importlib
+    op = importlib.import_module("tools.computer_use.live_operator")
+
+    driver = nd.NativeDesktopDriver(platform="win32")
+    assert driver.external_vision_consent is False
+    driver._binding = {"hwnd": 42, "pid": 99}
+    driver.active_app = "mspaint"
+
+    denied = driver.capture_visual_roi(region={"x": 0, "y": 0, "width": 100, "height": 100}, external_vision=True)
+    assert denied["ok"] is False and driver.roi_count == 0
+    assert "consent" in str(denied.get("error", "")).lower()
+
+    driver.external_vision_consent = True
+    allowed = driver.capture_visual_roi(region={"x": 0, "y": 0, "width": 100, "height": 100}, external_vision=True)
+    assert allowed["ok"] is True and allowed["external_vision"] is True and driver.roi_count == 1
+
+    assert nd.satisfies_drawing_mode("direct_strokes", "rendered_file") is False
+    assert nd.satisfies_drawing_mode("direct_canvas", "file_render") is False
+    assert nd.satisfies_drawing_mode("rendered_file", "direct_strokes") is False
+    assert nd.satisfies_drawing_mode("unknown", "direct_strokes") is False
+
+    stale_app = op.compute_observation_delta(
+        {"app": "mspaint", "hwnd": 42, "elements": []},
+        {"app": "notepad", "hwnd": 42, "elements": []},
+    )
+    stale_hwnd = op.compute_observation_delta(
+        {"app": "mspaint", "hwnd": 42, "elements": []},
+        {"app": "mspaint", "hwnd": 99, "elements": []},
+    )
+    assert stale_app["stale"] is True
+    assert stale_hwnd["stale"] is True
+
+
+def test_m13_boundary_mapping_clamping_and_invalid_dimensions():
+    """Boundary: out-of-range ratios clamp inside rect; invalid dimensions/dpi/binding fail cleanly."""
+    import pytest
+
+    assert nd.map_window_canvas_point(-0.5, 1.5, window_rect={"x": 10, "y": 20, "width": 100, "height": 80}, dpi_scale=1.0) == (10, 99)
+    assert nd.map_window_canvas_point(1.2, -0.1, window_rect={"x": 10, "y": 20, "width": 100, "height": 80}, dpi_scale=1.5) == (159, 20)
+
+    for bad_rect, bad_dpi in (
+        ({"x": 0, "y": 0, "height": 100}, 1.0),
+        ({"x": 0, "y": 0, "width": 100}, 1.0),
+        ({"x": 0, "y": 0, "width": 0, "height": 100}, 1.0),
+        ({"x": 0, "y": 0, "width": 100, "height": -5}, 1.0),
+        ({"x": 0, "y": 0, "width": 100, "height": 100}, 0.0),
+        ({"x": 0, "y": 0, "width": 100, "height": 100}, -1.5),
+    ):
+        with pytest.raises(ValueError):
+            nd.map_window_canvas_point(0.5, 0.5, window_rect=bad_rect, dpi_scale=bad_dpi)
+
+    driver = nd.NativeDesktopDriver(platform="win32")
+    assert driver.capture_visual_roi(region={"x": 0, "y": 0, "width": 50, "height": 50})["ok"] is False
+    driver._binding = {"hwnd": 42, "pid": 99}
+    assert driver.capture_visual_roi(region={"x": 0, "y": 0, "width": 0, "height": 50})["ok"] is False
+    assert driver.capture_visual_roi(region={"x": 0, "y": 0, "width": 50, "height": -1})["ok"] is False
+    assert driver.roi_count == 0
+
+
+def test_m13_resilience_human_interference_clears_overlay_immediately(monkeypatch):
+    """Resilience: human interference immediately clears overlay; last_render_mode reports honestly."""
+    driver = nd.NativeDesktopDriver(platform="win32")
+    driver._binding = {"hwnd": 55, "pid": 66}
+    driver.active_app = "mspaint"
+    cleared = {"n": 0}
+    monkeypatch.setattr(driver, "clear_overlay", lambda: (cleared.__setitem__("n", cleared["n"] + 1) or True))
+    monkeypatch.setattr(driver, "_windows_call", lambda _p: {"ok": False, "human_interference": True, "error": "Paused"})
+    assert driver._windows_action("mouse_drag", "canvas", "1,1>10,10") == {}
+    assert driver.last_human_interference is True
+    assert cleared["n"] == 1
+
+    monkeypatch.setattr(driver, "_windows_call", lambda _p: {"ok": True, "verified": True, "hwnd": 55, "pid": 66, "mode": "direct_canvas"})
+    assert driver._windows_action("draw_strokes", "canvas", "[]").get("ok") is True
+    assert driver.last_render_mode == "direct_strokes"
+
+    monkeypatch.setattr(driver, "_windows_call", lambda _p: {"ok": True, "verified": True, "hwnd": 55, "pid": 66, "mode": "file_render"})
+    assert driver._windows_action("draw_strokes", "canvas", "[]").get("ok") is True
+    assert driver.last_render_mode == "rendered_file"
