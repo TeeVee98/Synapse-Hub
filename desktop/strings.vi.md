@@ -475,3 +475,17 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | resumed | Đã tiếp tục phiên |
 | phaseIdle | Chờ |
 | phaseWorking | Đang xử lý |
+| reviewBindings | Cần kiểm tra lại cấu hình runtime tùy chọn. |
+| startRunHint | Bắt đầu lượt kiểm thử thủ công |
+| showOutcome | Xem kết quả theo bản dựng |
+| setupManual | Tạo dự án, nhập ca kiểm thử rồi ghi nhận kết quả đầu tiên. |
+| optionalAccess | Điều khiển máy tính là tùy chọn và cần cấp quyền. |
+| providerRecover | Kiểm tra đăng nhập hoặc hạn mức rồi tiếp tục thủ công. |
+| evidenceLink | Bằng chứng đã liên kết |
+| riskSelection | Phạm vi hồi quy đã chọn |
+| cycleApproval | Phê duyệt phạm vi chu kỳ QA |
+| sendPreview | Xem trước dữ liệu trước khi gửi ra ngoài |
+| networkOptIn | Bài học chia sẻ mặc định tắt cho đến khi bạn đồng ý |
+| releaseReady | Khuyến nghị phát hành: Sẵn sàng |
+| releaseHold | Khuyến nghị phát hành: Tạm giữ |
+| releaseDenied | Khuyến nghị phát hành: Từ chối |

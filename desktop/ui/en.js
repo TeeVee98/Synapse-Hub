@@ -410,5 +410,29 @@ const EN = {
   "redirected": "Goal updated",
   "resumed": "Session resumed",
   "phaseIdle": "Idle",
-  "phaseWorking": "Working"
+  "phaseWorking": "Working",
+  "reviewBindings": "Optional runtime bindings need review.",
+  "startRunHint": "Start a manual run",
+  "showOutcome": "Review results by build",
+  "setupManual": "Create a project, import cases, then record your first result.",
+  "optionalAccess": "Computer Use is optional and requires permission.",
+  "providerRecover": "Check sign-in or quota, then resume manually.",
+  "evidenceLink": "Linked evidence",
+  "riskSelection": "Selected regression scope",
+  "cycleApproval": "Approve QA cycle scope",
+  "sendPreview": "Preview external payload before sending",
+  "networkOptIn": "Shared lessons remain off until you opt in",
+  "releaseReady": "Release recommendation: Ready",
+  "releaseHold": "Release recommendation: Hold",
+  "releaseDenied": "Release recommendation: Denied"
 };
+
+// The generated Vietnamese dictionary loads after this script.
+document.addEventListener("DOMContentLoaded", () => {
+  const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? "\u2318" : "Ctrl";
+  for (const labels of [EN, VI]) {
+    if (labels && typeof labels.keys === "string") {
+      labels.keys = labels.keys.replace("Ctrl/\u2318", modifier);
+    }
+  }
+}, {once: true});

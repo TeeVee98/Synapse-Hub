@@ -13,10 +13,12 @@ const require = createRequire(import.meta.url);
 
 function loadPlaywright() {
   const candidates = [
+    process.env.SYNAPSE_PLAYWRIGHT_PATH,
     "playwright-core",
+    path.join(here, "node_modules/playwright-core"),
     path.join(os.homedir(), "Library/Caches/synapse-tauri-build/node_modules/playwright-core"),
     "/opt/homebrew/lib/node_modules/@playwright/test/node_modules/playwright-core",
-  ];
+  ].filter(Boolean);
   for (const candidate of candidates) {
     try {
       return require(candidate);
@@ -29,6 +31,12 @@ function loadPlaywright() {
 
 function resolvePython() {
   if (process.env.PYTHON) return process.env.PYTHON;
+  const venvPy = path.join(
+    here,
+    "..",
+    process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python"
+  );
+  if (fs.existsSync(venvPy)) return venvPy;
   const cached = path.join(os.homedir(), "Library/Caches/synapse-tauri-build/buildpy/bin/python3");
   if (fs.existsSync(cached)) return cached;
   return process.platform === "win32" ? "python" : "python3";
@@ -665,5 +673,49 @@ try {
  await runPage.close();
  assert.deepEqual(errors,[]);
  assert.deepEqual(requests,[]);
+ // M4: Bilingual action vocabulary parity, OS shortcut adaptation, Retina 2x, light/dark, and raw-exception check.
+ const m4Keys=[
+   "reviewBindings","startRunHint","showOutcome","setupManual","optionalAccess",
+   "providerRecover","evidenceLink","riskSelection","cycleApproval","sendPreview",
+   "networkOptIn","releaseReady","releaseHold","releaseDenied",
+ ];
+ for(const plat of ["MacIntel","Win32","Linux x86_64"]){
+   const m4Ctx=await browser.newContext({viewport:{width:840,height:610},deviceScaleFactor:2});
+   const m4Page=await m4Ctx.newPage();
+   m4Page.setDefaultTimeout(3000);
+   await m4Page.addInitScript(p=>{
+     Object.defineProperty(navigator,"platform",{get:()=>p,configurable:true});
+     window.__TAURI__={core:{invoke:async action=>{
+       if(action==="studio")return {skills:[],sources:[]};
+       return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},
+         queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},
+         recent:[],reports:[],entries:[]};
+     }}};
+   },plat);
+   await m4Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+   await m4Page.locator("#dashboard").waitFor();
+   const check=await m4Page.evaluate(keys=>{
+     const enKeys=Object.keys(EN);
+     const missingVi=enKeys.filter(k=>typeof VI[k]!=="string"||!VI[k].trim());
+     const missingM4=keys.filter(k=>typeof EN[k]!=="string"||!EN[k].trim()||typeof VI[k]!=="string"||!VI[k].trim());
+     return {missingVi,missingM4,enShortcut:EN.keys,viShortcut:VI.keys,bodyText:document.body.innerText};
+   },m4Keys);
+   assert.deepEqual(check.missingVi,[],"Missing VI translations: "+check.missingVi.join(","));
+   assert.deepEqual(check.missingM4,[],"Missing M4 keys: "+check.missingM4.join(","));
+   const expectedMod=plat==="MacIntel"?"\u2318":"Ctrl";
+   assert.ok(check.enShortcut.includes(expectedMod)&&!check.enShortcut.includes("Ctrl/\u2318"),plat+" EN.keys: "+check.enShortcut);
+   assert.ok(check.viShortcut.includes(expectedMod)&&!check.viShortcut.includes("Ctrl/\u2318"),plat+" VI.keys: "+check.viShortcut);
+   assert.doesNotMatch(check.bodyText,/TypeError|ReferenceError|Traceback|\bnull\b/);
+   for(const scheme of ["light","dark"]){
+     await m4Page.emulateMedia({colorScheme:scheme});
+     for(const langBtn of ["#en","#vi"]){
+       await m4Page.locator(langBtn).click();
+       const dims=await m4Page.evaluate(()=>({w:document.body.scrollWidth,h:document.body.scrollHeight,text:document.body.innerText}));
+       assert.ok(dims.w<=840&&dims.h<=610,`${plat} ${scheme} ${langBtn} overflow: ${JSON.stringify({w:dims.w,h:dims.h})}`);
+       assert.doesNotMatch(dims.text,/TypeError|ReferenceError|Traceback|\bnull\b/);
+     }
+   }
+   await m4Ctx.close();
+ }
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
