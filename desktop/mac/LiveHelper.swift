@@ -153,6 +153,10 @@ func handleHelperEnvelope(_ msg: [String: Any], state: HelperState) -> [String: 
 @main
 enum LiveHelperEntry {
     static func main() {
+        if CommandLine.arguments.contains("--self-test-ax") {
+            print(AXSession.selfTestJSON())
+            return
+        }
         let state = HelperState()
         while let line = readLine(strippingNewline: true) {
             if line.utf8.count > maxControlBytes {

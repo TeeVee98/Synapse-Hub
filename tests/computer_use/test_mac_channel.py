@@ -168,10 +168,11 @@ def test_m13_positive_mac_packet_and_real_swift_helper_handshake(tmp_path: Path)
     assert mc.MAX_COALESCED_STATUS == 128
 
     helper_src = MAC_DIR / "LiveHelper.swift"
+    ax_src = MAC_DIR / "AXSession.swift"
     assert helper_src.is_file(), f"Missing Swift helper: {helper_src}"
     if sys.platform == "darwin":
         bin_path = tmp_path / "LiveHelper"
-        ok, err = compile_swift_sources([helper_src], bin_path)
+        ok, err = compile_swift_sources([helper_src, ax_src], bin_path, frameworks=["AppKit", "ApplicationServices"])
         assert ok, f"swiftc failed: {err}"
         digest = _sha256_file(bin_path)
         with mc.MacChannel(binary_path=bin_path, expected_sha256=digest, run_id="run-1") as ch:
@@ -260,10 +261,91 @@ def test_m13_resilience_child_death_and_priority_stop_non_droppable(tmp_path: Pa
     # Inert Swift binary exit handling
     if sys.platform == "darwin":
         helper_src = MAC_DIR / "LiveHelper.swift"
+        ax_src = MAC_DIR / "AXSession.swift"
         bin_path = tmp_path / "LiveHelper_close"
-        ok, err = compile_swift_sources([helper_src], bin_path)
+        ok, err = compile_swift_sources([helper_src, ax_src], bin_path, frameworks=["AppKit", "ApplicationServices"])
         assert ok, err
         ch = mc.MacChannel(binary_path=bin_path, expected_sha256=_sha256_file(bin_path), run_id="r-die")
         ch.handshake()
         ch.close()
         assert ch.is_alive() is False
+
+
+def test_m15_native_ax_session_reorder_masking_and_swift_mutation() -> None:
+    """M15 Mandatory Native Gate: compiles AXSession.swift + LiveHelper.swift and kills critical Swift mutants >=80%."""
+    ax_src = MAC_DIR / "AXSession.swift"
+    helper_src = MAC_DIR / "LiveHelper.swift"
+    assert ax_src.is_file(), f"Missing Swift AX module: {ax_src}"
+    if sys.platform != "darwin":
+        pytest.skip("Native macOS Swift gate requires darwin")
+
+    def _run_ax_assertions(binary: Path) -> Tuple[bool, str]:
+        proc = subprocess.run(  # nosec B603
+            [str(binary), "--self-test-ax"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            shell=False,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return False, proc.stderr or f"rc={proc.returncode}"
+        try:
+            data = json.loads(proc.stdout)
+        except ValueError as exc:
+            return False, f"invalid_json:{exc}"
+        if data.get("masked") is not True:
+            return False, "masked_not_true"
+        if data.get("secure_value") != "[REDACTED_PASSWORD_FIELD]":
+            return False, f"secure_leak:{data.get('secure_value')}"
+        if data.get("secret_leaked") is not False:
+            return False, "secret_leaked"
+        if data.get("stable_after_reorder") is not True:
+            return False, "reorder_id_unstable"
+        if data.get("pid_reuse_rejected") is not True:
+            return False, "pid_reuse_accepted"
+        if data.get("observers_after_close") != 0:
+            return False, "observer_leak"
+        return True, "ok"
+
+    mutants = [
+        {
+            "id": "M15-CRITICAL-NO-PROCESS-START",
+            "find": "guard current.processStart == bound.processStart else { return false }",
+            "replace": "// mutant removed processStart check",
+        },
+        {
+            "id": "M15-CRITICAL-NO-SECURE-MASK",
+            "find": "if isSecureField(role: role, label: label) { return \"[REDACTED_PASSWORD_FIELD]\" }",
+            "replace": "// mutant removed secure field masking",
+        },
+        {
+            "id": "M15-STABLE-ID-BROKEN",
+            "find": "if let existing = identityMap[stableKey] { return existing }",
+            "replace": "// mutant always mints new id on reorder",
+        },
+        {
+            "id": "M15-OBSERVER-LEAK",
+            "find": "observers.removeAll()",
+            "replace": "// mutant leaked observers on close",
+        },
+        {
+            "id": "M15-MASKED-FLAG-FALSE",
+            "find": "masked: true",
+            "replace": "masked: false",
+        },
+    ]
+    receipt = run_swift_mutation_suite(
+        milestone="M15",
+        sources=[helper_src, ax_src],
+        target_source=ax_src,
+        mutants=mutants,
+        run_assertions=_run_ax_assertions,
+        frameworks=["AppKit", "ApplicationServices"],
+        threshold=80.0,
+    )
+    assert receipt["passed"] is True, receipt
+    assert float(receipt["score"]) >= 80.0
+    for row in receipt["ledger"]:  # type: ignore[union-attr]
+        if str(row["id"]).startswith("M15-CRITICAL"):
+            assert row["status"] == "KILLED", row
