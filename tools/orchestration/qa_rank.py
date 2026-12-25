@@ -762,3 +762,138 @@ def evaluate_drift_and_rollback(
         rb = rollback_model(root)
         return {"drifted": True, "degraded_windows": degraded, "model_id": artifact.model_id, **rb}
     return {"drifted": False, "degraded_windows": degraded, "model_id": artifact.model_id, "rolled_back": False}
+
+
+@dataclass(frozen=True)
+class ShadowRankComparison:
+    """Equal-budget comparison between leakage-free shadow ordering and deterministic rules."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    mode: str
+    model_version: str
+    env: str
+    training_cutoff: str
+    budget_ms: float
+    shadow_order: tuple[str, ...]
+    baseline_order: tuple[str, ...]
+    recall: float | None
+    baseline_recall: float | None
+    recall_lift: float | None
+    fallback_to_deterministic: bool
+    fallback_reason: str
+    exclusions: dict[str, int]
+
+
+def _recall_at_exact_budget(
+    samples: Sequence[qa_dataset.DatasetSample],
+    scores: Sequence[float],
+    budget_ms: float,
+) -> tuple[float | None, tuple[str, ...]]:
+    ordered_pairs = sorted(
+        zip(samples, scores),
+        key=lambda pair: (-float(pair[1]), pair[0].file_path, pair[0].case_id),
+    )
+    order = tuple(s.file_path for s, _ in ordered_pairs)
+    positives = sum(1 for s in samples if int(s.label or 0) == 1)
+    if positives == 0 or budget_ms <= 0:
+        return None, order
+    if any(s.duration_ms is None or not _is_finite_num(s.duration_ms) or int(s.duration_ms) <= 0 for s in samples):
+        return None, order
+    spent = 0.0
+    found = 0
+    for s, _ in ordered_pairs:
+        dur = float(s.duration_ms or 0)
+        if spent + dur > budget_ms:
+            break
+        spent += dur
+        if int(s.label or 0) == 1:
+            found += 1
+    return round(found / positives, 6), order
+
+
+def _shadow_digest(payload: dict[str, Any]) -> str:
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+
+
+def evaluate_shadow_ranking(
+    root: Path,
+    *,
+    snapshot: qa_dataset.DatasetSnapshot | None = None,
+    eval_samples: Sequence[qa_dataset.DatasetSample] | None = None,
+    candidate_sha: str = "",
+    env: str = "",
+    budget_ms: float | None = None,
+    budget_fraction: float = DEFAULT_BUDGET_FRACTION,
+    model_artifact: ModelArtifact | None = None,
+    min_samples: int = MIN_LABELED_SAMPLES,
+    min_positives: int = MIN_POSITIVES,
+) -> ShadowRankComparison:
+    """Compare shadow ordering against deterministic baseline at identical elapsed-time budget."""
+    resolved = Path(root).resolve()
+    snap = snapshot if snapshot is not None else qa_dataset.build_chronological_dataset(resolved, env=env or None)
+    cutoff_utc = snap.window.cutoff
+    cutoff_ns = qa_dataset.parse_utc_ns(cutoff_utc) if cutoff_utc else 0
+    eval_rows = tuple(eval_samples or ())
+    excl_keys = {(str(s.revision), str(s.case_id)) for s in eval_rows}
+    clean_train, excl = qa_dataset.filter_leakage_free_training(
+        snap.labeled,
+        cutoff_ns=cutoff_ns,
+        env=env or None,
+        excluded_failure_keys=excl_keys,
+    )
+    positives = sum(1 for s in clean_train if int(s.label or 0) == 1)
+    baseline_scores = [float(s.rules_score) for s in eval_rows]
+    total_eval_ms = sum(float(s.duration_ms or 0) for s in eval_rows if s.duration_ms and s.duration_ms > 0)
+    eff_budget = float(budget_ms) if budget_ms is not None else round(total_eval_ms * float(budget_fraction), 4)
+    base_rec, base_order = _recall_at_exact_budget(eval_rows, baseline_scores, eff_budget)
+
+    fallback_reason = ""
+    if model_artifact is not None and is_model_stale_for_labels(resolved, model_artifact):
+        fallback_reason = "stale_labels"
+    elif len(clean_train) < min_samples or positives < min_positives:
+        fallback_reason = "sparse_labels"
+
+    if fallback_reason:
+        model_ver = model_artifact.model_id if model_artifact is not None else "rules_baseline"
+        status = "deterministic_fallback"
+        payload = {
+            "candidate_sha": candidate_sha, "env": env, "training_cutoff": cutoff_utc,
+            "model_version": model_ver, "budget_ms": eff_budget, "status": status,
+            "fallback_reason": fallback_reason, "exclusions": excl, "baseline_order": list(base_order),
+        }
+        return ShadowRankComparison(
+            candidate_sha=candidate_sha, evidence_digest=_shadow_digest(payload), status=status,
+            mode="deterministic_fallback", model_version=model_ver, env=env, training_cutoff=cutoff_utc,
+            budget_ms=eff_budget, shadow_order=base_order, baseline_order=base_order,
+            recall=base_rec, baseline_recall=base_rec, recall_lift=0.0 if base_rec is not None else None,
+            fallback_to_deterministic=True, fallback_reason=fallback_reason, exclusions=excl,
+        )
+
+    if model_artifact is not None:
+        shadow_scores = [predict_probability(model_artifact, s.features)[0] for s in eval_rows]
+        model_ver = model_artifact.model_id
+    else:
+        fit = fit_logistic_regression(clean_train)
+        shadow_scores = [_score_with_fit(fit, s.features)[0] for s in eval_rows]
+        model_ver = f"shadow-{snap.window.digest[:12]}"
+
+    shadow_rec, shadow_order = _recall_at_exact_budget(eval_rows, shadow_scores, eff_budget)
+    status = "insufficient_eval" if (not eval_rows or eff_budget <= 0 or shadow_rec is None or base_rec is None) else "shadow_scored"
+    lift = round(shadow_rec - base_rec, 6) if (shadow_rec is not None and base_rec is not None) else None
+    payload = {
+        "candidate_sha": candidate_sha, "env": env, "training_cutoff": cutoff_utc,
+        "model_version": model_ver, "budget_ms": eff_budget, "status": status,
+        "recall": shadow_rec, "baseline_recall": base_rec, "exclusions": excl,
+        "shadow_order": list(shadow_order), "baseline_order": list(base_order),
+    }
+    return ShadowRankComparison(
+        candidate_sha=candidate_sha, evidence_digest=_shadow_digest(payload), status=status,
+        mode="shadow", model_version=model_ver, env=env, training_cutoff=cutoff_utc,
+        budget_ms=eff_budget, shadow_order=shadow_order, baseline_order=base_order,
+        recall=shadow_rec, baseline_recall=base_rec, recall_lift=lift,
+        fallback_to_deterministic=False, fallback_reason="", exclusions=excl,
+    )

@@ -736,4 +736,237 @@ def test_w2_05_file_dispatch_recall_and_stale_label_digest_downgrade(tmp_path: P
     assert rk.is_model_stale_for_labels(tmp_path, art_bound) is True
 
 
+def test_m23_positive_shadow_ranking_equal_budget_and_binding(tmp_path: Path) -> None:
+    from dataclasses import FrozenInstanceError
+    rk = _require_m10()
+
+    def _s(rev: str, ts: int, fp: str, cid: str, dur: int, label: int, pfr: float, rules: float, env: str = "linux", adj: int | None = None) -> ds.DatasetSample:
+        feats = {k: 0.0 for k in ds.FEATURE_NAMES}
+        feats["prior_fail_rate"] = pfr
+        return ds.DatasetSample(
+            project=canonical_project_id(tmp_path), run_id=f"{ts}-{rev}", revision=rev, env=env,
+            case_id=cid, file_path=fp, started_ns=ts, started_utc="2026-01-01T00:00:00Z", trust="local",
+            features=feats, label=label, label_source="confirmed_defect" if label else "verified_pass",
+            adjudicated_at_ns=adj, duration_ms=dur, rules_score=rules,
+        )
+
+    base = 1767225600_000_000_000
+    day = 86400 * 1_000_000_000
+    train = (
+        _s("r1", base, "tests/test_hi.py", "c1", 50, 1, 0.9, 10.0, adj=base + 10),
+        _s("r1", base + 1, "tests/test_lo.py", "c2", 50, 0, 0.1, 90.0, adj=base + 11),
+        _s("r2", base + day, "tests/test_hi.py", "c3", 50, 1, 0.85, 15.0, adj=base + day + 10),
+        _s("r2", base + day + 1, "tests/test_lo.py", "c4", 50, 0, 0.15, 85.0, adj=base + day + 11),
+    )
+    snap = ds.DatasetSnapshot(
+        window=ds.TrainingWindow(cutoff="2026-01-05T00:00:00Z", samples=len(train), positives=2, digest="a" * 64),
+        project=canonical_project_id(tmp_path), feature_schema=ds.FEATURE_SCHEMA_VERSION,
+        labeled=train, unlabeled=(), rejected_untrusted=0, excluded_future_labels=0, builds=("r1", "r2"),
+    )
+    # Train artifact with matching source_digest so it is NOT stale
+    src_dig = ds.reconcile_effective_labels(tmp_path).source_digest
+    art, _ = rk.train_and_evaluate(tmp_path, snap, mode="shadow", min_samples=2, min_positives=1, required_windows=1, source_digest=src_dig)
+
+    eval_rows = (
+        _s("eval1", base + 10 * day, "tests/test_slow_low.py", "ev_lo", 100, 0, 0.05, 95.0),
+        _s("eval1", base + 10 * day + 1, "tests/test_fast_bug.py", "ev_hi", 100, 1, 0.95, 5.0),
+    )
+    cmp_res = rk.evaluate_shadow_ranking(
+        tmp_path,
+        snapshot=snap,
+        eval_samples=eval_rows,
+        candidate_sha="cand-m23",
+        env="linux",
+        budget_ms=100,
+        model_artifact=art,
+        min_samples=2,
+        min_positives=1,
+    )
+    assert cmp_res.candidate_sha == "cand-m23"
+    assert cmp_res.status == "shadow_scored"
+    assert cmp_res.mode == "shadow"
+    assert cmp_res.fallback_to_deterministic is False
+    assert cmp_res.model_version == art.model_id
+    assert cmp_res.env == "linux"
+    assert cmp_res.training_cutoff == "2026-01-05T00:00:00Z"
+    assert cmp_res.budget_ms == 100.0
+    assert cmp_res.recall == 1.0
+    assert cmp_res.baseline_recall == 0.0
+    assert cmp_res.recall_lift == 1.0
+    assert cmp_res.shadow_order[0] == "tests/test_fast_bug.py"
+    assert cmp_res.baseline_order[0] == "tests/test_slow_low.py"
+    assert len(cmp_res.evidence_digest) == 64
+    with pytest.raises(FrozenInstanceError):
+        cmp_res.status = "mut"  # type: ignore[misc]
+
+
+def test_m23_negative_future_label_and_rerun_excluded_from_training(tmp_path: Path) -> None:
+    rk = _require_m10()
+    base = 1767225600_000_000_000
+    cutoff = base + 1000
+
+    def _row(rev: str, ts: int, cid: str, adj: int | None, env: str = "linux", label: int = 1) -> ds.DatasetSample:
+        return ds.DatasetSample(
+            project=canonical_project_id(tmp_path), run_id=f"{ts}-{rev}", revision=rev, env=env,
+            case_id=cid, file_path="tests/test_x.py", started_ns=ts, started_utc="2026-01-01T00:00:00Z",
+            trust="local", features={k: 0.0 for k in ds.FEATURE_NAMES},
+            label=label, label_source="confirmed_defect", adjudicated_at_ns=adj, duration_ms=50, rules_score=10.0,
+        )
+
+    samples = (
+        _row("revA", base, "c_keep", cutoff),                       # exact boundary kept
+        _row("revA", base + 50, "c_keep", cutoff),                  # rerun of same (revA, c_keep) excluded
+        _row("revB", base + 10, "c_future_lbl", cutoff + 1),        # future label excluded
+        _row("revC", cutoff + 1, "c_future_start", cutoff + 2),     # future sample excluded
+        _row("revD", base + 20, "c_wrong_env", base + 30, env="win"),  # wrong env excluded
+        _row("revE", base + 30, "c_eval_dup", base + 40),           # same failure as eval excluded
+    )
+    kept, excl = ds.filter_leakage_free_training(
+        samples,
+        cutoff_ns=cutoff,
+        env="linux",
+        excluded_failure_keys={("revE", "c_eval_dup")},
+    )
+    assert [s.case_id for s in kept] == ["c_keep"]
+    assert excl["future_sample"] == 1
+    assert excl["future_label"] == 1
+    assert excl["duplicate_failure_rerun"] == 2
+    assert excl["env_mismatch"] == 1
+
+    # Inject future label and eval rerun into evaluate_shadow_ranking -> neither leaks into training
+    win_cutoff_utc = "2026-01-02T00:00:00Z"
+    win_cutoff_ns = ds.parse_utc_ns(win_cutoff_utc)
+    snap_samples = (
+        _row("revA", base, "c_keep", win_cutoff_ns),
+        _row("revA", base + 50, "c_keep", win_cutoff_ns),
+        _row("revB", base + 10, "c_future_lbl", win_cutoff_ns + 1),
+        _row("revE", base + 30, "c_eval_dup", base + 40),
+    )
+    snap = ds.DatasetSnapshot(
+        window=ds.TrainingWindow(cutoff=win_cutoff_utc, samples=len(snap_samples), positives=4, digest="b" * 64),
+        project=canonical_project_id(tmp_path), feature_schema=ds.FEATURE_SCHEMA_VERSION,
+        labeled=snap_samples, unlabeled=(), rejected_untrusted=0, excluded_future_labels=0, builds=("revA", "revE"),
+    )
+    eval_dup = (_row("revE", base + 500, "c_eval_dup", base + 500),)
+    res = rk.evaluate_shadow_ranking(
+        tmp_path, snapshot=snap, eval_samples=eval_dup, candidate_sha="leak-chk", env="linux", min_samples=2, min_positives=1,
+    )
+    assert res.exclusions["future_label"] == 1
+    assert res.exclusions["duplicate_failure_rerun"] >= 1
+    assert res.fallback_to_deterministic is True
+    assert res.fallback_reason == "sparse_labels"
+
+
+def test_m23_boundary_stale_sparse_empty_eval_and_zero_budget(tmp_path: Path) -> None:
+    rk = _require_m10()
+    base = 1767225600_000_000_000
+    snap = ds.DatasetSnapshot(
+        window=ds.TrainingWindow(cutoff="2026-01-05T00:00:00Z", samples=0, positives=0, digest="c" * 64),
+        project=canonical_project_id(tmp_path), feature_schema=ds.FEATURE_SCHEMA_VERSION,
+        labeled=(), unlabeled=(), rejected_untrusted=0, excluded_future_labels=0, builds=(),
+    )
+    # Sparse labels -> deterministic fallback
+    res_sparse = rk.evaluate_shadow_ranking(tmp_path, snapshot=snap, eval_samples=(), candidate_sha="s1", env="linux")
+    assert res_sparse.mode == "deterministic_fallback"
+    assert res_sparse.fallback_to_deterministic is True
+    assert res_sparse.fallback_reason == "sparse_labels"
+    assert res_sparse.recall is None
+
+    # Stale artifact -> deterministic fallback with reason stale_labels
+    good = tuple(
+        ds.DatasetSample(
+            project=canonical_project_id(tmp_path), run_id=f"{base+i}-r{i}", revision=f"r{i}", env="linux",
+            case_id=f"c{i}", file_path=f"tests/test_{i}.py", started_ns=base + i, started_utc="2026-01-01T00:00:00Z",
+            trust="local", features={k: 0.5 if i % 2 else 0.1 for k in ds.FEATURE_NAMES},
+            label=i % 2, label_source="confirmed_defect" if i % 2 else "verified_pass",
+            adjudicated_at_ns=base + i, duration_ms=50, rules_score=50.0,
+        )
+        for i in range(4)
+    )
+    snap_ok = ds.DatasetSnapshot(
+        window=ds.TrainingWindow(cutoff="2026-01-05T00:00:00Z", samples=4, positives=2, digest="d" * 64),
+        project=canonical_project_id(tmp_path), feature_schema=ds.FEATURE_SCHEMA_VERSION,
+        labeled=good, unlabeled=(), rejected_untrusted=0, excluded_future_labels=0, builds=("r0", "r1", "r2", "r3"),
+    )
+    stale_art, _ = rk.train_and_evaluate(tmp_path, snap_ok, mode="shadow", min_samples=2, min_positives=1, required_windows=1, source_digest="stale" * 16)
+    res_stale = rk.evaluate_shadow_ranking(
+        tmp_path, snapshot=snap_ok, eval_samples=good[:2], candidate_sha="st1", env="linux",
+        model_artifact=stale_art, min_samples=2, min_positives=1,
+    )
+    assert res_stale.fallback_to_deterministic is True
+    assert res_stale.fallback_reason == "stale_labels"
+
+    # Zero budget -> insufficient_eval without crash
+    fresh_src = ds.reconcile_effective_labels(tmp_path).source_digest
+    fresh_art, _ = rk.train_and_evaluate(tmp_path, snap_ok, mode="shadow", min_samples=2, min_positives=1, required_windows=1, source_digest=fresh_src)
+    res_zero = rk.evaluate_shadow_ranking(
+        tmp_path, snapshot=snap_ok, eval_samples=good[:2], candidate_sha="z1", env="linux",
+        budget_ms=0, model_artifact=fresh_art, min_samples=2, min_positives=1,
+    )
+    assert res_zero.status == "insufficient_eval"
+    assert res_zero.recall is None
+
+    # All-negative eval_samples -> recall is None, insufficient_eval
+    neg_only = (
+        ds.DatasetSample(**{**good[0].__dict__, "revision": "ev_neg1", "label": 0, "duration_ms": 50}),
+        ds.DatasetSample(**{**good[2].__dict__, "revision": "ev_neg2", "label": 0, "duration_ms": 50}),
+    )
+    res_neg = rk.evaluate_shadow_ranking(
+        tmp_path, snapshot=snap_ok, eval_samples=neg_only, candidate_sha="neg1", env="linux",
+        budget_ms=100, model_artifact=fresh_art, min_samples=2, min_positives=1,
+    )
+    assert res_neg.recall is None
+    assert res_neg.baseline_recall is None
+    assert res_neg.status == "insufficient_eval"
+
+    # Missing timing (duration_ms=None) -> insufficient_eval
+    no_dur = (
+        ds.DatasetSample(**{**good[1].__dict__, "revision": "ev_nd", "label": 1, "duration_ms": None}),
+    )
+    res_nd = rk.evaluate_shadow_ranking(
+        tmp_path, snapshot=snap_ok, eval_samples=no_dur, candidate_sha="nd1", env="linux",
+        budget_ms=100, model_artifact=fresh_art, min_samples=2, min_positives=1,
+    )
+    assert res_nd.recall is None
+    assert res_nd.status == "insufficient_eval"
+
+    # Exact duration_ms=1 positive row with budget_ms=1 -> shadow_scored, recall=1.0
+    one_ms = (
+        ds.DatasetSample(**{**good[1].__dict__, "revision": "ev_1ms", "label": 1, "duration_ms": 1}),
+    )
+    res_1ms = rk.evaluate_shadow_ranking(
+        tmp_path, snapshot=snap_ok, eval_samples=one_ms, candidate_sha="ms1", env="linux",
+        budget_ms=1, model_artifact=fresh_art, min_samples=2, min_positives=1,
+    )
+    assert res_1ms.status == "shadow_scored"
+    assert res_1ms.recall == 1.0
+
+
+def test_m23_resilience_digest_sensitivity_and_env_mismatch_fallback(tmp_path: Path) -> None:
+    rk = _require_m10()
+    base = 1767225600_000_000_000
+    rows = tuple(
+        ds.DatasetSample(
+            project=canonical_project_id(tmp_path), run_id=f"{base+i}-r{i}", revision=f"r{i}", env="linux",
+            case_id=f"c{i}", file_path=f"tests/test_{i}.py", started_ns=base + i, started_utc="2026-01-01T00:00:00Z",
+            trust="local", features={k: 0.9 if i % 2 else 0.1 for k in ds.FEATURE_NAMES},
+            label=i % 2, label_source="confirmed_defect" if i % 2 else "verified_pass",
+            adjudicated_at_ns=base + i, duration_ms=50, rules_score=10.0 if i % 2 else 90.0,
+        )
+        for i in range(4)
+    )
+    snap = ds.DatasetSnapshot(
+        window=ds.TrainingWindow(cutoff="2026-01-05T00:00:00Z", samples=4, positives=2, digest="e" * 64),
+        project=canonical_project_id(tmp_path), feature_schema=ds.FEATURE_SCHEMA_VERSION,
+        labeled=rows, unlabeled=(), rejected_untrusted=0, excluded_future_labels=0, builds=("r0", "r1", "r2", "r3"),
+    )
+    r1 = rk.evaluate_shadow_ranking(tmp_path, snapshot=snap, eval_samples=rows[:2], candidate_sha="a", env="linux", budget_ms=50, min_samples=2, min_positives=1)
+    r2 = rk.evaluate_shadow_ranking(tmp_path, snapshot=snap, eval_samples=rows[:2], candidate_sha="b", env="linux", budget_ms=50, min_samples=2, min_positives=1)
+    r3 = rk.evaluate_shadow_ranking(tmp_path, snapshot=snap, eval_samples=rows[:2], candidate_sha="a", env="win", budget_ms=50, min_samples=2, min_positives=1)
+    assert len({r1.evidence_digest, r2.evidence_digest, r3.evidence_digest}) == 3
+    assert r3.fallback_to_deterministic is True
+    assert r3.fallback_reason == "sparse_labels"
+    assert r3.exclusions["env_mismatch"] == 4
+
+
 

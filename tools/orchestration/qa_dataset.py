@@ -830,3 +830,34 @@ def split_forward_windows(snapshot: DatasetSnapshot, *, num_windows: int = 3) ->
             )
         )
     return splits
+
+
+def filter_leakage_free_training(
+    samples: tuple[DatasetSample, ...] | list[DatasetSample],
+    *,
+    cutoff_ns: int,
+    env: str | None = None,
+    excluded_failure_keys: set[tuple[str, str]] | frozenset[tuple[str, str]] | None = None,
+) -> tuple[tuple[DatasetSample, ...], dict[str, int]]:
+    """Exclude future samples/labels, env mismatches, and reruns of the same (revision, case_id)."""
+    excl = {"future_sample": 0, "future_label": 0, "duplicate_failure_rerun": 0, "env_mismatch": 0}
+    seen: set[tuple[str, str]] = set(excluded_failure_keys or ())
+    kept: list[DatasetSample] = []
+    ordered = sorted(samples, key=lambda s: (s.started_ns, s.run_id, s.case_id))
+    for s in ordered:
+        if s.started_ns > cutoff_ns:
+            excl["future_sample"] += 1
+            continue
+        if s.adjudicated_at_ns is not None and s.adjudicated_at_ns > cutoff_ns:
+            excl["future_label"] += 1
+            continue
+        if env and s.env != env:
+            excl["env_mismatch"] += 1
+            continue
+        fkey = (str(s.revision), str(s.case_id))
+        if fkey in seen:
+            excl["duplicate_failure_rerun"] += 1
+            continue
+        seen.add(fkey)
+        kept.append(s)
+    return tuple(kept), excl
