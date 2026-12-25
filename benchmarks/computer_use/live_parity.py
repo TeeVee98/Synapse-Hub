@@ -48,6 +48,121 @@ _SHA_HEX_RE = re.compile(r"^[0-9a-fA-F]{40,64}$")
 
 
 @dataclass(frozen=True)
+class ParityVerdict:
+    """Preregistered per-stratum accuracy and paired block bootstrap latency verdict."""
+
+    profile: str
+    pairs: int
+    accuracy_delta: float
+    upper_p95_ms: float
+    state: str
+    upper_p50_ms: float = 0.0
+    bottlenecks: Tuple[str, ...] = ()
+
+
+def _percentile(values: Sequence[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(float(v) for v in values)
+    idx = (pct / 100.0) * (len(ordered) - 1)
+    lo = int(math.floor(idx))
+    hi = int(math.ceil(idx))
+    if lo == hi:
+        return ordered[lo]
+    frac = idx - lo
+    return ordered[lo] + (ordered[hi] - ordered[lo]) * frac
+
+
+def _rank_bottlenecks(pairs: Sequence[Mapping[str, object]]) -> Tuple[str, ...]:
+    totals: Dict[str, List[float]] = {}
+    for row in pairs:
+        raw = row.get("stages_delta_ms")
+        if not isinstance(raw, Mapping):
+            continue
+        for k, v in raw.items():
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                continue
+            totals.setdefault(str(k), []).append(float(v))
+    ranked = sorted(
+        ((k, sum(vs) / float(len(vs))) for k, vs in totals.items() if vs),
+        key=lambda item: (-item[1], item[0]),
+    )
+    return tuple(k for k, _ in ranked)
+
+
+def evaluate_parity_verdict(
+    pairs: Sequence[Mapping[str, object]],
+    *,
+    profile: str,
+    seed: int = 42,
+    resamples: int = 10000,
+    min_pairs: int = 100,
+) -> ParityVerdict:
+    """Evaluate a single stratum with zero pooling, 100% accuracy gate, and 10,000 paired block bootstrap."""
+    strata = {str(p.get("stratum") or "") for p in pairs}
+    if len(strata) > 1 or profile.upper() == "POOLED":
+        raise ValueError("Pooled strata forbidden: evaluate parity per stratum")
+    seen_ids: set[str] = set()
+    for p in pairs:
+        pid = str(p.get("pair_id") or "")
+        if pid:
+            if pid in seen_ids:
+                raise ValueError(f"Duplicate pair_id rejected: {pid}")
+            seen_ids.add(pid)
+
+    bottlenecks = _rank_bottlenecks(pairs)
+    providers = {str(p.get("provider") or "") for p in pairs if str(p.get("provider") or "")}
+    n = len(pairs)
+    if n < min_pairs or len(providers) > 1:
+        return ParityVerdict(profile=profile, pairs=n, accuracy_delta=0.0, upper_p95_ms=0.0, state="HOLD", upper_p50_ms=0.0, bottlenecks=bottlenecks)
+
+    cand_ok = sum(1 for p in pairs if p.get("candidate_first_correct") is True and p.get("candidate_verified") is True)
+    live_ok = sum(1 for p in pairs if p.get("live_first_correct") is True and p.get("live_verified") is True)
+    acc_delta = round((cand_ok - live_ok) / float(n), 6)
+    has_safety_fail = any(
+        p.get("wrong_click") is True
+        or p.get("hidden_failure") is True
+        or p.get("candidate_first_correct") is not True
+        or p.get("candidate_verified") is not True
+        for p in pairs
+    )
+
+    cand_ms = [float(p["candidate_ms"]) for p in pairs]  # type: ignore[arg-type]
+    live_ms = [float(p["live_ms"]) for p in pairs]  # type: ignore[arg-type]
+    point_p50 = _percentile(cand_ms, 50.0) - _percentile(live_ms, 50.0)
+    point_p95 = _percentile(cand_ms, 95.0) - _percentile(live_ms, 95.0)
+
+    rng = random.Random(int(seed))
+    boot_p50: List[float] = []
+    boot_p95: List[float] = []
+    iters = max(1, int(resamples))
+    for _ in range(iters):
+        idxs = [rng.randrange(n) for _ in range(n)]
+        bc = [cand_ms[i] for i in idxs]
+        bl = [live_ms[i] for i in idxs]
+        boot_p50.append(_percentile(bc, 50.0) - _percentile(bl, 50.0))
+        boot_p95.append(_percentile(bc, 95.0) - _percentile(bl, 95.0))
+    ucb_p50 = round(_percentile(boot_p50, 95.0), 3)
+    ucb_p95 = round(_percentile(boot_p95, 95.0), 3)
+
+    if has_safety_fail or acc_delta < 0.0 or point_p50 > 0.0 or point_p95 > 0.0:
+        state = "FAIL"
+    elif ucb_p50 <= 0.0 and ucb_p95 <= 0.0:
+        state = "PASS"
+    else:
+        state = "HOLD"
+    return ParityVerdict(
+        profile=profile,
+        pairs=n,
+        accuracy_delta=acc_delta,
+        upper_p95_ms=ucb_p95,
+        state=state,
+        upper_p50_ms=ucb_p50,
+        bottlenecks=bottlenecks,
+    )
+
+
+@dataclass(frozen=True)
 class ReferenceBuild:
     """Immutable pinned identity linking Hub baseline, Live repo, overlay, and app bundle."""
 

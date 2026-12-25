@@ -187,6 +187,27 @@ def record_timing_trace(
     }
 
 
+def rank_stage_bottlenecks(
+    stage_deltas: Sequence[Mapping[str, float]],
+) -> List[Tuple[str, float]]:
+    """Rank latency stages descending by mean candidate-minus-live delta ms."""
+    totals: Dict[str, List[float]] = {}
+    for row in stage_deltas:
+        if not isinstance(row, Mapping):
+            continue
+        for key, val in row.items():
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                continue
+            totals.setdefault(str(key), []).append(float(val))
+    ranked = [
+        (stage, round(sum(vals) / float(len(vals)), 3))
+        for stage, vals in totals.items()
+        if vals
+    ]
+    ranked.sort(key=lambda item: (-item[1], item[0]))
+    return ranked
+
+
 def summarize_task_cohort(records: Sequence[Mapping[str, object]]) -> Dict[str, object]:
     """Keep blocked/not-run tasks in coverage while excluding them from completed latency."""
     counts = {st: 0 for st in VALID_TASK_STATUSES}

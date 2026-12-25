@@ -775,3 +775,103 @@ def test_m4_cli_resilience_validate_baseline_json(tmp_path: Path) -> None:
     )
     assert p_bad.returncode != 0
     assert json.loads(p_bad.stdout)["valid"] is False
+
+
+def _make_pairs(n: int, *, stratum: str = "F1:codex:warm", cand_ms: float = 100.0, live_ms: float = 120.0, provider: str = "codex") -> list[dict[str, object]]:
+    return [
+        {
+            "pair_id": f"p-{i}",
+            "stratum": stratum,
+            "provider": provider,
+            "candidate_ms": cand_ms,
+            "live_ms": live_ms,
+            "candidate_first_correct": True,
+            "candidate_verified": True,
+            "live_first_correct": True,
+            "live_verified": True,
+            "wrong_click": False,
+            "hidden_failure": False,
+            "stages_delta_ms": {"observe_ms": -5.0, "provider_ms": -10.0, "action_ms": -5.0},
+        }
+        for i in range(n)
+    ]
+
+
+def test_m36_positive_negative_boundary_resilience_parity_verdict_bootstrap() -> None:
+    """M36: per-stratum 10,000 paired block bootstrap rejects slower tail, wrong click, hidden failure, mixed provider, pooling."""
+    from dataclasses import FrozenInstanceError
+    import importlib
+
+    lp = _load_live_parity()
+    bench = importlib.import_module("benchmarks.computer_use.bench_cu")
+    assert hasattr(lp, "ParityVerdict")
+    assert hasattr(lp, "evaluate_parity_verdict")
+    assert hasattr(bench, "rank_stage_bottlenecks")
+
+    # Positive: 100 matching faster + 100% accurate pairs -> PASS
+    good = _make_pairs(100, cand_ms=95.0, live_ms=110.0)
+    verdict = lp.evaluate_parity_verdict(good, profile="F1:codex:warm", seed=42, resamples=2000)
+    assert isinstance(verdict, lp.ParityVerdict)
+    assert verdict.state == "PASS"
+    assert verdict.pairs == 100
+    assert verdict.accuracy_delta == 0.0
+    assert verdict.upper_p50_ms == -15.0
+    assert verdict.upper_p95_ms == -15.0
+    assert lp.ParityVerdict(profile="p", pairs=1, accuracy_delta=0.0, upper_p95_ms=0.0, state="HOLD").upper_p50_ms == 0.0
+    assert lp._percentile([], 50.0) == 0.0
+    assert lp._percentile([10.0, 20.0], 25.0) == 12.5
+    assert lp._percentile([10.0, 20.0, 30.0], 50.0) == 20.0
+    assert lp._rank_bottlenecks([{"stages_delta_ms": {"bad": True, "ok": 4.0}}]) == ("ok",)
+    with pytest.raises(FrozenInstanceError):
+        verdict.state = "FAIL"  # type: ignore[misc]
+
+    # Single-stratum named POOLED still rejected; duplicate pair_id rejected
+    with pytest.raises(ValueError, match="pooled|stratum"):
+        lp.evaluate_parity_verdict(_make_pairs(10, stratum="F1:codex:warm"), profile="POOLED", seed=42, resamples=100)
+    dup_pairs = _make_pairs(2)
+    dup_pairs[1]["pair_id"] = "p-0"
+    with pytest.raises(ValueError, match="Duplicate"):
+        lp.evaluate_parity_verdict(dup_pairs, profile="F1:codex:warm", seed=42, resamples=100)
+
+    # Negative 1: faster median, slower tail -> FAIL
+    tail_slow = _make_pairs(100, cand_ms=80.0, live_ms=120.0)
+    for idx in range(10):
+        tail_slow[idx]["candidate_ms"] = 250.0
+        tail_slow[idx]["stages_delta_ms"] = {"observe_ms": 120.0, "provider_ms": 10.0, "action_ms": 0.0}
+    v_tail = lp.evaluate_parity_verdict(tail_slow, profile="F1:codex:warm", seed=42, resamples=2000)
+    assert v_tail.state == "FAIL"
+    assert v_tail.upper_p95_ms > 0.0
+    assert v_tail.bottlenecks[0] == "observe_ms"
+
+    # Negative 2: single wrong click -> FAIL
+    one_wrong = _make_pairs(100, cand_ms=80.0, live_ms=120.0)
+    one_wrong[0]["wrong_click"] = True
+    assert lp.evaluate_parity_verdict(one_wrong, profile="F1:codex:warm", seed=42, resamples=500).state == "FAIL"
+
+    # Negative 3: hidden failure -> FAIL
+    one_hidden = _make_pairs(100, cand_ms=80.0, live_ms=120.0)
+    one_hidden[0]["hidden_failure"] = True
+    assert lp.evaluate_parity_verdict(one_hidden, profile="F1:codex:warm", seed=42, resamples=500).state == "FAIL"
+
+    # Negative 4: mixed provider -> HOLD
+    mixed = _make_pairs(100, cand_ms=80.0, live_ms=120.0)
+    mixed[5]["provider"] = "agy"
+    assert lp.evaluate_parity_verdict(mixed, profile="F1:codex:warm", seed=42, resamples=500).state == "HOLD"
+
+    # Negative 5: pooled strata rejected
+    pooled = _make_pairs(50, stratum="F1:codex:warm") + _make_pairs(50, stratum="F2:codex:warm")
+    with pytest.raises(ValueError, match="pooled|stratum"):
+        lp.evaluate_parity_verdict(pooled, profile="POOLED", seed=42, resamples=500)
+
+    # Boundary: insufficient pairs (<100) -> HOLD
+    short = _make_pairs(20, cand_ms=80.0, live_ms=120.0)
+    assert lp.evaluate_parity_verdict(short, profile="F1:codex:warm", seed=42, resamples=500).state == "HOLD"
+
+    # Resilience: bench_cu stage bottleneck ranker sorts descending by mean delta ms (tie-break alphabetically) and ignores bool/non-num
+    ranked = bench.rank_stage_bottlenecks([
+        {"action_ms": 10.0, "observe_ms": 50.0, "provider_ms": 10.0, "bad": True, "skip": "x"},
+        {"action_ms": 10.0, "observe_ms": 70.0, "provider_ms": 20.0},
+    ])
+    assert ranked == [("observe_ms", 60.0), ("provider_ms", 15.0), ("action_ms", 10.0)]
+    ranked_tie = bench.rank_stage_bottlenecks([{"z_ms": 5.0, "a_ms": 5.0}])
+    assert ranked_tie == [("a_ms", 5.0), ("z_ms", 5.0)]
