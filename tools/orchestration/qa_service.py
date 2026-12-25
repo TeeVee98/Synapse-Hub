@@ -879,6 +879,34 @@ class SharedEvidenceService:
                 svc._restore_event(project, event)
         return svc
 
+    def backlog_status(self, project: str) -> dict[str, Any]:
+        """Return current persisted event count and quota cap status for one project."""
+        proj = label(project)
+        with self._lock:
+            row_cnt = self._conn.execute(
+                "SELECT COUNT(*) AS cnt FROM events WHERE project=?", (proj,)
+            ).fetchone()
+            row_q = self._conn.execute(
+                "SELECT max_events FROM project_quotas WHERE project=?", (proj,)
+            ).fetchone()
+        events = int(row_cnt["cnt"]) if row_cnt is not None else 0
+        max_events = int(row_q["max_events"]) if row_q is not None else ProjectQuota().max_events
+        return {
+            "project": proj,
+            "events": events,
+            "max_events": max_events,
+            "within_cap": enforce_backlog_cap(events, max_backlog=max_events),
+        }
+
+
+def enforce_backlog_cap(pending_count: int, *, max_backlog: int) -> bool:
+    """Validate integer bounds and return True when pending_count stays within max_backlog."""
+    if isinstance(pending_count, bool) or not isinstance(pending_count, int) or pending_count < 0:
+        raise ValueError("pending_count must be a non-negative integer")
+    if isinstance(max_backlog, bool) or not isinstance(max_backlog, int) or max_backlog < 1:
+        raise ValueError("max_backlog must be a positive integer")
+    return pending_count <= max_backlog
+
 
 def _write_json(handler: BaseHTTPRequestHandler, code: int, payload: dict[str, Any]) -> None:
     raw = json.dumps(payload, ensure_ascii=True).encode("utf-8")

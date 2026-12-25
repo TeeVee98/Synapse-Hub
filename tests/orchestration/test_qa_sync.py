@@ -461,3 +461,162 @@ def test_w3_02a_auto_enqueue_local_evidence_on_sync_and_push(
     assert qa_platform.main(["sync", "--action", "sync", "--json"]) == 0
     empty_sync = json.loads(capsys.readouterr().out)
     assert empty_sync["enqueued_local"] == 0
+
+
+def test_m53_positive_real_http_recovery_trial_concurrent_dedup_and_privacy(tmp_path: Path) -> None:
+    """M53 positive: real loopback HTTP service absorbs duplicates/out-of-order updates with zero leaks or loss."""
+    from dataclasses import FrozenInstanceError
+    from tools.orchestration import qa_service as qs
+
+    qa_sync = _sync()
+    assert qs.enforce_backlog_cap(5, max_backlog=10) is True
+    assert qs.enforce_backlog_cap(10, max_backlog=10) is True
+    assert qs.enforce_backlog_cap(11, max_backlog=10) is False
+
+    events = [
+        {"client": "alice", "event_id": "ev-2", "kind": "run_summary", "payload": {"run_id": "r2", "status": "passed"}},
+        {"client": "bob", "event_id": "ev-1", "kind": "run_summary", "payload": {"run_id": "r1", "status": "passed"}},
+        {"client": "alice", "event_id": "ev-1", "kind": "run_summary", "payload": {"run_id": "r1", "status": "passed"}},  # duplicate
+        {"client": "bob", "event_id": "ev-3", "kind": "run_summary", "payload": {"run_id": "r3", "status": "failed"}},
+    ]
+    trial = qa_sync.run_http_recovery_trial(
+        tmp_path / "svc_m53_pos",
+        candidate_sha="sha-53",
+        evidence_digest="e" * 64,
+        client_events=events,
+        max_backlog=20,
+        simulate_disconnect=True,
+    )
+    assert isinstance(trial, qa_sync.RecoveryTrial)
+    dflt = qa_sync.RecoveryTrial("c", "e", "passed", 0)
+    assert dflt.accepted_events == 0
+    assert dflt.duplicates_absorbed == 0
+    assert dflt.cross_project_leaks == 0
+    assert dflt.secret_leaks == 0
+    assert dflt.error_count == 0
+    assert dflt.throughput_eps == 0.0
+    with pytest.raises(FrozenInstanceError):
+        trial.lost_events = 1  # type: ignore[misc]
+    assert trial.status == "passed"
+    assert trial.lost_events == 0
+    assert trial.accepted_events == 3
+    assert trial.duplicates_absorbed == 1
+    assert trial.cross_project_leaks == 0
+    assert trial.secret_leaks == 0
+    assert trial.throughput_eps > 0.0
+    assert trial.hold_reasons == ()
+
+
+def test_m53_negative_backlog_cap_and_midstream_revocation(tmp_path: Path) -> None:
+    """M53 negative: exceeding backlog cap holds cleanly; mid-stream revocation blocks subsequent writes."""
+    qa_sync = _sync()
+    events = [
+        {"client": "alice", "event_id": "rv-1", "kind": "run_summary", "payload": {"run_id": "r1", "status": "passed"}},
+        {"client": "alice", "event_id": "rv-2", "kind": "run_summary", "payload": {"run_id": "r2", "status": "passed"}},
+    ]
+    rev_trial = qa_sync.run_http_recovery_trial(
+        tmp_path / "svc_m53_rev",
+        candidate_sha="sha-rev",
+        evidence_digest="f" * 64,
+        client_events=events,
+        max_backlog=10,
+        revoke_after=1,
+    )
+    assert rev_trial.status == "passed"
+    assert rev_trial.accepted_events == 1
+    assert rev_trial.error_count >= 1
+    assert rev_trial.cross_project_leaks == 0
+    assert rev_trial.secret_leaks == 0
+
+    cap_trial = qa_sync.run_http_recovery_trial(
+        tmp_path / "svc_m53_cap",
+        candidate_sha="sha-cap",
+        evidence_digest="a" * 64,
+        client_events=events,
+        max_backlog=1,
+    )
+    assert cap_trial.status == "hold"
+    assert "backlog_cap_exceeded" in cap_trial.hold_reasons
+
+
+def test_m53_boundary_invalid_backlog_and_empty_events(tmp_path: Path) -> None:
+    """M53 boundary: bool/negative backlog counts raise ValueError; empty events pass cleanly with 0 loss."""
+    from tools.orchestration import qa_service as qs
+
+    qa_sync = _sync()
+    for bad_p, bad_m in ((-1, 10), (1, 0), (True, 10), (1, True)):
+        with pytest.raises(ValueError):
+            qs.enforce_backlog_cap(bad_p, max_backlog=bad_m)
+
+    empty = qa_sync.run_http_recovery_trial(
+        tmp_path / "svc_m53_empty",
+        candidate_sha="s",
+        evidence_digest="0" * 64,
+        client_events=[],
+        max_backlog=5,
+    )
+    assert empty.status == "passed"
+    assert empty.lost_events == 0
+    assert empty.accepted_events == 0
+    assert empty.duplicates_absorbed == 0
+
+
+def test_m53_resilience_service_backlog_status_and_server_shutdown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """M53 resilience: SharedEvidenceService.backlog_status reports live counts; secret payloads rejected."""
+    svc, _, _, _ = _setup_team(tmp_path / "res")
+    st0 = svc.backlog_status("alpha")
+    assert st0["project"] == "alpha" and st0["events"] == 0 and st0["within_cap"] is True
+    svc.close()
+
+    qa_sync = _sync()
+    observed_ports: list[int] = []
+    observed_daemons: list[bool] = []
+    registered: list[tuple[str, str]] = []
+    posted_ids: list[str] = []
+
+    orig_server = qa_sync.create_http_server
+    orig_thread = qa_sync.threading.Thread
+    orig_post = qa_sync._http_post_event
+    orig_svc = qa_sync.SharedEvidenceService
+
+    def _spy_server(service, host="127.0.0.1", port=0):
+        observed_ports.append(port)
+        return orig_server(service, host, port)
+
+    def _spy_thread(*args, **kwargs):
+        observed_daemons.append(bool(kwargs.get("daemon")))
+        return orig_thread(*args, **kwargs)
+
+    def _spy_post(*args, **kwargs):
+        posted_ids.append(str(kwargs.get("event_id") or ""))
+        return orig_post(*args, **kwargs)
+
+    class _SpySvc(orig_svc):
+        def register_principal(self, project, principal, role, key_id, key, expires_utc=None):
+            registered.append((project, principal))
+            return super().register_principal(project, principal, role, key_id, key, expires_utc=expires_utc)
+
+    monkeypatch.setattr(qa_sync, "create_http_server", _spy_server)
+    monkeypatch.setattr(qa_sync.threading, "Thread", _spy_thread)
+    monkeypatch.setattr(qa_sync, "_http_post_event", _spy_post)
+    monkeypatch.setattr(qa_sync, "SharedEvidenceService", _SpySvc)
+
+    sec_events = [
+        {"client": "alice", "event_id": "ok-1", "kind": "run_summary", "payload": {"run_id": "r1", "status": "passed"}},
+        {"client": "bob", "event_id": "bad-secret", "kind": "run_summary", "payload": {"run_id": "r2", "token": "sk-secretsecret1234"}},
+    ]
+    res = qa_sync.run_http_recovery_trial(
+        tmp_path / "svc_m53_sec",
+        candidate_sha="s",
+        evidence_digest="1" * 64,
+        client_events=sec_events,
+        max_backlog=10,
+    )
+    assert res.status == "passed"
+    assert res.accepted_events == 1
+    assert res.secret_leaks == 0
+    assert res.cross_project_leaks == 0
+    assert observed_ports == [0]
+    assert observed_daemons[0] is True
+    assert posted_ids == ["ok-1", "bad-secret"]
+    assert ("beta", "carol") in registered

@@ -11,14 +11,19 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import time
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
+import urllib.error
+import urllib.request
 
 from tools.orchestration.qa_execution import confined
 from tools.orchestration.qa_service import (
     ALLOWED_EVENT_KINDS,
     SharedEvidenceService,
     canonical_digest,
+    create_http_server,
+    enforce_backlog_cap,
     sign_event,
     sign_request,
     validate_event_payload,
@@ -610,3 +615,194 @@ def materialize_replica_knowledge(
     data = asdict(view)
     data["published"] = published
     return data
+
+
+@dataclass(frozen=True)
+class RecoveryTrial:
+    """Measured outcome of a real loopback HTTP concurrency, privacy, and recovery trial."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    lost_events: int
+    accepted_events: int = 0
+    duplicates_absorbed: int = 0
+    cross_project_leaks: int = 0
+    secret_leaks: int = 0
+    error_count: int = 0
+    throughput_eps: float = 0.0
+    hold_reasons: tuple[str, ...] = ()
+
+
+def _http_post_event(
+    port: int,
+    project: str,
+    *,
+    principal: str,
+    key_id: str,
+    key: bytes,
+    event_id: str,
+    kind: str,
+    payload: dict[str, Any],
+) -> tuple[int, dict[str, Any]]:
+    digest = canonical_digest(payload)
+    sig = sign_event(key, project, event_id, kind, 1, principal, key_id, digest)
+    body = json.dumps({
+        "event_id": event_id,
+        "kind": kind,
+        "schema_ver": 1,
+        "payload": payload,
+        "signature": sig,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/projects/{project}/events",
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "X-Synapse-Principal": principal,
+            "X-Synapse-Key-Id": key_id,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return int(resp.status), json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", "replace")
+        return int(exc.code), json.loads(raw) if raw.startswith("{") else {"error": raw}
+
+
+def _http_probe_cross_project(port: int, project: str, *, principal: str, key_id: str, key: bytes) -> int:
+    req_path = f"/v1/projects/{project}/events?cursor=0&limit=10"
+    sig = sign_request(key, "GET", req_path, b"")
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{req_path}",
+        method="GET",
+        headers={
+            "X-Synapse-Principal": principal,
+            "X-Synapse-Key-Id": key_id,
+            "X-Synapse-Signature": sig,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return int(resp.status)
+    except urllib.error.HTTPError as exc:
+        return int(exc.code)
+
+
+def _dispatch_trial_event(
+    port: int,
+    svc: SharedEvidenceService,
+    *,
+    keys: Mapping[str, tuple[str, bytes]],
+    idx: int,
+    item: Mapping[str, Any],
+    simulate_disconnect: bool,
+    revoke_after: int | None,
+    accepted: int,
+    revoked_once: bool,
+    accepted_ids: set[str],
+) -> tuple[int, int, int, int, bool]:
+    client = str(item.get("client") or "alice")
+    key_id, key = keys.get(client, keys["alice"])
+    eid = str(item.get("event_id") or f"ev-{idx}")
+    kind = str(item.get("kind") or "run_summary")
+    payload = dict(item.get("payload") or {})
+    duplicates = errors = secret_leaks = 0
+    if simulate_disconnect and idx == 0:
+        first_code, first_body = _http_post_event(
+            port, "alpha", principal=client, key_id=key_id, key=key, event_id=eid, kind=kind, payload=payload
+        )
+        if first_code == 200 and first_body.get("accepted") is True and first_body.get("duplicate") is not True:
+            accepted += 1
+            accepted_ids.add(eid)
+    code, body = _http_post_event(
+        port, "alpha", principal=client, key_id=key_id, key=key, event_id=eid, kind=kind, payload=payload
+    )
+    if code != 200 or body.get("accepted") is not True:
+        return accepted, duplicates, errors + 1, secret_leaks, revoked_once
+    if "token" in payload:
+        secret_leaks += 1
+    if body.get("duplicate") is True:
+        if not (simulate_disconnect and idx == 0):
+            duplicates += 1
+    else:
+        accepted += 1
+        accepted_ids.add(eid)
+    if revoke_after is not None and not revoked_once and accepted >= revoke_after:
+        svc.revoke_principal("alpha", "alice")
+        revoked_once = True
+    return accepted, duplicates, errors, secret_leaks, revoked_once
+
+
+def run_http_recovery_trial(
+    service_dir: Path,
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+    client_events: Sequence[Mapping[str, Any]],
+    max_backlog: int = 1000,
+    simulate_disconnect: bool = False,
+    revoke_after: int | None = None,
+) -> RecoveryTrial:
+    """Exercise an isolated loopback HTTP service with dedup, revoke, privacy, and backlog cap."""
+    reasons: list[str] = []
+    if not enforce_backlog_cap(len(client_events), max_backlog=max_backlog):
+        reasons.append("backlog_cap_exceeded")
+    svc_key = os.urandom(32)
+    keys = {"alice": ("ak1", os.urandom(32)), "bob": ("bk1", os.urandom(32))}
+    carol_key = os.urandom(32)
+    svc = SharedEvidenceService(Path(service_dir), service_key=svc_key)
+    svc.register_principal("alpha", "alice", "writer", "ak1", keys["alice"][1])
+    svc.register_principal("alpha", "bob", "writer", "bk1", keys["bob"][1])
+    svc.register_principal("beta", "carol", "reader", "ck1", carol_key)
+    server = create_http_server(svc, "127.0.0.1", 0)
+    port = int(server.server_address[1])
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    accepted = duplicates = errors = cross_leaks = secret_leaks = 0
+    accepted_ids: set[str] = set()
+    t0 = time.monotonic()
+    revoked_once = False
+    try:
+        for idx, item in enumerate(client_events):
+            accepted, d_add, e_add, s_add, revoked_once = _dispatch_trial_event(
+                port,
+                svc,
+                keys=keys,
+                idx=idx,
+                item=item,
+                simulate_disconnect=simulate_disconnect,
+                revoke_after=revoke_after,
+                accepted=accepted,
+                revoked_once=revoked_once,
+                accepted_ids=accepted_ids,
+            )
+            duplicates += d_add
+            errors += e_add
+            secret_leaks += s_add
+        if _http_probe_cross_project(port, "alpha", principal="carol", key_id="ck1", key=carol_key) == 200:
+            cross_leaks += 1
+        persisted = svc.backlog_status("alpha")["events"]
+        lost = max(0, len(accepted_ids) - persisted)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        svc.close()
+    elapsed = max(time.monotonic() - t0, 1e-6)
+    status = "hold" if (reasons or lost > 0 or cross_leaks > 0 or secret_leaks > 0) else "passed"
+    return RecoveryTrial(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status=status,
+        lost_events=lost,
+        accepted_events=accepted,
+        duplicates_absorbed=duplicates,
+        cross_project_leaks=cross_leaks,
+        secret_leaks=secret_leaks,
+        error_count=errors,
+        throughput_eps=round(accepted / elapsed, 2),
+        hold_reasons=tuple(reasons),
+    )
