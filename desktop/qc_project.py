@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -73,23 +74,32 @@ def probe_trusted_runtime(hub_python: str, *, project_root: Path | None = None) 
         return {"ready": False, "reason": "Frozen bundle cannot execute project code directly"}
     if not hub_python or not isinstance(hub_python, str):
         return {"ready": False, "reason": "Missing Python interpreter"}
-    py_path = Path(hub_python).resolve()
+    py_path = Path(hub_python)
+    if not py_path.is_absolute() or os.path.normcase(str(py_path)) != os.path.normcase(str(Path(sys.executable))):
+        return {"ready": False, "reason": "Use the verified Hub interpreter"}
     if not py_path.is_file():
-        return {"ready": False, "reason": f"Interpreter not found: {hub_python}"}
+        return {"ready": False, "reason": "Interpreter not found"}
     if project_root is not None:
         root = Path(project_root).resolve()
-        if py_path == root or root in py_path.parents:
+        if root in (py_path.resolve(), *py_path.resolve().parents, *py_path.parents):
             return {"ready": False, "reason": "Interpreter inside target project is forbidden"}
     try:
         proc = subprocess.run(
-            [str(py_path), "-c", "import sys, tools.orchestration.qa_platform; assert sys.version_info >= (3, 10)"],
+            [
+                str(py_path),
+                "-I",
+                "-c",
+                "import os,sys; sys.path.insert(0,os.getcwd()); "
+                "import tools.orchestration.qa_platform,pytest; sys.exit(sys.version_info < (3,10))",
+            ],
+            cwd=Path(__file__).resolve().parents[1],
             capture_output=True,
             text=True,
             timeout=10,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"ready": False, "reason": f"Runtime probe failed: {exc}"}
+    except (OSError, subprocess.TimeoutExpired):
+        return {"ready": False, "reason": "Runtime probe failed"}
     if proc.returncode != 0:
         return {"ready": False, "reason": "Hub qa_platform unavailable in selected interpreter"}
     return {"ready": True, "interpreter": str(py_path), "reason": ""}
@@ -123,7 +133,7 @@ def plan_project_regression(
             _LOGGER.debug("Hub qa_platform.plan unavailable for %s: %s", root, exc)
     return ProjectPlan(
         project_root=str(root),
-        interpreter=str(Path(hub_python).resolve()) if hub_python else "",
+        interpreter=str(probe.get("interpreter", "")),
         selection_digest=digest,
         paths=ordered,
         runtime_ready=bool(probe["ready"]),

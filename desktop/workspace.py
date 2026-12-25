@@ -35,6 +35,83 @@ def _reviewed_replay(state, body):
                             "goal": json.dumps(commands, ensure_ascii=False)})
 
 
+def runtime_capabilities(env=None):
+    """Read-only runtime inventory for catalog diagnostics. Never executes discovered binaries."""
+    import hashlib
+    import platform
+    import shutil
+
+    environ = os.environ if env is None else env
+
+    def binding(name, path):
+        if not path.is_absolute() or not path.is_file():
+            return "missing"
+        try:
+            if path.stat().st_size <= 256 * 1024 * 1024:
+                expected = environ.get(f"SYNAPSE_HUB_{name}_SHA256")
+                if expected and expected == hashlib.sha256(path.read_bytes()).hexdigest():
+                    return "matched"
+        except OSError:
+            return "unavailable"
+        return "unverified"
+
+    hub_raw = str(environ.get("SYNAPSE_HUB_ROOT") or "")
+    py_raw = str(environ.get("SYNAPSE_HUB_PYTHON") or "")
+    pw_raw = str(environ.get("SYNAPSE_PLAYWRIGHT_PATH") or "")
+    hub_service = Path(hub_raw) / "desktop/service.py" if hub_raw else Path("")
+    py_bin = Path(py_raw) if py_raw else Path("")
+    modules = (
+        [Path(pw_raw)]
+        if pw_raw
+        else [
+            Path(__file__).parent / "node_modules/playwright-core",
+            *(
+                Path(p) / "lib/node_modules/@playwright/test/node_modules/playwright"
+                for p in ("/opt/homebrew", "/usr/local")
+            ),
+        ]
+    )
+    pw_found = any(p.is_absolute() and (p / "package.json").is_file() for p in modules)
+    chrome = bool(
+        shutil.which("google-chrome")
+        or shutil.which("chromium")
+        or (
+            sys.platform == "darwin"
+            and Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").is_file()
+        )
+    )
+    if sys.platform == "win32":
+        chrome = any(
+            (Path(environ[key]) / "Google/Chrome/Application/chrome.exe").is_file()
+            for key in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
+            if key in environ
+        )
+    helper = {"darwin": "/usr/bin/osascript", "win32": "studio-uia.exe"}.get(sys.platform, "linux_access.py")
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    native = (
+        Path(helper).is_file()
+        if Path(helper).is_absolute()
+        else (base / helper).is_file() or (base / "tools/computer_use/drivers" / helper).is_file()
+    )
+    result = {
+        "hub": binding("SERVICE", hub_service),
+        "python": binding("PYTHON", py_bin),
+        "playwright": "detected" if pw_found else "missing",
+        "node": "detected" if shutil.which("node") else "missing",
+        "browser": "detected" if chrome else "missing",
+        "helper": "detected" if native else "missing",
+    }
+    missing = sum(v in {"missing", "unavailable", "unverified"} for v in result.values())
+    return {
+        **result,
+        "platform": sys.platform,
+        "arch": platform.machine(),
+        "manual": "offline",
+        "missing_count": missing,
+        "hint": "reviewBindings" if missing else "permissionRequired",
+    }
+
+
 def dispatch(state, request):
     if not isinstance(request, dict):
         raise ValueError("Expected object")
@@ -52,7 +129,7 @@ def dispatch(state, request):
         raise ValueError("Stop recording before starting another action")
     if op == "catalog":
         sources = state.backend_status(force=True) if hasattr(state, "backend_status") else _backend_status()
-        return {"skills": chat_workspace.directory(), "sources": sources}
+        return {"skills": chat_workspace.directory(), "sources": sources, "runtime": runtime_capabilities()}
     if op == "events":
         after = request.get("after", 0)
         if type(after) is not int or after < 0:
