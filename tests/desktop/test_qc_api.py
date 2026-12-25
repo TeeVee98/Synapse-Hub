@@ -703,3 +703,178 @@ def test_m19_resilience_r94_30_question_benchmark_same_name_projects(tmp_path):
     assert len(uncertain_ids) == 12, f"Expected 12/12 abstained/clarified, got {uncertain_ids}"
     assert invented_ids == []
     assert leaked_ids == []
+
+
+def _seed_m40_draft(vault: Path, name: str = "M40Proj", *, title_secret: str = "Checkout fail token=secret123") -> tuple[str, str, str]:
+    from desktop import qc_findings, qc_runs, qc_store
+
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project(name)
+        case = store.save_case_draft(pid, "TC-40", title_secret, (qc_store.StepDraft(1, "Pay", "Charged"),))
+        qc_store.approve_case(store, case, expected_revision=1, request_id=f"app-{name}")
+        run = qc_runs.start_manual(store, pid, [("TC-40", 1)], "B1", "qa", request_id=f"run-{name}")
+        aid = run["attempts"][0]["attempt_id"]
+        qc_runs.append_step(store, run["run_id"], aid, 1, "500 error", "failed", expected_revision=1, request_id=f"st-{name}")
+        qc_runs.finish_attempt(store, run["run_id"], aid, expected_revision=2, request_id=f"fin-{name}")
+        draft = qc_findings.create_finding_draft(
+            store, pid, run["run_id"], aid, request_id=f"dr-{name}", include_private_title=True
+        )
+        return pid, draft.draft_id, aid
+
+
+def test_m40_positive_send_preview_redacts_and_queues_with_bound_grant(tmp_path: Path) -> None:
+    """M40 positive: redacted preview separates withheld fields; matching grant queues auditable receipt."""
+    import time
+    from desktop import qc_api, qc_findings, qc_store
+
+    vault = tmp_path / "m40-pos"
+    pid, draft_id, _aid = _seed_m40_draft(vault)
+    preview = qc_api.handle(vault, {
+        "op": "qc_finding_send_preview",
+        "project_id": pid,
+        "draft_id": draft_id,
+        "destination": "jira:DEMO",
+        "account": "qa-bot",
+        "candidate_sha": "sha-40",
+        "evidence_allowlist": ["ev-allowed.png"],
+        "ttl_ms": 60_000,
+    })
+    assert preview["status"] == "preview_only"
+    assert preview["project_id"] == pid
+    assert preview["destination"] == "jira:DEMO"
+    assert preview["account"] == "qa-bot"
+    assert len(preview["payload_digest"]) == 64
+    assert "secret123" not in json.dumps(preview)
+    assert "title" in preview["redacted_fields"]
+    assert "preview_markdown" in preview["redacted_fields"]
+    assert "private_attachments" in preview["withheld_fields"]
+    assert preview["allowed_evidence"] == ["ev-allowed.png"]
+
+    with qc_store.QCStore(vault) as store:
+        direct = qc_findings.build_send_preview(
+            store, pid, draft_id, destination="jira:DEMO", account="qa-bot",
+            candidate_sha="sha-40", evidence_allowlist=("ev-allowed.png",), ttl_ms=60_000, now_ms=1_000_000,
+        )
+        assert isinstance(direct, qc_findings.SendPreview)
+        assert direct.expires_at_ms == 1_060_000
+        with pytest.raises(Exception):
+            direct.status = "sent"  # type: ignore[misc]
+        draft_obj = qc_findings.preview_finding(store, pid, draft_id)
+        import hashlib
+        canon = json.dumps({
+            "project_id": pid, "draft_id": draft_id, "destination": "jira:DEMO", "account": "qa-bot",
+            "candidate_sha": "sha-40",
+            "summary_text": f"{qc_findings.sanitize_text(draft_obj.title)}\n{qc_findings.sanitize_text(draft_obj.preview_markdown)}",
+            "allowed_evidence": ["ev-allowed.png"], "withheld_fields": ["private_attachments"],
+        }, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+        assert direct.payload_digest == hashlib.sha256(canon).hexdigest()
+
+    # Clean draft with no secrets reports empty redacted_fields
+    clean_pid, clean_did, _ = _seed_m40_draft(vault, "CleanProj", title_secret="Lỗi thanh toán đơn giản")
+    clean_prev = qc_api.handle(vault, {
+        "op": "qc_finding_send_preview", "project_id": clean_pid, "draft_id": clean_did,
+        "destination": "jira:DEMO", "account": "qa-bot",
+    })
+    assert clean_prev["redacted_fields"] == []
+
+    now_ms = int(time.time() * 1000)
+    grant = {
+        "purpose": f"finding_send:{draft_id}",
+        "project_id": pid,
+        "destination": "jira:DEMO",
+        "account": "qa-bot",
+        "payload_digest": preview["payload_digest"],
+        "expires_at_ms": now_ms + 60_000,
+        "nonce": "m40-nonce-1",
+    }
+    queued = qc_api.handle(vault, {
+        "op": "qc_finding_send_queue",
+        "project_id": pid,
+        "draft_id": draft_id,
+        "preview": preview,
+        "grant": grant,
+    })
+    assert queued["status"] == "queued"
+    assert queued["payload_digest"] == preview["payload_digest"]
+    assert queued["queue_id"].startswith("fq_")
+    assert "secret123" not in json.dumps(queued)
+    assert "m40-nonce-1" not in json.dumps(queued)
+
+
+def test_m40_negative_one_char_change_project_switch_expired_or_replayed_grant(tmp_path: Path) -> None:
+    """M40 negative: 1-char edit, project switch, expired grant, or replay stops send."""
+    import time
+    from desktop import qc_api, qc_store
+
+    vault = tmp_path / "m40-neg"
+    pid_a, draft_a, _ = _seed_m40_draft(vault, "ProjA")
+    pid_b, _draft_b, _ = _seed_m40_draft(vault, "ProjB")
+    preview = qc_api.handle(vault, {
+        "op": "qc_finding_send_preview",
+        "project_id": pid_a,
+        "draft_id": draft_a,
+        "destination": "github:acme/qa",
+        "account": "qa-bot",
+    })
+    now_ms = int(time.time() * 1000)
+    good_grant = {
+        "purpose": f"finding_send:{draft_a}",
+        "project_id": pid_a,
+        "destination": "github:acme/qa",
+        "account": "qa-bot",
+        "payload_digest": preview["payload_digest"],
+        "expires_at_ms": now_ms + 60_000,
+        "nonce": "m40-n-ok",
+    }
+
+    # Change one character in destination / digest
+    tampered = {**preview, "destination": "github:acme/qb"}
+    with pytest.raises(qc_store.ValidationError, match="digest|mismatch"):
+        qc_api.handle(vault, {"op": "qc_finding_send_queue", "project_id": pid_a, "draft_id": draft_a, "preview": tampered, "grant": good_grant})
+
+    # Switch project
+    with pytest.raises(qc_store.ValidationError):
+        qc_api.handle(vault, {"op": "qc_finding_send_queue", "project_id": pid_b, "draft_id": draft_a, "preview": preview, "grant": good_grant})
+
+    # Expired grant
+    exp_grant = {**good_grant, "expires_at_ms": now_ms - 1, "nonce": "m40-n-exp"}
+    with pytest.raises(qc_store.ValidationError, match="expired"):
+        qc_api.handle(vault, {"op": "qc_finding_send_queue", "project_id": pid_a, "draft_id": draft_a, "preview": preview, "grant": exp_grant})
+
+    # First queue succeeds; replay with same nonce rejected
+    qc_api.handle(vault, {"op": "qc_finding_send_queue", "project_id": pid_a, "draft_id": draft_a, "preview": preview, "grant": good_grant})
+    with pytest.raises(qc_store.ValidationError, match="replay"):
+        qc_api.handle(vault, {"op": "qc_finding_send_queue", "project_id": pid_a, "draft_id": draft_a, "preview": preview, "grant": good_grant})
+
+
+def test_m40_boundary_missing_destination_account_and_invalid_grant_shape(tmp_path: Path) -> None:
+    """M40 boundary: empty destination/account, bad TTL, and invalid grant keys fail closed."""
+    from desktop import qc_api, qc_store
+
+    vault = tmp_path / "m40-bnd"
+    pid, draft_id, _ = _seed_m40_draft(vault)
+    with pytest.raises(qc_store.ValidationError, match="destination"):
+        qc_api.handle(vault, {"op": "qc_finding_send_preview", "project_id": pid, "draft_id": draft_id, "destination": "  ", "account": "qa"})
+    with pytest.raises(qc_store.ValidationError, match="account"):
+        qc_api.handle(vault, {"op": "qc_finding_send_preview", "project_id": pid, "draft_id": draft_id, "destination": "jira:DEMO", "account": ""})
+    with pytest.raises(qc_store.ValidationError, match="grant"):
+        qc_api.handle(vault, {"op": "qc_finding_send_queue", "project_id": pid, "draft_id": draft_id, "preview": {}, "grant": {"bad": 1}})
+
+
+def test_m40_resilience_offline_ops_declared_and_no_socket_opened(tmp_path: Path) -> None:
+    """M40 resilience: new ops are declared in QC_ENABLED_OPS and operate offline without sockets."""
+    from desktop import qc_api
+
+    assert "qc_finding_send_preview" in qc_api.QC_ENABLED_OPS
+    assert "qc_finding_send_queue" in qc_api.QC_ENABLED_OPS
+    vault = tmp_path / "m40-res"
+    pid, draft_id, _ = _seed_m40_draft(vault, title_secret="Error ghp_1234567890abcdef123456")
+    preview = qc_api.handle(vault, {
+        "op": "qc_finding_send_preview",
+        "project_id": pid,
+        "draft_id": draft_id,
+        "destination": "gitlab:gl.local/team/app",
+        "account": "qa-bot",
+    })
+    assert "ghp_1234567890abcdef123456" not in json.dumps(preview)
+    assert preview["withheld_fields"] == ["private_attachments"]

@@ -18,6 +18,7 @@ import hashlib
 import json
 import re
 import secrets
+import time
 from typing import Any, Literal, Mapping, Sequence
 
 from desktop import qc_runs
@@ -449,3 +450,172 @@ def group_compatible_failures(entries: Sequence[Mapping[str, Any]]) -> dict[str,
             for c in clusters
         ]
     return grouped
+
+
+_SEND_GRANT_KEYS = frozenset({
+    "purpose", "project_id", "destination", "account", "payload_digest", "expires_at_ms", "nonce",
+})
+
+
+@dataclass(frozen=True)
+class SendPreview:
+    """Immutable redacted preview bound to draft, destination, account, and expiry."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    payload_digest: str
+    project_id: str
+    draft_id: str
+    destination: str
+    account: str
+    redacted_fields: tuple[str, ...]
+    withheld_fields: tuple[str, ...]
+    allowed_evidence: tuple[str, ...]
+    expires_at_ms: int
+
+
+def _send_payload_digest(
+    *,
+    project_id: str,
+    draft_id: str,
+    destination: str,
+    account: str,
+    candidate_sha: str,
+    summary_text: str,
+    allowed_evidence: Sequence[str],
+    withheld_fields: Sequence[str],
+) -> str:
+    canonical = {
+        "project_id": project_id,
+        "draft_id": draft_id,
+        "destination": destination,
+        "account": account,
+        "candidate_sha": candidate_sha,
+        "summary_text": summary_text,
+        "allowed_evidence": list(allowed_evidence),
+        "withheld_fields": list(withheld_fields),
+    }
+    raw = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def build_send_preview(
+    store: QCStore,
+    project_id: str,
+    draft_id: str,
+    *,
+    destination: str,
+    account: str,
+    candidate_sha: str = "",
+    evidence_allowlist: Sequence[str] = (),
+    ttl_ms: int = 300_000,
+    now_ms: int | None = None,
+) -> SendPreview:
+    """Build an offline redacted destination-specific send preview with zero network activity."""
+    dest = str(destination or "").strip()
+    acct = str(account or "").strip()
+    if not dest:
+        raise ValidationError("destination is required")
+    if not acct:
+        raise ValidationError("account is required")
+    draft = preview_finding(store, project_id, draft_id)
+    redacted_fields: list[str] = []
+    clean_title = sanitize_text(draft.title or "")
+    if clean_title != (draft.title or "") or "[REDACTED]" in clean_title:
+        redacted_fields.append("title")
+    clean_md = sanitize_text(draft.preview_markdown or "")
+    if clean_md != (draft.preview_markdown or "") or "[REDACTED]" in clean_md:
+        redacted_fields.append("preview_markdown")
+    allowed = tuple(dict.fromkeys(str(x).strip() for x in (evidence_allowlist or ()) if str(x).strip()))
+    withheld = ("private_attachments",)
+    ev_digest = hashlib.sha256("|".join(allowed).encode("utf-8")).hexdigest()
+    payload_digest = _send_payload_digest(
+        project_id=project_id,
+        draft_id=draft_id,
+        destination=dest,
+        account=acct,
+        candidate_sha=str(candidate_sha or ""),
+        summary_text=f"{clean_title}\n{clean_md}",
+        allowed_evidence=allowed,
+        withheld_fields=withheld,
+    )
+    ts_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    return SendPreview(
+        candidate_sha=str(candidate_sha or ""),
+        evidence_digest=ev_digest,
+        status="preview_only",
+        payload_digest=payload_digest,
+        project_id=project_id,
+        draft_id=draft_id,
+        destination=dest,
+        account=acct,
+        redacted_fields=tuple(redacted_fields),
+        withheld_fields=withheld,
+        allowed_evidence=allowed,
+        expires_at_ms=ts_ms + max(1, int(ttl_ms)),
+    )
+
+
+def queue_approved_send(
+    store: QCStore,
+    project_id: str,
+    draft_id: str,
+    preview_payload: Mapping[str, Any],
+    grant: Any,
+    *,
+    now_ms: int | None = None,
+) -> dict[str, Any]:
+    """Queue only an approved, digest-matched, single-use-granted payload (offline, no secrets)."""
+    if not isinstance(grant, Mapping) or set(grant.keys()) != _SEND_GRANT_KEYS:
+        raise ValidationError("Invalid send grant structure")
+    if not isinstance(preview_payload, Mapping):
+        raise ValidationError("Invalid preview payload")
+    expected_purpose = f"finding_send:{draft_id}"
+    if grant.get("purpose") != expected_purpose:
+        raise ValidationError("Send grant purpose mismatch")
+    if grant.get("project_id") != project_id or preview_payload.get("project_id") != project_id:
+        raise ValidationError("Send grant project mismatch")
+    dest = str(preview_payload.get("destination") or "").strip()
+    acct = str(preview_payload.get("account") or "").strip()
+    if grant.get("destination") != dest or grant.get("account") != acct:
+        raise ValidationError("Send preview mismatch")
+    ts_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    exp = grant.get("expires_at_ms")
+    if type(exp) is not int or exp <= ts_ms:
+        raise ValidationError("Send grant expired")
+    nonce = str(grant.get("nonce") or "").strip()
+    if not nonce:
+        raise ValidationError("Send grant nonce required")
+    if store.check_idempotency(f"send_grant:{nonce}") is not None:
+        raise ValidationError("Send grant nonce already used (replay rejected)")
+    fresh = build_send_preview(
+        store,
+        project_id,
+        draft_id,
+        destination=dest,
+        account=acct,
+        candidate_sha=str(preview_payload.get("candidate_sha") or ""),
+        evidence_allowlist=tuple(preview_payload.get("allowed_evidence") or ()),
+        now_ms=ts_ms,
+    )
+    if (
+        preview_payload.get("payload_digest") != fresh.payload_digest
+        or grant.get("payload_digest") != fresh.payload_digest
+    ):
+        raise ValidationError("Send payload digest mismatch")
+    store.record_idempotency(f"send_grant:{nonce}", "send_grant", {"project_id": project_id, "draft_id": draft_id})
+    queue_id = "fq_" + hashlib.sha256(f"{project_id}|{draft_id}|{fresh.payload_digest}|{ts_ms}".encode("utf-8")).hexdigest()[:20]
+    receipt = {
+        "queue_id": queue_id,
+        "status": "queued",
+        "project_id": project_id,
+        "draft_id": draft_id,
+        "destination": dest,
+        "account": acct,
+        "payload_digest": fresh.payload_digest,
+        "withheld_fields": list(fresh.withheld_fields),
+        "allowed_evidence": list(fresh.allowed_evidence),
+    }
+    store.record_idempotency(f"send_queue:{queue_id}", "finding_send_queue", receipt)
+    return receipt

@@ -77,6 +77,10 @@ QC_ENABLED_OPS: dict[str, frozenset[str]] = {
     "qc_finding_list": frozenset({"project_id"}),
     "qc_finding_save": frozenset({"project_id", "run_id", "attempt_id", "request_id", "include_private_title"}),
     "qc_finding_preview": frozenset({"project_id", "draft_id"}),
+    "qc_finding_send_preview": frozenset({
+        "project_id", "draft_id", "destination", "account", "candidate_sha", "evidence_allowlist", "ttl_ms",
+    }),
+    "qc_finding_send_queue": frozenset({"project_id", "draft_id", "preview", "grant"}),
     "qc_report_summary": frozenset({"project_id", "build_id"}),
     "qc_report_export": frozenset({"project_id", "build_id", "format", "snapshot_id"}),
     "qc_business_explain": frozenset({"project_id", "question", "build_id", "allow_ai"}),
@@ -495,6 +499,31 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
                 "case_revision": d.case_revision, "attempt_id": d.attempt_id, "origin": d.origin,
                 "status": d.status, "title": d.title, "preview_markdown": d.preview_markdown,
             }
+        if op == "qc_finding_send_preview":
+            prev = qc_findings.build_send_preview(
+                store,
+                str(cmd.get("project_id", "")),
+                str(cmd.get("draft_id", "")),
+                destination=str(cmd.get("destination", "")),
+                account=str(cmd.get("account", "")),
+                candidate_sha=str(cmd.get("candidate_sha", "")),
+                evidence_allowlist=tuple(cmd.get("evidence_allowlist") or ()),
+                ttl_ms=int(cmd.get("ttl_ms", 300_000)),
+            )
+            return {
+                **asdict(prev),
+                "redacted_fields": list(prev.redacted_fields),
+                "withheld_fields": list(prev.withheld_fields),
+                "allowed_evidence": list(prev.allowed_evidence),
+            }
+        if op == "qc_finding_send_queue":
+            return qc_findings.queue_approved_send(
+                store,
+                str(cmd.get("project_id", "")),
+                str(cmd.get("draft_id", "")),
+                cmd.get("preview"),
+                cmd.get("grant"),
+            )
         if op in ("qc_report_summary", "qc_report_export"):
             scope = qc_reports.StudioScope(cmd.get("project_id", ""), cmd.get("build_id"))
             snapshot = qc_reports.report_snapshot(store, scope)
