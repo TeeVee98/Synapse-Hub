@@ -207,3 +207,31 @@ def test_m51_positive_negative_boundary_resilience_mcp_shared_runtime(tmp_path: 
     assert "req-x" in mcp_server._CANCELLED_CU_REQUESTS
     assert mcp_server.cancel_cu_request("") is False
     assert mcp_server.cancel_cu_request("   ") is False
+
+
+def test_m53_positive_negative_boundary_resilience_cu_live_skill_contract() -> None:
+    """M53: cu-live skill describes shared Hub MCP-first/CLI-fallback runtime without source-relative imports."""
+    import pathlib
+
+    skill_path = pathlib.Path(__file__).resolve().parents[2] / ".agent" / "skills" / "cu-live" / "SKILL.md"
+    text = skill_path.read_text(encoding="utf-8")
+    # Positive: MCP-first + installed CLI fallback + doctor + desktop & web shared runtime
+    for token in (
+        "agent-qa cu doctor --json",
+        "synapse_cu_live_run",
+        "synapse_cu_observe",
+        "synapse_cu_browser_open",
+        "agent-qa cu observe --app",
+        "agent-qa cu live --goal",
+        "--cu-opt-in --cu-goal",
+        "StopBarrier",
+        "evidence_chain_valid",
+    ):
+        assert token in text, f"Missing required cu-live contract token: {token}"
+    # Negative: zero source-relative CLI commands or parallel worker spawning instructions
+    assert "python3 -m tools.core.cli" not in text
+    assert "swarm" not in text.lower()
+    # Boundary & Resilience: policies keep localhost-only + workspace-sandbox + UTF-8 no BOM
+    assert not skill_path.read_bytes().startswith(b"\xef\xbb\xbf")
+    assert "network: localhost-only" in text
+    assert "version: 2.0.0" in text

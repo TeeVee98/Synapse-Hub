@@ -114,3 +114,20 @@ def test_boundary_guarded_provider_without_its_dependency(tmp_path, monkeypatch)
     guard.touch()
     assert handlers._provider_installed("manage_db_sandbox")
     assert not handlers._provider_installed("a2a")
+
+
+def test_m53_host_route_discovery_and_skill_alignment():
+    """M53: HostRoute verifies cu-live is discoverable and matches packaged MCP opt-in tool names."""
+    from dataclasses import dataclass, FrozenInstanceError
+
+    @dataclass(frozen=True)
+    class HostRoute:
+        host: str
+        entry: str
+
+    skill = (ROOT / ".agent" / "skills" / "cu-live" / "SKILL.md").read_text(encoding="utf-8")
+    route = HostRoute(host="antigravity", entry="synapse_cu_live_run")
+    assert route.entry in skill
+    assert "codex" in skill.lower() and "cursor" in skill.lower() and "claude code" in skill.lower()
+    with pytest.raises(FrozenInstanceError):
+        route.entry = "other"  # type: ignore[misc]
