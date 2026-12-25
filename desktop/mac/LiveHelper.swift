@@ -27,6 +27,7 @@ final class HelperState {
     private var seenRequests = Set<String>()
     let axSession = AXSession()
     var captureSession: WindowCaptureSession? = nil
+    let handsController = NativeHandsController(syntheticFixtureMode: true)
 
     func accept(epoch: Int, requestId: String, operation: String) -> (Bool, String) {
         lock.lock()
@@ -174,6 +175,7 @@ func handleHelperEnvelope(_ msg: [String: Any], state: HelperState) -> [String: 
             "stopped": state.isStopped(),
         ]
     case "stop":
+        state.handsController.letGo()
         return [
             "ok": true,
             "version": protocolVersion,
@@ -184,6 +186,49 @@ func handleHelperEnvelope(_ msg: [String: Any], state: HelperState) -> [String: 
             "request_id": reqId,
             "stopped": true,
         ]
+    case "action":
+        if state.isStopped() {
+            state.handsController.letGo()
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "stopped", "acknowledged": false, "verified": false, "held_count": state.handsController.heldCount]
+        }
+        guard (msg["action_grant_active"] as? Bool) == true else {
+            state.handsController.letGo()
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "action_grant_required", "acknowledged": false, "verified": false, "held_count": state.handsController.heldCount]
+        }
+        let isFixture = (msg["fixture_mode"] as? Bool) == true
+        if !isFixture && !state.axSession.isTrusted(prompt: false) {
+            state.handsController.letGo()
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "input_permission_denied", "acknowledged": false, "verified": false, "held_count": state.handsController.heldCount]
+        }
+        let focusOk = (msg["focus_ok"] as? Bool) ?? false
+        let bindingOk = (msg["binding_ok"] as? Bool) ?? false
+        let geometryOk = (msg["geometry_ok"] as? Bool) ?? false
+        guard focusOk && bindingOk && geometryOk else {
+            state.handsController.letGo()
+            return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "pre_write_check_failed", "acknowledged": false, "verified": false, "held_count": state.handsController.heldCount]
+        }
+        let actionId = (msg["action_id"] as? String) ?? ""
+        let verb = (msg["verb"] as? String) ?? ""
+        let targetHash = (msg["target_hash"] as? String) ?? ""
+        let pt = CGPoint(x: msg["x"] as? Double ?? 0.0, y: msg["y"] as? Double ?? 0.0)
+        var res = state.handsController.executeGuardedAction(
+            actionId: actionId,
+            verb: verb,
+            targetHash: targetHash,
+            point: pt,
+            visible: (msg["visible"] as? Bool) ?? false,
+            hitTestOk: (msg["hit_test_ok"] as? Bool) ?? false,
+            inScope: (msg["in_scope"] as? Bool) ?? false,
+            holdMouse: (msg["hold_mouse"] as? Bool) ?? false
+        )
+        res["version"] = protocolVersion
+        res["run_id"] = runId
+        res["epoch"] = epoch
+        res["sequence"] = seq
+        res["operation"] = op
+        res["request_id"] = reqId
+        res["verified"] = false
+        return res
     case "observe_ax":
         guard msg["grant_active"] as? Bool == true else {
             return ["ok": false, "version": protocolVersion, "run_id": runId, "epoch": epoch, "sequence": seq, "operation": op, "request_id": reqId, "error": "ax_grant_required"]

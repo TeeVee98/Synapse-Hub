@@ -894,3 +894,91 @@ def test_m43_positive_negative_boundary_resilience_latest_frame_envelope(tmp_pat
     receipt = _write_hub_swift_receipt("M43", helper_src, mutants, _probe_m43_binary)
     assert receipt["passed"] is True, receipt
     assert float(receipt["score"]) >= 80.0
+
+
+def _probe_m44_binary(bin_path: Path) -> Tuple[bool, str]:
+    mc = _load_channel()
+    digest = _sha256_file(bin_path)
+    with mc.MacChannel(binary_path=bin_path, expected_sha256=digest, run_id="m44-run") as ch:
+        # Positive: guarded fixture action dispatches once, returns acknowledged=True and verified=False (ACK alone != verified)
+        pos = ch.request("action", {
+            "action_grant_active": True, "fixture_mode": True,
+            "action_id": "act-m44-1", "verb": "type_unicode", "target_hash": "th-1",
+            "x": 100.0, "y": 120.0, "text": "Xin chào thế giới",
+            "focus_ok": True, "binding_ok": True, "geometry_ok": True, "visible": True, "hit_test_ok": True, "in_scope": True,
+        })
+        if pos.get("ok") is not True or pos.get("acknowledged") is not True or pos.get("verified") is not False:
+            return False, f"pos_bad:{pos}"
+        # Negative: duplicate action_id rejected (at-most-one effect); focus/binding/geometry/grant failures rejected
+        dup = ch.request("action", {
+            "action_grant_active": True, "fixture_mode": True,
+            "action_id": "act-m44-1", "verb": "click", "target_hash": "th-1",
+            "x": 100.0, "y": 120.0,
+            "focus_ok": True, "binding_ok": True, "geometry_ok": True, "visible": True, "hit_test_ok": True, "in_scope": True,
+        })
+        if dup.get("ok") is not False or dup.get("error") != "action_rejected_or_duplicate":
+            return False, f"dup_accepted:{dup}"
+        no_grant = ch.request("action", {
+            "action_grant_active": False, "fixture_mode": True,
+            "action_id": "act-m44-ng", "verb": "click", "target_hash": "th-1",
+        })
+        if no_grant.get("ok") is not False or no_grant.get("error") != "action_grant_required":
+            return False, f"no_grant_accepted:{no_grant}"
+        focus_lost = ch.request("action", {
+            "action_grant_active": True, "fixture_mode": True,
+            "action_id": "act-m44-fl", "verb": "drag", "target_hash": "th-1",
+            "x": 10.0, "y": 20.0, "hold_mouse": True,
+            "focus_ok": False, "binding_ok": True, "geometry_ok": True, "visible": True, "hit_test_ok": True, "in_scope": True,
+        })
+        if focus_lost.get("ok") is not False or focus_lost.get("error") != "pre_write_check_failed" or focus_lost.get("held_count") != 0:
+            return False, f"focus_lost_accepted:{focus_lost}"
+        # Boundary: drag with hold_mouse interrupted releases held inputs on next failure / stop
+        drag_ok = ch.request("action", {
+            "action_grant_active": True, "fixture_mode": True,
+            "action_id": "act-m44-drag", "verb": "drag", "target_hash": "th-2",
+            "x": 50.0, "y": 50.0, "hold_mouse": True,
+            "focus_ok": True, "binding_ok": True, "geometry_ok": True, "visible": True, "hit_test_ok": True, "in_scope": True,
+        })
+        if drag_ok.get("ok") is not True or drag_ok.get("held_count") != 1:
+            return False, f"drag_ok_bad:{drag_ok}"
+        geom_bad = ch.request("action", {
+            "action_grant_active": True, "fixture_mode": True,
+            "action_id": "act-m44-gb", "verb": "click", "target_hash": "th-2",
+            "focus_ok": True, "binding_ok": True, "geometry_ok": False, "visible": True, "hit_test_ok": True, "in_scope": True,
+        })
+        if geom_bad.get("ok") is not False or geom_bad.get("held_count") != 0:
+            return False, f"geom_release_failed:{geom_bad}"
+        stop_res = ch.send_priority_stop(reason="m44_stop")
+        if stop_res.get("ok") is not True:
+            return False, f"stop_failed:{stop_res}"
+        after_stop = ch.request("action", {
+            "action_grant_active": True, "fixture_mode": True,
+            "action_id": "act-m44-after-stop", "verb": "click", "target_hash": "th-3",
+            "focus_ok": True, "binding_ok": True, "geometry_ok": True, "visible": True, "hit_test_ok": True, "in_scope": True,
+        })
+        if after_stop.get("ok") is not False:
+            return False, f"action_after_stop_accepted:{after_stop}"
+    return True, "ok"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS Swift helper test")
+def test_m44_positive_negative_boundary_resilience_action_envelope(tmp_path: Path) -> None:
+    """M44: handleHelperEnvelope routes action with pre-write rechecks, at-most-one effect, and verified=False on ACK alone."""
+    helper_src = MAC_DIR / "LiveHelper.swift"
+    srcs, fws = _swift_sources_and_frameworks()
+    bin_path = tmp_path / "LiveHelper_m44"
+    ok_c, err_c = compile_swift_sources(srcs, bin_path, frameworks=fws)
+    assert ok_c, f"swiftc failed: {err_c}"
+    ok, reason = _probe_m44_binary(bin_path)
+    assert ok, reason
+
+    mutants = [
+        {"id": "M44-SKIP-ACTION-GRANT", "find": "guard (msg[\"action_grant_active\"] as? Bool) == true else {", "replace": "guard true || ((msg[\"action_grant_active\"] as? Bool) == true) else {"},
+        {"id": "M44-FAKE-VERIFIED-ON-ACK", "find": "res[\"verified\"] = false", "replace": "res[\"verified\"] = true"},
+        {"id": "M44-SKIP-PREWRITE-CHECKS", "find": "guard focusOk && bindingOk && geometryOk else {", "replace": "guard true || (focusOk && bindingOk && geometryOk) else {"},
+        {"id": "M44-SKIP-LETGO-ON-FAIL", "find": "guard focusOk && bindingOk && geometryOk else {\n            state.handsController.letGo()", "replace": "guard focusOk && bindingOk && geometryOk else {\n            // mutant forgot letGo"},
+        {"id": "M44-ALLOW-STOPPED-ACTION", "find": "if state.isStopped() {", "replace": "if false && state.isStopped() {"},
+    ]
+    receipt = _write_hub_swift_receipt("M44", helper_src, mutants, _probe_m44_binary)
+    assert receipt["passed"] is True, receipt
+    assert float(receipt["score"]) >= 80.0

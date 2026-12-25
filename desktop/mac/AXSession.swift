@@ -305,6 +305,47 @@ final class NativeHandsController {
         heldKeys.removeAll(); heldModifiers.removeAll(); mouseButtonHeld = false
     }
 
+    func executeGuardedAction(
+        actionId: String,
+        verb: String,
+        targetHash: String,
+        point: CGPoint,
+        visible: Bool,
+        hitTestOk: Bool,
+        inScope: Bool,
+        holdMouse: Bool = false
+    ) -> [String: Any] {
+        guard let ack = performBoundedGesture(
+            actionId: actionId,
+            verb: verb,
+            targetHash: targetHash,
+            point: point,
+            visible: visible,
+            hitTestOk: hitTestOk,
+            inScope: inScope,
+            holdMouse: holdMouse
+        ) else {
+            letGo()
+            return [
+                "ok": false,
+                "error": "action_rejected_or_duplicate",
+                "acknowledged": false,
+                "verified": false,
+                "held_count": heldCount,
+            ]
+        }
+        return [
+            "ok": true,
+            "action_id": ack.actionId,
+            "event_ns": ack.eventNs,
+            "target_hash": ack.targetHash,
+            "held_count": ack.heldCount,
+            "acknowledged": true,
+            "verified": false,
+            "production_evidence": !syntheticFixtureMode,
+        ]
+    }
+
     static func selfTestJSON() -> String {
         let hands = NativeHandsController(syntheticFixtureMode: true)
         let ack = hands.performBoundedGesture(
