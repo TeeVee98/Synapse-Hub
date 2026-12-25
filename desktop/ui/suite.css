@@ -129,6 +129,12 @@ body.rail-collapsed .railHead{flex-direction:column;justify-content:center;gap:2
 .split.resizable{grid-template-columns:var(--split-left,clamp(280px,32%,430px)) 6px minmax(0,1fr);gap:10px}
 .splitResizer{width:6px;cursor:col-resize;border-radius:4px;background:transparent;transition:background-color .12s}
 .splitResizer:hover,.splitResizer:focus-visible{background:var(--hl);outline:2px solid var(--ring)}
+#qcBackToList{display:none}
+.split.resizable.narrowSplit{grid-template-columns:minmax(0,1fr);gap:0}
+.split.resizable.narrowSplit .splitResizer{display:none}
+.split.resizable.narrowSplit:not(.showDetail) article{display:none}
+.split.resizable.narrowSplit.showDetail aside{display:none}
+.split.resizable.narrowSplit.showDetail #qcBackToList{display:inline-flex}
 #assistantDrawer{position:fixed;top:0;right:0;bottom:0;width:min(380px,92vw);z-index:20;background:var(--panel);border-left:1px solid var(--line);box-shadow:-12px 0 36px #0002;display:flex;flex-direction:column;gap:12px;padding:16px 18px;overflow:auto}
 #assistantDrawer[hidden]{display:none!important}
 .drawerHead{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px}

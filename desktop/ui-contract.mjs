@@ -1633,5 +1633,91 @@ try {
  await s11Page.locator("#qcRunSelect").selectOption("r_done");
  await checkS11State("finished-en","Finish attempt");
  await s11Page.close();
+ // Studio Phase A M12: Functional split panes (ARIA separator, pointer drag, Escape cancel, keyboard resize, narrow single-pane fallback + focus restore).
+ const s12Page=await browser.newPage({viewport:{width:1150,height:776}});
+ s12Page.setDefaultTimeout(3000);
+ await s12Page.addInitScript(()=>{
+   window.__TAURI__={core:{invoke:async(action,{input}={})=>{
+     if(action==="studio")return {skills:[],sources:[]};
+     const op=input?.op;
+     if(op==="view")return {enabled:false,level:"ok",used:0,limit:268435456,observations:0,archives:0,projects:{},queue:{rows:[],sources:[],total:0,page_size:100,page:0,classified:0,pending:0,matches:0,used:0},recent:[],reports:[],entries:[]};
+     if(op==="qc_capabilities")return {offline_only:true,schema_version:1,enabled_ops:["qc_capabilities","qc_project_list","qc_requirement_list","qc_case_list","qc_case_save","qc_suite_list","qc_coverage_view"]};
+     if(op==="qc_project_list")return {projects:[{project_id:"p_s12",name:"SplitProj",revision:1}]};
+     if(op==="qc_requirement_list")return {requirements:[]};
+     if(op==="qc_case_list")return {cases:[
+       {project_id:"p_s12",case_id:"TC-01",revision:1,row_version:1,status:"draft",title:"First case",priority:"P1",preconditions:"",test_data:"",requirement_refs:[],steps:[{ordinal:1,action:"Open",expected:"Visible"}]},
+       {project_id:"p_s12",case_id:"TC-02",revision:1,row_version:1,status:"approved",title:"Second case",priority:"P0",preconditions:"",test_data:"",requirement_refs:[],steps:[{ordinal:1,action:"Click",expected:"Saved"}]}
+     ]};
+     if(op==="qc_suite_list")return {suites:[]};
+     if(op==="qc_coverage_view")return {designed:0,total:0,verified_passed:0,design_ratio:"unknown",verified_ratio:"unknown",candidate_build:"B1",rows:[]};
+     throw Error("Unexpected S12 op "+op);
+   }}};
+ });
+ await s12Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
+ await s12Page.locator("#tab-cases").waitFor({state:"visible"});
+ await s12Page.locator("#tab-cases").click();
+ const resizer=s12Page.locator("#cases .splitResizer");
+ await resizer.waitFor({state:"visible"});
+ const aria=await resizer.evaluate(el=>({
+   role:el.getAttribute("role"),
+   orient:el.getAttribute("aria-orientation"),
+   min:el.getAttribute("aria-valuemin"),
+   max:el.getAttribute("aria-valuemax"),
+   now:el.getAttribute("aria-valuenow"),
+ }));
+ assert.equal(aria.role,"separator");
+ assert.equal(aria.orient,"vertical","Missing aria-orientation=vertical");
+ assert.equal(aria.min,"220","Missing aria-valuemin=220");
+ assert.ok(Number(aria.max)>320,"Missing valid aria-valuemax");
+ assert.equal(aria.now,"320","Missing aria-valuenow=320");
+ // Dirty edit must survive resizing
+ await s12Page.locator("#qcCaseTitle").fill("Unsaved split title");
+ const rbox=await resizer.boundingBox();
+ assert.ok(rbox,"Resizer boundingBox missing");
+ await s12Page.mouse.move(rbox.x+rbox.width/2,rbox.y+rbox.height/2);
+ await s12Page.mouse.down();
+ await s12Page.mouse.move(rbox.x+rbox.width/2+74,rbox.y+rbox.height/2);
+ await s12Page.mouse.up();
+ const draggedWidth=await s12Page.evaluate(()=>Math.round(document.querySelector("#cases aside").getBoundingClientRect().width));
+ assert.ok(draggedWidth>=380&&draggedWidth<=410,`Drag +74px expected aside width 380..410, got ${draggedWidth}`);
+ assert.equal(await s12Page.locator("#qcCaseTitle").inputValue(),"Unsaved split title");
+ // Drag +60px then Escape cancels back to draggedWidth
+ const rbox2=await resizer.boundingBox();
+ await s12Page.mouse.move(rbox2.x+rbox2.width/2,rbox2.y+rbox2.height/2);
+ await s12Page.mouse.down();
+ await s12Page.mouse.move(rbox2.x+rbox2.width/2+60,rbox2.y+rbox2.height/2);
+ await s12Page.keyboard.press("Escape");
+ await s12Page.mouse.up();
+ const afterCancel=await s12Page.evaluate(()=>Math.round(document.querySelector("#cases aside").getBoundingClientRect().width));
+ assert.ok(Math.abs(afterCancel-draggedWidth)<=2,`Escape must cancel drag back to ${draggedWidth}, got ${afterCancel}`);
+ // Keyboard resizing: ArrowRight (+16), ArrowLeft (-16), End (max), Home (220), Enter (reset 320)
+ await resizer.focus();
+ const beforeArrow=Number(await resizer.getAttribute("aria-valuenow"));
+ await s12Page.keyboard.press("ArrowRight");
+ assert.equal(Number(await resizer.getAttribute("aria-valuenow")),beforeArrow+16,"ArrowRight +16 failed");
+ await s12Page.keyboard.press("ArrowLeft");
+ assert.equal(Number(await resizer.getAttribute("aria-valuenow")),beforeArrow,"ArrowLeft -16 failed");
+ await s12Page.keyboard.press("End");
+ assert.equal(Number(await resizer.getAttribute("aria-valuenow")),Number(await resizer.getAttribute("aria-valuemax")),"End must jump to aria-valuemax");
+ await s12Page.keyboard.press("Home");
+ assert.equal(Number(await resizer.getAttribute("aria-valuenow")),220,"Home must jump to 220");
+ await s12Page.keyboard.press("Enter");
+ assert.equal(Number(await resizer.getAttribute("aria-valuenow")),320,"Enter must reset to 320");
+ assert.equal(await s12Page.locator("#qcCaseTitle").inputValue(),"Unsaved split title");
+ // Narrow viewport single-pane fallback at 520x610
+ await s12Page.setViewportSize({width:520,height:610});
+ await s12Page.waitForFunction(()=>document.querySelector("#cases .split.resizable")?.classList.contains("narrowSplit"));
+ const narrowState=await resizer.evaluate(el=>({display:getComputedStyle(el).display,tabIndex:el.tabIndex,hidden:el.getAttribute("aria-hidden")}));
+ assert.equal(narrowState.display,"none","Resizer must be hidden in narrow single-pane mode");
+ assert.equal(narrowState.tabIndex,-1,"Resizer must not be keyboard-focusable in narrow mode");
+ // Click TC-02 after discarding dirty draft
+ await s12Page.locator('#cases aside button.item[data-case-id="TC-02"]').click();
+ await s12Page.locator("dialog[open]").waitFor({state:"visible"});
+ await s12Page.getByRole("button",{name:"Discard"}).click();
+ await s12Page.locator("#qcBackToList").waitFor({state:"visible"});
+ assert.match(await s12Page.locator("#qcBackToList").innerText(),/Back to list/);
+ await s12Page.locator("#qcBackToList").click();
+ assert.equal(await s12Page.evaluate(()=>document.activeElement?.dataset?.caseId),"TC-02","Back to list must restore focus to selected case button");
+ await s12Page.close();
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}

@@ -19,9 +19,34 @@
     buildId: "B1",
     reqCounter: 1,
     splitWidth: 320,
+    narrowDetail: false,
     lastFocus: null,
   };
   window.qcCasesState = qcState;
+
+  function isNarrowSplit() {
+    return window.innerWidth <= 640;
+  }
+
+  function syncSplitMode() {
+    const split = document.querySelector("#cases .split.resizable");
+    if (!split) return;
+    const resizer = split.querySelector(".splitResizer");
+    const narrow = isNarrowSplit();
+    split.classList.toggle("narrowSplit", narrow);
+    split.classList.toggle("showDetail", narrow && qcState.narrowDetail);
+    if (resizer) {
+      resizer.tabIndex = narrow ? -1 : 0;
+      resizer.setAttribute("aria-hidden", narrow ? "true" : "false");
+      const maxW = Math.max(220, Math.min(540, (split.clientWidth || window.innerWidth || 1000) - 336));
+      resizer.setAttribute("aria-valuemax", String(maxW));
+      resizer.setAttribute("aria-valuenow", String(Math.max(220, Math.min(maxW, qcState.splitWidth))));
+    }
+  }
+  if (!window.__qcSplitResizeBound) {
+    window.__qcSplitResizeBound = true;
+    window.addEventListener("resize", syncSplitMode);
+  }
 
   if (typeof icons === "object" && icons) {
     icons.cases = "M4 4h16v16H4z M8 8h8M8 12h8M8 16h5";
@@ -381,11 +406,13 @@
             qcState.selectedCaseId = c.case_id;
             qcState.editor = editorFromCase(c);
             qcState.dirty = false;
+            if (isNarrowSplit()) qcState.narrowDetail = true;
             renderCasesView();
           });
         },
         "item"
       );
+      btn.dataset.caseId = c.case_id;
       btn.setAttribute("aria-current", String(c.case_id === qcState.selectedCaseId));
       btn.replaceChildren(
         el("b", "", `${c.case_id} · ${c.title}`),
@@ -414,6 +441,7 @@
           button("newCase", () => {
             qcState.editor = newEmptyEditor();
             qcState.dirty = false;
+            if (isNarrowSplit()) qcState.narrowDetail = true;
             renderCasesView();
             $("qcCaseTitle")?.focus();
           }, "primary", "add")
@@ -572,8 +600,17 @@
       }
       controls.append(el("span", "spacer"), saveBtn);
 
+      const backBtn = button("backToList", () => {
+        qcState.narrowDetail = false;
+        const splitEl = document.querySelector("#cases .split.resizable");
+        if (splitEl) splitEl.classList.remove("showDetail");
+        const focusBtn = [...left.querySelectorAll("button.item")].find((node) => node.dataset.caseId === qcState.selectedCaseId)
+          || left.querySelector("button.item");
+        focusBtn?.focus();
+      }, "quiet", "left");
+      backBtn.id = "qcBackToList";
       right.append(
-        el("div", "between", el("h2", "", ed.case_id ? `${ed.case_id} · v${ed.revision}` : t("newCase"))),
+        el("div", "between", el("div", "line", backBtn, el("h2", "", ed.case_id ? `${ed.case_id} · v${ed.revision}` : t("newCase")))),
         el("div", "line", label("name", titleInput), label("priorityP0", prioSelect)),
         el("div", "line", label("preconditions", preInput), label("testData", dataInput)),
         label("requirements", refInput),
@@ -583,12 +620,64 @@
       );
     }
 
+    const narrow = isNarrowSplit();
     const resizer = el("div", "splitResizer");
-    resizer.tabIndex = 0;
+    resizer.tabIndex = narrow ? -1 : 0;
     resizer.setAttribute("role", "separator");
+    resizer.setAttribute("aria-orientation", "vertical");
+    resizer.setAttribute("aria-valuemin", "220");
+    resizer.setAttribute("aria-valuemax", "540");
+    resizer.setAttribute("aria-valuenow", String(qcState.splitWidth));
+    resizer.setAttribute("aria-hidden", narrow ? "true" : "false");
     resizer.setAttribute("aria-label", t("resizePane"));
     const split = el("div", "split resizable", left, resizer, right);
+    split.classList.toggle("narrowSplit", narrow);
+    split.classList.toggle("showDetail", narrow && qcState.narrowDetail);
     split.style.setProperty("--split-left", qcState.splitWidth + "px");
+    const getMaxSplit = () => Math.max(220, Math.min(540, (split.clientWidth || window.innerWidth || 1000) - 336));
+    const applySplitWidth = (px) => {
+      const maxW = getMaxSplit();
+      const w = Math.round(Math.max(220, Math.min(maxW, px)));
+      qcState.splitWidth = w;
+      split.style.setProperty("--split-left", w + "px");
+      resizer.setAttribute("aria-valuenow", String(w));
+      resizer.setAttribute("aria-valuemax", String(maxW));
+    };
+    resizer.onpointerdown = (ev) => {
+      if (isNarrowSplit() || ev.button !== 0) return;
+      ev.preventDefault();
+      const startX = ev.clientX;
+      const startWidth = qcState.splitWidth;
+      try { resizer.setPointerCapture(ev.pointerId); } catch (_) { /* Synthetic mouse events omit pointer capture. */ }
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onEnd);
+        window.removeEventListener("pointercancel", onEnd);
+        window.removeEventListener("keydown", onKey, true);
+      };
+      const onMove = (moveEv) => applySplitWidth(startWidth + (moveEv.clientX - startX));
+      const onEnd = () => cleanup();
+      const onKey = (keyEv) => {
+        if (keyEv.key === "Escape") {
+          keyEv.preventDefault();
+          applySplitWidth(startWidth);
+          cleanup();
+        }
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onEnd);
+      window.addEventListener("pointercancel", onEnd);
+      window.addEventListener("keydown", onKey, true);
+    };
+    resizer.onkeydown = (ev) => {
+      if (isNarrowSplit()) return;
+      const step = ev.shiftKey ? 48 : 16;
+      if (ev.key === "ArrowRight") { ev.preventDefault(); applySplitWidth(qcState.splitWidth + step); }
+      else if (ev.key === "ArrowLeft") { ev.preventDefault(); applySplitWidth(qcState.splitWidth - step); }
+      else if (ev.key === "Home") { ev.preventDefault(); applySplitWidth(220); }
+      else if (ev.key === "End") { ev.preventDefault(); applySplitWidth(getMaxSplit()); }
+      else if (ev.key === "Enter") { ev.preventDefault(); applySplitWidth(320); toast(t("splitReset")); }
+    };
     return split;
   }
 
@@ -710,6 +799,7 @@
         qcState.subview = "cases";
         qcState.editor = newEmptyEditor();
         qcState.dirty = false;
+        if (isNarrowSplit()) qcState.narrowDetail = true;
         renderCasesView();
         $("qcCaseTitle")?.focus();
       });
@@ -783,6 +873,7 @@
       content = renderCasesSubview();
     }
     host.replaceChildren(toolbar, subnav, content);
+    if (qcState.subview === "cases") syncSplitMode();
     if (qcState.subview === "cases" && qcState.lastFocus?.id) {
       const target = $(qcState.lastFocus.id);
       if (target && typeof target.focus === "function") {
