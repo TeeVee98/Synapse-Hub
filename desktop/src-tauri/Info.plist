@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Synapse Studio captures only the explicitly authorized target window to observe UI state and verify QA results.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Synapse Studio records push-to-talk voice input only while you hold the button so you can review the transcript before sending.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Synapse Studio uses approved Apple Events only to launch, focus, or query authorized applications during QA workflows.</string>
+</dict>
+</plist>
