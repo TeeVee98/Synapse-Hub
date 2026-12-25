@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import Any
+from typing import Any, Mapping
 
 _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
@@ -403,6 +403,113 @@ def main(argv: list[str] | None = None) -> int:
     if args.require_ready and not result.accepted:
         return 3 if result.decision == "DENY" else 1
     return 0
+
+
+@dataclass(frozen=True)
+class AdoptionDecision:
+    """Versioned R99 adoption decision supplement leaving legacy TC-17..TC-35 readiness untouched."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    continue_studio: bool
+    recommendation: str = "HOLD"
+    supplement_version: int = 1
+    median_savings_pct: float | None = None
+    independent_completion_pct: float = 0.0
+    voluntary_repeat_pct: float = 0.0
+    hold_reasons: tuple[str, ...] = ()
+    route_comparison: dict[str, Any] = field(default_factory=dict)
+
+
+def _num_val(data: Mapping[str, Any], key: str) -> float | None:
+    raw = data.get(key)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    return float(raw)
+
+
+def _int_val(data: Mapping[str, Any], key: str) -> int:
+    raw = data.get(key, 0)
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return 0
+    return raw
+
+
+def evaluate_adoption_decision(
+    scorecard: Mapping[str, Any],
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+    base_readiness: ReadyForDistribution | None = None,
+) -> AdoptionDecision:
+    """Evaluate R99 field-study adoption thresholds while keeping older readiness checks intact."""
+    sc = scorecard if isinstance(scorecard, Mapping) else {}
+    reasons: list[str] = []
+    projects = _int_val(sc, "projects")
+    users = _int_val(sc, "users")
+    pairs = _int_val(sc, "paired_tasks")
+    savings = _num_val(sc, "median_savings_pct")
+    completion = _num_val(sc, "independent_completion_pct") or 0.0
+    repeat_pct = _num_val(sc, "voluntary_repeat_pct") or 0.0
+    first_10m = _int_val(sc, "first_verified_10m_users")
+    attrition = _int_val(sc, "unexplained_attrition")
+    safety = _int_val(sc, "safety_violations")
+    complete_pilots = _int_val(sc, "complete_pilots")
+    raw_routes = sc.get("route_comparison")
+    routes = dict(raw_routes) if isinstance(raw_routes, Mapping) else {}
+
+    if safety > 0:
+        reasons.append("safety_violation_detected")
+    if sc.get("quality_regression") is True:
+        reasons.append("quality_regression_detected")
+    if projects < 3:
+        reasons.append("insufficient_projects")
+    if users < 5:
+        reasons.append("insufficient_users")
+    if pairs < 30:
+        reasons.append("insufficient_paired_tasks")
+    if sc.get("owners_assigned") is not True:
+        reasons.append("missing_owners")
+    if sc.get("platforms_verified") is not True:
+        reasons.append("unverified_platforms")
+    if attrition > 0:
+        reasons.append("unexplained_attrition")
+    if completion < 90.0:
+        reasons.append("completion_below_threshold")
+    if first_10m < 4:
+        reasons.append("onboarding_below_threshold")
+    if repeat_pct < 60.0:
+        reasons.append("repeat_use_below_threshold")
+    if savings is None or savings < 25.0:
+        reasons.append("savings_below_threshold")
+    if base_readiness is not None and not base_readiness.accepted:
+        reasons.append("base_readiness_not_ready")
+
+    if safety > 0:
+        status, rec, cont = "suspend", "SUSPEND_CAPABILITY", False
+    elif not reasons:
+        status, rec, cont = "continue", "CONTINUE_STUDIO", True
+    elif savings is not None and savings < 10.0 and complete_pilots >= 2:
+        status, rec, cont = "hold", "FREEZE_STUDIO_KEEP_CLI", False
+    elif savings is not None and 10.0 <= savings < 25.0:
+        status, rec, cont = "hold", "NARROW_AND_RERUN_PILOT", False
+    else:
+        status, rec, cont = "hold", "HOLD", False
+
+    return AdoptionDecision(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status=status,
+        continue_studio=cont,
+        recommendation=rec,
+        supplement_version=1,
+        median_savings_pct=savings,
+        independent_completion_pct=completion,
+        voluntary_repeat_pct=repeat_pct,
+        hold_reasons=tuple(reasons),
+        route_comparison=routes,
+    )
 
 
 if __name__ == "__main__":

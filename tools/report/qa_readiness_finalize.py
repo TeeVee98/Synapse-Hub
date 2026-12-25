@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -23,6 +24,7 @@ from tools.report.qa_learning_pilot import evaluate_learning_pilot
 from tools.report.qa_readiness import (
     _resolve_pilot_input,
     compute_evidence_bundle_digest,
+    evaluate_adoption_decision,
     evaluate_readiness,
 )
 
@@ -285,6 +287,32 @@ def main(argv: list[str] | None = None) -> int:
     if args.require_ready and not payload["accepted"]:
         return 3 if payload["decision"] == "DENY" else 1
     return 0
+
+
+def attach_adoption_supplement(
+    manifest_path: str | Path,
+    *,
+    scorecard: dict[str, Any],
+    candidate_sha: str,
+    evidence_digest: str,
+    dry_run: bool = False,
+) -> tuple[int, dict[str, Any]]:
+    """Attach a versioned R99 adoption_supplement without modifying existing closure keys."""
+    mpath = Path(manifest_path).resolve()
+    try:
+        data = _load_json_object(mpath)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return 2, _error_payload(f"invalid_manifest:{type(exc).__name__}", str(exc))
+    decision = evaluate_adoption_decision(
+        scorecard,
+        candidate_sha=candidate_sha,
+        evidence_digest=evidence_digest,
+    )
+    supplement = {"version": decision.supplement_version, **asdict(decision)}
+    if not dry_run:
+        data["adoption_supplement"] = supplement
+        _write_json_lf(mpath, data)
+    return 0, {"updated": not dry_run, "adoption_supplement": supplement}
 
 
 if __name__ == "__main__":

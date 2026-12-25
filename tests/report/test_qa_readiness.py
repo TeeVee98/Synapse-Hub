@@ -457,3 +457,162 @@ def test_standalone_script_bootstraps_repo_root_and_prints_help(
     assert exc_info.value.code == 0
     assert sys.path[0] == repo_root
     assert "--evidence" in capsys.readouterr().out
+
+
+def _passing_scorecard() -> dict[str, Any]:
+    return {
+        "projects": 3,
+        "users": 5,
+        "paired_tasks": 30,
+        "median_savings_pct": 28.5,
+        "independent_completion_pct": 93.0,
+        "first_verified_10m_users": 4,
+        "voluntary_repeat_pct": 65.0,
+        "safety_violations": 0,
+        "quality_regression": False,
+        "owners_assigned": True,
+        "platforms_verified": True,
+        "unexplained_attrition": 0,
+        "complete_pilots": 1,
+        "route_comparison": {
+            "core_only": {"median_min": 20.0},
+            "studio_offline": {"median_min": 14.3},
+            "optional_assisted": {"median_min": 12.0},
+        },
+    }
+
+
+def test_m55_positive_adoption_decision_and_supplement_preserve_base_keys(tmp_path: Path) -> None:
+    """M55 positive: passing R99 scorecard continues Studio; supplement attaches without mutating closures."""
+    from dataclasses import FrozenInstanceError
+    from tools.report import qa_readiness_finalize as qrf
+
+    dflt = qr.AdoptionDecision("c", "e", "hold", False)
+    assert dflt.recommendation == "HOLD"
+    assert dflt.supplement_version == 1
+    assert dflt.median_savings_pct is None
+    assert dflt.independent_completion_pct == 0.0
+    assert dflt.voluntary_repeat_pct == 0.0
+
+    dec = qr.evaluate_adoption_decision(
+        _passing_scorecard(), candidate_sha="sha-55", evidence_digest="e" * 64
+    )
+    assert isinstance(dec, qr.AdoptionDecision)
+    with pytest.raises(FrozenInstanceError):
+        dec.continue_studio = False  # type: ignore[misc]
+    assert dec.status == "continue"
+    assert dec.continue_studio is True
+    assert dec.recommendation == "CONTINUE_STUDIO"
+    assert dec.supplement_version == 1
+    assert dec.median_savings_pct == 28.5
+    assert dec.independent_completion_pct == 93.0
+    assert dec.voluntary_repeat_pct == 65.0
+    assert dec.hold_reasons == ()
+    assert set(dec.route_comparison.keys()) == {"core_only", "studio_offline", "optional_assisted"}
+
+    base = _complete_manifest()
+    mpath = tmp_path / "readiness_m55.json"
+    mpath.write_text(json.dumps(base), encoding="utf-8")
+    before_closures = base["closures"]
+
+    rc_dry, dry_out = qrf.attach_adoption_supplement(
+        mpath, scorecard=_passing_scorecard(), candidate_sha="sha-55", evidence_digest="e" * 64, dry_run=True
+    )
+    assert rc_dry == 0 and dry_out["updated"] is False
+    assert "adoption_supplement" not in json.loads(mpath.read_text(encoding="utf-8"))
+
+    rc_ok, out = qrf.attach_adoption_supplement(
+        mpath, scorecard=_passing_scorecard(), candidate_sha="sha-55", evidence_digest="e" * 64
+    )
+    assert rc_ok == 0 and out["updated"] is True
+    saved = json.loads(mpath.read_text(encoding="utf-8"))
+    assert saved["closures"] == before_closures
+    assert saved["adoption_supplement"]["version"] == 1
+    assert saved["adoption_supplement"]["recommendation"] == "CONTINUE_STUDIO"
+
+
+def test_m55_negative_safety_violation_narrow_and_freeze_recommendations() -> None:
+    """M55 negative: safety violation suspends; 10-25% narrows/reruns; <10% x2 freezes Studio & keeps CLI."""
+    sc_safe = _passing_scorecard()
+    sc_safe["safety_violations"] = 1
+    r_safe = qr.evaluate_adoption_decision(sc_safe, candidate_sha="s", evidence_digest="f" * 64)
+    assert r_safe.continue_studio is False
+    assert r_safe.status == "suspend"
+    assert r_safe.recommendation == "SUSPEND_CAPABILITY"
+    assert "safety_violation_detected" in r_safe.hold_reasons
+
+    sc_narrow = _passing_scorecard()
+    sc_narrow["median_savings_pct"] = 18.0
+    r_narrow = qr.evaluate_adoption_decision(sc_narrow, candidate_sha="s", evidence_digest="f" * 64)
+    assert r_narrow.continue_studio is False
+    assert r_narrow.status == "hold"
+    assert r_narrow.recommendation == "NARROW_AND_RERUN_PILOT"
+    assert "savings_below_threshold" in r_narrow.hold_reasons
+
+    sc_freeze = _passing_scorecard()
+    sc_freeze["median_savings_pct"] = 6.0
+    sc_freeze["complete_pilots"] = 2
+    r_freeze = qr.evaluate_adoption_decision(sc_freeze, candidate_sha="s", evidence_digest="f" * 64)
+    assert r_freeze.continue_studio is False
+    assert r_freeze.status == "hold"
+    assert r_freeze.recommendation == "FREEZE_STUDIO_KEEP_CLI"
+
+    # Unverified base readiness blocks continue_studio
+    not_ready = qr.ReadyForDistribution("r", "d", False, "HOLD", ("missing_ci_job:macos",))
+    r_base = qr.evaluate_adoption_decision(
+        _passing_scorecard(), candidate_sha="s", evidence_digest="f" * 64, base_readiness=not_ready
+    )
+    assert r_base.continue_studio is False
+    assert r_base.recommendation == "HOLD"
+    assert "base_readiness_not_ready" in r_base.hold_reasons
+
+
+def test_m55_boundary_missing_owners_attrition_platforms_and_empty_scorecard() -> None:
+    """M55 boundary: empty scorecard, missing owners, attrition, and unverified platforms hold."""
+    empty = qr.evaluate_adoption_decision({}, candidate_sha="s", evidence_digest="0" * 64)
+    assert empty.continue_studio is False
+    assert empty.status == "hold"
+    assert empty.recommendation == "HOLD"
+    assert empty.median_savings_pct is None
+    for code in (
+        "insufficient_projects",
+        "insufficient_users",
+        "insufficient_paired_tasks",
+        "missing_owners",
+        "unverified_platforms",
+    ):
+        assert code in empty.hold_reasons
+
+    sc_attr = _passing_scorecard()
+    sc_attr["unexplained_attrition"] = 1
+    sc_attr["quality_regression"] = True
+    sc_attr["first_verified_10m_users"] = 3
+    sc_attr["voluntary_repeat_pct"] = 50.0
+    sc_attr["independent_completion_pct"] = 85.0
+    rep = qr.evaluate_adoption_decision(sc_attr, candidate_sha="s", evidence_digest="1" * 64)
+    assert rep.continue_studio is False
+    for code in (
+        "unexplained_attrition",
+        "quality_regression_detected",
+        "onboarding_below_threshold",
+        "repeat_use_below_threshold",
+        "completion_below_threshold",
+    ):
+        assert code in rep.hold_reasons
+
+
+def test_m55_resilience_attach_supplement_rejects_missing_or_corrupt_manifest(tmp_path: Path) -> None:
+    """M55 resilience: missing or malformed manifest returns exit code 2 without crashing."""
+    from tools.report import qa_readiness_finalize as qrf
+
+    rc_miss, pay_miss = qrf.attach_adoption_supplement(
+        tmp_path / "missing.json", scorecard={}, candidate_sha="s", evidence_digest="0" * 64
+    )
+    assert rc_miss == 2 and pay_miss["decision"] == "INVALID"
+
+    bad_file = tmp_path / "bad.json"
+    bad_file.write_text("[]", encoding="utf-8")
+    rc_bad, pay_bad = qrf.attach_adoption_supplement(
+        bad_file, scorecard={}, candidate_sha="s", evidence_digest="0" * 64
+    )
+    assert rc_bad == 2 and pay_bad["decision"] == "INVALID"
