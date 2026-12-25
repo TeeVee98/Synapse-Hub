@@ -210,6 +210,19 @@ class _AliasLoader(Loader):
 class _ToolsDomainRedirectFinder(MetaPathFinder):
     """Dynamic MetaPathFinder providing transparent redirection from tools.<tool> to tools.<domain>.<tool>."""
     def find_spec(self, fullname: Any, path: Any, target: Any=None) -> Any:
+        if fullname == "tools.computer_use" or fullname.startswith("tools.computer_use."):
+            if not os.path.isdir(os.path.join(_TOOLS_DIR, "computer_use")):
+                cached_root = _resolve_materialized_cu_root()
+                if cached_root:
+                    sub_parts = fullname.split(".")[1:]
+                    cand_dir = os.path.join(cached_root, "tools", *sub_parts)
+                    cand_init = os.path.join(cand_dir, "__init__.py")
+                    cand_py = cand_dir + ".py"
+                    from importlib.util import spec_from_file_location
+                    if os.path.isfile(cand_init):
+                        return spec_from_file_location(fullname, cand_init, submodule_search_locations=[cand_dir])
+                    if os.path.isfile(cand_py):
+                        return spec_from_file_location(fullname, cand_py)
         merged = _MERGED_IMPORTS.get(fullname)
         if merged:
             from importlib.util import spec_from_loader
@@ -239,6 +252,27 @@ class _ToolsDomainRedirectFinder(MetaPathFinder):
             setattr(tools_mod, tool_name, target_module)
         from importlib import util as _importlib_util
         return _importlib_util.spec_from_loader(fullname, _AliasLoader(target_module))
+
+
+_CU_MATERIALIZED_ROOT: str | None = None
+
+
+def _resolve_materialized_cu_root() -> str:
+    """Lazily verify and materialize the offline CU payload archive when absent on disk."""
+    global _CU_MATERIALIZED_ROOT
+    if _CU_MATERIALIZED_ROOT and os.path.isdir(_CU_MATERIALIZED_ROOT):
+        return _CU_MATERIALIZED_ROOT
+    pkg_root = os.path.dirname(_TOOLS_DIR)
+    try:
+        from pathlib import Path
+        from tools.core.cu_payload import ensure_cu_runtime_materialized
+        assets = ensure_cu_runtime_materialized(Path(pkg_root))
+        _CU_MATERIALIZED_ROOT = assets.cache_dir
+        if assets.cache_dir not in sys.path:
+            sys.path.append(assets.cache_dir)
+        return assets.cache_dir
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        return ""
 
 
 if not any(isinstance(finder, _ToolsDomainRedirectFinder) for finder in sys.meta_path):
