@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
+import json
 import re
 import secrets
 from typing import Any, Literal, Mapping, Sequence
@@ -27,12 +28,14 @@ from tools.report.bug_reporter import BugReporter
 
 __all__ = [
     "FindingDraft",
+    "RetestLink",
     "sanitize_text",
     "review_evidence",
     "create_finding_draft",
     "list_findings",
     "preview_finding",
     "link_retest_resolution",
+    "bind_retest_to_finding",
     "group_compatible_failures",
 ]
 
@@ -254,6 +257,167 @@ def link_retest_resolution(
             conn.execute("ROLLBACK")
         raise
     return preview_finding(store, project_id, draft_id)
+
+
+@dataclass(frozen=True)
+class RetestLink:
+    """Immutable binding between a local defect draft, failing attempt, and retest."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    unresolved: int
+    draft_id: str
+    original_attempt_id: str
+    retest_attempt_id: str
+    mode: str
+    reason: str
+    idempotent_replay: bool
+
+
+def _retest_link_digest(
+    candidate_sha: str,
+    project_id: str,
+    draft_id: str,
+    original_attempt_id: str,
+    retest_attempt_id: str,
+    original_build_id: str,
+    retest_build_id: str,
+    evidence_digests: Sequence[str],
+) -> str:
+    raw = json.dumps(
+        {
+            "candidate_sha": candidate_sha,
+            "project_id": project_id,
+            "draft_id": draft_id,
+            "original_attempt_id": original_attempt_id,
+            "retest_attempt_id": retest_attempt_id,
+            "original_build_id": original_build_id,
+            "retest_build_id": retest_build_id,
+            "evidence_digests": list(evidence_digests),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def bind_retest_to_finding(
+    store: QCStore,
+    project_id: str,
+    draft_id: str,
+    retest_attempt_id: str,
+    *,
+    candidate_sha: str,
+    tester_confirmed: bool,
+    expected_row_version: int,
+    diagnostic_rerun: bool = False,
+) -> RetestLink:
+    """Bind a verified newer-build retest or diagnostic rerun while keeping the original failure."""
+    draft = preview_finding(store, project_id, draft_id)
+    lineage = qc_runs.validate_retest_lineage(
+        store,
+        project_id,
+        draft.attempt_id,
+        retest_attempt_id,
+        diagnostic_rerun=diagnostic_rerun,
+    )
+    ev_digest = _retest_link_digest(
+        str(candidate_sha),
+        project_id,
+        draft_id,
+        draft.attempt_id,
+        retest_attempt_id,
+        str(lineage["original_build_id"]),
+        str(lineage["retest_build_id"]),
+        lineage["evidence_digests"],
+    )
+    if draft.status == "resolved" and draft.linked_retest_id == retest_attempt_id:
+        return RetestLink(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=ev_digest,
+            status="resolved",
+            unresolved=0,
+            draft_id=draft_id,
+            original_attempt_id=draft.attempt_id,
+            retest_attempt_id=retest_attempt_id,
+            mode="verified_retest",
+            reason="already_linked",
+            idempotent_replay=True,
+        )
+    if diagnostic_rerun and lineage["valid"]:
+        return RetestLink(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=ev_digest,
+            status="diagnostic_recorded",
+            unresolved=1,
+            draft_id=draft_id,
+            original_attempt_id=draft.attempt_id,
+            retest_attempt_id=retest_attempt_id,
+            mode="diagnostic_rerun",
+            reason="diagnostic_rerun_cannot_resolve",
+            idempotent_replay=False,
+        )
+    if draft.status == "resolved":
+        return RetestLink(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=ev_digest,
+            status="rejected",
+            unresolved=0,
+            draft_id=draft_id,
+            original_attempt_id=draft.attempt_id,
+            retest_attempt_id=retest_attempt_id,
+            mode="none",
+            reason="already_resolved_by_other_retest",
+            idempotent_replay=False,
+        )
+    if not lineage["valid"] or not lineage["can_resolve"]:
+        return RetestLink(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=ev_digest,
+            status="rejected",
+            unresolved=1,
+            draft_id=draft_id,
+            original_attempt_id=draft.attempt_id,
+            retest_attempt_id=retest_attempt_id,
+            mode="none",
+            reason=str(lineage["reason"]),
+            idempotent_replay=False,
+        )
+    if not tester_confirmed:
+        return RetestLink(
+            candidate_sha=str(candidate_sha),
+            evidence_digest=ev_digest,
+            status="blocked",
+            unresolved=1,
+            draft_id=draft_id,
+            original_attempt_id=draft.attempt_id,
+            retest_attempt_id=retest_attempt_id,
+            mode="verified_retest",
+            reason="tester_confirmation_required",
+            idempotent_replay=False,
+        )
+    link_retest_resolution(
+        store,
+        project_id,
+        draft_id,
+        retest_attempt_id,
+        tester_confirmed=True,
+        expected_row_version=expected_row_version,
+    )
+    return RetestLink(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=ev_digest,
+        status="resolved",
+        unresolved=0,
+        draft_id=draft_id,
+        original_attempt_id=draft.attempt_id,
+        retest_attempt_id=retest_attempt_id,
+        mode="verified_retest",
+        reason="linked",
+        idempotent_replay=False,
+    )
 
 
 def group_compatible_failures(entries: Sequence[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:

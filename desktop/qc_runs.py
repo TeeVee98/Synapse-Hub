@@ -37,6 +37,7 @@ __all__ = [
     "list_runs",
     "get_run",
     "retest_attempt",
+    "validate_retest_lineage",
     "attach_evidence",
     "manual_progress_summary",
     "render_manual_markdown",
@@ -669,3 +670,79 @@ def render_manual_markdown(store: QCStore, run_id: str) -> str:
             f"{att['parent_id'] or '-'} | {att['reason'] or '-'} |"
         )
     return "\n".join(lines) + "\n"
+
+
+def validate_retest_lineage(
+    store: QCStore,
+    project_id: str,
+    failing_attempt_id: str,
+    retest_attempt_id: str,
+    *,
+    diagnostic_rerun: bool = False,
+) -> dict[str, Any]:
+    """Validate retest lineage, chronology, and build progression without mutating attempts."""
+    conn = store._require_conn()
+    orig = conn.execute(
+        "SELECT rowid AS _rid, * FROM attempts WHERE attempt_id = ?",
+        (failing_attempt_id,),
+    ).fetchone()
+    rt = conn.execute(
+        "SELECT rowid AS _rid, * FROM attempts WHERE attempt_id = ?",
+        (retest_attempt_id,),
+    ).fetchone()
+
+    def _pack(
+        valid: bool,
+        can_resolve: bool,
+        mode: str,
+        reason: str,
+        ev_digests: tuple[str, ...] = (),
+    ) -> dict[str, Any]:
+        orig_ok = orig is not None and orig["project_id"] == project_id
+        rt_ok = rt is not None and rt["project_id"] == project_id
+        return {
+            "valid": valid,
+            "can_resolve": can_resolve,
+            "mode": mode,
+            "reason": reason,
+            "original_result": orig["result"] if orig_ok else "",
+            "original_build_id": (orig["build_id"] or "") if orig_ok else "",
+            "retest_result": rt["result"] if rt_ok else "",
+            "retest_build_id": (rt["build_id"] or "") if rt_ok else "",
+            "evidence_digests": ev_digests,
+        }
+
+    if orig is None or orig["project_id"] != project_id:
+        return _pack(False, False, "none", "original_attempt_missing")
+    if rt is None or rt["project_id"] != project_id:
+        return _pack(False, False, "none", "retest_attempt_missing")
+    if orig["attempt_id"] == rt["attempt_id"]:
+        return _pack(False, False, "none", "same_attempt")
+    if orig["result"] not in ("failed", "blocked"):
+        return _pack(False, False, "none", "original_not_failing")
+    if rt["parent_id"] is not None and rt["parent_id"] != failing_attempt_id:
+        return _pack(False, False, "none", "lineage_mismatch")
+    if rt["case_id"] != orig["case_id"]:
+        return _pack(False, False, "none", "case_mismatch")
+    if int(rt["case_revision"]) != int(orig["case_revision"]):
+        return _pack(False, False, "none", "stale_revision")
+    ev_digests = tuple(
+        sorted(
+            e.digest
+            for e in (
+                *_attempt_evidence(store, project_id, failing_attempt_id),
+                *_attempt_evidence(store, project_id, retest_attempt_id),
+            )
+        )
+    )
+    if diagnostic_rerun:
+        return _pack(True, False, "diagnostic_rerun", "diagnostic_rerun_cannot_resolve", ev_digests)
+    if int(rt["_rid"]) < int(orig["_rid"]):
+        return _pack(False, False, "none", "stale_rerun", ev_digests)
+    if rt["result"] != "passed":
+        return _pack(False, False, "none", f"retest_{rt['result']}", ev_digests)
+    orig_build = (orig["build_id"] or "").strip()
+    rt_build = (rt["build_id"] or "").strip()
+    if not orig_build or not rt_build or rt_build == orig_build:
+        return _pack(False, False, "none", "requires_newer_build", ev_digests)
+    return _pack(True, True, "verified_retest", "eligible", ev_digests)
