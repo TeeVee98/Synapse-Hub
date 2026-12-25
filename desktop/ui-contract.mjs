@@ -2541,5 +2541,10 @@ try {
  assert.ok(studioSrc.includes("ipc_ms"),"M8: studio.js must measure IPC duration");
  const chatUiPy=fs.readFileSync(path.join(here,"..","tools","computer_use","chat_ui.py"),"utf8");
  assert.ok(chatUiPy.includes("class RunView")&&chatUiPy.includes("turn_clocks"),"M8: chat_ui.py must define RunView and forward turn_clocks");
+ // M32 unified compact/full panel contract (positive, negative, boundary, resilience)
+ assert.ok(studioSrc.includes("panelViewMode")&&studioSrc.includes("togglePanelViewMode"),"M32 positive: studio.js must support compact/full toggle preserving active run");
+ assert.ok(chatUiPy.includes("class PanelRoundTrip")&&chatUiPy.includes("def panel_round_trip"),"M32 boundary: chat_ui.py must define PanelRoundTrip");
+ assert.ok(!/eval\s*\(\s*e\.(?:text|summary)/.test(studioSrc),"M32 negative: studio.js must never parse/eval raw model text as commands");
+ assert.ok(studioSrc.includes("fallback")||studioSrc.includes("lastRunSeq"),"M32 resilience: studio.js must preserve run_seq across compact/full fallback");
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}

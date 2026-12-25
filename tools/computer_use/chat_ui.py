@@ -149,6 +149,16 @@ def _steps(goal: str, testcase: Optional[str]) -> Optional[Payload]:
 
 
 @dataclass(frozen=True)
+class PanelRoundTrip:
+    """Shared compact/full Studio state cursor linking run ownership, route, and pending approval."""
+
+    run_seq: int
+    route: str
+    cursor: int
+    pending_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class Run:
     goal: str
     url: str
@@ -225,6 +235,18 @@ class ChatState:
     def run_view(self) -> RunView:
         with self.condition:
             return self._run_view
+
+    def panel_round_trip(self, *, route: str = "full", cursor: Optional[int] = None) -> PanelRoundTrip:
+        """Return compact/full round-trip pointer sharing the single run_seq, event cursor, and approval."""
+        clean_route = "compact" if route == "compact" else "full"
+        with self.condition:
+            eff_cursor = self.seq if cursor is None else max(0, int(cursor))
+            return PanelRoundTrip(
+                run_seq=self.run_seq,
+                route=clean_route,
+                cursor=eff_cursor,
+                pending_id=self.pending,
+            )
 
     def forward_native_stop(self, *, reason: str = "native_stop") -> RunBarrier:
         """Forward native stop independently of normal requests and seal the active RunBarrier."""

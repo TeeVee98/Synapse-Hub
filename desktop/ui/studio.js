@@ -1395,6 +1395,17 @@ function updateProgressIncremental(){
   if(pBtn)pBtn.textContent=t(paused?"resumeRun":"pauseRun");
 }
 let pollTimer, pollActive=false;
+let panelViewMode="full";
+function togglePanelViewMode(nextMode){
+  const target=nextMode==="compact"?"compact":"full";
+  panelViewMode=target;
+  try{
+    if(typeof document!=="undefined"&&document.body){
+      document.body.dataset.panelMode=target;
+    }
+  }catch(_err){panelViewMode="full"}
+  return {panelViewMode,run_seq:lastRunSeq,pending_id:pending?.confirmation_id||null,fallback:panelViewMode==="full"};
+}
 window.addEventListener("focus",()=>{
   if(running&&pollTimer&&!pollActive){clearTimeout(pollTimer);events()}
 });
