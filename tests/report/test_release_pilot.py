@@ -294,3 +294,87 @@ def test_cli_release_pilot_green_verify_artifacts_and_negative_rehearsal(tmp_pat
     p_empty = json.loads(r_empty.stdout)
     assert p_empty["verified_total"] == 0
     assert p_empty["audit_total"] == 67
+
+
+def test_m58_reconcile_candidate_verdict() -> None:
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from tools.report.release_pilot import reconcile_candidate_verdict
+
+    sha = "c" * 40
+    pilot_ok = {
+        "candidate_sha": sha,
+        "passed": True,
+        "pending_domains": [],
+        "failed_domains": [],
+        "qa_lead_signed": True,
+    }
+    journey_ok = {"candidate_sha": sha, "status": "passed", "completed": 3}
+    supp_ok = {
+        "candidate_sha": sha,
+        "signed": True,
+        "synthetic_benchmark": False,
+        "stale_receipt": False,
+        "skipped_mandatory_ci": False,
+        "sections": {
+            "studio": "ok",
+            "privacy": "ok",
+            "deployment": "ok",
+            "product_value": "ok",
+        },
+        "reviewers": ["qa-lead", "service-owner"],
+    }
+
+    ok = reconcile_candidate_verdict(pilot_ok, candidate_sha=sha, journey_proof=journey_ok, supplement=supp_ok)
+    assert ok.status == "verified"
+    assert ok.decision == "ALLOW_CANDIDATE"
+    assert ok.pilot_passed is True
+    assert ok.supplement_verified is True
+    assert ok.blockers == ()
+    with pytest.raises(FrozenInstanceError):
+        ok.decision = "DENY"  # type: ignore[misc]
+
+    # Negative: repeated reviewer, synthetic benchmark, stale receipt, skipped CI, unsigned, wrong SHA
+    bad_supp = {
+        "candidate_sha": "d" * 40,
+        "signed": False,
+        "synthetic_benchmark": True,
+        "stale_receipt": True,
+        "skipped_mandatory_ci": True,
+        "sections": {"studio": "ok"},
+        "reviewers": ["alice", "alice"],
+    }
+    bad = reconcile_candidate_verdict(
+        {"candidate_sha": "d" * 40, "passed": False, "pending_domains": ["perf"], "failed_domains": ["sec"], "qa_lead_signed": False},
+        candidate_sha=sha,
+        journey_proof={"candidate_sha": "d" * 40, "status": "hold", "completed": 2},
+        supplement=bad_supp,
+    )
+    assert bad.status == "hold" and bad.decision == "HOLD"
+    for b in (
+        "pilot_candidate_sha_mismatch",
+        "pilot_pending_domains",
+        "pilot_failed_domains",
+        "pilot_missing_qa_lead_signoff",
+        "journey_candidate_sha_mismatch",
+        "journey_proof_not_passed",
+        "supplement_candidate_sha_mismatch",
+        "synthetic_benchmark_rejected",
+        "stale_receipt_rejected",
+        "skipped_mandatory_ci_rejected",
+        "unsigned_supplement",
+        "missing_supplement_section:privacy",
+        "repeated_reviewer_rejected",
+    ):
+        assert b in bad.blockers
+
+    # Explicit denial overrides green receipts and preserves DENY vs HOLD
+    denied = reconcile_candidate_verdict(pilot_ok, candidate_sha=sha, journey_proof=journey_ok, supplement=supp_ok, explicit_denial=True)
+    assert denied.status == "denied" and denied.decision == "DENY"
+
+    # Boundary: None journey proof and empty supplement
+    empty = reconcile_candidate_verdict({}, candidate_sha="", journey_proof=None, supplement=None)
+    assert empty.status == "hold" and empty.decision == "HOLD"
+    assert "missing_candidate_sha" in empty.blockers
+    assert "missing_journey_proof" in empty.blockers
+    assert "missing_supplement" in empty.blockers

@@ -512,5 +512,19 @@ def evaluate_adoption_decision(
     )
 
 
+@dataclass(frozen=True)
+class CandidateVerdict:
+    """Immutable M58 reconciled verdict across 9-domain pilot, R100 exam, and supplement."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    decision: str
+    pilot_passed: bool = False
+    supplement_verified: bool = False
+    blockers: tuple[str, ...] = ()
+    supplement_version: int = 1
+
+
 if __name__ == "__main__":
     sys.exit(main())

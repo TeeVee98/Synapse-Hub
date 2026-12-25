@@ -21,7 +21,7 @@ import json
 import os
 import re
 import sys
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -220,6 +220,110 @@ def evaluate_pilot_manifest(
 ) -> Dict[str, Any]:
     """Reconciles 9 domain receipts, bindings, physical artifact digests, scores, QA sign-off, and archive checksums."""
     return _evaluate_pilot_manifest(manifest, base_dir=base_dir, verify_artifacts=False)
+
+
+_REQUIRED_SUPPLEMENT_SECTIONS: Tuple[str, ...] = ("studio", "privacy", "deployment", "product_value")
+
+
+def _check_pilot_blockers(pilot_report: Mapping[str, Any], sha: str) -> Tuple[bool, List[str]]:
+    blockers: List[str] = []
+    p_sha = str(pilot_report.get("candidate_sha") or "").strip()
+    if p_sha and p_sha != sha:
+        blockers.append("pilot_candidate_sha_mismatch")
+    if pilot_report.get("pending_domains"):
+        blockers.append("pilot_pending_domains")
+    if pilot_report.get("failed_domains"):
+        blockers.append("pilot_failed_domains")
+    if pilot_report.get("qa_lead_signed") is not True:
+        blockers.append("pilot_missing_qa_lead_signoff")
+    if pilot_report.get("passed") is not True:
+        blockers.append("pilot_not_passed")
+    return not blockers, blockers
+
+
+def _check_supplement_blockers(supplement: Optional[Mapping[str, Any]], sha: str) -> Tuple[bool, List[str]]:
+    if not isinstance(supplement, Mapping) or not supplement:
+        return False, ["missing_supplement"]
+    blockers: List[str] = []
+    s_sha = str(supplement.get("candidate_sha") or "").strip()
+    if s_sha != sha:
+        blockers.append("supplement_candidate_sha_mismatch")
+    if supplement.get("synthetic_benchmark") is True:
+        blockers.append("synthetic_benchmark_rejected")
+    if supplement.get("stale_receipt") is True:
+        blockers.append("stale_receipt_rejected")
+    if supplement.get("skipped_mandatory_ci") is True:
+        blockers.append("skipped_mandatory_ci_rejected")
+    if supplement.get("signed") is not True:
+        blockers.append("unsigned_supplement")
+    sections = supplement.get("sections") or {}
+    missing = [s for s in _REQUIRED_SUPPLEMENT_SECTIONS if not (isinstance(sections, Mapping) and sections.get(s))]
+    for sec in missing:
+        blockers.append(f"missing_supplement_section:{sec}")
+    reviewers = [str(r).strip() for r in (supplement.get("reviewers") or ()) if str(r).strip()]
+    if len(reviewers) < 2:
+        blockers.append("insufficient_independent_reviewers")
+    elif len(set(reviewers)) != len(reviewers):
+        blockers.append("repeated_reviewer_rejected")
+    return not blockers, blockers
+
+
+def reconcile_candidate_verdict(
+    pilot_report: Mapping[str, Any],
+    *,
+    candidate_sha: str,
+    journey_proof: Optional[Mapping[str, Any]] = None,
+    supplement: Optional[Mapping[str, Any]] = None,
+    explicit_denial: bool = False,
+) -> Any:
+    """Reconcile 9-domain pilot receipts, R100 JourneyProof, and signed supplement into CandidateVerdict."""
+    from tools.report.qa_readiness import CandidateVerdict
+
+    sha = str(candidate_sha or "").strip()
+    blockers: List[str] = []
+    if not sha:
+        blockers.append("missing_candidate_sha")
+    pilot_ok, pilot_blockers = _check_pilot_blockers(pilot_report if isinstance(pilot_report, Mapping) else {}, sha)
+    blockers.extend(pilot_blockers)
+
+    if not isinstance(journey_proof, Mapping):
+        blockers.append("missing_journey_proof")
+    else:
+        jp_sha = str(journey_proof.get("candidate_sha") or "").strip()
+        if jp_sha != sha:
+            blockers.append("journey_candidate_sha_mismatch")
+        if str(journey_proof.get("status") or "").lower() != "passed" or int(journey_proof.get("completed") or 0) != 3:
+            blockers.append("journey_proof_not_passed")
+
+    supp_ok, supp_blockers = _check_supplement_blockers(supplement, sha)
+    blockers.extend(supp_blockers)
+    dedup = tuple(dict.fromkeys(blockers))
+
+    if explicit_denial:
+        status, decision = "denied", "DENY"
+    elif dedup:
+        status, decision = "hold", "HOLD"
+    else:
+        status, decision = "verified", "ALLOW_CANDIDATE"
+
+    ev_dig = _sha256_canonical({
+        "candidate_sha": sha,
+        "status": status,
+        "decision": decision,
+        "pilot_passed": pilot_ok,
+        "supplement_verified": supp_ok,
+        "blockers": list(dedup),
+    })
+    return CandidateVerdict(
+        candidate_sha=sha,
+        evidence_digest=ev_dig,
+        status=status,
+        decision=decision,
+        pilot_passed=pilot_ok,
+        supplement_verified=supp_ok,
+        blockers=dedup,
+        supplement_version=1,
+    )
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
