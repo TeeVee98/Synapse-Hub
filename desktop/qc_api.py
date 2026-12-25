@@ -17,6 +17,7 @@ import time
 from typing import Any, Mapping
 
 from desktop import qc_design, qc_findings, qc_intake, qc_reports, qc_runs, qc_store
+from tools.core.qa_guide import studio_welcome
 from desktop.qc_store import (
     QCStore,
     StepDraft,
@@ -195,6 +196,7 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
     if op == "qc_capabilities":
         return {
             "offline_only": True,
+            "welcome": studio_welcome("manual", tuple(QC_ENABLED_OPS)),
             "schema_version": qc_store.SCHEMA_VERSION,
             "enabled_ops": sorted(QC_ENABLED_OPS.keys()),
             "reserved_ops": sorted(QC_RESERVED_OPS),
@@ -228,7 +230,11 @@ def handle(vault_root: Path, cmd: Mapping[str, Any]) -> dict[str, Any]:
 
     with QCStore(vault_root) as store:
         if op == "qc_project_list":
-            return {"projects": store.list_projects()}
+            projects = store.list_projects()
+            return {
+                "projects": projects,
+                "welcome": studio_welcome("manual", tuple(QC_ENABLED_OPS), bool(projects)),
+            }
         if op == "qc_project_save":
             pid = store.create_project(
                 str(cmd.get("name", "")),

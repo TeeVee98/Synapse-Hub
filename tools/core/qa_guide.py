@@ -437,3 +437,46 @@ def preview(request: GuideRequest) -> GuidePreview:
         tie=False,
         locale=request.locale,
     )
+
+
+def studio_welcome(
+    role: str | None,
+    enabled: tuple[str, ...],
+    has_project: bool = False,
+) -> dict[str, object]:
+    """Map the read-only guide to localized Studio actions without granting permissions."""
+    known = role in ROLE_IDS
+    request = GuideRequest(
+        role=role if known else None,
+        goals=(Goal("Manual QA"),),
+        scope="execution-authorized",
+        desired_result="Record a reviewed result",
+    )
+    actions = {
+        "createLocalProject": "qc_project_save",
+        "importCases": "qc_import_preview",
+        "startRunHint": "qc_run_start",
+        "showOutcome": "qc_report_summary",
+    }
+    reasons = {name: "offlineReady" if op in enabled else "phaseNotReady" for name, op in actions.items()}
+    reasons["computer"] = "optionalAccess"
+    next_action = "importCases" if has_project else "createLocalProject"
+    if not known:
+        next_action = "answer_questions"
+        cards: tuple[RoleCard, ...] = ()
+        questions = _build_missing_questions(request, False)
+    else:
+        if reasons[next_action] != "offlineReady":
+            next_action = "noSupportedAction"
+        cards, _, _ = build_workflow_cards(request, 0)
+        questions = ()
+    return {
+        "source": "guided_intake",
+        "next_action": next_action,
+        "actions": list(reasons),
+        "reasons": reasons,
+        "steps": [card.job for card in cards],
+        "questions": list(questions),
+        "granted": False,
+        "runner_invoked": False,
+    }

@@ -377,3 +377,102 @@ def test_snapshot_and_export_match_the_selected_bytes(tmp_path):
         assert reply["receipt"] == {"saved": False, "digest": hashlib.sha256(raw).hexdigest(), "size": len(raw)}
     with pytest.raises(qc_store.ValidationError, match="build_id"):
         qc_api.handle(vault, dict(op="qc_report_summary", project_id=pid, build_id=[]))
+
+
+def test_m5_positive_guided_welcome_offline_empty_profile_and_with_project(tmp_path):
+    from desktop import qc_api, service
+    from tools.core import qa_guide
+
+    vault = tmp_path.resolve() / "m5-empty"
+    caps = service.request(vault, {"op": "qc_capabilities"})
+    welcome = caps["welcome"]
+    assert welcome["source"] == "guided_intake"
+    assert welcome["next_action"] == "createLocalProject"
+    assert welcome["granted"] is False
+    assert welcome["runner_invoked"] is False
+    assert welcome["questions"] == []
+    assert welcome["steps"] == ["Lead", "Analyst", "Checker"]
+    assert welcome["actions"] == [
+        "createLocalProject", "importCases", "startRunHint", "showOutcome", "computer"
+    ]
+    assert welcome["reasons"]["createLocalProject"] == "offlineReady"
+    assert welcome["reasons"]["importCases"] == "offlineReady"
+    assert welcome["reasons"]["startRunHint"] == "offlineReady"
+    assert welcome["reasons"]["showOutcome"] == "offlineReady"
+    assert welcome["reasons"]["computer"] == "optionalAccess"
+
+    # Empty project list guides to createLocalProject
+    empty_list = service.request(vault, {"op": "qc_project_list"})
+    assert empty_list["projects"] == []
+    assert empty_list["welcome"]["next_action"] == "createLocalProject"
+    assert empty_list["welcome"]["granted"] is False
+
+    # After creating a project, next action advances to importCases
+    service.request(vault, {"op": "qc_project_save", "name": "FirstProj"})
+    populated = service.request(vault, {"op": "qc_project_list"})
+    assert len(populated["projects"]) == 1
+    assert populated["welcome"]["next_action"] == "importCases"
+    assert populated["welcome"]["runner_invoked"] is False
+
+    # Direct helper check matches exact contract
+    direct = qa_guide.studio_welcome("manual", tuple(qc_api.QC_ENABLED_OPS), has_project=True)
+    assert direct["next_action"] == "importCases"
+    assert direct["steps"] == ["Lead", "Analyst", "Checker"]
+
+
+def test_m5_negative_unknown_role_requests_clarification_and_missing_ops_blocked():
+    from desktop import qc_api
+    from tools.core import qa_guide
+
+    unknown = qa_guide.studio_welcome("unknown_role", tuple(qc_api.QC_ENABLED_OPS))
+    assert unknown["next_action"] == "answer_questions"
+    assert unknown["steps"] == []
+    assert len(unknown["questions"]) >= 1
+    assert all("tie" not in q.lower() for q in unknown["questions"])
+    assert unknown["granted"] is False
+    assert unknown["runner_invoked"] is False
+
+    disabled = qa_guide.studio_welcome("manual", ("qc_capabilities",), has_project=False)
+    assert disabled["next_action"] == "noSupportedAction"
+    assert disabled["reasons"]["createLocalProject"] == "phaseNotReady"
+    assert disabled["reasons"]["importCases"] == "phaseNotReady"
+    assert disabled["reasons"]["startRunHint"] == "phaseNotReady"
+    assert disabled["reasons"]["showOutcome"] == "phaseNotReady"
+    assert disabled["reasons"]["computer"] == "optionalAccess"
+
+    disabled_with_proj = qa_guide.studio_welcome("manual", ("qc_project_save",), has_project=True)
+    assert disabled_with_proj["next_action"] == "noSupportedAction"
+    assert disabled_with_proj["reasons"]["createLocalProject"] == "offlineReady"
+    assert disabled_with_proj["reasons"]["importCases"] == "phaseNotReady"
+
+
+def test_m5_boundary_none_role_and_empty_enabled_ops():
+    from tools.core import qa_guide
+
+    res = qa_guide.studio_welcome(None, ())
+    assert res["source"] == "guided_intake"
+    assert res["next_action"] == "answer_questions"
+    assert res["steps"] == []
+    assert len(res["questions"]) >= 1
+    assert res["reasons"]["createLocalProject"] == "phaseNotReady"
+    assert res["reasons"]["computer"] == "optionalAccess"
+    assert res["granted"] is False
+    assert res["runner_invoked"] is False
+
+
+def test_m5_resilience_welcome_preview_starts_zero_runners_or_sockets(tmp_path, monkeypatch):
+    import subprocess
+    from desktop import service
+
+    called = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: called.append(a))
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: called.append(a))
+
+    vault = tmp_path.resolve() / "m5-no-side-effects"
+    caps = service.request(vault, {"op": "qc_capabilities"})
+    plist = service.request(vault, {"op": "qc_project_list"})
+    assert caps["welcome"]["runner_invoked"] is False
+    assert plist["welcome"]["runner_invoked"] is False
+    assert called == []
+    with pytest.raises(PermissionError):
+        service.offline("socket.connect", ())
