@@ -247,3 +247,155 @@ def test_negative_failed_provider_turn_never_displays_earlier_progress():
     for terminal in ("turn.failed", "error"):
         with pytest.raises(ValueError):
             w.reply_text("codex_cli", partial + "\n" + json.dumps({"type": terminal}))
+
+
+def test_m25_positive_provider_reply_bounded_reader_and_visual_probe():
+    """Positive: ProviderReply contract, BoundedLineStreamReader reads cleanly, and visual probe detects flags."""
+    from dataclasses import FrozenInstanceError
+    import io
+    import time
+
+    w = workspace()
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    assert hasattr(w, "ProviderReply")
+    assert hasattr(w, "BoundedLineStreamReader")
+    assert hasattr(w, "validate_safe_provider_argv")
+    assert hasattr(w, "probe_visual_attachment_support")
+    assert hasattr(pc, "assert_no_permission_bypass")
+
+    rep = w.ProviderReply(provider_id="agy_cli", turn_id="t1", image_sent=False, first_content_ns=1234, final_valid=True)
+    assert rep.final_valid is True
+    assert rep.image_sent is False
+    with pytest.raises(FrozenInstanceError):
+        rep.final_valid = False  # type: ignore[misc]
+
+    ok_agy, gap_agy = w.probe_visual_attachment_support("agy_cli", "Usage: agy --mode plan --sandbox --image PATH")
+    assert ok_agy is True and gap_agy == ""
+    ok_agy_attach, _ = w.probe_visual_attachment_support("agy_cli", "Usage: agy --attach PATH")
+    assert ok_agy_attach is True
+    ok_codex, gap_codex = w.probe_visual_attachment_support("codex_cli", "codex exec -i IMAGE_PATH")
+    assert ok_codex is True and gap_codex == ""
+    ok_codex_tab, _ = w.probe_visual_attachment_support("codex_cli", "options:\n\t-i FILE")
+    assert ok_codex_tab is True
+    ok_codex_img, _ = w.probe_visual_attachment_support("codex_cli", "codex exec --image FILE")
+    assert ok_codex_img is True
+    bad_add_dir, gap_add = w.probe_visual_attachment_support("agy_cli", "Usage: agy --add-dir DIR")
+    assert bad_add_dir is False and "agy_cli" in gap_add
+    bad_add_img, _ = w.probe_visual_attachment_support("agy_cli", "Usage: agy --add-dir DIR --image FILE")
+    assert bad_add_img is True
+    bad_add_att, _ = w.probe_visual_attachment_support("agy_cli", "Usage: agy --add-dir DIR --attach FILE")
+    assert bad_add_att is True
+    other_img, gap_other = w.probe_visual_attachment_support("claude_cli", "Usage: claude --image FILE")
+    assert other_img is False and "claude_cli" in gap_other
+    no_img, gap_no = w.probe_visual_attachment_support("agy_cli", "Usage: agy --mode plan --sandbox")
+    assert no_img is False and "agy_cli" in gap_no
+
+    ok_argv, _ = w.validate_safe_provider_argv(["agy", "--mode", "plan", "--sandbox"])
+    assert ok_argv is True
+    pc.assert_no_permission_bypass(["agy", "--mode", "plan", "--sandbox"])
+    with pytest.raises(ValueError, match="forbidden"):
+        pc.assert_no_permission_bypass(["agy", "--add-dir=/tmp"])
+
+    reader = w.BoundedLineStreamReader(io.StringIO('{"event":"result"}\n'), io.StringIO("stderr note\n"))
+    status, line = reader.readline_until(time.monotonic() + 2.0)
+    assert status == "ok" and '"result"' in line
+    status_eof, _ = reader.readline_until(time.monotonic() + 2.0)
+    assert status_eof == "eof"
+    reader.join_stderr(timeout_s=1.0)
+    assert "stderr note" in reader.stderr_text()
+
+
+def test_m25_negative_rejects_permission_bypass_and_broad_add_dir():
+    """Negative: forbids --dangerously-skip-permissions, --yolo, --disable-sandbox, and broad --add-dir."""
+    w = workspace()
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+
+    for bad_argv in (
+        ["agy", "--dangerously-skip-permissions"],
+        ["agy", "--add-dir", "/"],
+        ["codex", "--yolo"],
+        ["agy", "--disable-sandbox"],
+        ["agy", "--bypass-sandbox"],
+    ):
+        ok, reason = w.validate_safe_provider_argv(bad_argv)
+        assert ok is False and reason
+        with pytest.raises(ValueError, match="forbidden|bypass|add-dir"):
+            pc.assert_no_permission_bypass(bad_argv)
+
+
+def test_m25_boundary_silent_process_timeout_and_cancel_do_not_block():
+    """Boundary: silent stdout pipe returns timeout promptly and cancel flag exits immediately."""
+    import io
+    import time
+
+    w = workspace()
+
+    class _SilentStream:
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            time.sleep(2.0)
+            raise StopIteration
+
+    reader = w.BoundedLineStreamReader(_SilentStream(), io.StringIO(""))
+    t0 = time.monotonic()
+    status, line = reader.readline_until(t0 + 0.15)
+    elapsed = time.monotonic() - t0
+    assert status == "timeout" and line == ""
+    assert elapsed < 1.0
+
+    reader_c = w.BoundedLineStreamReader(_SilentStream(), io.StringIO(""))
+    t1 = time.monotonic()
+    status_c, _ = reader_c.readline_until(t1 + 5.0, is_cancelled=lambda: True)
+    assert status_c == "cancelled"
+    assert (time.monotonic() - t1) < 0.5
+
+
+def test_m25_resilience_oversized_line_partial_json_quota_and_stop():
+    """Resilience: oversized line flagged as overflow, partial JSON fails cleanly, quota & stop handled in _call_agy_persistent."""
+    import io
+    import time
+
+    w = workspace()
+    huge = "x" * (w.MAX_STREAM_LINE_BYTES + 32) + "\n"
+    reader = w.BoundedLineStreamReader(io.StringIO(huge), io.StringIO(""))
+    status, _ = reader.readline_until(time.monotonic() + 2.0)
+    assert status == "overflow"
+
+    # Partial JSON line followed by EOF raises ValueError, never returning fake reply
+    class _FakeProc:
+        def __init__(self, out: str, err: str) -> None:
+            self.stdin = io.StringIO()
+            self.stdout = io.StringIO(out)
+            self.stderr = io.StringIO(err)
+            self.returncode = 0
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            self.returncode = 0
+
+        def kill(self):
+            self.returncode = -9
+
+        def wait(self, timeout=None):
+            return 0
+
+    turn = w.Turn("agy_cli", "agy", w.validate({}, [], False), None)
+    turn._warm_agy = _FakeProc('{"event":"partial\n', "")
+    with pytest.raises(ValueError):
+        turn._call_agy_persistent(["agy", "--mode", "plan", "--sandbox"], "hi", {}, 2.0, time.perf_counter())
+
+    # Quota error raised via stderr drain
+    turn_q = w.Turn("agy_cli", "agy", w.validate({}, [], False), None)
+    turn_q._warm_agy = _FakeProc("", "HTTP 429 quota exhausted\n")
+    with pytest.raises(importlib.import_module("tools.computer_use.planner_cli").QuotaExceededError):
+        turn_q._call_agy_persistent(["agy", "--mode", "plan", "--sandbox"], "hi", {}, 2.0, time.perf_counter())
+
+    # Cancel before call raises InterruptedError
+    turn_s = w.Turn("agy_cli", "agy", w.validate({}, [], False), None)
+    turn_s.cancel()
+    with pytest.raises(InterruptedError):
+        turn_s._call_agy_persistent(["agy", "--mode", "plan", "--sandbox"], "hi", {}, 2.0, time.perf_counter())

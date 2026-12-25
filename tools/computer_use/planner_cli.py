@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from tools.computer_use.contracts import (
     ExecutionSurface,
@@ -354,6 +354,23 @@ def resolve_fastest_cli_backend(
         if backends.get(candidate):
             return candidate
     return "host_mcp"
+
+
+_FORBIDDEN_PROVIDER_FLAGS = frozenset({
+    "--dangerously-skip-permissions",
+    "--yolo",
+    "--add-dir",
+    "--disable-sandbox",
+    "--bypass-sandbox",
+})
+
+
+def assert_no_permission_bypass(argv: Sequence[str]) -> None:
+    """Reject provider CLI arguments attempting permission bypass or broad directory grants."""
+    for token in argv:
+        base = str(token).split("=", 1)[0].strip().lower()
+        if base in _FORBIDDEN_PROVIDER_FLAGS:
+            raise ValueError(f"forbidden provider flag rejected: {base}")
 
 
 def build_cli_argv(
