@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Any, Mapping, TypeGuard
+from typing import Any, Mapping, Sequence, TypeGuard
 
 REQUIRED_DOMAINS: tuple[str, ...] = ("web_pom", "api_contract", "flaky_triage")
 MIN_TASKS = 30
@@ -143,3 +143,59 @@ def evaluate_pilot_manifest(manifest: Mapping[str, Any]) -> HarnessPilotReport:
         domain_counts=domain_counts,
         hold_reasons=tuple(reasons),
     )
+
+
+def validate_disjoint_split(
+    train_ids: Sequence[str],
+    eval_ids: Sequence[str],
+) -> tuple[bool, tuple[str, ...]]:
+    """Reject empty, duplicated, or overlapping train/eval task identifier sets."""
+    train_clean = [str(x).strip() for x in train_ids if str(x).strip()]
+    eval_clean = [str(x).strip() for x in eval_ids if str(x).strip()]
+    reasons: list[str] = []
+    if not train_clean or not eval_clean:
+        reasons.append("empty_split")
+    train_set = set(train_clean)
+    eval_set = set(eval_clean)
+    if len(train_set) != len(train_clean) or len(eval_set) != len(eval_clean):
+        reasons.append("duplicate_split_id")
+    if train_set & eval_set:
+        reasons.append("train_eval_leakage")
+    return not reasons, tuple(reasons)
+
+
+def check_matched_budgets(
+    local_cfg: Mapping[str, Any],
+    shared_cfg: Mapping[str, Any],
+) -> tuple[bool, tuple[str, ...]]:
+    """Require matched model, runner, positive cost cap, and positive time limit."""
+    reasons: list[str] = []
+    l_model = str(local_cfg.get("model") or "").strip()
+    s_model = str(shared_cfg.get("model") or "").strip()
+    if not l_model or l_model != s_model:
+        reasons.append("model_mismatch")
+    l_runner = str(local_cfg.get("runner") or "").strip()
+    s_runner = str(shared_cfg.get("runner") or "").strip()
+    if not l_runner or l_runner != s_runner:
+        reasons.append("runner_mismatch")
+    l_cost = local_cfg.get("max_cost_usd")
+    s_cost = shared_cfg.get("max_cost_usd")
+    l_time = local_cfg.get("max_time_sec")
+    s_time = shared_cfg.get("max_time_sec")
+    if (
+        not _is_num(l_cost)
+        or not _is_num(s_cost)
+        or not _is_num(l_time)
+        or not _is_num(s_time)
+        or float(l_cost) <= 0.0
+        or float(s_cost) <= 0.0
+        or float(l_time) <= 0.0
+        or float(s_time) <= 0.0
+    ):
+        reasons.append("invalid_budget")
+    else:
+        if float(l_cost) != float(s_cost):
+            reasons.append("cost_budget_mismatch")
+        if float(l_time) != float(s_time):
+            reasons.append("time_budget_mismatch")
+    return not reasons, tuple(reasons)

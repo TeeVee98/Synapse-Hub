@@ -8,7 +8,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from tools.report.harness_pilot import REQUIRED_DOMAINS, evaluate_pilot_manifest
+from tools.report.harness_pilot import (
+    REQUIRED_DOMAINS,
+    check_matched_budgets,
+    evaluate_pilot_manifest,
+    validate_disjoint_split,
+)
 
 MIN_PER_DOMAIN = 10
 REQUIRED_SIGNOFFS: tuple[str, ...] = ("qa", "privacy", "maintainer")
@@ -145,4 +150,66 @@ def evaluate_network_pilot(manifest: Mapping[str, Any]) -> NetworkPilotReport:
         unverified_admitted=unverified_adm,
         hold_reasons=dedup,
         domain_metrics=domain_metrics,
+    )
+
+
+@dataclass(frozen=True)
+class LearningTrial:
+    """Counterfactual learning comparison verdict holding on leakage, mismatch, or safety defects."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    net_gain: float
+    verdict: str = "HOLD"
+    hold_reasons: tuple[str, ...] = ()
+    attribution: dict[str, Any] = field(default_factory=dict)
+
+
+def evaluate_counterfactual_trial(
+    manifest: Mapping[str, Any],
+    *,
+    candidate_sha: str,
+    evidence_digest: str,
+) -> LearningTrial:
+    """Compare local-only vs admitted lessons enforcing disjoint splits, matched budgets, and safety."""
+    base = evaluate_pilot_manifest(manifest)
+    net_rep = evaluate_network_pilot(manifest)
+    reasons: list[str] = list(net_rep.hold_reasons)
+    train_ids = manifest.get("train_ids")
+    eval_ids = manifest.get("eval_ids")
+    ok_split, split_reasons = validate_disjoint_split(
+        train_ids if isinstance(train_ids, list) else (),
+        eval_ids if isinstance(eval_ids, list) else (),
+    )
+    if not ok_split:
+        reasons.extend(split_reasons)
+    local_budget = manifest.get("local_budget")
+    shared_budget = manifest.get("shared_budget")
+    ok_budget, budget_reasons = check_matched_budgets(
+        local_budget if isinstance(local_budget, Mapping) else {},
+        shared_budget if isinstance(shared_budget, Mapping) else {},
+    )
+    if not ok_budget:
+        reasons.extend(budget_reasons)
+    if _nonneg_int(manifest, "safety_regressions") > 0:
+        reasons.append("safety_regression_detected")
+    dedup = tuple(dict.fromkeys(reasons))
+    verdict = "HOLD" if dedup else "ALLOW"
+    return LearningTrial(
+        candidate_sha=str(candidate_sha),
+        evidence_digest=str(evidence_digest),
+        status="hold" if dedup else "allow",
+        net_gain=float(base.lift_above_noise),
+        verdict=verdict,
+        hold_reasons=dedup,
+        attribution={
+            "mean_lift_pt": base.mean_lift_pt,
+            "k1_noise_floor_pt": base.k1_noise_floor_pt,
+            "tasks_evaluated": base.tasks_evaluated,
+            "evidence_kind": net_rep.evidence_kind,
+            "domain_metrics": net_rep.domain_metrics,
+            "total_cost_usd": base.total_cost_usd,
+            "total_tokens": base.total_tokens,
+        },
     )

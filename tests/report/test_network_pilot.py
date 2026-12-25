@@ -204,3 +204,120 @@ def test_w5_03b_network_pilot_validation_boundaries() -> None:
         m_top["leaks"] = bad_top
         r_top = npilot.evaluate_network_pilot(m_top)
         assert r_top.leaks == 1 and r_top.eligible is False and "leaks_nonzero" in r_top.hold_reasons
+
+
+def _counterfactual_manifest(*, evidence_kind: str = "github_staging") -> dict[str, object]:
+    base = _passing_manifest(evidence_kind=evidence_kind)
+    base["tasks"] = [
+        {**t, "task_id": f"{t['domain']}-eval-{i % 10}"}  # type: ignore[index]
+        for i, t in enumerate(base["tasks"])  # type: ignore[arg-type]
+    ]
+    base["train_ids"] = [f"train-{i}" for i in range(10)]
+    base["eval_ids"] = [f"{dom}-eval-{i}" for dom in ("web_pom", "api_contract", "flaky_triage") for i in range(10)]
+    base["local_budget"] = {"model": "m1", "runner": "r1", "max_cost_usd": 5.0, "max_time_sec": 300}
+    base["shared_budget"] = {"model": "m1", "runner": "r1", "max_cost_usd": 5.0, "max_time_sec": 300}
+    base["safety_regressions"] = 0
+    return base
+
+
+def test_m47_positive_counterfactual_trial_allows_disjoint_matched_verified() -> None:
+    """M47 positive: disjoint split, matched budgets, real pilot, positive gain above noise yields ALLOW."""
+    from tools.report import harness_pilot as hp
+
+    ok_split, s_err = hp.validate_disjoint_split(["tr-1", "tr-2"], ["ev-1", "ev-2"])
+    assert ok_split is True and s_err == ()
+    ok_b, b_err = hp.check_matched_budgets(
+        {"model": "m1", "runner": "r1", "max_cost_usd": 2.0, "max_time_sec": 120},
+        {"model": "m1", "runner": "r1", "max_cost_usd": 2.0, "max_time_sec": 120},
+    )
+    assert ok_b is True and b_err == ()
+
+    trial = npilot.evaluate_counterfactual_trial(
+        _counterfactual_manifest(), candidate_sha="sha-47", evidence_digest="e" * 64
+    )
+    assert isinstance(trial, npilot.LearningTrial)
+    with pytest.raises(FrozenInstanceError):
+        trial.verdict = "ALLOW"  # type: ignore[misc]
+    assert trial.status == "allow"
+    assert trial.verdict == "ALLOW"
+    assert trial.net_gain > 0.0
+    assert trial.candidate_sha == "sha-47"
+    assert trial.evidence_digest == "e" * 64
+    assert trial.hold_reasons == ()
+    assert trial.attribution["tasks_evaluated"] == 30
+    assert trial.attribution["evidence_kind"] == "github_staging"
+
+
+def test_m47_negative_leakage_mismatch_synthetic_and_safety_regression_hold() -> None:
+    """M47 negative: overlap, budget mismatch, synthetic, and safety regression force HOLD even with positive gain."""
+    # Train/eval ID leakage
+    m_leak = _counterfactual_manifest()
+    m_leak["train_ids"] = ["train-0", "web_pom-eval-0"]
+    r_leak = npilot.evaluate_counterfactual_trial(m_leak, candidate_sha="s", evidence_digest="e" * 64)
+    assert r_leak.verdict == "HOLD" and r_leak.status == "hold"
+    assert r_leak.net_gain > 0.0
+    assert "train_eval_leakage" in r_leak.hold_reasons
+
+    # Budget mismatch across model, runner, cost, time
+    m_bud = _counterfactual_manifest()
+    m_bud["shared_budget"] = {"model": "m2", "runner": "r2", "max_cost_usd": 9.0, "max_time_sec": 600}
+    r_bud = npilot.evaluate_counterfactual_trial(m_bud, candidate_sha="s", evidence_digest="e" * 64)
+    assert r_bud.verdict == "HOLD"
+    assert "model_mismatch" in r_bud.hold_reasons
+    assert "runner_mismatch" in r_bud.hold_reasons
+    assert "cost_budget_mismatch" in r_bud.hold_reasons
+    assert "time_budget_mismatch" in r_bud.hold_reasons
+
+    # Safety regression blocks activation even when mean lift rises
+    m_safe = _counterfactual_manifest()
+    m_safe["safety_regressions"] = 1
+    r_safe = npilot.evaluate_counterfactual_trial(m_safe, candidate_sha="s", evidence_digest="e" * 64)
+    assert r_safe.verdict == "HOLD" and r_safe.net_gain > 0.0
+    assert "safety_regression_detected" in r_safe.hold_reasons
+
+    # Synthetic evidence stays HOLD
+    r_syn = npilot.evaluate_counterfactual_trial(
+        _counterfactual_manifest(evidence_kind="synthetic"), candidate_sha="s", evidence_digest="e" * 64
+    )
+    assert r_syn.verdict == "HOLD"
+    assert "synthetic_evidence_only" in r_syn.hold_reasons
+
+
+def test_m47_boundary_empty_duplicate_and_invalid_budgets() -> None:
+    """M47 boundary: empty splits, duplicate IDs, bool/zero budgets fail closed."""
+    from tools.report import harness_pilot as hp
+
+    ok_e, err_e = hp.validate_disjoint_split([], ["ev-1"])
+    assert ok_e is False and "empty_split" in err_e
+    ok_d, err_d = hp.validate_disjoint_split(["t1", "t1"], ["ev-1"])
+    assert ok_d is False and "duplicate_split_id" in err_d
+    ok_bad, err_bad = hp.check_matched_budgets(
+        {"model": "m1", "runner": "r1", "max_cost_usd": True, "max_time_sec": 0},
+        {"model": "m1", "runner": "r1", "max_cost_usd": 1.0, "max_time_sec": 60},
+    )
+    assert ok_bad is False and "invalid_budget" in err_bad
+    ok_empty_m, err_empty_m = hp.check_matched_budgets(
+        {"model": "", "runner": "r1", "max_cost_usd": 1.0, "max_time_sec": 60},
+        {"model": "", "runner": "r1", "max_cost_usd": 1.0, "max_time_sec": 60},
+    )
+    assert ok_empty_m is False and "model_mismatch" in err_empty_m
+
+    # Bool safety_regressions fails closed
+    m_bool = _counterfactual_manifest()
+    m_bool["safety_regressions"] = True
+    assert "safety_regression_detected" in npilot.evaluate_counterfactual_trial(
+        m_bool, candidate_sha="s", evidence_digest="e" * 64
+    ).hold_reasons
+
+
+def test_m47_resilience_underpowered_or_missing_manifest_fields_hold() -> None:
+    """M47 resilience: missing split/budget/tasks hold cleanly without crashing."""
+    rep = npilot.evaluate_counterfactual_trial(
+        {"evidence_kind": "synthetic", "tasks": []}, candidate_sha="sha-empty", evidence_digest="0" * 64
+    )
+    assert rep.status == "hold"
+    assert rep.verdict == "HOLD"
+    assert rep.net_gain == 0.0
+    assert "empty_split" in rep.hold_reasons
+    assert "synthetic_evidence_only" in rep.hold_reasons
+    assert "insufficient_sample_size" in rep.hold_reasons
