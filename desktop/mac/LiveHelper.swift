@@ -219,6 +219,20 @@ enum LiveHelperEntry {
             print(LivePanelController.selfTestPanelJSON())
             return
         }
+        if CommandLine.arguments.contains("--smoke-check") {
+            let payload: [String: Any] = [
+                "ok": true,
+                "protocol_version": protocolVersion,
+                "modules": ["AXSession", "NativeHandsController", "WindowCaptureSession", "HelperState", "LivePanelController"],
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+               let text = String(data: data, encoding: .utf8) {
+                print(text)
+            } else {
+                print("{\"ok\":false}")
+            }
+            return
+        }
         let state = HelperState()
         while let line = readLine(strippingNewline: true) {
             if line.utf8.count > maxControlBytes {

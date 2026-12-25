@@ -154,9 +154,85 @@ def build_mac_helper(work, *, platform_name=None, min_os="13.0", team_id=""):
     work_dir = Path(work)
     work_dir.mkdir(parents=True, exist_ok=True)
     out_bin = work_dir / "live-helper"
-    cmd = [swiftc, "-parse-as-library", *[str(s) for s in sources], "-o", str(out_bin)]
+    cmd = [
+        swiftc,
+        "-parse-as-library",
+        *[str(s) for s in sources],
+        "-framework", "AppKit",
+        "-framework", "ApplicationServices",
+        "-framework", "ScreenCaptureKit",
+        "-o", str(out_bin),
+    ]
     subprocess.run(cmd, cwd=work_dir, check=True)
     return HelperBuild(digest=sha_file(out_bin), team_id=str(team_id or ""), min_os=min_os, supported=True)
+
+
+@dataclass(frozen=True)
+class BundleReceipt:
+    """Verified staged trial bundle metadata (never overwrites installed Applications bundles)."""
+
+    artifact_sha: str
+    helper_sha: str
+    usage_keys: bool
+    smoke_ok: bool
+
+
+def verify_staged_trial_bundle(stage_dir, *, plist_path, run_smoke=True):
+    """Verify staged trial directory usage descriptions, helper digest, and optional smoke check."""
+    import plistlib
+
+    target = Path(stage_dir)
+    resolved_str = str(target.resolve())
+    home_apps = str((Path.home() / "Applications").resolve())
+    if resolved_str.startswith("/Applications") or resolved_str.startswith(home_apps):
+        raise ValueError("Refusing to overwrite installed Applications bundle")
+
+    usage_ok = False
+    p_path = Path(plist_path)
+    if p_path.is_file() and not p_path.is_symlink():
+        try:
+            plist_data = plistlib.loads(p_path.read_bytes())
+            if isinstance(plist_data, dict):
+                usage_ok = all(
+                    isinstance(plist_data.get(k), str) and bool(str(plist_data[k]).strip())
+                    for k in MAC_HELPER_USAGE_KEYS
+                )
+        except (OSError, ValueError, plistlib.InvalidFileException):
+            usage_ok = False
+
+    helper_bin = target / "live-helper"
+    helper_sha = ""
+    if helper_bin.is_file() and not helper_bin.is_symlink():
+        helper_sha = sha_file(helper_bin)
+
+    smoke_ok = False
+    if run_smoke and helper_sha and usage_ok:
+        try:
+            proc = subprocess.run(  # nosec B603
+                [str(helper_bin), "--smoke-check"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                shell=False,
+                check=False,
+            )
+            if proc.returncode == 0:
+                payload = json.loads(proc.stdout)
+                smoke_ok = isinstance(payload, dict) and payload.get("ok") is True
+        except (OSError, ValueError, subprocess.SubprocessError):
+            smoke_ok = False
+
+    h = hashlib.sha256()
+    if target.is_dir():
+        for fp in sorted(p for p in target.rglob("*") if p.is_file() and not p.is_symlink()):
+            rel = fp.relative_to(target).as_posix()
+            h.update(f"{rel}:{sha_file(fp)}\n".encode("utf-8"))
+    return BundleReceipt(
+        artifact_sha=h.hexdigest(),
+        helper_sha=helper_sha,
+        usage_keys=usage_ok,
+        smoke_ok=smoke_ok,
+    )
 
 
 def verify_helper_build(binary_path, expected):

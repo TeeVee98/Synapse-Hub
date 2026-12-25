@@ -378,3 +378,74 @@ def test_m29_positive_negative_boundary_resilience_panel_copy_parity():
     assert len(digest) == 16
     assert "Esc" in en_map["panelStopHotkey"] and "Esc" in vi_map["panelStopHotkey"]
 
+
+def test_m34_positive_negative_boundary_resilience_bundle_receipt(tmp_path):
+    """M34: verifies BundleReceipt, full 4-module Swift helper staging, usage keys, smoke check, and no user overwrite."""
+    from dataclasses import FrozenInstanceError
+    import json
+    import plistlib
+    from desktop import package
+
+    assert hasattr(package, "BundleReceipt")
+    assert hasattr(package, "verify_staged_trial_bundle")
+    assert set(("LiveHelper.swift", "AXSession.swift", "WindowCapture.swift", "LivePanel.swift")) <= set(package.MAC_HELPER_SOURCE_NAMES)
+
+    # Positive: staged macOS trial bundle with valid Info.plist usage keys, compiled helper, and --smoke-check
+    stage_dir = tmp_path / "trial_stage"
+    stage_dir.mkdir()
+    plist_path = stage_dir / "Info.plist"
+    plist_path.write_bytes(plistlib.dumps({k: f"Required for {k}" for k in package.MAC_HELPER_USAGE_KEYS}))
+    worker_name = "qa-engine.exe" if sys.platform == "win32" else "qa-engine"
+    (stage_dir / worker_name).write_bytes(b"staged-worker")
+    if sys.platform == "darwin":
+        hb = package.build_mac_helper(stage_dir)
+        assert hb.supported is True
+        receipt = package.verify_staged_trial_bundle(stage_dir, plist_path=plist_path, run_smoke=True)
+        assert isinstance(receipt, package.BundleReceipt)
+        assert receipt.usage_keys is True
+        assert receipt.smoke_ok is True
+        assert receipt.helper_sha == hb.digest
+        assert len(receipt.artifact_sha) == 64
+        with pytest.raises(FrozenInstanceError):
+            receipt.smoke_ok = False  # type: ignore[misc]
+    else:
+        (stage_dir / "live-helper").write_bytes(b"stub")
+        receipt = package.verify_staged_trial_bundle(stage_dir, plist_path=plist_path, run_smoke=False)
+        assert receipt.usage_keys is True
+        assert receipt.smoke_ok is False
+
+    # Negative: missing Info.plist usage key, symlinked plist, or missing plist fails closed
+    bad_plist = tmp_path / "bad_Info.plist"
+    bad_plist.write_bytes(plistlib.dumps({"NSScreenCaptureUsageDescription": "ok"}))
+    bad_rec = package.verify_staged_trial_bundle(stage_dir, plist_path=bad_plist, run_smoke=False)
+    assert bad_rec.usage_keys is False
+    assert bad_rec.smoke_ok is False
+    sym_plist = tmp_path / "sym_Info.plist"
+    sym_plist.symlink_to(plist_path)
+    sym_rec = package.verify_staged_trial_bundle(stage_dir, plist_path=sym_plist, run_smoke=False)
+    assert sym_rec.usage_keys is False
+    miss_plist_rec = package.verify_staged_trial_bundle(stage_dir, plist_path=tmp_path / "no_plist.plist", run_smoke=False)
+    assert miss_plist_rec.usage_keys is False
+    # Fake helper binary returning ok=false fails smoke_ok
+    fake_stage = tmp_path / "fake_helper_stage"
+    fake_stage.mkdir()
+    fh = fake_stage / "live-helper"
+    fh.write_text("#!/bin/sh\necho '{\"ok\":false}'\n", encoding="utf-8")
+    fh.chmod(0o755)
+    fake_rec = package.verify_staged_trial_bundle(fake_stage, plist_path=plist_path, run_smoke=True)
+    assert fake_rec.smoke_ok is False
+    # Helper returning invalid JSON fails smoke_ok
+    fh.write_text("#!/bin/sh\necho 'not-json'\n", encoding="utf-8")
+    assert package.verify_staged_trial_bundle(fake_stage, plist_path=plist_path, run_smoke=True).smoke_ok is False
+
+    # Boundary: refuses staging path pointing into /Applications or ~/Applications
+    with pytest.raises(ValueError, match="installed|overwrite|Applications"):
+        package.verify_staged_trial_bundle(Path("/Applications/Synapse Studio.app"), plist_path=plist_path)
+
+    # Resilience: missing helper binary yields empty helper_sha and smoke_ok=False
+    empty_stage = tmp_path / "empty_stage"
+    empty_stage.mkdir()
+    miss_rec = package.verify_staged_trial_bundle(empty_stage, plist_path=plist_path, run_smoke=True)
+    assert miss_rec.helper_sha == ""
+    assert miss_rec.smoke_ok is False
+
