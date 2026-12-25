@@ -227,3 +227,65 @@ def store_consent_receipt(
     raw = json.dumps(asdict(grant), sort_keys=True, indent=2, ensure_ascii=True) + "\n"
     target.write_bytes(raw.encode("utf-8"))
     return target
+
+
+@dataclass(frozen=True)
+class GrantCheck:
+    """Typed verification outcome binding a candidate LessonCard to an explicit contribution grant."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    authorized: bool
+    card_digest: str = ""
+    destination: str = ""
+    reason: str = ""
+
+
+def verify_contribution_grant(
+    card: LessonCard,
+    grant: ContributionGrant | None,
+    *,
+    policy: SharingPolicy,
+    now_utc: str,
+    candidate_sha: str = "",
+    evidence_digest: str = "",
+    expected_destination: str = "",
+    current_account: str | None = None,
+    current_visibility: str | None = None,
+    used_digests: AbstractSet[str] | None = None,
+    revoked_digests: AbstractSet[str] | None = None,
+    expected_path: str | None = None,
+) -> GrantCheck:
+    """Verify exact redacted card, destination, expiry, revocation, and policy before any send."""
+    dig = card_digest(card)
+    dest = expected_destination or (grant.endpoint_id if grant is not None else "")
+    if grant is None:
+        return GrantCheck(candidate_sha, evidence_digest, "local_preview_only", False, dig, dest, "no_explicit_grant")
+    if not can_contribute(policy):
+        return GrantCheck(candidate_sha, evidence_digest, "policy_denied", False, dig, dest, "policy_contribute_disabled")
+    if revoked_digests and dig in revoked_digests:
+        return GrantCheck(candidate_sha, evidence_digest, "revoked", False, dig, dest, "digest_revoked")
+    if used_digests and dig in used_digests:
+        return GrantCheck(candidate_sha, evidence_digest, "replayed", False, dig, dest, "digest_already_used")
+    if dig != grant.digest:
+        return GrantCheck(candidate_sha, evidence_digest, "digest_mismatch", False, dig, dest, "card_mutated_from_grant")
+    now_dt = _parse_utc(now_utc)
+    exp_dt = _parse_utc(grant.expires_utc)
+    if now_dt is None or exp_dt is None or now_dt > exp_dt:
+        return GrantCheck(candidate_sha, evidence_digest, "expired", False, dig, dest, "grant_expired")
+    if expected_destination and grant.endpoint_id and expected_destination != grant.endpoint_id:
+        return GrantCheck(candidate_sha, evidence_digest, "destination_mismatch", False, dig, dest, "destination_mismatch")
+    if expected_path and grant.planned_writes and expected_path not in grant.planned_writes:
+        return GrantCheck(candidate_sha, evidence_digest, "planned_write_mismatch", False, dig, dest, "path_outside_planned_writes")
+    if not authorize_card(
+        card,
+        grant,
+        now_utc,
+        used_digests=used_digests,
+        policy=policy,
+        current_account=current_account,
+        current_visibility=current_visibility,
+    ):
+        return GrantCheck(candidate_sha, evidence_digest, "policy_denied", False, dig, dest, "grant_authorization_failed")
+    return GrantCheck(candidate_sha, evidence_digest, "authorized", True, dig, dest, "authorized")

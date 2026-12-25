@@ -13,7 +13,12 @@ from pathlib import Path
 from typing import AbstractSet, Any, Mapping, Sequence
 
 from tools.orchestration.network_bundle import LessonCard, canonical_card_bytes, card_digest
-from tools.orchestration.network_consent import ContributionGrant, authorize_card
+from tools.orchestration.network_consent import (
+    ContributionGrant,
+    GrantCheck,
+    authorize_card,
+    verify_contribution_grant,
+)
 from tools.orchestration.network_github import GitHubProvider
 from tools.orchestration.network_inbox import QuarantineBatch, QuarantineInbox
 from tools.orchestration.network_policy import FeedCursor, SharingPolicy, can_contribute
@@ -326,3 +331,51 @@ def pull_signed_release(
         revoked_applied=revoked_added,
         cursor_digest=c_digest,
     )
+
+
+def guarded_submit_contribution(
+    card: LessonCard,
+    grant: ContributionGrant | None,
+    *,
+    policy: SharingPolicy,
+    provider: GitHubProvider,
+    receipt_dir: Path,
+    now_utc: str,
+    branch: str,
+    candidate_sha: str = "",
+    evidence_digest: str = "",
+    expected_destination: str = "",
+    current_account: str | None = None,
+    current_visibility: str | None = None,
+    used_digests: AbstractSet[str] | None = None,
+    revoked_digests: AbstractSet[str] | None = None,
+) -> tuple[GrantCheck, DeliveryStatus | None]:
+    """Validate grant completely before touching provider so denied sends emit zero bytes."""
+    expected_path = f"knowledge/{card.domain}/{card_digest(card)}.json"
+    check = verify_contribution_grant(
+        card,
+        grant,
+        policy=policy,
+        now_utc=now_utc,
+        candidate_sha=candidate_sha,
+        evidence_digest=evidence_digest,
+        expected_destination=expected_destination,
+        current_account=current_account,
+        current_visibility=current_visibility,
+        used_digests=used_digests,
+        revoked_digests=revoked_digests,
+        expected_path=expected_path,
+    )
+    if not check.authorized or grant is None:
+        return check, None
+    status = submit_approved_contribution(
+        card,
+        grant,
+        policy=policy,
+        provider=provider,
+        receipt_dir=receipt_dir,
+        now_utc=now_utc,
+        branch=branch,
+        used_digests=used_digests,
+    )
+    return check, status
