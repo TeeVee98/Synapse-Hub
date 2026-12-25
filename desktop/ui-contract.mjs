@@ -280,7 +280,7 @@ try {
  const perf=await page.evaluate(async()=>{
   const times=[];
   for(let i=0;i<48;i++){
-    const target=["sources","results","reports","review"][i%4];
+    const target=["projects","results","reports","review"][i%4];
     const start=performance.now();
     document.querySelector("#tab-"+target).click();
     if(!document.getElementById(target).getClientRects().length) throw Error(target);
@@ -306,8 +306,9 @@ try {
  assert.equal(await page.locator("#tab-computer").getAttribute("aria-selected"),"true");
  const layout=await pixels();
  assert.ok(layout.width<=840 && layout.height<=610,JSON.stringify(layout));
- for(const tab of ["results","reports","sources"]){
+ for(const tab of ["results","reports","projects"]){
    await click("#tab-"+tab);
+   if(tab==="projects") await click("#qcProjectsSubSources");
    assert.ok((await page.locator("#"+tab).innerText()).includes("Demo"));
  }
  await page.setViewportSize({width:1150,height:776});
@@ -400,11 +401,21 @@ try {
  assert.equal(await page.locator("#reviewRecordingBtn").count(),0);
  await click("#recordDiscardBtn");
  assert.equal(await page.locator("#recordAssertionInput").count(),0);
- await click("#tab-performance");
- assert.match(await page.locator("#performance").innerText(),/k6/);
+ await click("#tab-reports");
+ await click("#qcReportsSubPerf");
+ assert.match(await page.locator("#performanceContent").innerText(),/k6/);
+ await page.evaluate(()=>switchTab("performance"));
+ assert.equal(await page.locator("#reports").isVisible(),true);
+ assert.equal(await page.locator("#qcReportsSubPerf").getAttribute("aria-current"),"page");
+ await page.evaluate(()=>switchTab("sources"));
+ assert.equal(await page.locator("#projects").isVisible(),true);
+ assert.equal(await page.locator("#qcProjectsSubSources").getAttribute("aria-current"),"page");
+ await click("#qcProjectsSubLocal");
+ await click("#tab-reports");
+ await click("#qcReportsSubSummary");
  await page.setViewportSize({width:840,height:610});
  await click("#vi");
- for(const tab of ["dashboard","projects","skills","chat","computer","performance","review"]){
+ for(const tab of ["dashboard","projects","skills","chat","computer","reports","review"]){
    await click("#tab-"+tab);
    const size=await pixels();
    assert.ok(size.width<=840&&size.height<=610,tab);
@@ -416,7 +427,7 @@ try {
  const groups=await page.locator("nav .group").allInnerTexts();
  assert.ok(groups.length>=7,"Expected grouped QA workflow sections, got: "+JSON.stringify(groups));
  const tabIds=await page.locator("nav [role=tab]").evaluateAll(nodes=>nodes.map(n=>n.id));
- for(const id of ["tab-dashboard","tab-review","tab-results","tab-computer","tab-reports","tab-performance","tab-projects","tab-sources","tab-chat","tab-skills"]){
+ for(const id of ["tab-dashboard","tab-review","tab-results","tab-computer","tab-reports","tab-projects","tab-chat","tab-skills"]){
    assert.ok(tabIds.includes(id),"Missing legacy tab "+id);
  }
  await page.setViewportSize({width:1150,height:776});
@@ -626,6 +637,8 @@ try {
  await qcPage.locator("#qcChecklistBtn").click();
  await qcPage.locator("#modal").waitFor({state:"visible"});
  assert.match(await qcPage.locator("#modal").innerText(),/Deterministic Hub tool/i);
+ assert.equal(await qcPage.locator("#modal .checklistCard").count(),1,"Phase C checklist modal must render .checklistCard");
+ assert.match(await qcPage.locator("#modal").innerText(),/25-Field Validation Checklist/i);
  await qcPage.keyboard.press("Escape");
  await qcPage.locator("#qcAiDraftBtn").click();
  await qcPage.locator("#modal textarea").waitFor({state:"visible"});
@@ -1850,7 +1863,7 @@ try {
  await m25Page.locator("#qcPreviewRegBtn").click();
  await m25Page.locator("#qcRegPageInfo").waitFor({state:"visible"});
  assert.equal(await m25Page.locator("#qcRegPageInfo").innerText(),"1 / 2");
- assert.match(await m25Page.locator("#qcRegressionPreview").innerText(),/smoke/);
+ assert.match(await m25Page.locator("#qcRegressionPreview").innerText(),/Smoke, Impacted/);
  assert.match(await m25Page.locator("#qcRegressionPreview").innerText(),/c-build-2/);
  assert.match(await m25Page.locator("#qcRegShadowPreview").innerText(),/tests\/test_02\.py/);
  await m25Page.locator("#qcRegPageNext").click();
@@ -2244,9 +2257,13 @@ try {
  await pbPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
  await pbPage.addScriptTag({content:LAYOUT_SENSOR_JS});
  await pbPage.locator("#tab-runs").waitFor({state:"visible"});
- // M13: User-goal navigation order + Home/End + collapsed rail indicator
+ // M13: User-goal 10-tab navigation order + Home/End + collapsed rail indicator + zero clipping at 1280x800
  const pbTabOrder=await pbPage.locator("nav [role=tab]").evaluateAll(ns=>ns.map(n=>n.id.replace("tab-","")));
- assert.deepEqual(pbTabOrder,["dashboard","cases","runs","results","review","computer","reports","performance","projects","sources","chat","skills"],"M13 tab order mismatch");
+ assert.deepEqual(pbTabOrder,["dashboard","cases","runs","results","review","computer","reports","projects","chat","skills"],"M13 tab order mismatch");
+ await pbPage.setViewportSize({width:1280,height:800});
+ const navClipped=await pbPage.evaluate(()=>{const n=document.querySelector("nav");return n?n.scrollHeight>n.clientHeight+2:true;});
+ assert.equal(navClipped,false,"Phase C sidebar nav must not clip at 1280x800");
+ await pbPage.setViewportSize({width:1150,height:776});
  await pbPage.locator("#tab-review").focus();
  await pbPage.keyboard.press("Home");
  assert.equal(await pbPage.locator("#tab-dashboard").getAttribute("aria-selected"),"true","M13 Home key must jump to first tab");
@@ -2272,12 +2289,14 @@ try {
  await pbPage.locator("#tab-projects").click();
  assert.equal(await pbPage.locator("#localProjectsSection").count(),1,"M15 missing #localProjectsSection");
  assert.equal(await pbPage.locator("#collectorProjectsSection").count(),1,"M15 missing #collectorProjectsSection");
- // M16: Add source intake choice cards + source issue recheck
- await pbPage.locator("#tab-sources").click();
- assert.match(await pbPage.locator("#sources").innerText(),/Check again/i,"M16 missing recheck action on issue source");
+ // M16: Add source intake choice cards + source issue recheck (inside Projects > Sources sub-tab)
+ await pbPage.locator("#tab-projects").click();
+ await pbPage.locator("#qcProjectsSubSources").click();
+ assert.match(await pbPage.locator("#projects").innerText(),/Check again/i,"M16 missing recheck action on issue source");
  await pbPage.locator("#add").click();
  assert.equal(await pbPage.locator("dialog[open] .intakeChoice").count(),3,"M16 expected 3 .intakeChoice cards");
  await pbPage.keyboard.press("Escape");
+ await pbPage.locator("#qcProjectsSubLocal").click();
  // M17: Two-row #cases toolbar zero overlap at 840x610
  await pbPage.setViewportSize({width:840,height:610});
  await pbPage.locator("#tab-cases").click();
@@ -2322,6 +2341,7 @@ try {
  assert.match(impText,/Rows: 2/,"M19 import rows chip missing");
  assert.match(impText,/Conflicts: 1/,"M19 import conflicts chip missing");
  assert.match(impText,/Errors: 1/,"M19 import errors chip missing");
+ assert.equal(await pbPage.locator("dialog[open] .mapGrid").count(),1,"Phase C import preview must use 2-col .mapGrid");
  await pbPage.locator("#qcImportCancelBtn").waitFor({state:"visible"});
  await pbPage.locator("#qcImportCancelBtn").click();
  // M20 & M21 & M22: Runs hint, lineage, localDraftOnly, regression VI labels + confirm modal
@@ -2333,6 +2353,9 @@ try {
  assert.match(linText,/B2:/,"M21 build trail missing B2");
  assert.match(linText,/Evidence files: 1/,"M21 evidence count missing");
  await pbPage.locator("#qcSubRegression").click();
+ const regPrimaryCount=await pbPage.locator("#runs button.primary").count();
+ assert.ok(regPrimaryCount<=2,"Phase C regression scope radios must not use competing .primary buttons, got "+regPrimaryCount);
+ assert.equal(await pbPage.locator("#qcRegChoiceFull.primary").count(),0,"Phase C #qcRegChoiceFull must not have .primary");
  await pbPage.locator("#vi").click();
  assert.match(await pbPage.locator("#qcRegScopeChoices").innerText(),/Toàn bộ|Bắt buộc|bóng/i,"M22 VI regression labels missing");
  await pbPage.locator("#en").click();
@@ -2356,12 +2379,17 @@ try {
  assert.match(await pbPage.locator("#caseTitle").innerText(),/Item 2/,"M23 ArrowDown nav failed");
  await pbPage.keyboard.press("ArrowUp");
  assert.match(await pbPage.locator("#caseTitle").innerText(),/Item 1/,"M23 ArrowUp nav failed");
- // M24: Results & Performance KPIs + scope badges + empty states
+ // M24: Results & Performance KPIs + scope badges + filters + Phase C #qcContextStrip scoping
  await pbPage.locator("#tab-results").click();
+ assert.equal(await pbPage.locator("#qcContextStrip").isVisible(),false,"Phase C #qcContextStrip must stay hidden on #results");
+ assert.equal(await pbPage.locator("#resultsSearch").count(),1,"Phase C #resultsSearch missing");
+ assert.equal(await pbPage.locator("#resultsFailOnly").count(),1,"Phase C #resultsFailOnly missing");
  assert.match(await pbPage.locator("#results").innerText(),/Functional outcomes/i,"M24 functional scope badge missing");
  assert.match(await pbPage.locator("#results").innerText(),/Shown results/i,"M24 results KPI missing");
- await pbPage.locator("#tab-performance").click();
- assert.match(await pbPage.locator("#performance").innerText(),/Load & latency metrics/i,"M24 perf scope badge missing");
+ await pbPage.locator("#tab-reports").click();
+ await pbPage.locator("#qcReportsSubPerf").click();
+ assert.match(await pbPage.locator("#performanceContent").innerText(),/Load & latency metrics/i,"M24 perf scope badge missing");
+ await pbPage.locator("#qcReportsSubSummary").click();
  // M25: Reports separated manual vs collector sections + snapshot chip in export dialog
  await pbPage.locator("#tab-reports").click();
  await pbPage.locator("#qcReportsBar").waitFor({state:"visible"});
@@ -2491,6 +2519,12 @@ try {
  assert.equal(largeRes.overflow,false,"Stress 100-row long-text overflow at 840x610");
  assert.equal(largeRes.nullHits,0,"Stress literal null/undefined nodes");
  assert.equal(largeRes.caseItems,100,"Stress expected 100 cases rendered");
+ await pbStressPage.locator("#qcCaseSearch").fill("TC-99");
+ assert.equal(await pbStressPage.locator("#cases aside button.item").count(),1,"Phase C #qcCaseSearch must filter 100 cases down to TC-99");
+ await pbStressPage.locator("#qcCaseSearch").fill("");
+ await pbStressPage.locator("#tab-skills").click();
+ assert.equal(await pbStressPage.locator(".skillFilterRow button[data-scope=core]").count(),1,"Phase C skill Core filter missing");
+ assert.equal(await pbStressPage.locator(".skillFilterRow button").filter({hasText:/^All$/}).count(),1,"Phase C skill filter must not duplicate All button");
  await pbStressPage.evaluate(()=>{window.stressMode="empty";window.qcRefreshProjects("");});
  await pbStressPage.locator("#tab-dashboard").click();
  await pbStressPage.evaluate(()=>{window.stressMode="fail";});

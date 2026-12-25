@@ -74,19 +74,33 @@ async function populateManualQueue(host){
     const guide=el("div","queueCard",el("b","",t("nextAction")),hint(project?.name||t("setupManual")),btn,setup);
     guide.id="qcGuide";
     host.querySelectorAll("#qcGuide,[data-m6-queue]").forEach(node=>node.remove());
+    host.querySelectorAll(".queueCard button.primary").forEach(b=>b.classList.remove("primary"));
     host.prepend(guide);
-    renderGuidedCycleCard(host,project,runs,current);
-    renderSyncControlCard(host,project,current);
-    renderNetworkDecisionCard(host,project,current);
-    renderOfflineHelpBar(host);
+    const parent=host.parentElement;
+    let adv=parent?.querySelector("#qcAdvancedGovernance");
+    if(parent&&!adv){
+      adv=el("details","advancedSection",el("summary","",t("advancedGovernance")));
+      adv.id="qcAdvancedGovernance";
+      adv.open=true;
+      const advGrid=el("div","advancedGrid");
+      advGrid.id="qcAdvancedGrid";
+      adv.append(advGrid);
+      parent.append(adv);
+    }
+    const advHost=adv?.querySelector("#qcAdvancedGrid")||host;
+    renderGuidedCycleCard(advHost,project,runs,current);
+    renderSyncControlCard(advHost,project,current);
+    renderNetworkDecisionCard(advHost,project,current);
+    renderOfflineHelpBar();
     studio("catalog").then(({runtime})=>{
       if(current()&&runtime?.missing_count)setup.textContent=t("reviewBindings")+" "+t("optionalAccess");
     }).catch(()=>{if(current())setup.textContent=t("reviewBindings")});
     if(pid&&(ops.includes("qc_business_review")||ops.includes("qc_business_explain"))){
-      renderBusinessReviewPanel(host.parentElement,pid,qcScope.build||"B1");
+      renderBusinessReviewPanel(advHost,pid,qcScope.build||"B1",project?.name||"");
     }
     if(!pid||!window.qcRunsUI?.enabled)return;
     for(const [label,list] of [["queueResumeRun",open],["queueBlockedRetest",retest]]){
+      if(label===key)continue;
       const card=el("div","queueCard",el("b","",t(label)),el("strong","",format(list.length)),hint(project.name));
       card.dataset.m6Queue="1";
       if(list.length)card.append(button("open",()=>{if(current())resumeAttempt(project,list[0])},"quiet","right"));
@@ -418,38 +432,31 @@ window.qcUsabilityTrialView=function(){
     independent:0,
   };
 };
-function renderOfflineHelpBar(host){
+function renderOfflineHelpBar(){
   ensureStatusAnnouncer();
-  host.querySelectorAll("#qcOfflineHelpWrap").forEach(node=>node.remove());
-  const wrap=el("div","queueCard");
-  wrap.id="qcOfflineHelpWrap";
-  wrap.style.gridColumn="1 / -1";
-  const btn=el("button","quiet",m33Text("Offline Help & Shortcuts","H\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn & ph\u00edm t\u1eaft"));
-  btn.id="qcOfflineHelpBtn";
-  btn.type="button";
-  btn.setAttribute("aria-expanded","false");
-  btn.setAttribute("aria-controls","qcOfflineHelpPanel");
-  const panel=el("div","line",m33Text(
+  const btn=$("qcOfflineHelpBtn");
+  const panel=$("qcOfflineHelpPanel");
+  if(!btn||!panel)return;
+  panel.textContent=m33Text(
     "Restore -> Retest path: Open backup -> Verify build -> Select failed case -> Retest on new build. Press Escape to close dialogs and return focus.",
     "L\u1ed9 tr\u00ecnh kh\u00f4i ph\u1ee5c -> ki\u1ec3m th\u1eed l\u1ea1i: M\u1edf sao l\u01b0u -> X\u00e1c minh b\u1ea3n d\u1ef1ng -> Ch\u1ecdn ca l\u1ed7i -> Retest tr\u00ean b\u1ea3n m\u1edbi. Nh\u1ea5n Escape \u0111\u1ec3 \u0111\u00f3ng h\u1ed9p tho\u1ea1i v\u00e0 tr\u1ea3 ti\u00eau \u0111i\u1ec3m."
-  ));
-  panel.id="qcOfflineHelpPanel";
-  panel.hidden=true;
+  );
+  if(btn.dataset.qcHelpBound)return;
+  btn.dataset.qcHelpBound="1";
   const setOpen=open=>{
     panel.hidden=!open;
     btn.setAttribute("aria-expanded",open?"true":"false");
     window.qcAnnounceStatus(open?m33Text("Offline help opened","\u0110\u00e3 m\u1edf h\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn"):m33Text("Offline help closed","\u0110\u00e3 \u0111\u00f3ng h\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn"));
   };
   btn.onclick=()=>setOpen(panel.hidden);
-  wrap.addEventListener("keydown",ev=>{
-    if(ev.key==="Escape"&&!panel.hidden){
+  document.addEventListener("keydown",ev=>{
+    if(ev.isComposing||ev.keyCode===229)return;
+    if(ev.key==="Escape"&&!panel.hidden&&!$("modal")?.open){
       ev.preventDefault();
       setOpen(false);
       btn.focus();
     }
   });
-  wrap.append(btn,panel);
-  host.append(wrap);
 }
 
 function m33Text(en,vi){return language==="vi"?vi:en;}
@@ -581,7 +588,7 @@ function renderGuidedCycleCard(host,project,runs,current){
   }
 }
 
-async function refreshBusinessReview(projectId,buildId="B1"){
+async function refreshBusinessReview(projectId,buildId="B1",fallbackName=""){
   const panel=$("qcBusinessReview");
   if(!panel)return;
   const seq=++bizReviewState.seq;
@@ -589,8 +596,15 @@ async function refreshBusinessReview(projectId,buildId="B1"){
   bizReviewState.seq=seq;
   bizReviewState.projectId=projectId||"";
   bizReviewState.buildId=buildId||"B1";
+  const bizScopeLabel=pid=>{
+    const list=window.qcCasesState?.projects||[];
+    const hit=list.find(p=>p.project_id===pid);
+    if(!hit)return fallbackName||pid.slice(-6);
+    const dup=list.filter(p=>p.name===hit.name).length>1;
+    return dup?`${hit.name} #${pid.slice(-5)}`:hit.name;
+  };
   const badge=$("qcBusinessScopeChip");
-  if(badge)badge.textContent=projectId?`${projectId.slice(-6)} · ${bizReviewState.buildId}`:"";
+  if(badge)badge.textContent=projectId?`${bizScopeLabel(projectId)} · ${bizReviewState.buildId}`:"";
   if(!projectId)return;
   const ops=window.qcCasesState?.caps?.enabled_ops||[];
   if(!ops.includes("qc_business_review"))return;
@@ -607,12 +621,14 @@ async function refreshBusinessReview(projectId,buildId="B1"){
 window.qcRefreshBusinessReview=refreshBusinessReview;
 
 function renderBusinessReviewData(data){
+  const kindLabels={missing_case:"gapMissingCase",requirement_conflict:"gapRequirementConflict"};
+  const fmtKind=k=>kindLabels[k]?t(kindLabels[k]):k;
   const gapsBox=$("qcBusinessGaps");
   const histBox=$("qcDecisionHistory");
   if(gapsBox){
     const items=[];
     for(const g of data.gaps||[]){
-      const row=el("div","line",chip(g.kind,"badgeMuted"),el("code","",g.requirement_id||""),el("span","",g.detail||""));
+      const row=el("div","line",chip(fmtKind(g.kind),"badgeMuted"),el("code","",g.requirement_id||""),el("span","",g.detail||""));
       if(g.case_id){
         row.append(button("open",()=>{
           if(window.qcRunDirty?.()||window.qcCasesState?.dirty)return toast(t("discardEdits"),true);
@@ -623,25 +639,29 @@ function renderBusinessReviewData(data){
       items.push(row);
     }
     for(const c of data.contradictions||[]){
-      items.push(el("div","line",chip(c.kind,"fail"),el("code","",c.requirement_id||c.role||""),el("span","",c.doc_version||c.stage||"")));
+      items.push(el("div","line",chip(fmtKind(c.kind),"fail"),el("code","",c.requirement_id||c.role||""),el("span","",c.doc_version||c.stage||"")));
     }
     gapsBox.replaceChildren(...(items.length?items:[hint(t("stateEmpty"))]));
   }
   if(histBox){
     const rows=(data.decisions||[]).map(d=>el("div","line",
       chip(d.requirement_id||"","badgeMuted"),
-      el("strong","",d.decision||""),
+      el("span","decisionText",d.decision||""),
       el("span","muted",d.reviewer||"")
     ));
     histBox.replaceChildren(...(rows.length?rows:[hint(t("stateEmpty"))]));
   }
 }
 
-function renderBusinessReviewPanel(parent,projectId,buildId){
+function renderBusinessReviewPanel(parent,projectId,buildId,fallbackName=""){
   if(!parent)return;
   parent.querySelectorAll("#qcBusinessReview").forEach(n=>n.remove());
   const ops=window.qcCasesState?.caps?.enabled_ops||[];
-  const scopeChip=chip(`${projectId.slice(-6)} · ${buildId}`,"badgeMuted");
+  const list=window.qcCasesState?.projects||[];
+  const hit=list.find(p=>p.project_id===projectId);
+  const dup=hit&&list.filter(p=>p.name===hit.name).length>1;
+  const projLabel=hit?(dup?`${hit.name} #${projectId.slice(-5)}`:hit.name):(fallbackName||projectId.slice(-6));
+  const scopeChip=chip(`${projLabel} · ${buildId}`,"badgeMuted");
   scopeChip.id="qcBusinessScopeChip";
   const gapsBox=el("div","info");gapsBox.id="qcBusinessGaps";
   const histBox=el("div","info");histBox.id="qcDecisionHistory";
@@ -688,7 +708,7 @@ function renderBusinessReviewPanel(parent,projectId,buildId){
       }
       explainResult.replaceChildren(...nodes);
     }catch(_){toast(t("unavailable"),true);}
-  },"primary","chat");
+  },"quiet","chat");
   explainBtn.id="qcExplainBtn";
   explainBtn.disabled=!ops.includes("qc_business_explain");
 
@@ -702,7 +722,7 @@ function renderBusinessReviewPanel(parent,projectId,buildId){
   );
   panel.id="qcBusinessReview";
   parent.append(panel);
-  refreshBusinessReview(projectId,buildId);
+  refreshBusinessReview(projectId,buildId,fallbackName);
 }
 
 function renderDashboard(){
@@ -743,7 +763,7 @@ function renderDashboard(){
   const queueGrid=el("div","queueGrid",
     queueCard("queuePendingReview",format(subsetPending),subsetPending?"reviewProgress":"noPendingReviews","startReview",()=>switchTab("review"),true,subsetPending===0),
 
-    queueCard("queueOpenStudio",t("automationStudio"),"browserHint","open",()=>switchTab("computer"),true));
+    queueCard("queueOpenStudio",t("automationStudio"),"browserHint","open",()=>switchTab("computer"),true,true));
   populateManualQueue(queueGrid);
   const recent=data.recent.slice(0,8);
   const progress=Object.assign(el("progress"),{max:page.total||1,value:page.classified});
@@ -916,6 +936,8 @@ async function showStudio(tab){
   if(tab==="skills")renderSkills();
   else renderComposer(tab);
 }
+const CORE_SKILL_IDS=new Set(["manual","manual-qa-and-rtm-bridge","rbt-manual-testing","review-spec","e2e-testing-patterns","playwright-live-interaction","clean-pom-crafter","api-spec-to-e2e-matrix","failure-autopsy-and-healing","systematic-debugging","backend-load-and-stress-patterns","security-dast-sentinel"]);
+let skillCategory="all", skillScope="all";
 function renderSkills(){
   const field=input("search",{value:skillFilter,placeholder:t("findSkill"),required:false});
   field.setAttribute("aria-label",t("findSkill"));
@@ -923,6 +945,16 @@ function renderSkills(){
   const limitHint=hint(t("skillLimitReached"));
   limitHint.id="skillLimitHint";
   limitHint.hidden=true;
+  const cats=[["manual","skillsCatManual"],["web","skillsCatWeb"],["api","skillsCatApi"],["perfsec","skillsCatPerfSec"]];
+  const matchesCat=(s,cat)=>{
+    if(cat==="all")return true;
+    const d=(s.domain+" "+s.id).toLowerCase();
+    if(cat==="manual")return d.includes("manual")||d.includes("test-design")||d.includes("spec")||d.includes("gherkin");
+    if(cat==="web")return d.includes("web")||d.includes("playwright")||d.includes("pom")||d.includes("e2e")||d.includes("browser");
+    if(cat==="api")return d.includes("api")||d.includes("contract")||d.includes("graphql")||d.includes("grpc");
+    return d.includes("perf")||d.includes("load")||d.includes("security")||d.includes("dast")||d.includes("chaos");
+  };
+  const filterRow=el("div","skillFilterRow");
   const update=()=>{
     count.textContent=t("selected")+" "+chosen.size+"/4";
     limitHint.hidden=chosen.size<4;
@@ -930,10 +962,21 @@ function renderSkills(){
       b.setAttribute("aria-pressed",String(chosen.has(b.dataset.skill)));
       b.disabled=chosen.size>=4&&!chosen.has(b.dataset.skill);
     }
+    for(const b of filterRow.querySelectorAll("button[data-cat]")){
+      b.setAttribute("aria-pressed",String(b.dataset.cat===skillCategory));
+    }
+    for(const b of filterRow.querySelectorAll("button[data-scope]")){
+      b.setAttribute("aria-pressed",String(b.dataset.scope===skillScope));
+    }
   };
   const populate=()=>{
     skillFilter=field.value;
-    const matches=catalog.skills.filter(s=>[s.id,s.domain,s.summary,skillName(s)].join(" ").toLowerCase().includes(skillFilter.trim().toLowerCase()));
+    const kw=skillFilter.trim().toLowerCase();
+    const matches=catalog.skills.filter(s=>{
+      if(skillScope==="core"&&!kw&&!CORE_SKILL_IDS.has(s.id))return false;
+      if(!matchesCat(s,skillCategory))return false;
+      return !kw||[s.id,s.domain,s.summary,skillName(s)].join(" ").toLowerCase().includes(kw);
+    });
     grid.replaceChildren(...matches.map(s=>{
       const title=skillName(s);
       const b=button("",()=>{
@@ -952,17 +995,24 @@ function renderSkills(){
     }));
     update();
     if(!matches.length){
-      const clearBtn=button("clearSearch",()=>{field.value="";populate();field.focus();},"quiet");
+      const clearBtn=button("clearSearch",()=>{field.value="";skillCategory="all";skillScope="all";populate();field.focus();},"quiet");
       clearBtn.id="clearSkillSearch";
       grid.append(el("div","empty",hint(t("emptySkills")),clearBtn));
     }
   };
+  const scopeCore=button("skillsCoreTab",()=>{skillScope="core";populate();},"quiet");scopeCore.dataset.scope="core";
+  const scopeAll=button("skillsAllTab",()=>{skillScope="all";populate();},"quiet");scopeAll.dataset.scope="all";
+  filterRow.append(scopeCore,scopeAll,el("span","skillFilterSep"));
+  for(const [cid,lbl] of cats){
+    const cb=button(lbl,()=>{skillCategory=skillCategory===cid?"all":cid;populate();},"quiet");cb.dataset.cat=cid;
+    filterRow.append(cb);
+  }
   field.oninput=populate;populate();
   $("skills").replaceChildren(el("div","title",el("div","",el("h1","",t("skills")+" · "+catalog.skills.length),hint(t("skillHint"))),
     button("skillApply",()=>applySkills("chat"),"primary","chat")),
     el("div","line skillSearch",el("label","search",icon("search"),field),count,
       button("reset",()=>{chosen.clear();update()},"quiet"),el("span","spacer"),button("skillRun",()=>applySkills("computer"),"","computer")),
-    limitHint,grid);
+    filterRow,limitHint,grid);
 }
 function selector(key,pairs,value,change){
   const field=el("select");
@@ -1160,11 +1210,11 @@ function renderComposer(tab){
         }catch(err){reportError(err)}
       },"quiet");
       discardBtn.id="recordDiscardBtn";
-      const list=el("div","info",
-        chip(t("recordDraft")+" ("+state.recordedSteps.length+") · "+t("unverified"),"badgeMuted"),
+      const list=el("div","card recordCard",
+        el("div","line",chip(t("recordDraft")+" ("+state.recordedSteps.length+") · "+t("unverified"),"badgeMuted")),
         ...state.recordedSteps.map((s,i)=>el("span","line",chip(String(i+1)),el("code","",`${s.action} ${s.target}${s.value?" "+s.value:""}`))),
-        label("independentAssertion",assertion),canReplay?replay:hint(t("recordMappingHint")),
-        discardBtn);
+        el("label","blockField",el("span","",t("independentAssertion")),assertion),
+        el("div","actionsRow",canReplay?replay:hint(t("recordMappingHint")),discardBtn));
       studioBanner??=el("div","scopeNote");
       studioBanner.append(list);
     }

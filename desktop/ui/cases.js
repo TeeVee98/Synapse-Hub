@@ -363,11 +363,18 @@
         ),
         hint([preview.filename, preview.sheet].filter(Boolean).join(" · "))
       ];
+      if ((preview.conflicts || []).length) {
+        body.push(el("div", "stateBanner warning", el("span", "", preview.conflicts.join(" | "))));
+      }
+      if ((preview.errors || []).length) {
+        body.push(el("div", "stateBanner warning", el("span", "", preview.errors.join(" | "))));
+      }
       const mapLabelKeys = {
         case_id: "mapCaseId",
         action: "mapAction",
         expected: "mapExpected",
         title: "mapTitle",
+        preconditions: "preconditions",
         test_data: "mapTestData",
         priority: "mapPriority",
         requirement_refs: "mapRequirementRefs",
@@ -376,26 +383,22 @@
       const fields = new Map();
       if (preview.sheet) body.push(label("sheetName", sheet));
       if (preview.kind === "cases") {
+        const mapGrid = el("div", "mapGrid");
         for (const key of new Set(["case_id","action","expected","title","test_data","priority","requirement_refs",
                                    ...Object.keys(preview.column_mapping || {})])) {
           const column = input("text", {required:false, value:preview.column_mapping?.[key] || ""});
           column.id = "qcMap-" + key;
           fields.set(key, column);
           const lbl = mapLabelKeys[key] ? t(mapLabelKeys[key]) : key;
-          body.push(el("label", "", lbl, column));
+          mapGrid.append(el("label", "blockField", el("span", "", lbl), column));
         }
+        body.push(mapGrid);
       }
       const recheck = button("runPreview", () => {
         const mapping = Object.fromEntries(Array.from(fields, ([key, field])=>[key,field.value.trim()]).filter(([,v])=>v));
         openImportFlow({picked, sheet:sheet.value.trim(), mapping: Object.keys(mapping).length ? mapping : null});
       });
       body.push(recheck);
-      if ((preview.conflicts || []).length) {
-        body.push(el("div", "stateBanner warning", el("span", "", preview.conflicts.join(" | "))));
-      }
-      if ((preview.errors || []).length) {
-        body.push(el("div", "stateBanner warning", el("span", "", preview.errors.join(" | "))));
-      }
       const blocked = Boolean(preview.truncated || (preview.errors || []).length || (preview.conflicts || []).length);
       if (blocked) {
         const cancelBtn = button("cancel", () => $("modal").close(), "quiet");
@@ -442,37 +445,64 @@
     return "caseDraft";
   }
 
+  let caseSearch = "";
+  let caseStatusFilter = "all";
   function renderCasesSubview() {
+    const searchInput = input("search", { value: caseSearch, placeholder: t("searchCasesPlaceholder"), required: false });
+    searchInput.id = "qcCaseSearch";
+    searchInput.setAttribute("aria-label", t("searchCasesPlaceholder"));
+    const statusSel = el("select");
+    statusSel.id = "qcCaseStatusFilter";
+    statusSel.setAttribute("aria-label", t("status"));
+    options(statusSel, [["all", t("filterAllStatuses")], ["draft", t("caseDraft")], ["approved", t("caseApproved")], ["archived", t("caseArchived")]], caseStatusFilter);
     const listWrap = el("div", "scroll");
-    for (const c of qcState.cases) {
-      const btn = button(
-        "",
-        () => {
-          confirmLeaveDirty(() => {
-            qcState.selectedCaseId = c.case_id;
-            qcState.editor = editorFromCase(c);
-            qcState.dirty = false;
-            if (isNarrowSplit()) qcState.narrowDetail = true;
-            renderCasesView();
-          });
-        },
-        "item"
-      );
-      btn.dataset.caseId = c.case_id;
-      btn.setAttribute("aria-current", String(c.case_id === qcState.selectedCaseId));
-      btn.replaceChildren(
-        el("b", "", `${c.case_id} · ${c.title}`),
-        el("span", "line", chip(t(statusBadgeKey(c.status)), c.status === "approved" ? "" : "badgeMuted"), chip(c.priority || "P1", "badgeMuted"), "v" + c.revision)
-      );
-      listWrap.append(btn);
-    }
+    const populateCaseList = () => {
+      const kw = caseSearch.trim().toLowerCase();
+      const filtered = qcState.cases.filter((c) => {
+        if (caseStatusFilter !== "all" && c.status !== caseStatusFilter) return false;
+        if (!kw) return true;
+        return [c.case_id, c.title, c.priority].join(" ").toLowerCase().includes(kw);
+      });
+      const nodes = [];
+      for (const c of filtered) {
+        const btn = button(
+          "",
+          () => {
+            confirmLeaveDirty(() => {
+              qcState.selectedCaseId = c.case_id;
+              qcState.editor = editorFromCase(c);
+              qcState.dirty = false;
+              if (isNarrowSplit()) qcState.narrowDetail = true;
+              renderCasesView();
+            });
+          },
+          "item"
+        );
+        btn.dataset.caseId = c.case_id;
+        btn.setAttribute("aria-current", String(c.case_id === qcState.selectedCaseId));
+        btn.replaceChildren(
+          el("b", "", `${c.case_id} · ${c.title}`),
+          el("span", "line", chip(t(statusBadgeKey(c.status)), c.status === "approved" ? "" : "badgeMuted"), chip(c.priority || "P1", "badgeMuted"), "v" + c.revision)
+        );
+        nodes.push(btn);
+      }
+      if (!nodes.length) nodes.push(el("div", "empty", icon("cases"), hint(t("stateEmpty"))));
+      listWrap.replaceChildren(...nodes);
+    };
+    searchInput.oninput = () => { caseSearch = searchInput.value; populateCaseList(); };
+    statusSel.onchange = () => { caseStatusFilter = statusSel.value; populateCaseList(); };
+    populateCaseList();
+    listWrap.dataset.filterBarReady = "1";
+    const filterBar = el("div", "caseFilterBar", searchInput, statusSel);
+    window.__qcPendingCaseFilterBar = filterBar;
     if (!qcState.cases.length) {
-      listWrap.append(el("div", "empty", icon("cases"), hint(t("stateEmpty"))));
+      listWrap.replaceChildren(el("div", "empty", icon("cases"), hint(t("stateEmpty"))));
     }
     const left = el(
       "aside",
       "card",
       el("div", "line listhead", el("b", "", t("testCases")), chip(format(qcState.cases.length))),
+      window.__qcPendingCaseFilterBar,
       listWrap
     );
 
@@ -763,7 +793,7 @@
       "div",
       "info",
       el("div", "between", el("h3", "", t("requirements")), button("newRequirement", openNewRequirementModal, "primary", "add")),
-      table(["code", "name", "status", "source", "attempt"], rows, "stateEmpty")
+      table(["requirementId", "requirementTitle", "version", "status", "sourceAnchor"], rows, "stateEmpty")
     );
   }
 
@@ -884,7 +914,7 @@
         evidenceCell,
       ];
     });
-    return el("div", "info", summary, table(["code", "status", "testCases", "expectedResult", "evidenceSource"], rows, "stateEmpty"));
+    return el("div", "info", summary, table(["requirementId", "status", "testCases", "expectedResult", "evidenceSource"], rows, "stateEmpty"));
   }
 
   function renderCasesView() {
@@ -931,13 +961,27 @@
         const context = JSON.stringify(qcState.editor || {}).toLowerCase();
         const fields = ["email","password","number","date","phone","url"].filter(key => context.includes(key));
         const res = await invoke({ op: "qc_checklist_query", fields: fields.length ? fields : ["text"] });
-        dialog(
-          t("assistantDeterministic"),
-          [chip(t("offlineReady")), el("pre", "", JSON.stringify(res.result || {}, null, 2))],
-          null,
-          null,
-          true
-        );
+        const rawFields = res.result?.fields;
+        const nodes = [el("div", "badgeRow", chip(t("assistantDeterministic"), "badgeMuted"), chip(t("offlineReady")))];
+        if (rawFields && typeof rawFields === "object" && Object.keys(rawFields).length) {
+          const grid = el("div", "checklistGrid");
+          for (const [fname, checks] of Object.entries(rawFields)) {
+            const ul = el("ul");
+            for (const item of (Array.isArray(checks) ? checks : [String(checks)])) {
+              ul.append(el("li", "", String(item)));
+            }
+            grid.append(el("div", "checklistCard", el("strong", "", fname), ul));
+          }
+          nodes.push(grid);
+        } else {
+          nodes.push(el("pre", "", JSON.stringify(res.result || {}, null, 2)));
+        }
+        const copyBtn = button("copy", async () => {
+          try { await navigator.clipboard.writeText(JSON.stringify(res.result || {}, null, 2)); copyBtn.textContent = t("copied"); }
+          catch (_) { toast(t("unavailable"), true); }
+        }, "quiet");
+        nodes.push(el("div", "controls", copyBtn, button("close", () => $("modal").close(), "quiet")));
+        dialog(t("checklistModalTitle"), nodes, null, null, true);
       } catch (_) {
         toast(t("unavailable"), true);
       }

@@ -382,7 +382,7 @@
       }
     };
     const choiceButtons = scopeChoices.map(([mode, id, labelText], idx) => {
-      const b = button("", () => pickChoice(mode, true), runUI.regChoice === mode ? "primary" : "quiet");
+      const b = button("", () => pickChoice(mode, true), "scopeChoiceBtn");
       b.id = id;
       b.textContent = labelText;
       b.setAttribute("role", "radio");
@@ -503,7 +503,7 @@
       el("div", "stateBanner warning", icon("shield"), el("span", "", t("projectGrantHint"))),
       el("div", "line", chip(runUI.regRoot || t("permissionRequired"), "badgeMuted"), bindBtn),
       scopeGroup,
-      label("testCases", pathsInput),
+      el("label", "blockField", el("span", "", t("testCases")), pathsInput),
       el("div", "line", previewBtn, execBtn, stopBtn)
     );
     card.style.overflowY = "auto";
@@ -531,10 +531,17 @@
       if (blockReasons.length > 0) {
         preview.append(el("div", "stateBanner warning", icon("shield"), el("span", "", `${t("regFullEnforced")}: ${blockReasons.join(", ")}`)));
       }
+      const reasonMap = {
+        smoke: "reasonSmoke",
+        impacted: "reasonImpacted",
+        selected: "reasonSelected",
+        full_suite_default: "reasonFullDefault",
+      };
+      const fmtReason = (r) => (reasonMap[r] ? t(reasonMap[r]) : r);
       preview.append(
         el("div", "scopeNote",
           chip(runUI.regPlan.runtime_ready ? t("offlineReady") : t("stateError")),
-          chip(`digest: ${String(runUI.regPlan.selection_digest || "").slice(0, 12)}`, "badgeMuted"),
+          chip(`${t("digestLabel")}: ${String(runUI.regPlan.selection_digest || "").slice(0, 12)}`, "badgeMuted"),
           chip(`${t("buildLabel")}: ${buildTag}`, "badgeMuted"),
           chip(t("regFilesCount").replace("{count}", format(files.length)), "badgeMuted"),
           chip(t("regExcludedCount").replace("{count}", format(exclCount)), "badgeMuted"),
@@ -544,7 +551,7 @@
           ["code", "stepReason"],
           pageFiles.map((f) => [
             el("code", "", f),
-            el("span", "muted", Array.isArray(reasonsMap[f]) && reasonsMap[f].length ? reasonsMap[f].join(", ") : "—"),
+            el("span", "muted", Array.isArray(reasonsMap[f]) && reasonsMap[f].length ? reasonsMap[f].map(fmtReason).join(", ") : "—"),
           ]),
           "stateEmpty"
         )
@@ -924,7 +931,7 @@
         files.append(attach);
       }
       if (runUI.ops.includes("qc_finding_list")) {
-        const list = button("bugReports", async () => {
+        const list = button("savedBugDrafts", async () => {
           try {
             const {findings} = await invoke({op:"qc_finding_list",project_id:run.project_id});
             if (qcScope.projectId !== run.project_id) return;
@@ -937,7 +944,7 @@
         secondary.append(list);
       }
       if (att.result === "failed" || att.result === "blocked") {
-        const bugBtn = button("bugDraft", async () => {
+        const bugBtn = button("createBugDraft", async () => {
           try {
             const draft = await invoke({
               op: "qc_finding_save",
@@ -956,12 +963,12 @@
               }
             }, "quiet");
             dialog(
-              t("bugReports"),
+              t("createBugDraft"),
               [
-                el("div", "scopeNote", chip(t("localDraftOnly"), "badgeMuted"), chip(`${att.case_id} · ${att.build_id || run.build_id}`, "badgeMuted"), chip(`origin=${draft.origin}`, "badgeMuted")),
+                el("div", "scopeNote", chip(t("localDraftOnly"), "badgeMuted"), chip(`${att.case_id} · ${att.build_id || run.build_id}`, "badgeMuted"), chip(t("manualOrigin"), "badgeMuted")),
                 hint(t("noAutoPublish")),
                 el("pre", "", draft.preview_markdown),
-                copyBtn,
+                el("div", "controls", copyBtn, button("close", () => $("modal").close(), "quiet")),
               ],
               null,
               null,
