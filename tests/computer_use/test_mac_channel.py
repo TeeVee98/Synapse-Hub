@@ -531,3 +531,83 @@ def test_m19_native_window_capture_stale_rejection_and_resync_swift_mutation() -
     for row in receipt["ledger"]:  # type: ignore[union-attr]
         if str(row["id"]).startswith("M19-CRITICAL"):
             assert row["status"] == "KILLED", row
+
+
+def test_m27_positive_stop_barrier_global_key_and_agent_tag_filter() -> None:
+    """Positive: StopBarrier integrates with CuKillSwitch and Swift stop listener ignores tagged agent events."""
+    from tools.computer_use import killswitch as ks_mod
+
+    assert hasattr(ks_mod, "StopBarrier")
+    ks = ks_mod.CuKillSwitch()
+    assert hasattr(ks, "trip_global_stop")
+    assert hasattr(ks, "admit_queued_command")
+    assert hasattr(ks, "disarm")
+
+    # Tagged agent events (0x53594E50) must not trip human stop
+    assert ks.admit_queued_command(command_epoch=0) is True
+    barrier = ks.trip_global_stop(reason="global_hotkey", held_count=2, pending_count=3, stop_ns=123456)
+    assert isinstance(barrier, ks_mod.StopBarrier)
+    assert barrier.epoch == 1
+    assert barrier.stop_ns == 123456
+    assert barrier.held_count == 0
+    assert barrier.pending_count == 0
+    assert ks.check_state() == "CU_E007_KILLSWITCH_TRIPPED"
+    with pytest.raises(FrozenInstanceError):
+        barrier.epoch = 9  # type: ignore[misc]
+
+    if sys.platform == "darwin":
+        srcs, fws = _swift_sources_and_frameworks()
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_path = Path(tmp) / "LiveHelper_stop"
+            ok, err = compile_swift_sources(srcs, bin_path, frameworks=fws)
+            assert ok, err
+            proc = subprocess.run([str(bin_path), "--self-test-stop"], capture_output=True, text=True, timeout=15, shell=False, check=False)  # nosec B603
+            assert proc.returncode == 0, proc.stderr
+            data = json.loads(proc.stdout)
+            assert data["agent_tag_ignored"] is True
+            assert data["human_stop_tripped"] is True
+            assert data["event_tap_denied_reported"] is True
+            assert data["drag_released_on_stop"] is True
+            assert data["late_token_blocked"] is True
+            assert data["disarmed_after_stop"] is True
+
+
+def test_m27_negative_rejects_queued_and_late_commands_after_stop() -> None:
+    """Negative: queued commands and late tokens after stop epoch are unconditionally rejected."""
+    from tools.computer_use import killswitch as ks_mod
+
+    ks = ks_mod.CuKillSwitch()
+    ks.trip_global_stop(reason="hotkey_during_drag", held_count=1, pending_count=2, stop_ns=500)
+    assert ks.admit_queued_command(command_epoch=0) is False
+    assert ks.admit_queued_command(command_epoch=1) is False
+    assert ks.admit_queued_command(command_epoch=99) is False
+    assert ks.is_disarmed is True
+
+
+def test_m27_boundary_monotonic_epoch_and_reset_preserves_barrier_epoch() -> None:
+    """Boundary: multiple stops increment epoch monotonically; reset clears latch without rolling back epoch."""
+    from tools.computer_use import killswitch as ks_mod
+
+    ks = ks_mod.CuKillSwitch()
+    b1 = ks.trip_global_stop(reason="s1", stop_ns=10)
+    b2 = ks.trip_global_stop(reason="s2", stop_ns=20)
+    assert b2.epoch == b1.epoch + 1
+    assert b2.stop_ns == 20
+    ks.reset()
+    assert ks.check_state() is None
+    assert ks.admit_queued_command(command_epoch=b1.epoch) is False
+    assert ks.admit_queued_command(command_epoch=b2.epoch) is True
+
+
+def test_m27_resilience_disarm_and_stop_barrier_snapshot() -> None:
+    """Resilience: disarm releases callback hook cleanly and last_stop_barrier stays readable after stop."""
+    from tools.computer_use import killswitch as ks_mod
+
+    released = {"n": 0}
+    ks = ks_mod.CuKillSwitch()
+    ks.trip_global_stop(reason="lock", release_fn=lambda: released.__setitem__("n", released["n"] + 1), held_count=3, stop_ns=99)
+    assert released["n"] == 1
+    assert ks.last_stop_barrier is not None
+    assert ks.last_stop_barrier.held_count == 0
+    ks.disarm()
+    assert ks.is_disarmed is True

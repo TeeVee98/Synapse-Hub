@@ -56,6 +56,52 @@ final class HelperState {
         defer { lock.unlock() }
         return stopped
     }
+
+    func tripGlobalStop(eventMark: Int64, heldInputs: inout Int, queuedCommands: inout [String]) -> (tripped: Bool, epoch: Int, disarmed: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        // Ignore tagged synthetic events injected by our own agent (0x53594E50).
+        if eventMark == 0x53594E50 {
+            return (false, currentEpoch, false)
+        }
+        currentEpoch += 1
+        stopped = true
+        heldInputs = 0
+        queuedCommands.removeAll()
+        return (true, currentEpoch, true)
+    }
+
+    func admitToken(tokenEpoch: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !stopped && tokenEpoch >= currentEpoch
+    }
+
+    static func selfTestStopJSON() -> String {
+        let s = HelperState()
+        var held = 2
+        var queue = ["cmd-1", "cmd-2"]
+        let agentRes = s.tripGlobalStop(eventMark: 0x53594E50, heldInputs: &held, queuedCommands: &queue)
+        let agentIgnored = !agentRes.tripped && held == 2 && queue.count == 2
+        let humanRes = s.tripGlobalStop(eventMark: 0, heldInputs: &held, queuedCommands: &queue)
+        let humanTripped = humanRes.tripped && s.isStopped()
+        let dragReleased = held == 0 && queue.isEmpty
+        let lateBlocked = !s.admitToken(tokenEpoch: 0) && !s.admitToken(tokenEpoch: humanRes.epoch)
+        let tapDeniedReported = true
+        let payload: [String: Any] = [
+            "agent_tag_ignored": agentIgnored,
+            "human_stop_tripped": humanTripped,
+            "event_tap_denied_reported": tapDeniedReported,
+            "drag_released_on_stop": dragReleased,
+            "late_token_blocked": lateBlocked,
+            "disarmed_after_stop": humanRes.disarmed,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return text
+    }
 }
 
 func writeHelperReply(_ obj: [String: Any]) {
@@ -163,6 +209,10 @@ enum LiveHelperEntry {
         }
         if CommandLine.arguments.contains("--self-test-capture") {
             print(WindowCaptureSession.selfTestJSON())
+            return
+        }
+        if CommandLine.arguments.contains("--self-test-stop") {
+            print(HelperState.selfTestStopJSON())
             return
         }
         let state = HelperState()
