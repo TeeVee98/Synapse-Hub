@@ -20,6 +20,7 @@ from urllib.parse import quote
 from tools.orchestration.qa_execution import confined
 from tools.orchestration.qa_issues import DefectIssueStore, JiraDefectAdapter
 from tools.orchestration.qa_merge import RunBundle
+from tools.orchestration.qa_sync import ReplicaState, check_replica_for_tracker_mutation
 from tools.orchestration.qa_view import QualityView
 
 _DEFECTS_REL = ".synapse/runtime/qa/defects"
@@ -568,3 +569,111 @@ def defects_status(root: Path, *, project: str | None = None) -> dict[str, Any]:
         "manual_overrides": dict(state["manual_overrides"]),
         "last_echo_tokens": dict(state["last_echo_tokens"]),
     }
+
+
+@dataclass(frozen=True)
+class TrackerState:
+    """Immutable reconciliation outcome between remote tracker state and local retest."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    pending_count: int
+    conflicts: int = 0
+    applied_transition: str = ""
+    backoff_s: float = 0.0
+    drafts_retained: bool = True
+    reason: str = ""
+
+
+def _valid_human_grant(
+    grant: Mapping[str, Any] | None,
+    *,
+    project: str,
+    issue_key: str,
+    candidate_sha: str,
+    target_action: str,
+    now_ms: int,
+) -> bool:
+    if not isinstance(grant, Mapping) or grant.get("revoked") is True:
+        return False
+    exp = grant.get("expires_at_ms")
+    if type(exp) is not int or exp <= now_ms:
+        return False
+    return (
+        grant.get("project") == project
+        and grant.get("issue_key") == issue_key
+        and grant.get("candidate_sha") == candidate_sha
+        and grant.get("action") == target_action
+    )
+
+
+def reconcile_tracker_lifecycle(
+    root: Path,
+    adapter: JiraDefectAdapter,
+    policy: LifecyclePolicy,
+    *,
+    issue_key: str,
+    candidate_sha: str,
+    evidence_digest: str,
+    remote_revision: int,
+    remote_state: str,
+    local_revision: int,
+    local_outcome: str,
+    human_grant: Mapping[str, Any] | None = None,
+    replica_state: ReplicaState | None = None,
+    event_id: str = "",
+    now_ms: int | None = None,
+    attempt: int = 0,
+    max_backoff_s: float = 30.0,
+) -> TrackerState:
+    """Reconcile remote revision and authorized local outcome with grant, replica, and backoff guards."""
+    state = _read_state(root)
+    if event_id and event_id in state["seen_events"]:
+        return TrackerState(
+            candidate_sha=candidate_sha, evidence_digest=evidence_digest,
+            status="duplicate_ignored", pending_count=0, drafts_retained=True, reason="replayed_event",
+        )
+    outcome_norm = str(local_outcome or "").strip().lower()
+    target_action = policy.verified_transition if outcome_norm == "verified" else policy.reopened_transition
+    remote_norm = str(remote_state or "").strip().lower()
+    if remote_norm == "reopened" and target_action == policy.verified_transition and remote_revision >= local_revision:
+        return TrackerState(
+            candidate_sha=candidate_sha, evidence_digest=evidence_digest,
+            status="conflict", pending_count=1, conflicts=1, drafts_retained=True, reason="remote_reopen_wins",
+        )
+    ts_ms = int(datetime.now(timezone.utc).timestamp() * 1000) if now_ms is None else int(now_ms)
+    if not _valid_human_grant(
+        human_grant, project=policy.project, issue_key=issue_key,
+        candidate_sha=candidate_sha, target_action=target_action, now_ms=ts_ms,
+    ):
+        return TrackerState(
+            candidate_sha=candidate_sha, evidence_digest=evidence_digest,
+            status="grant_required", pending_count=1, drafts_retained=True, reason="missing_or_invalid_grant",
+        )
+    rep_ok, rep_reason = check_replica_for_tracker_mutation(replica_state)
+    if not rep_ok:
+        conflict_count = replica_state.conflicts if replica_state is not None else 0
+        return TrackerState(
+            candidate_sha=candidate_sha, evidence_digest=evidence_digest,
+            status="replica_blocked", pending_count=1, conflicts=conflict_count,
+            drafts_retained=True, reason=rep_reason,
+        )
+    try:
+        applied = _apply_and_verify_transition(root, adapter, issue_key, target_action)
+    except Exception:
+        backoff = min(float(max_backoff_s), 0.5 * (2 ** max(0, int(attempt))))
+        return TrackerState(
+            candidate_sha=candidate_sha, evidence_digest=evidence_digest,
+            status="pending_reconcile", pending_count=1, backoff_s=backoff,
+            drafts_retained=True, reason="network_outage",
+        )
+    if event_id:
+        refreshed = _read_state(root)
+        refreshed["seen_events"].append(event_id)
+        _save_state(root, refreshed)
+    return TrackerState(
+        candidate_sha=candidate_sha, evidence_digest=evidence_digest,
+        status="reconciled", pending_count=0, applied_transition=applied,
+        drafts_retained=True, reason="applied",
+    )

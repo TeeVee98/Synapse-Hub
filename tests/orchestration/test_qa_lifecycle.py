@@ -753,3 +753,207 @@ def test_m37_contract_gitlab_unknown_remote_state_preserved_in_link(tmp_path: Pa
     assert lnk.remote_state == "unknown_state"
     assert lnk.iid == 9
     assert lnk.instance_host == "gitlab.example.test"
+
+
+def test_m39_positive_reconcile_authorized_transition_and_replica_check(tmp_path: Path) -> None:
+    """M39 positive: fresh replica + matching valid grant applies verified transition once."""
+    from tools.orchestration import qa_sync
+
+    lc = _lifecycle()
+    ok_rep = qa_sync.ReplicaState(cursor="10", pending=0, conflicts=0, lag_ms=50, project="alpha", watermark=10, stale=False)
+    assert qa_sync.check_replica_for_tracker_mutation(ok_rep) == (True, "fresh")
+    assert qa_sync.check_replica_for_tracker_mutation(None) == (False, "missing_replica")
+
+    class _TxAdapter:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str]] = []
+
+        def transition_issue(self, issue_key: str, target_name: str) -> str:
+            self.calls.append((issue_key, target_name))
+            return "Verified"
+
+        def get_issue(self, _issue_key: str) -> dict[str, Any]:
+            return {"fields": {"status": {"name": "Verified"}}}
+
+    adapter = _TxAdapter()
+    policy = lc.LifecyclePolicy(project="alpha", jira_project_key="DEMO")
+    grant = {
+        "project": "alpha",
+        "issue_key": "DEMO-12",
+        "candidate_sha": FIX_SHA_GOOD,
+        "action": "Verified",
+        "revoked": False,
+        "expires_at_ms": 2_000_000,
+    }
+    res = lc.reconcile_tracker_lifecycle(
+        tmp_path, adapter, policy,  # type: ignore[arg-type]
+        issue_key="DEMO-12",
+        candidate_sha=FIX_SHA_GOOD,
+        evidence_digest="a" * 64,
+        remote_revision=2,
+        remote_state="Ready for QA",
+        local_revision=3,
+        local_outcome="verified",
+        human_grant=grant,
+        replica_state=ok_rep,
+        event_id="m39-ev-1",
+        now_ms=1_000_000,
+    )
+    assert isinstance(res, lc.TrackerState)
+    with pytest.raises(FrozenInstanceError):
+        res.status = "tampered"  # type: ignore[misc]
+    assert res.status == "reconciled"
+    assert res.applied_transition == "Verified"
+    assert res.pending_count == 0
+    assert res.conflicts == 0
+    assert res.drafts_retained is True
+    assert adapter.calls == [("DEMO-12", "Verified")]
+
+    # Replay same event_id produces zero second mutation
+    replay = lc.reconcile_tracker_lifecycle(
+        tmp_path, adapter, policy,  # type: ignore[arg-type]
+        issue_key="DEMO-12",
+        candidate_sha=FIX_SHA_GOOD,
+        evidence_digest="a" * 64,
+        remote_revision=2,
+        remote_state="Ready for QA",
+        local_revision=3,
+        local_outcome="verified",
+        human_grant=grant,
+        replica_state=ok_rep,
+        event_id="m39-ev-1",
+        now_ms=1_000_001,
+    )
+    assert replay.status == "duplicate_ignored"
+    assert replay.applied_transition == ""
+    assert len(adapter.calls) == 1
+
+
+def test_m39_negative_remote_reopen_revoked_grant_and_divergent_replica(tmp_path: Path) -> None:
+    """M39 negative: remote reopen beats stale close; revoked grant and divergent replica block mutation."""
+    from tools.orchestration import qa_sync
+
+    lc = _lifecycle()
+
+    class _FailIfCalledAdapter:
+        def __init__(self) -> None:
+            self.called = 0
+
+        def transition_issue(self, _issue_key: str, _target: str) -> str:
+            self.called += 1
+            raise AssertionError("No external mutation allowed")
+
+    adapter = _FailIfCalledAdapter()
+    policy = lc.LifecyclePolicy(project="alpha", jira_project_key="DEMO")
+    fresh = qa_sync.ReplicaState(cursor="5", pending=0, conflicts=0, lag_ms=10, project="alpha", watermark=5, stale=False)
+    valid_grant = {"project": "alpha", "issue_key": "DEMO-7", "candidate_sha": FIX_SHA_GOOD, "action": "Verified", "revoked": False, "expires_at_ms": 2_000_000}
+
+    # Remote reopen beats stale local close
+    reopen = lc.reconcile_tracker_lifecycle(
+        tmp_path, adapter, policy,  # type: ignore[arg-type]
+        issue_key="DEMO-7", candidate_sha=FIX_SHA_GOOD, evidence_digest="b" * 64,
+        remote_revision=4, remote_state="Reopened", local_revision=3, local_outcome="verified",
+        human_grant=valid_grant, replica_state=fresh, event_id="m39-reopen", now_ms=1_000_000,
+    )
+    assert reopen.status == "conflict" and reopen.conflicts == 1 and reopen.drafts_retained is True and reopen.reason == "remote_reopen_wins"
+
+    # Revoked grant blocks mutation
+    revoked = {**valid_grant, "revoked": True}
+    g_blk = lc.reconcile_tracker_lifecycle(
+        tmp_path, adapter, policy,  # type: ignore[arg-type]
+        issue_key="DEMO-7", candidate_sha=FIX_SHA_GOOD, evidence_digest="b" * 64,
+        remote_revision=2, remote_state="Open", local_revision=5, local_outcome="verified",
+        human_grant=revoked, replica_state=fresh, event_id="m39-rev", now_ms=1_000_000,
+    )
+    assert g_blk.status == "grant_required" and g_blk.pending_count == 1 and g_blk.drafts_retained is True
+
+    # Expired or mismatched grant blocks mutation
+    expired = {**valid_grant, "expires_at_ms": 999_999}
+    assert lc.reconcile_tracker_lifecycle(
+        tmp_path, adapter, policy,  # type: ignore[arg-type]
+        issue_key="DEMO-7", candidate_sha=FIX_SHA_GOOD, evidence_digest="b" * 64,
+        remote_revision=2, remote_state="Open", local_revision=5, local_outcome="verified",
+        human_grant=expired, replica_state=fresh, event_id="m39-exp", now_ms=1_000_000,
+    ).status == "grant_required"
+
+    # Divergent replica blocks mutation
+    div = qa_sync.ReplicaState(cursor="5", pending=0, conflicts=2, lag_ms=10, project="alpha", watermark=5, stale=False)
+    r_blk = lc.reconcile_tracker_lifecycle(
+        tmp_path, adapter, policy,  # type: ignore[arg-type]
+        issue_key="DEMO-7", candidate_sha=FIX_SHA_GOOD, evidence_digest="b" * 64,
+        remote_revision=2, remote_state="Open", local_revision=5, local_outcome="verified",
+        human_grant=valid_grant, replica_state=div, event_id="m39-div", now_ms=1_000_000,
+    )
+    assert r_blk.status == "replica_blocked" and r_blk.conflicts == 2 and r_blk.drafts_retained is True
+    assert adapter.called == 0
+
+
+def test_m39_boundary_backoff_cap_and_missing_grant(tmp_path: Path) -> None:
+    """M39 boundary: network outage triggers bounded exponential backoff capped at max_backoff_s."""
+    from tools.orchestration import qa_sync
+
+    lc = _lifecycle()
+
+    class _OfflineAdapter:
+        def transition_issue(self, _issue_key: str, _target: str) -> str:
+            raise ConnectionError("network unreachable")
+
+    fresh = qa_sync.ReplicaState(cursor="5", pending=0, conflicts=0, lag_ms=10, project="alpha", watermark=5, stale=False)
+    policy = lc.LifecyclePolicy(project="alpha", jira_project_key="DEMO")
+    grant = {"project": "alpha", "issue_key": "DEMO-8", "candidate_sha": FIX_SHA_GOOD, "action": "Verified", "revoked": False, "expires_at_ms": 2_000_000}
+
+    a0 = lc.reconcile_tracker_lifecycle(
+        tmp_path, _OfflineAdapter(), policy,  # type: ignore[arg-type]
+        issue_key="DEMO-8", candidate_sha=FIX_SHA_GOOD, evidence_digest="c" * 64,
+        remote_revision=1, remote_state="Open", local_revision=2, local_outcome="verified",
+        human_grant=grant, replica_state=fresh, attempt=0, max_backoff_s=10.0, now_ms=1_000_000,
+    )
+    a9 = lc.reconcile_tracker_lifecycle(
+        tmp_path, _OfflineAdapter(), policy,  # type: ignore[arg-type]
+        issue_key="DEMO-8", candidate_sha=FIX_SHA_GOOD, evidence_digest="c" * 64,
+        remote_revision=1, remote_state="Open", local_revision=2, local_outcome="verified",
+        human_grant=grant, replica_state=fresh, attempt=9, max_backoff_s=10.0, now_ms=1_000_000,
+    )
+    assert a0.status == "pending_reconcile" and a0.backoff_s == 0.5 and a0.pending_count == 1 and a0.drafts_retained is True
+    assert a9.status == "pending_reconcile" and a9.backoff_s == 10.0
+
+    # Missing grant returns grant_required
+    assert lc.reconcile_tracker_lifecycle(
+        tmp_path, _OfflineAdapter(), policy,  # type: ignore[arg-type]
+        issue_key="DEMO-8", candidate_sha=FIX_SHA_GOOD, evidence_digest="c" * 64,
+        remote_revision=1, remote_state="Open", local_revision=2, local_outcome="verified",
+        human_grant=None, replica_state=fresh, now_ms=1_000_000,
+    ).status == "grant_required"
+
+
+def test_m39_resilience_local_reopen_and_stale_outcome_handling(tmp_path: Path) -> None:
+    """M39 resilience: failed local outcome targets Reopened transition; missing candidate_sha rejected."""
+    from tools.orchestration import qa_sync
+
+    lc = _lifecycle()
+
+    class _TxAdapter:
+        def transition_issue(self, _k: str, target: str) -> str:
+            return target
+
+        def get_issue(self, _k: str) -> dict[str, Any]:
+            return {"fields": {"status": {"name": "Reopened"}}}
+
+    fresh = qa_sync.ReplicaState(cursor="5", pending=0, conflicts=0, lag_ms=10, project="alpha", watermark=5, stale=False)
+    policy = lc.LifecyclePolicy(project="alpha", jira_project_key="DEMO")
+    grant = {"project": "alpha", "issue_key": "DEMO-9", "candidate_sha": FIX_SHA_GOOD, "action": "Reopened", "revoked": False, "expires_at_ms": 2_000_000}
+    res = lc.reconcile_tracker_lifecycle(
+        tmp_path, _TxAdapter(), policy,  # type: ignore[arg-type]
+        issue_key="DEMO-9", candidate_sha=FIX_SHA_GOOD, evidence_digest="d" * 64,
+        remote_revision=2, remote_state="Verified", local_revision=3, local_outcome="failed",
+        human_grant=grant, replica_state=fresh, event_id="m39-reopen-local", now_ms=1_000_000,
+    )
+    assert res.status == "reconciled" and res.applied_transition == "Reopened"
+    assert res.candidate_sha == FIX_SHA_GOOD and res.evidence_digest == "d" * 64
+    wrong_sha = {**grant, "candidate_sha": FIX_SHA_BAD}
+    assert lc.reconcile_tracker_lifecycle(
+        tmp_path, _TxAdapter(), policy,  # type: ignore[arg-type]
+        issue_key="DEMO-9", candidate_sha=FIX_SHA_GOOD, evidence_digest="d" * 64,
+        remote_revision=2, remote_state="Verified", local_revision=3, local_outcome="failed",
+        human_grant=wrong_sha, replica_state=fresh, event_id="m39-sha-bad", now_ms=1_000_000,
+    ).status == "grant_required"

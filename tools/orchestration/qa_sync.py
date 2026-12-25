@@ -583,6 +583,13 @@ def can_attest_release(state: ReplicaState) -> tuple[bool, str]:
     return True, "fresh"
 
 
+def check_replica_for_tracker_mutation(state: ReplicaState | None) -> tuple[bool, str]:
+    """Fail closed before external tracker mutations if replica state is missing or divergent."""
+    if state is None:
+        return False, "missing_replica"
+    return can_attest_release(state)
+
+
 def materialize_replica_knowledge(
     root: Path,
     *,
