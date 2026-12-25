@@ -29,6 +29,16 @@ def _load_channel():
     return importlib.import_module("tools.computer_use.drivers.mac_channel")
 
 
+def _swift_sources_and_frameworks() -> Tuple[List[Path], List[str]]:
+    sources = [MAC_DIR / "LiveHelper.swift", MAC_DIR / "AXSession.swift"]
+    frameworks = ["AppKit", "ApplicationServices"]
+    win_src = MAC_DIR / "WindowCapture.swift"
+    if win_src.is_file():
+        sources.append(win_src)
+        frameworks.append("ScreenCaptureKit")
+    return sources, frameworks
+
+
 def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -168,11 +178,11 @@ def test_m13_positive_mac_packet_and_real_swift_helper_handshake(tmp_path: Path)
     assert mc.MAX_COALESCED_STATUS == 128
 
     helper_src = MAC_DIR / "LiveHelper.swift"
-    ax_src = MAC_DIR / "AXSession.swift"
     assert helper_src.is_file(), f"Missing Swift helper: {helper_src}"
     if sys.platform == "darwin":
         bin_path = tmp_path / "LiveHelper"
-        ok, err = compile_swift_sources([helper_src, ax_src], bin_path, frameworks=["AppKit", "ApplicationServices"])
+        srcs, fws = _swift_sources_and_frameworks()
+        ok, err = compile_swift_sources(srcs, bin_path, frameworks=fws)
         assert ok, f"swiftc failed: {err}"
         digest = _sha256_file(bin_path)
         with mc.MacChannel(binary_path=bin_path, expected_sha256=digest, run_id="run-1") as ch:
@@ -260,10 +270,9 @@ def test_m13_resilience_child_death_and_priority_stop_non_droppable(tmp_path: Pa
 
     # Inert Swift binary exit handling
     if sys.platform == "darwin":
-        helper_src = MAC_DIR / "LiveHelper.swift"
-        ax_src = MAC_DIR / "AXSession.swift"
         bin_path = tmp_path / "LiveHelper_close"
-        ok, err = compile_swift_sources([helper_src, ax_src], bin_path, frameworks=["AppKit", "ApplicationServices"])
+        srcs, fws = _swift_sources_and_frameworks()
+        ok, err = compile_swift_sources(srcs, bin_path, frameworks=fws)
         assert ok, err
         ch = mc.MacChannel(binary_path=bin_path, expected_sha256=_sha256_file(bin_path), run_id="r-die")
         ch.handshake()
@@ -335,13 +344,14 @@ def test_m15_native_ax_session_reorder_masking_and_swift_mutation() -> None:
             "replace": "masked: false",
         },
     ]
+    srcs, fws = _swift_sources_and_frameworks()
     receipt = run_swift_mutation_suite(
         milestone="M15",
-        sources=[helper_src, ax_src],
+        sources=srcs,
         target_source=ax_src,
         mutants=mutants,
         run_assertions=_run_ax_assertions,
-        frameworks=["AppKit", "ApplicationServices"],
+        frameworks=fws,
         threshold=80.0,
     )
     assert receipt["passed"] is True, receipt
@@ -414,17 +424,110 @@ def test_m17_native_hands_gestures_release_and_swift_mutation() -> None:
             "replace": "// mutant skipped final OS boundary check",
         },
     ]
+    srcs, fws = _swift_sources_and_frameworks()
     receipt = run_swift_mutation_suite(
         milestone="M17",
-        sources=[helper_src, ax_src],
+        sources=srcs,
         target_source=ax_src,
         mutants=mutants,
         run_assertions=_run_hands_assertions,
-        frameworks=["AppKit", "ApplicationServices"],
+        frameworks=fws,
         threshold=80.0,
     )
     assert receipt["passed"] is True, receipt
     assert float(receipt["score"]) >= 80.0
     for row in receipt["ledger"]:  # type: ignore[union-attr]
         if str(row["id"]).startswith("M17-CRITICAL"):
+            assert row["status"] == "KILLED", row
+
+
+def test_m19_native_window_capture_stale_rejection_and_resync_swift_mutation() -> None:
+    """M19 Mandatory Native Gate: compiles WindowCapture.swift, verifies stale rejection & lossless resync, and kills Swift mutants >=80%."""
+    win_src = MAC_DIR / "WindowCapture.swift"
+    assert win_src.is_file(), f"Missing Swift capture module: {win_src}"
+    if sys.platform != "darwin":
+        pytest.skip("Native macOS Swift gate requires darwin")
+
+    def _run_capture_assertions(binary: Path) -> Tuple[bool, str]:
+        proc = subprocess.run(  # nosec B603
+            [str(binary), "--self-test-capture"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            shell=False,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return False, proc.stderr or f"rc={proc.returncode}"
+        try:
+            data = json.loads(proc.stdout)
+        except ValueError as exc:
+            return False, f"invalid_json:{exc}"
+        required_true = (
+            "excluded_window_blocked",
+            "grant_expired_stopped",
+            "permission_denied_blocked",
+            "screen_locked_blocked",
+            "occluded_or_empty_blocked",
+            "black_frame_blocked",
+            "mask_fail_blocked",
+            "stale_frame_rejected",
+            "tile_delta_detected",
+            "unchanged_distinct_from_lost_base",
+            "lost_base_resync_required",
+            "lossless_resync_ok",
+            "geometry_reset_ok",
+            "buffer_cap_ok",
+        )
+        for key in required_true:
+            if data.get(key) is not True:
+                return False, f"failed:{key}={data.get(key)}"
+        return True, "ok"
+
+    mutants = [
+        {
+            "id": "M19-CRITICAL-ACCEPT-STALE",
+            "find": "if eventEpoch < minEventEpoch || (lastActionCompletedNs > 0 && capturedNs <= lastActionCompletedNs) { return .rejected(\"stale_frame\") }",
+            "replace": "// mutant accepted stale frame",
+        },
+        {
+            "id": "M19-CRITICAL-SUPPRESS-LOST-BASE",
+            "find": "guard let base = baseFrame, let known = knownBaseFrameId, known == base.stamp.frameId else {",
+            "replace": "guard let base = (baseFrame ?? latestFrame) else { return (false, \"no_latest_frame\", [], true) }; if false {",
+        },
+        {
+            "id": "M19-ALLOW-EXCLUDED-WINDOW",
+            "find": "if windowId != authorizedWindowId || excludedWindowIds.contains(windowId) { return \"excluded_window\" }",
+            "replace": "// mutant captured Studio/overlay window",
+        },
+        {
+            "id": "M19-IGNORE-GRANT-EXPIRY",
+            "find": "if nowNs >= grantExpiresNs { captureActive = false; baseFrame = nil; latestFrame = nil; return \"grant_expired\" }",
+            "replace": "// mutant ignored grant expiry",
+        },
+        {
+            "id": "M19-SKIP-BLACK-CHECK",
+            "find": "if isBlackFrame(pixels) { return .rejected(\"black_frame\") }",
+            "replace": "// mutant accepted black frame",
+        },
+        {
+            "id": "M19-SKIP-MASK-CHECK",
+            "find": "guard maskOk else { return .rejected(\"mask_failed\") }",
+            "replace": "// mutant skipped mask check",
+        },
+    ]
+    srcs, fws = _swift_sources_and_frameworks()
+    receipt = run_swift_mutation_suite(
+        milestone="M19",
+        sources=srcs,
+        target_source=win_src,
+        mutants=mutants,
+        run_assertions=_run_capture_assertions,
+        frameworks=fws,
+        threshold=80.0,
+    )
+    assert receipt["passed"] is True, receipt
+    assert float(receipt["score"]) >= 80.0
+    for row in receipt["ledger"]:  # type: ignore[union-attr]
+        if str(row["id"]).startswith("M19-CRITICAL"):
             assert row["status"] == "KILLED", row

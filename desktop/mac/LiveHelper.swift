@@ -161,6 +161,10 @@ enum LiveHelperEntry {
             print(NativeHandsController.selfTestJSON())
             return
         }
+        if CommandLine.arguments.contains("--self-test-capture") {
+            print(WindowCaptureSession.selfTestJSON())
+            return
+        }
         let state = HelperState()
         while let line = readLine(strippingNewline: true) {
             if line.utf8.count > maxControlBytes {
