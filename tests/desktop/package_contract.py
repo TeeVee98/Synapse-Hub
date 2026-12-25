@@ -141,3 +141,111 @@ def test_stage_ui_fixture_preserves_utf8_no_bom_and_handles_boundary_json(tmp_pa
     with pytest.raises(ValueError, match="EN"):
         package.parse_en_keys(bad_en)
 
+
+def test_m7_positive_verify_export_receipt_and_rehearse_release_100_cases(tmp_path):
+    from desktop import package, qc_reports, qc_store, service
+
+    payload = b"report-bytes-v92"
+    import hashlib
+    digest = hashlib.sha256(payload).hexdigest()
+    assert qc_reports.verify_export_receipt(payload, qc_reports.SaveReceipt(False, len(payload), digest)) == digest
+    assert qc_reports.verify_export_receipt(payload, {"size": len(payload), "digest": digest}) == digest
+
+    vault = tmp_path / "R92 Trial Profile"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("R92Rehearsal")
+        staging = store.staging_dir
+
+    def call(cmd):
+        return service.request(vault, cmd)
+
+    # Removing staging kills mkdir/parents=True mutants
+    staging.rmdir()
+    res = package.rehearse_release(call, pid, staging)
+    assert res["valid_rows"] == 100
+    assert res["rejected_preview_errors"] >= 1
+    assert res["retest"] == {"B1": "0/1", "B2": "1/1"}
+    assert res["draft_id"]
+    assert res["evidence_id"]
+    assert isinstance(res["elapsed_ms"], int) and res["elapsed_ms"] >= 0
+    for key in ("B1_xlsx", "B1_md", "B2_xlsx", "B2_md"):
+        assert len(res["digests"][key]) == 64
+
+    # Duplicate TC-100 row must merge into step 2 (kills MUT-0009)
+    with qc_store.QCStore(vault) as store:
+        tc100 = store.get_case_revision(pid, "TC-100", 1)
+        assert len(tc100.steps) == 2
+
+    # Preview error guards must fail closed on missing errors or unexpected errors (kills MUT-0016/0018)
+    with pytest.raises(RuntimeError, match="100 valid cases"):
+        package.rehearse_release(lambda cmd: {"errors": [], "cases": [{}] * 100}, pid, staging)
+
+    seq = {"n": 0}
+    def _bad_clean(cmd):
+        seq["n"] += 1
+        return {"errors": ["boom"], "cases": [{}] * 100}
+
+    with pytest.raises(RuntimeError, match="Clean 100-case preview failed"):
+        package.rehearse_release(_bad_clean, pid, staging)
+
+
+def test_m7_negative_verify_export_receipt_and_smoke_rejects_bad_binary(tmp_path):
+    import hashlib
+    from desktop import package, qc_reports, qc_store
+
+    good = b"valid-export"
+    good_sha = hashlib.sha256(good).hexdigest()
+    for bad_data, bad_receipt in (
+        (b"", {"size": 0, "digest": hashlib.sha256(b"").hexdigest()}),
+        (good, {"size": len(good) + 1, "digest": good_sha}),
+        (good, {"size": len(good), "digest": "0" * 64}),
+        (good, {"size": len(good), "digest": ""}),
+        (good, {}),
+    ):
+        with pytest.raises(qc_store.ValidationError, match="receipt|Export"):
+            qc_reports.verify_export_receipt(bad_data, bad_receipt)
+
+    with pytest.raises(ValueError, match="not found"):
+        package.smoke_test_frozen_worker(tmp_path / "missing-engine.exe")
+
+
+def test_m7_boundary_zero_denominator_report_verified(tmp_path):
+    import base64
+    from desktop import qc_api, qc_reports, qc_store
+
+    vault = tmp_path / "zero-denom"
+    with qc_store.QCStore(vault) as store:
+        pid = store.create_project("EmptyBuild")
+    summary = qc_api.handle(vault, {"op": "qc_report_summary", "project_id": pid, "build_id": "B0"})
+    assert summary["manual"]["denominator"] == 0
+    assert summary["manual"]["pass_ratio"] == "unknown"
+    for fmt in ("xlsx", "markdown"):
+        out = qc_api.handle(vault, {
+            "op": "qc_report_export", "project_id": pid, "build_id": "B0",
+            "format": fmt, "snapshot_id": summary["snapshot_id"],
+        })
+        raw = base64.b64decode(out["xlsx_base64"]) if fmt == "xlsx" else out["markdown"].encode("utf-8")
+        verified = qc_reports.verify_export_receipt(raw, out["receipt"])
+        assert verified == out["receipt"]["digest"]
+
+
+def test_m7_cli_resilience_stage_ui_and_verify_engine(tmp_path):
+    import json
+    import os
+    from desktop import package
+
+    pkg_py = Path(package.__file__)
+    engine = tmp_path / "e"
+    engine.mkdir()
+    worker_name = "qa-engine.exe" if os.name == "nt" else "qa-engine"
+    (engine / worker_name).write_bytes(b"ok-worker")
+    ident = package.write_identity(engine)
+
+    v = subprocess.run([sys.executable, str(pkg_py), "--verify-engine", str(engine)],
+                       capture_output=True, text=True, check=False)
+    assert v.returncode == 0 and json.loads(v.stdout)["worker_sha256"] == ident["worker_sha256"]
+    stage = tmp_path / "ui"
+    s = subprocess.run([sys.executable, str(pkg_py), "--stage-ui", str(stage)],
+                       capture_output=True, text=True, check=False)
+    assert s.returncode == 0 and (stage / "vi.js").is_file()
+

@@ -29,6 +29,7 @@ __all__ = [
     "ReportSlice",
     "neutralize_cell",
     "excel_export_capability",
+    "verify_export_receipt",
     "compose_report_summary",
     "export_report_markdown",
     "export_report_xlsx",
@@ -98,6 +99,28 @@ class SaveReceipt:
 def report_snapshot(store: QCStore, scope: StudioScope) -> ReportSnapshot:
     data = compose_report_summary(store, scope.project_id, build_id=scope.build_id)
     return ReportSnapshot(scope, data["snapshot_id"], data)
+
+
+def verify_export_receipt(data: bytes, receipt: SaveReceipt | Mapping[str, Any]) -> str:
+    """Validate non-empty exported bytes match the receipt size and SHA-256 digest."""
+    if not isinstance(data, (bytes, bytearray)) or not data:
+        raise ValidationError("Export bytes cannot be empty")
+    if isinstance(receipt, SaveReceipt):
+        expected_size = receipt.size
+        expected_digest = receipt.digest
+    elif isinstance(receipt, Mapping):
+        expected_size = receipt.get("size")
+        expected_digest = receipt.get("digest")
+    else:
+        raise ValidationError("Invalid export receipt")
+    if type(expected_size) is not int or expected_size != len(data):
+        raise ValidationError("Export receipt size mismatch")
+    if not isinstance(expected_digest, str) or not expected_digest:
+        raise ValidationError("Export receipt digest missing")
+    actual_digest = hashlib.sha256(data).hexdigest()
+    if actual_digest != expected_digest:
+        raise ValidationError("Export receipt digest mismatch")
+    return actual_digest
 
 
 def save_selected_report(snapshot: ReportSnapshot, format_name: str) -> tuple[bytes, SaveReceipt]:

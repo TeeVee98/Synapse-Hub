@@ -328,6 +328,166 @@ def check_retest_export(call, pid):
     return ratios
 
 
+def _write_synthetic_xlsx(dest, rows):
+    """Write a minimal formula-safe OpenXML workbook using qc_reports stdlib writer."""
+    import io
+    import zipfile
+    from desktop import qc_reports
+
+    with (
+        zipfile.ZipFile(io.BytesIO(qc_reports.export_report_xlsx({}))) as base,
+        zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as out,
+    ):
+        for name in base.namelist():
+            data = (
+                qc_reports._build_sheet_xml(rows).encode("utf-8")
+                if name == "xl/worksheets/sheet1.xml"
+                else base.read(name)
+            )
+            out.writestr(name, data)
+
+
+def rehearse_release(call, pid, staging):
+    """Exercise 100-case Unicode intake, B1 fail + evidence + bug draft, B2 retest, and verified exports."""
+    import base64
+    import io
+    import time
+    import zipfile
+    from xml.etree import ElementTree
+    from desktop import qc_reports
+
+    started = time.monotonic()
+    staging_dir = Path(staging)
+    staging_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    def grant(file_path, purpose, nonce):
+        return {
+            "purpose": purpose,
+            "project_id": pid,
+            "digest": sha_file(file_path),
+            "expires_at_ms": int(time.time() * 1000) + 60_000,
+            "nonce": nonce,
+        }
+
+    header = [["ID", "Title", "Action", "Expected"]]
+    ids = [f"TC-{i:03d}" for i in range(1, 101)]
+    base_rows = [[cid, "Ki\u1ec3m tra thanh to\u00e1n", "Checkout", "Tax shown"] for cid in ids]
+    # Duplicate ID row merges into TC-100 step 2 cleanly without losing cases
+    base_rows.append([ids[-1], "Ki\u1ec3m tra thanh to\u00e1n", "Continue", "Saved"])
+    review_xlsx = staging_dir / "review.xlsx"
+    clean_xlsx = staging_dir / "clean.xlsx"
+    _write_synthetic_xlsx(review_xlsx, header + base_rows + [["", "", "", ""], ["BROKEN", "Invalid", "No expected", ""]])
+    _write_synthetic_xlsx(clean_xlsx, header + base_rows)
+
+    mapping = {"case_id": "ID", "title": "Title", "action": "Action", "expected": "Expected"}
+    bad_prev = call({
+        "op": "qc_import_preview", "project_id": pid, "source_handle": review_xlsx.name,
+        "sheet_name": "Summary", "column_mapping": mapping,
+        "grant": grant(review_xlsx, "import", "r92-bad-prev"),
+    })
+    if not bad_prev.get("errors") or len(bad_prev.get("cases", [])) != 100:
+        raise RuntimeError(f"Expected rejected malformed rows alongside 100 valid cases: {len(bad_prev.get('cases', []))}")
+
+    clean_prev = call({
+        "op": "qc_import_preview", "project_id": pid, "source_handle": clean_xlsx.name,
+        "sheet_name": "Summary", "column_mapping": mapping,
+        "grant": grant(clean_xlsx, "import", "r92-clean-prev"),
+    })
+    if clean_prev.get("errors") or len(clean_prev.get("cases", [])) != 100:
+        raise RuntimeError(f"Clean 100-case preview failed: {clean_prev.get('errors')}")
+
+    committed = call({
+        "op": "qc_import_commit", "project_id": pid, "source_handle": clean_xlsx.name,
+        "sheet_name": "Summary", "column_mapping": mapping,
+        "confirmed": True, "request_id": "r92-commit-100",
+        "grant": grant(clean_xlsx, "import", "r92-clean-commit"),
+    })
+    if committed.get("cases_saved") != 100:
+        raise RuntimeError(f"Expected 100 committed cases, got {committed}")
+
+    call({
+        "op": "qc_case_approve", "project_id": pid, "case_id": "TC-001",
+        "revision": 1, "expected_revision": 1, "request_id": "r92-approve-1",
+    })
+    run = call({
+        "op": "qc_run_start", "project_id": pid, "cases": [["TC-001", 1]],
+        "environment": "qa", "build_id": "B1", "request_id": "r92-start-b1",
+    })
+    rid = run["run_id"]
+    aid_b1 = run["attempts"][0]["attempt_id"]
+    call({
+        "op": "qc_run_step", "run_id": rid, "attempt_id": aid_b1, "ordinal": 1,
+        "actual": "Missing tax", "verdict": "failed", "expected_revision": 1,
+        "request_id": "r92-step-b1", "reason": "Bug in B1",
+    })
+    call({
+        "op": "qc_run_finish", "run_id": rid, "attempt_id": aid_b1,
+        "expected_revision": 2, "request_id": "r92-finish-b1", "reason": "Failed on B1",
+    })
+    ev_file = staging_dir / "r92-proof.txt"
+    ev_file.write_bytes(b"r92-synthetic-evidence")
+    ev_digest = sha_file(ev_file)
+    attached = call({
+        "op": "qc_run_attach", "project_id": pid, "attempt_id": aid_b1,
+        "source_handle": ev_file.name, "expected_digest": ev_digest,
+        "grant": grant(ev_file, f"attachment:{aid_b1}", "r92-ev-1"),
+    })
+    draft = call({
+        "op": "qc_finding_save", "project_id": pid, "run_id": rid,
+        "attempt_id": aid_b1, "request_id": "r92-bug-1",
+    })
+    aid_b2 = call({
+        "op": "qc_run_retest", "run_id": rid, "failed_attempt_id": aid_b1,
+        "build_id": "B2", "request_id": "r92-retest-b2",
+    })["attempt_id"]
+    call({
+        "op": "qc_run_step", "run_id": rid, "attempt_id": aid_b2, "ordinal": 1,
+        "actual": "Tax shown", "verdict": "passed", "expected_revision": 1,
+        "request_id": "r92-step-b2",
+    })
+    call({
+        "op": "qc_run_finish", "run_id": rid, "attempt_id": aid_b2,
+        "expected_revision": 2, "request_id": "r92-finish-b2", "reason": "Verified on B2",
+    })
+
+    ratios = {}
+    digests = {}
+    for build, expected in [("B1", "0/1"), ("B2", "1/1")]:
+        scope = {"project_id": pid, "build_id": build}
+        summary = call({"op": "qc_report_summary", **scope})
+        xlsx_rep = call({"op": "qc_report_export", **scope, "snapshot_id": summary["snapshot_id"], "format": "xlsx"})
+        md_rep = call({"op": "qc_report_export", **scope, "snapshot_id": summary["snapshot_id"], "format": "markdown"})
+        xlsx_bytes = base64.b64decode(xlsx_rep["xlsx_base64"])
+        md_bytes = md_rep["markdown"].encode("utf-8")
+        digests[f"{build}_xlsx"] = qc_reports.verify_export_receipt(xlsx_bytes, xlsx_rep["receipt"])
+        digests[f"{build}_md"] = qc_reports.verify_export_receipt(md_bytes, md_rep["receipt"])
+        with zipfile.ZipFile(io.BytesIO(xlsx_bytes)) as book:
+            sheet = ElementTree.fromstring(book.read("xl/worksheets/sheet1.xml"))
+        cells = [["".join(c.itertext()) for c in row] for row in sheet.findall(".//{*}row")]
+        values = {row[1]: row[2] for row in cells if len(row) >= 3}
+        if (
+            values.get("Project") != pid
+            or values.get("Build") != build
+            or values.get("Pass Ratio") != expected
+            or summary["manual"]["pass_ratio"] != expected
+            or expected not in md_rep["markdown"]
+        ):
+            raise RuntimeError(f"Rehearsal export mismatch for {build}")
+        ratios[build] = expected
+
+    elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+    return {
+        "valid_rows": committed["cases_saved"],
+        "rejected_preview_errors": len(bad_prev["errors"]),
+        "retest": ratios,
+        "draft_id": draft.get("draft_id", ""),
+        "evidence_id": str(attached.get("access_ref", "")).removesuffix(".sealed"),
+        "evidence_digest": str(attached.get("digest", "")),
+        "elapsed_ms": elapsed_ms,
+        "digests": digests,
+    }
+
+
 def smoke_test_frozen_worker(engine_bin):
     """Verify frozen qa-engine serves qc_checklist_query and mapped .xlsx preview safely."""
     import hashlib
@@ -391,7 +551,13 @@ def smoke_test_frozen_worker(engine_bin):
         })
         if prev.get("errors") or len(prev.get("cases", [])) != 1:
             raise RuntimeError(f"Frozen worker xlsx preview failed: {prev}")
-        return {"checklist_ok": True, "xlsx_cases": len(prev["cases"]), "retest": check_retest_export(call, pid)}
+        rehearsal_prj = call({"op": "qc_project_save", "name": "Rehearsal"})
+        return {
+            "checklist_ok": True,
+            "xlsx_cases": len(prev["cases"]),
+            "retest": check_retest_export(call, pid),
+            "rehearsal": rehearse_release(call, rehearsal_prj["project_id"], staging),
+        }
 
 
 def seal_local_mac():
