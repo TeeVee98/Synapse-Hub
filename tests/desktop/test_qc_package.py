@@ -507,7 +507,7 @@ def test_phase_b_locale_parity_and_staging(tmp_path):
 
     en_keys = package.parse_en_keys(en_js)
     vi_labels = package.parse_vi_labels(vi_md)
-    assert len(en_keys) >= 560
+    assert len(en_keys) >= 595
 
     required = [
         "caseName",
@@ -520,6 +520,16 @@ def test_phase_b_locale_parity_and_staging(tmp_path):
         "cycleStatusOfflineReady",
         "retainedEvidence",
         "settingsStorageSection",
+        "requirementId",
+        "sourceAnchor",
+        "checklistModalTitle",
+        "savedBugDrafts",
+        "createBugDraft",
+        "advancedGovernance",
+        "projectsAndSources",
+        "saveStorageLimit",
+        "filterFailedOnly",
+        "skillsCoreTab",
     ]
     for key in required:
         assert key in en_keys, f"Missing EN key: {key}"

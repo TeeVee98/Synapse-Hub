@@ -630,3 +630,39 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | cycleStatusUncertain | Kết quả chưa chắc chắn |
 | cycleStatusEscalated | Chuyển người xử lý |
 | retainedEvidence | Bằng chứng lưu giữ |
+| requirementId | Mã yêu cầu |
+| version | Phiên bản |
+| sourceAnchor | Nguồn tài liệu |
+| checklistModalTitle | Danh sách kiểm tra 25 trường |
+| savedBugDrafts | Bản nháp đã lưu |
+| createBugDraft | Tạo bản nháp lỗi |
+| manualOrigin | Nguồn: Thủ công |
+| sourceManual | Thủ công |
+| sourceVault | Kho tự động |
+| sourcePerf | Hiệu năng |
+| totalCountLabel | Tổng |
+| gapMissingCase | Thiếu ca kiểm thử |
+| gapRequirementConflict | Xung đột yêu cầu |
+| reasonSmoke | Smoke |
+| reasonImpacted | Bị ảnh hưởng |
+| reasonSelected | Đã chọn |
+| reasonFullDefault | Mặc định toàn bộ |
+| digestLabel | Mã băm |
+| advancedGovernance | Điều phối & đồng bộ nâng cao |
+| projectsAndSources | Dự án & Nguồn |
+| reportsSummaryTab | Báo cáo & Xuất tệp |
+| reportsPerfTab | Hiệu năng & Tải |
+| projectsLocalTab | Dự án |
+| projectsSourcesTab | Nguồn báo cáo |
+| saveStorageLimit | Lưu giới hạn lưu trữ |
+| filterAllStatuses | Tất cả trạng thái |
+| filterFailedOnly | Chỉ xem lỗi |
+| searchCasesPlaceholder | Lọc ca theo mã hoặc tên… |
+| searchResultsPlaceholder | Lọc kết quả theo mã hoặc dự án… |
+| skillsCoreTab | Cốt lõi |
+| skillsAllTab | Tất cả |
+| skillsCatManual | Thủ công |
+| skillsCatWeb | Web E2E |
+| skillsCatApi | API |
+| skillsCatPerfSec | Hiệu năng & Bảo mật |
+| offlineHelp | Hướng dẫn ngoại tuyến & phím tắt |

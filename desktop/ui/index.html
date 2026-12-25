@@ -30,11 +30,13 @@
   </div>
   <div class="actions">
     <span class="private"><span data-icon="shield"></span><span data-t="localQA"></span></span>
+    <button class="icon" id="qcOfflineHelpBtn" type="button" aria-expanded="false" aria-controls="qcOfflineHelpPanel" data-tip="offlineHelp" data-icon="help"></button>
     <button class="icon" id="openAssistant" type="button" data-tip="contextualAssistant" data-icon="chat"></button>
     <div id="languages"><button id="en" lang="en" aria-label="English">EN</button><button id="vi" lang="vi" aria-label="Ti&#7871;ng Vi&#7879;t">VI</button></div>
     <button class="icon" id="refresh" data-tip="refresh" data-icon="refresh"></button>
   </div>
 </header>
+<div id="qcOfflineHelpPanel" class="offlineHelpStrip" hidden></div>
 <div id="globalStopBar" role="alert" hidden></div>
 <div id="notice" role="status" hidden></div>
 <div id="boot" role="status"><span class="spinner"></span><span data-t="loading"></span></div>
