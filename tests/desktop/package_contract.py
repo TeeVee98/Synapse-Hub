@@ -249,3 +249,72 @@ def test_m7_cli_resilience_stage_ui_and_verify_engine(tmp_path):
                        capture_output=True, text=True, check=False)
     assert s.returncode == 0 and (stage / "vi.js").is_file()
 
+
+def test_m14_positive_mac_helper_staging_and_helper_build_contract(tmp_path):
+    """Positive: discovers reviewed Swift sources, compiles with swiftc on macOS (spaced paths), emits HelperBuild."""
+    from dataclasses import FrozenInstanceError
+    from desktop import package
+
+    sources = package.discover_mac_helper_sources()
+    assert any(p.name == "LiveHelper.swift" for p in sources)
+    assert package.MAC_HELPER_USAGE_KEYS == (
+        "NSScreenCaptureUsageDescription",
+        "NSMicrophoneUsageDescription",
+        "NSAppleEventsUsageDescription",
+    )
+    if sys.platform == "darwin":
+        work = tmp_path / "Spaced Stage Dir"
+        work.mkdir()
+        hb = package.build_mac_helper(work)
+        assert isinstance(hb, package.HelperBuild)
+        assert hb.supported is True
+        assert len(hb.digest) == 64
+        assert hb.min_os != ""
+        out_bin = work / "live-helper"
+        assert out_bin.is_file()
+        assert package.verify_helper_build(out_bin, hb) is True
+        with pytest.raises(FrozenInstanceError):
+            hb.supported = False  # type: ignore[misc]
+
+
+def test_m14_negative_rejects_tampered_binary_missing_compiler_and_old_os(tmp_path, monkeypatch):
+    """Negative: tampered executable, missing swiftc, and older macOS version fail closed preserving JXA fallback."""
+    from desktop import package
+
+    hb = package.HelperBuild(digest="a" * 64, team_id="", min_os="13.0", supported=True)
+    fake_bin = tmp_path / "live-helper"
+    fake_bin.write_bytes(b"tampered")
+    assert package.verify_helper_build(fake_bin, hb) is False
+    assert package.verify_helper_build(tmp_path / "missing", hb) is False
+
+    # Missing swiftc returns supported=False with fallback_mode="jxa"
+    monkeypatch.setattr(package.shutil, "which", lambda _name: None)
+    hb_noc = package.build_mac_helper(tmp_path / "no-swiftc", platform_name="darwin")
+    assert hb_noc.supported is False
+    assert hb_noc.digest == ""
+
+    # Older macOS below min_os returns unsupported
+    assert package.is_macos_version_supported("12.6", min_os="13.0") is False
+    assert package.is_macos_version_supported("13.0", min_os="13.0") is True
+    assert package.is_macos_version_supported("15.2", min_os="13.0") is True
+
+
+def test_m14_boundary_and_resilience_non_mac_packaging_and_identity_helpers(tmp_path):
+    """Boundary & Resilience: non-macOS build_mac_helper skips cleanly; invalid OS string returns False; inventory tracks live-helper."""
+    from desktop import package
+
+    hb_linux = package.build_mac_helper(tmp_path / "linux", platform_name="linux")
+    assert hb_linux.supported is False
+    assert hb_linux.digest == ""
+    assert package.is_macos_version_supported("", min_os="13.0") is False
+    assert package.is_macos_version_supported("invalid", min_os="13.0") is False
+
+    engine = tmp_path / "eng"
+    engine.mkdir()
+    worker_name = "qa-engine.exe" if sys.platform == "win32" else "qa-engine"
+    (engine / worker_name).write_bytes(b"worker")
+    (engine / "live-helper").write_bytes(b"helper")
+    ident = package.write_identity(engine)
+    assert "live-helper" in ident["helpers"]
+    assert package.verify_identity(engine)["helpers"]["live-helper"] == ident["helpers"]["live-helper"]
+

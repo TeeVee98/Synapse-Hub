@@ -98,6 +98,75 @@ def stage_ui_fixture(dest_dir):
     return len(en_keys)
 
 
+MAC_HELPER_USAGE_KEYS = (
+    "NSScreenCaptureUsageDescription",
+    "NSMicrophoneUsageDescription",
+    "NSAppleEventsUsageDescription",
+)
+MAC_HELPER_SOURCE_NAMES = (
+    "LiveHelper.swift",
+    "AXSession.swift",
+    "WindowCapture.swift",
+    "LivePanel.swift",
+)
+
+
+@dataclass(frozen=True)
+class HelperBuild:
+    """Verified build metadata for the optional native macOS LiveHelper executable."""
+
+    digest: str
+    team_id: str
+    min_os: str
+    supported: bool
+
+
+def discover_mac_helper_sources(mac_dir=None):
+    """Return landed reviewed Swift helper sources in deterministic compile order."""
+    base = Path(mac_dir) if mac_dir is not None else (HERE / "mac")
+    return [base / name for name in MAC_HELPER_SOURCE_NAMES if (base / name).is_file()]
+
+
+def is_macos_version_supported(version_str, *, min_os="13.0"):
+    """Return True iff version_str parses cleanly as major.minor >= min_os."""
+    def _parse(raw):
+        parts = str(raw or "").strip().split(".")
+        if len(parts) < 2 or not all(p.isdigit() for p in parts[:2]):
+            return None
+        return (int(parts[0]), int(parts[1]))
+
+    cur = _parse(version_str)
+    req = _parse(min_os)
+    if cur is None or req is None:
+        return False
+    return cur >= req
+
+
+def build_mac_helper(work, *, platform_name=None, min_os="13.0", team_id=""):
+    """Compile reviewed Swift helper sources during macOS staging; fall back to JXA otherwise."""
+    plat = platform_name or sys.platform
+    if plat != "darwin":
+        return HelperBuild(digest="", team_id="", min_os=min_os, supported=False)
+    swiftc = shutil.which("swiftc")
+    sources = discover_mac_helper_sources()
+    if not swiftc or not sources:
+        return HelperBuild(digest="", team_id="", min_os=min_os, supported=False)
+    work_dir = Path(work)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    out_bin = work_dir / "live-helper"
+    cmd = [swiftc, "-parse-as-library", *[str(s) for s in sources], "-o", str(out_bin)]
+    subprocess.run(cmd, cwd=work_dir, check=True)
+    return HelperBuild(digest=sha_file(out_bin), team_id=str(team_id or ""), min_os=min_os, supported=True)
+
+
+def verify_helper_build(binary_path, expected):
+    """Verify helper exists as a non-symlink regular file matching expected SHA-256."""
+    path = Path(binary_path)
+    if not expected.supported or path.is_symlink() or not path.is_file():
+        return False
+    return sha_file(path) == expected.digest
+
+
 def build_windows_bridge(work):
     """Compile the UI Automation client with the Windows inbox .NET Framework."""
     framework = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319"
@@ -174,7 +243,7 @@ def write_identity(engine):
         "worker_sha256": components[worker.name],
         "helpers": {
             k: v for k, v in components.items()
-            if k.endswith(("studio-uia.exe", "linux_access.py", "playwright_bridge.mjs"))
+            if k.endswith(("studio-uia.exe", "linux_access.py", "playwright_bridge.mjs", "live-helper"))
         },
         "files": components,
     }
@@ -258,6 +327,10 @@ def package(cli, work):
     data = [arg for path in assets for arg in ("--add-data", f"{path}:{path.parent.relative_to(ROOT)}")]
     if sys.platform == "win32":
         data.extend(["--add-binary", f"{build_windows_bridge(work)}:."])
+    if sys.platform == "darwin":
+        hb = build_mac_helper(work)
+        if hb.supported:
+            data.extend(["--add-binary", f"{work / 'live-helper'}:."])
     hidden = [
         "desktop.jobs", "desktop.watch", "scripts.m23s_intake",
         "desktop.qc_store", "desktop.qc_intake", "desktop.qc_design", "desktop.qc_api",
