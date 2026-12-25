@@ -1,0 +1,50 @@
+<!--
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+-->
+
+# ADR-0092: Synapse Studio Live Parity Architecture on macOS (Branch C)
+
+- **Status:** Accepted for phased local implementation (branch `feat/studio-live-parity`)
+- **Date:** 2026-12-25
+- **Deciders:** Synapse Hub Maintainers (`Thế Vị (@TeeVee98)`)
+- **Extends:** [ADR-0089](ADR-0089-hybrid-synapse-computer-use-engine.md), [ADR-0090](ADR-0090-qa-desktop-workflows.md)
+- **Related:** [ADR-0071](ADR-0071-runtime-artifact-containment.md)
+
+## Context
+
+[ADR-0089](ADR-0089-hybrid-synapse-computer-use-engine.md) introduced Synapse Hub's hybrid Computer Use engine (`dependencies = []`, deterministic-first ladder, zero-API-key subscription CLIs, fail-closed safety), and [ADR-0090](ADR-0090-qa-desktop-workflows.md) established the thin desktop workflow adapter architecture inside the existing Tauri shell (`desktop/service.py` offline vault, `desktop/workspace.py` AI/browser worker, `desktop/qc_project.py` consented project runner).
+
+To achieve interactive accuracy, control fidelity, and end-to-end speed on macOS matching or beating the local FlashCUA Live build (`/Applications/Live.app`, `dev.openlive.mac`, plus local `FlashCUA` bridge revision `963db43d376a270ca5e14d1bdd87da684d288d15`), Synapse Studio needs:
+
+1. Persistent native macOS Accessibility, input dispatch, window capture, global stop hotkey, and floating nonactivating panel without repeated JXA subprocess spawning (baseline empty JXA call median observed at 27.57 ms).
+2. Strict identity binding (`TargetIdentity`, `WindowBinding`, `FrameStamp`, `DispatchTicket`) so stale refs, UI mutations, or PID reuse can never retarget an action or produce a false success verdict.
+3. Scoped persistent provider sessions (`codex app-server --stdio` and hardened `agy stream-json`) without permission bypasses or silent provider switches.
+4. A reproducible, independent paired benchmark harness (`benchmarks/computer_use/live_parity.py`) separating real provider invocations from simulator/blocked trials.
+
+## Decision
+
+Adopt **Branch C: Reuse Synapse Hub with a Persistent Native macOS Helper (`LiveHelper`)**:
+
+1. **Reuse-first ownership:** Extend existing Hub entry points rather than creating a second planner, tool registry, vault, WebSocket server, or standalone app:
+   - `desktop/src-tauri/src/workspace.rs` and `desktop/workspace.py`: single persistent workspace worker.
+   - `tools/computer_use/chat_ui.py` and `tools/computer_use/_chat_ui_exec.py`: single session, pause/resume/redirect/stop, confirmations, and evidence propagation.
+   - `tools/computer_use/instant_launcher.py`, `tools/computer_use/fast_compiler.py`, `tools/computer_use/grounding/ax_matcher.py`: deterministic EN/VI discovery and routing.
+   - `tools/computer_use/drivers/native_desktop_driver.py` (+ `_native_desktop_helpers.py`), `live_browser_driver.py`, `playwright_bridge.mjs`: ActionDriver and Web DOM authority.
+   - `tools/computer_use/live_operator.py`, `planner_cli.py`, `policy_guard.py`, `killswitch.py`, `evidence_collector.py`, `coordinate_mapping.py`, `grounding/visual_healer_bridge.py`: safety, planning, and verification invariants.
+   - `tools/computer_use/voice/vad.py` and `voice/stt_providers.py`: bilingual Vietnamese/English speech pipeline with reviewable confirmation before commit.
+2. **Private framed child helper (zero new network listeners):** Compile `desktop/mac/{LiveHelper,AXSession,WindowCapture,LivePanel}.swift` using `swiftc` and Apple frameworks only during macOS staging. Communicate over bounded private stdin/stdout envelopes (`64 KiB` control, `4 MiB` masked crop, 1 pending input, 2 image buffers, 128 coalesced status messages, non-droppable priority stop). Keep zero-dependency core (`pyproject.toml` `dependencies = []`) and preserve Windows, Linux, CLI, MCP, and JXA reduced fallback paths.
+3. **Pinned reference & baseline integrity:** Pin the Hub baseline SHA (`69185328` incorporating the coherent `native_desktop_driver.py` / `_native_desktop_helpers.py` refactor), FlashCUA commit `963db43d376a270ca5e14d1bdd87da684d288d15`, the 5 local FlashCUA overlay file SHA-256 digests (`live/providers.py`, `live/local_bridge.py`, `live/start_local.sh`, `live/mac/Sources/Live/App.swift`, `live/mac/Sources/Live/Hands.swift`), `/Applications/Live.app/Contents/MacOS/Live` digest (`60f7e929...`), `Info.plist` (`dev.openlive.mac`, executable `Live`), `liblivenet.dylib` digest (`63f833ca...`), and OS TCC grant state. Reject clean upstream clones, drifted signatures, remote paths, and unrecorded provider/model switches.
+4. **FlashCUA lessons & explicit rejections:**
+   - Adopt selectively (independent Hub implementations): event-loop persistent helper, `mark` event tagging to exclude agent input from global StopKey, explicit `flagsChanged` modifier release (`letGo`), nonactivating floating `NSPanel` with capture exclusion and focus return, newest-frame 32px tile delta diffing, and persistent scoped `codex app-server --stdio` / `agy stream-json` streaming.
+   - Reject explicitly: reference network listener, `--dangerously-skip-permissions`, broad `--add-dir` grants, silent provider fallback, stale timeout frame returns, prose wrapped as `done!`, and automatic TCC prompting or mutation.
+5. **Attribution & Licensing Guard:** Preserve MIT copyright notices crediting **Thế Vị (@TeeVee98)** across all Hub files. Keep FlashCUA strictly read-only as an external reference benchmark target; never modify `/Applications/Live.app` or FlashCUA sources. Add scoped provenance notes before adapting any third-party source verbatim.
+6. **Non-negotiable Acceptance Gates:** Accuracy (100% first-target and independently verified completion on unambiguous cases, zero unintended inputs, zero duplicate effects, zero false QA passes, zero stale actions) and speed (`p50` and `p95` candidate minus Live `<= 0 ms` with one-sided 95% upper confidence bound `<= 0 ms` per stratum via 10,000 paired block bootstrap resamples) are simultaneous requirements. Missing prerequisites or incomplete cohorts must be reported honestly as `HOLD`, never fabricated as `PASS`.
+
+## Consequences
+
+- **Positive:** Single Studio authority and QA evidence chain; native macOS responsiveness without JXA spawn overhead; strict zero-dependency core; cross-platform Windows/Linux parity preserved.
+- **Negative / Trade-offs:** Requires `swiftc` on macOS for helper compilation and macOS-specific native mutation tests (M15, M17, M19, M30) alongside Rust (`cargo test` at M31) and packaging smoke checks (M34).
+- **Rollback:** Apply reverse per-milestone patches (`git apply --reverse .synapse/runtime/live-parity/rollback/M<k>.patch`), withdraw affected helper capabilities to legacy reduced paths, keep installed user bundles untouched, and never restore expired grants or pending actions.
