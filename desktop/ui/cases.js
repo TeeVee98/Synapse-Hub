@@ -114,6 +114,7 @@
       qcState.editor = null;
       qcState.selectedCaseId = "";
       qcState.dirty = false;
+    window.qcUpdateContextStrip?.();
       renderCasesView();
       return;
     }
@@ -129,6 +130,7 @@
     qcState.suites = suiteRes.suites || [];
     qcState.coverage = covRes || null;
     qcState.dirty = false;
+    window.qcUpdateContextStrip?.();
     const found = qcState.cases.find((c) => c.case_id === qcState.selectedCaseId) || qcState.cases[0];
     if (found) {
       qcState.selectedCaseId = found.case_id;
@@ -170,6 +172,7 @@
       ? preferredId
       : qcState.projects[0]?.project_id || "";
     await loadProjectData(target);
+    window.qcUpdateContextStrip?.();
   }
   window.qcRefreshProjects = loadProjects;
 
@@ -217,8 +220,29 @@
   async function saveEditor() {
     if (!qcState.projectId || !qcState.editor) return false;
     const ed = qcState.editor;
+    const titleErr = $("qcTitleError");
+    const stepsErr = $("qcStepsError");
+    if (titleErr) titleErr.textContent = "";
+    if (stepsErr) stepsErr.textContent = "";
+    const titleEl = $("qcCaseTitle");
+    if (titleEl) titleEl.removeAttribute("aria-invalid");
+    ed.steps.forEach((_, idx) => $("qcStepAction" + idx)?.removeAttribute("aria-invalid"));
     if (!ed.title.trim()) {
-      toast(t("invalid"), true);
+      if (titleErr) titleErr.textContent = t("caseTitleRequired");
+      if (titleEl) {
+        titleEl.setAttribute("aria-invalid", "true");
+        titleEl.focus();
+      }
+      toast(t("caseTitleRequired"), true);
+      return false;
+    }
+    const badStepIdx = ed.steps.findIndex((s) => !(s.action || "").trim() && !(s.expected || "").trim());
+    if (!ed.steps.length || badStepIdx !== -1) {
+      if (stepsErr) stepsErr.textContent = t("caseStepRequired");
+      const badEl = $("qcStepAction" + (badStepIdx >= 0 ? badStepIdx : 0));
+      badEl?.setAttribute("aria-invalid", "true");
+      badEl?.focus();
+      toast(t("caseStepRequired"), true);
       return false;
     }
     const refs = ed.requirement_refs
@@ -287,7 +311,7 @@
     const bodyField = Object.assign(el("textarea"), { rows: 3, maxLength: 4000, required: true });
     dialog(
       t("newRequirement"),
-      [label("code", extId), label("name", titleField), label("expectedResult", bodyField)],
+      [label("code", extId), label("requirementTitle", titleField), label("expectedResult", bodyField)],
       "apply",
       async () => {
         try {
@@ -331,7 +355,23 @@
       };
       const preview = await invoke({op:"qc_import_preview", ...selection});
       if (pid !== qcScope.projectId) return;
-      const body = [hint([preview.filename, preview.sheet, format(preview.row_count)].filter(Boolean).join(" · "))];
+      const body = [
+        el("div", "scopeNote",
+          chip(t("importRowsCount").replace("{count}", format(preview.row_count || 0)), "badgeMuted"),
+          chip(t("importConflicts").replace("{count}", format((preview.conflicts || []).length)), (preview.conflicts || []).length ? "fail" : "badgeMuted"),
+          chip(t("importErrors").replace("{count}", format((preview.errors || []).length)), (preview.errors || []).length ? "fail" : "badgeMuted")
+        ),
+        hint([preview.filename, preview.sheet].filter(Boolean).join(" · "))
+      ];
+      const mapLabelKeys = {
+        case_id: "mapCaseId",
+        action: "mapAction",
+        expected: "mapExpected",
+        title: "mapTitle",
+        test_data: "mapTestData",
+        priority: "mapPriority",
+        requirement_refs: "mapRequirementRefs",
+      };
       const sheet = input("text", {required:false, value:preview.sheet || ""});
       const fields = new Map();
       if (preview.sheet) body.push(label("sheetName", sheet));
@@ -341,7 +381,8 @@
           const column = input("text", {required:false, value:preview.column_mapping?.[key] || ""});
           column.id = "qcMap-" + key;
           fields.set(key, column);
-          body.push(el("label", "", key, column));
+          const lbl = mapLabelKeys[key] ? t(mapLabelKeys[key]) : key;
+          body.push(el("label", "", lbl, column));
         }
       }
       const recheck = button("runPreview", () => {
@@ -509,7 +550,18 @@
           renderCasesView();
         }, "icon", "left");
         up.disabled = idx === 0;
-        up.title = "Move up";
+        up.title = t("moveStepUp");
+        up.setAttribute("aria-label", t("moveStepUp"));
+        const down = button("", () => {
+          if (idx >= ed.steps.length - 1) return;
+          const [moved] = ed.steps.splice(idx, 1);
+          ed.steps.splice(idx + 1, 0, moved);
+          qcState.dirty = true;
+          renderCasesView();
+        }, "icon", "right");
+        down.disabled = idx >= ed.steps.length - 1;
+        down.title = t("moveStepDown");
+        down.setAttribute("aria-label", t("moveStepDown"));
         const del = button("", () => {
           if (ed.steps.length <= 1) return;
           ed.steps.splice(idx, 1);
@@ -517,9 +569,15 @@
           renderCasesView();
         }, "icon", "close");
         del.disabled = ed.steps.length <= 1;
-        stepsBox.append(el("div", "line", chip(String(idx + 1)), act, exp, up, del));
+        del.title = t("removeStep");
+        del.setAttribute("aria-label", t("removeStep"));
+        stepsBox.append(el("div", "line stepRow", chip(String(idx + 1)), act, exp, el("span", "stepActions", up, down, del)));
       });
+      const stepsErrNode = el("div", "fieldError");
+      stepsErrNode.id = "qcStepsError";
+      stepsErrNode.setAttribute("role", "alert");
       stepsBox.append(
+        stepsErrNode,
         button("addStep", () => {
           ed.steps.push({ ordinal: ed.steps.length + 1, action: "", expected: "", input_ref: null });
           qcState.dirty = true;
@@ -535,7 +593,7 @@
           ed.case_id = null;
           ed.revision = 0;
           ed.status = "draft";
-          ed.title = ed.title + " (copy)";
+          ed.title = ed.title + " " + t("copySuffix").trim();
           qcState.dirty = true;
           renderCasesView();
         }, "quiet");
@@ -609,9 +667,13 @@
         focusBtn?.focus();
       }, "quiet", "left");
       backBtn.id = "qcBackToList";
+      const titleErrNode = el("div", "fieldError");
+      titleErrNode.id = "qcTitleError";
+      titleErrNode.setAttribute("role", "alert");
       right.append(
         el("div", "between", el("div", "line", backBtn, el("h2", "", ed.case_id ? `${ed.case_id} · v${ed.revision}` : t("newCase")))),
-        el("div", "line", label("name", titleInput), label("priorityP0", prioSelect)),
+        el("div", "line", label("caseName", titleInput), label("priorityLabel", prioSelect)),
+        titleErrNode,
         el("div", "line", label("preconditions", preInput), label("testData", dataInput)),
         label("requirements", refInput),
         el("h3", "", t("steps")),
@@ -670,7 +732,7 @@
       window.addEventListener("keydown", onKey, true);
     };
     resizer.onkeydown = (ev) => {
-      if (isNarrowSplit()) return;
+      if (isNarrowSplit() || ev.isComposing || ev.keyCode === 229) return;
       const step = ev.shiftKey ? 48 : 16;
       if (ev.key === "ArrowRight") { ev.preventDefault(); applySplitWidth(qcState.splitWidth + step); }
       else if (ev.key === "ArrowLeft") { ev.preventDefault(); applySplitWidth(qcState.splitWidth - step); }
@@ -697,14 +759,45 @@
     );
   }
 
-  function renderSuitesSubview() {
-    const addSuite = button("newSuite", () => {
-      if (!qcState.projectId) return openNewProjectModal();
-      const sid = input("text", { maxLength: 40, placeholder: "smoke" });
-      const sname = input("text", { maxLength: 80, placeholder: "Smoke Suite" });
-      dialog(t("newSuite"), [label("code", sid), label("name", sname)], "apply", async () => {
+  function openSuiteEditorModal(existing = null) {
+    if (!qcState.projectId) return openNewProjectModal();
+    const sid = input("text", { maxLength: 40, placeholder: "smoke", value: existing?.suite_id || "", readOnly: Boolean(existing) });
+    const sname = input("text", { maxLength: 80, placeholder: "Smoke Suite", value: existing?.name || "" });
+    const preselected = new Set(
+      existing
+        ? (existing.cases || []).map((m) => `${m.case_id}::${m.case_revision}`)
+        : qcState.cases.filter((c) => c.status === "approved").map((c) => `${c.case_id}::${c.revision}`)
+    );
+    const countChip = chip("", "badgeMuted");
+    countChip.id = "qcSuiteSelectedCount";
+    const checks = qcState.cases.map((c) => {
+      const box = input("checkbox", { required: false, checked: preselected.has(`${c.case_id}::${c.revision}`) });
+      box.dataset.caseId = c.case_id;
+      box.dataset.revision = String(c.revision);
+      const row = el(
+        "label",
+        "switch",
+        box,
+        el("span", "", `${c.case_id} · v${c.revision} · ${t(statusBadgeKey(c.status))} · ${c.title}`)
+      );
+      return { box, row };
+    });
+    const updateCount = () => {
+      const n = checks.filter((x) => x.box.checked).length;
+      countChip.textContent = t("suiteSelectedCount").replace("{count}", format(n));
+    };
+    checks.forEach((x) => { x.box.onchange = updateCount; });
+    updateCount();
+    const picker = el("div", "suitePicker", ...(checks.length ? checks.map((x) => x.row) : [hint(t("stateEmpty"))]));
+    dialog(
+      existing ? t("editSuiteMembers") : t("newSuite"),
+      [label("code", sid), label("caseName", sname), el("div", "between", el("strong", "", t("suiteMembers")), countChip), picker],
+      "apply",
+      async () => {
         const savedName = sname.value.trim();
-        const members = qcState.cases.filter((c) => c.status === "approved").map((c) => [c.case_id, c.revision]);
+        const members = checks
+          .filter((x) => x.box.checked)
+          .map((x) => [x.box.dataset.caseId, Number(x.box.dataset.revision)]);
         await invoke({
           op: "qc_suite_save",
           project_id: qcState.projectId,
@@ -715,10 +808,28 @@
         $("modal").close();
         await refreshRelatedData(qcState.projectId, { suites: true, coverage: true });
         toast(t("suiteSaved").replace("{name}", savedName));
-      });
-    }, "primary", "add");
-    const rows = qcState.suites.map((s) => [el("code", "", s.suite_id), s.name, format((s.cases || []).length)]);
-    return el("div", "info", el("div", "between", el("h3", "", t("testSuites")), addSuite), table(["code", "name", "collected"], rows, "stateEmpty"));
+      },
+      true
+    );
+  }
+
+  function renderSuitesSubview() {
+    const addSuite = button("newSuite", () => openSuiteEditorModal(null), "primary", "add");
+    const caseStatus = new Map(qcState.cases.map((c) => [c.case_id, c.status]));
+    const rows = qcState.suites.map((s) => {
+      const members = s.cases || [];
+      const approvedCnt = members.filter((m) => caseStatus.get(m.case_id) === "approved").length;
+      const draftCnt = members.length - approvedCnt;
+      const editBtn = button("editSuiteMembers", () => openSuiteEditorModal(s), "quiet");
+      return [
+        el("code", "", s.suite_id),
+        s.name,
+        format(members.length),
+        t("suiteDraftCount").replace("{approved}", format(approvedCnt)).replace("{draft}", format(draftCnt)),
+        editBtn,
+      ];
+    });
+    return el("div", "info", el("div", "between", el("h3", "", t("testSuites")), addSuite), table(["code", "caseName", "collected", "status", ""], rows, "stateEmpty"));
   }
 
   function coverageStateChip(r) {
@@ -807,7 +918,7 @@
     newCaseBtn.id = "qcNewCase";
     const importBtn = button("importCases", openImportFlow, "", "sources");
     importBtn.id = "qcImportCases";
-    const checklistBtn = button("assistantDeterministic", async () => {
+    const checklistBtn = button("checklist", async () => {
       try {
         const context = JSON.stringify(qcState.editor || {}).toLowerCase();
         const fields = ["email","password","number","date","phone","url"].filter(key => context.includes(key));
@@ -824,7 +935,6 @@
       }
     }, "quiet", "review");
     checklistBtn.id = "qcChecklistBtn";
-    checklistBtn.textContent = "Checklist";
     const aiDraftBtn = button("askAI", () => {
       if (typeof window.openContextualProposal === "function") {
         window.openContextualProposal("draft_cases", {
@@ -837,7 +947,8 @@
     }, "quiet", "chat");
     aiDraftBtn.id = "qcAiDraftBtn";
 
-    const subnav = el("div", "subnav");
+    const subnav = el("div", "subnav designSubbar");
+    const subTabs = el("div", "line");
     for (const [id, key, elId] of [
       ["requirements", "requirements", "qcSubReqs"],
       ["cases", "testCases", "qcSubCases"],
@@ -850,10 +961,12 @@
       });
       b.id = elId;
       if (qcState.subview === id) b.setAttribute("aria-current", "page");
-      subnav.append(b);
+      subTabs.append(b);
     }
+    const utils = el("div", "designUtilities", importBtn, newProjBtn, checklistBtn, aiDraftBtn);
+    subnav.append(subTabs, utils);
 
-    const toolbar = el("div", "title", el("div", "line", el("h1", "", t("testManagement")), projSelect), el("div", "line", checklistBtn, aiDraftBtn, importBtn, newProjBtn, newCaseBtn));
+    const toolbar = el("div", "title", el("div", "line", el("h1", "", t("testManagement")), projSelect), newCaseBtn);
     let content;
     if (!qcState.projects.length) {
       content = el(
