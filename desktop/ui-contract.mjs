@@ -1531,9 +1531,11 @@ try {
            clipped:window.probeCardClipping(cards),
            overlaps:window.probeRectOverlap(cards),
            scrollOk:list?(list.scrollTop>=0):false,
+           hasNullText:[...cards].some(c=>[...c.childNodes].some(n=>n.nodeType===3&&n.nodeValue.trim()==="null")),
          };
        });
        assert.equal(geom.n,count,`skills count mismatch ${vp.width} ${langBtn}`);
+       assert.equal(geom.hasNullText,false,`skill card rendered literal null ${vp.width} ${langBtn}/${scheme}`);
        assert.equal(geom.clipped.length,0,`clipped skill cards count=${count} ${vp.width} ${langBtn}/${scheme}: ${JSON.stringify(geom.clipped.slice(0,3))}`);
        assert.equal(geom.overlaps.length,0,`overlapping skill cards count=${count} ${vp.width} ${langBtn}/${scheme}: ${JSON.stringify(geom.overlaps.slice(0,3))}`);
      }

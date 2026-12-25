@@ -328,9 +328,9 @@ function renderSkills(){
       b.append(
         el("small","line",icon("skills"),s.domain.replace(/^\d+-/,"").replaceAll("-"," ")),
         el("strong","",title),
-        el("span","",s.summary||s.id),
-        title!==s.id?el("code","skillId",s.id):null
+        el("span","",s.summary||s.id)
       );
+      if(title!==s.id)b.append(el("code","skillId",s.id));
       return b;
     }));
     update();
