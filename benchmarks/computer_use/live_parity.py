@@ -47,6 +47,114 @@ _REMOTE_SCHEMES = {"http", "https", "ftp", "ftps", "ssh", "git", "file", "ws", "
 _SHA_HEX_RE = re.compile(r"^[0-9a-fA-F]{40,64}$")
 
 
+REQUIRED_SWIFT_RECEIPTS = ("M15", "M17", "M19", "M30")
+REQUIRED_EXTERNAL_RECEIPTS = ("M31_rust", "M32_js", "M34_bundle")
+
+
+@dataclass(frozen=True)
+class AcceptanceRecord:
+    """Sealed local acceptance verdict binding candidate, reference, digest, and parity decision."""
+
+    candidate_sha: str
+    reference_sha: str
+    report_digest: str
+    decision: str
+
+
+def _validate_external_receipts(native_receipts: Mapping[str, Any]) -> List[str]:
+    reasons: List[str] = []
+    for key in REQUIRED_SWIFT_RECEIPTS:
+        row = native_receipts.get(key)
+        if not isinstance(row, Mapping) or row.get("passed") is not True or float(row.get("score", 0.0)) < 80.0:
+            reasons.append(f"swift_receipt_invalid:{key}")
+    for key in ("M31_rust", "M32_js"):
+        row = native_receipts.get(key)
+        if not isinstance(row, Mapping) or row.get("passed") is not True:
+            reasons.append(f"external_receipt_invalid:{key}")
+    bundle = native_receipts.get("M34_bundle")
+    if not isinstance(bundle, Mapping) or bundle.get("usage_keys") is not True or bundle.get("smoke_ok") is not True:
+        reasons.append("external_receipt_invalid:M34_bundle")
+    return reasons
+
+
+def build_acceptance_manifest(
+    *,
+    candidate_sha: str,
+    reference_sha: str,
+    native_receipts: Mapping[str, Any],
+    cell_verdicts: Sequence[Mapping[str, Any]],
+    unsupported_capabilities: Sequence[str] = (),
+    hold_reasons: Sequence[str] = (),
+) -> Dict[str, Any]:
+    """Build local AcceptanceRecord manifest preserving HOLD/FAIL honestly when evidence is missing."""
+    reasons: List[str] = list(hold_reasons)
+    reasons.extend(_validate_external_receipts(native_receipts))
+    if not candidate_sha or not reference_sha:
+        reasons.append("missing_build_sha")
+
+    states = [str(c.get("state") or "") for c in cell_verdicts]
+    if not cell_verdicts:
+        reasons.append("missing_paired_cells")
+    if any(s == "FAIL" for s in states):
+        decision = "FAIL"
+        reasons.append("parity_cell_failed")
+    elif reasons or any(s != "PASS" for s in states):
+        decision = "HOLD"
+    else:
+        decision = "PASS"
+
+    body = {
+        "schema_version": 1,
+        "candidate_sha": str(candidate_sha),
+        "reference_sha": str(reference_sha),
+        "native_receipts": dict(native_receipts),
+        "cell_verdicts": [dict(c) for c in cell_verdicts],
+        "unsupported_capabilities": list(unsupported_capabilities),
+        "reasons": reasons,
+    }
+    digest = digest_manifest(body)
+    rec = AcceptanceRecord(
+        candidate_sha=str(candidate_sha),
+        reference_sha=str(reference_sha),
+        report_digest=digest,
+        decision=decision,
+    )
+    return {**body, "acceptance_record": asdict(rec)}
+
+
+def verify_acceptance_manifest(
+    manifest: Mapping[str, Any],
+    *,
+    require_parity: bool = False,
+) -> Dict[str, Any]:
+    """Verify AcceptanceRecord manifest and fail closed on HOLD/FAIL when require_parity is set."""
+    rec = manifest.get("acceptance_record")
+    if not isinstance(rec, Mapping):
+        return {"eligible": False, "decision": "HOLD", "reasons": ["missing_acceptance_record"]}
+    body = {k: v for k, v in manifest.items() if k != "acceptance_record"}
+    reasons = list(manifest.get("reasons") or [])
+    if digest_manifest(body) != rec.get("report_digest"):
+        reasons.append("report_digest_mismatch")
+    ext_reasons = _validate_external_receipts(manifest.get("native_receipts") or {})
+    for r in ext_reasons:
+        if r not in reasons:
+            reasons.append(r)
+    decision = str(rec.get("decision") or "HOLD")
+    if ext_reasons and decision == "PASS":
+        decision = "HOLD"
+    if "report_digest_mismatch" in reasons:
+        decision = "FAIL"
+    eligible = (decision == "PASS" and not ext_reasons and "report_digest_mismatch" not in reasons) if require_parity else ("report_digest_mismatch" not in reasons)
+    return {
+        "eligible": eligible,
+        "decision": decision,
+        "candidate_sha": str(rec.get("candidate_sha") or ""),
+        "reference_sha": str(rec.get("reference_sha") or ""),
+        "report_digest": str(rec.get("report_digest") or ""),
+        "reasons": reasons,
+    }
+
+
 @dataclass(frozen=True)
 class ParityVerdict:
     """Preregistered per-stratum accuracy and paired block bootstrap latency verdict."""
@@ -860,6 +968,11 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         res = {"eligible": False, "reasons": ["manifest_invalid_json"], "reference_sha": ""}
         print(json.dumps(res, indent=2) if args.json else json.dumps(res))
         return 1
+
+    if isinstance(manifest, dict) and "acceptance_record" in manifest:
+        acc_res = verify_acceptance_manifest(manifest, require_parity=bool(args.require_parity))
+        print(json.dumps(acc_res, indent=2) if args.json else json.dumps(acc_res))
+        return 0 if acc_res["eligible"] else 1
 
     res = verify_reference_manifest(
         manifest,

@@ -875,3 +875,108 @@ def test_m36_positive_negative_boundary_resilience_parity_verdict_bootstrap() ->
     assert ranked == [("observe_ms", 60.0), ("provider_ms", 15.0), ("action_ms", 10.0)]
     ranked_tie = bench.rank_stage_bottlenecks([{"z_ms": 5.0, "a_ms": 5.0}])
     assert ranked_tie == [("a_ms", 5.0), ("z_ms", 5.0)]
+
+
+def test_m38_positive_negative_boundary_resilience_acceptance_record_gate(tmp_path: Path) -> None:
+    """M38: AcceptanceRecord requires valid Swift/Rust/JS/bundle receipts and all F1-F7 PASS cells; preserves HOLD honestly."""
+    from dataclasses import FrozenInstanceError
+
+    lp = _load_live_parity()
+    assert hasattr(lp, "AcceptanceRecord")
+    assert hasattr(lp, "build_acceptance_manifest")
+    assert hasattr(lp, "verify_acceptance_manifest")
+
+    ok_receipts = {
+        "M15": {"passed": True, "score": 100.0},
+        "M17": {"passed": True, "score": 100.0},
+        "M19": {"passed": True, "score": 100.0},
+        "M30": {"passed": True, "score": 100.0},
+        "M31_rust": {"passed": True},
+        "M32_js": {"passed": True},
+        "M34_bundle": {"usage_keys": True, "smoke_ok": True},
+    }
+    all_pass_cells = [
+        {"profile": f"F{i}:codex:warm", "pairs": 100, "accuracy_delta": 0.0, "upper_p50_ms": -5.0, "upper_p95_ms": -2.0, "state": "PASS"}
+        for i in range(1, 8)
+    ]
+
+    # Positive: complete receipts + all mandatory cells PASS -> PASS
+    acc_pass = lp.build_acceptance_manifest(
+        candidate_sha="a" * 40,
+        reference_sha="b" * 40,
+        native_receipts=ok_receipts,
+        cell_verdicts=all_pass_cells,
+        unsupported_capabilities=(),
+    )
+    assert acc_pass["acceptance_record"]["decision"] == "PASS"
+    rec = lp.AcceptanceRecord(**acc_pass["acceptance_record"])
+    with pytest.raises(FrozenInstanceError):
+        rec.decision = "FAIL"  # type: ignore[misc]
+    v_pass = lp.verify_acceptance_manifest(acc_pass, require_parity=True)
+    assert v_pass["eligible"] is True and v_pass["decision"] == "PASS"
+
+    # Negative: missing live holdout cells -> HOLD (nonzero under --require-parity!)
+    acc_hold = lp.build_acceptance_manifest(
+        candidate_sha="a" * 40,
+        reference_sha="b" * 40,
+        native_receipts=ok_receipts,
+        cell_verdicts=[],
+        hold_reasons=("live_2800_pair_holdout_not_executed",),
+    )
+    assert acc_hold["acceptance_record"]["decision"] == "HOLD"
+    v_hold = lp.verify_acceptance_manifest(acc_hold, require_parity=True)
+    assert v_hold["eligible"] is False and v_hold["decision"] == "HOLD"
+
+    # Negative: any FAIL cell forces FAIL
+    fail_cells = [*all_pass_cells[:-1], {**all_pass_cells[-1], "state": "FAIL"}]
+    acc_fail = lp.build_acceptance_manifest(
+        candidate_sha="a" * 40,
+        reference_sha="b" * 40,
+        native_receipts=ok_receipts,
+        cell_verdicts=fail_cells,
+    )
+    assert acc_fail["acceptance_record"]["decision"] == "FAIL"
+
+    # Boundary: missing/failing Swift, Rust, JS, bundle receipts or missing SHA prevent PASS
+    for bad_key, bad_val in (
+        ("M30", {"passed": False, "score": 60.0}),
+        ("M31_rust", {"passed": False}),
+        ("M32_js", "not-a-dict"),
+        ("M34_bundle", {"usage_keys": False, "smoke_ok": True}),
+    ):
+        acc_bad_r = lp.build_acceptance_manifest(
+            candidate_sha="a" * 40,
+            reference_sha="b" * 40,
+            native_receipts={**ok_receipts, bad_key: bad_val},
+            cell_verdicts=all_pass_cells,
+        )
+        assert acc_bad_r["acceptance_record"]["decision"] == "HOLD", bad_key
+        assert any(bad_key in r for r in acc_bad_r["reasons"]), bad_key
+
+    no_sha = lp.build_acceptance_manifest(
+        candidate_sha="",
+        reference_sha="b" * 40,
+        native_receipts=ok_receipts,
+        cell_verdicts=all_pass_cells,
+    )
+    assert "missing_build_sha" in no_sha["reasons"]
+    assert no_sha["acceptance_record"]["decision"] == "HOLD"
+
+    # Resilience: CLI verify --manifest acceptance.json --require-parity --json returns nonzero on HOLD and 0 on PASS
+    p_hold = tmp_path / "hold.json"
+    p_hold.write_text(json.dumps(acc_hold), encoding="utf-8")
+    r_hold = subprocess.run(  # nosec B603
+        [sys.executable, str(LIVE_PARITY_PATH), "verify", "--manifest", str(p_hold), "--require-parity", "--json"],
+        capture_output=True, text=True, timeout=20, shell=False, check=False,
+    )
+    assert r_hold.returncode != 0
+    assert json.loads(r_hold.stdout)["decision"] == "HOLD"
+
+    p_pass = tmp_path / "pass.json"
+    p_pass.write_text(json.dumps(acc_pass), encoding="utf-8")
+    r_pass = subprocess.run(  # nosec B603
+        [sys.executable, str(LIVE_PARITY_PATH), "verify", "--manifest", str(p_pass), "--require-parity", "--json"],
+        capture_output=True, text=True, timeout=20, shell=False, check=False,
+    )
+    assert r_pass.returncode == 0, r_pass.stdout
+    assert json.loads(r_pass.stdout)["decision"] == "PASS"
