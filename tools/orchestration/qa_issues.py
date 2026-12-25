@@ -384,6 +384,66 @@ class JiraDefectAdapter:
         return str((match.get("to") or {}).get("name") or match.get("name") or target_name)
 
 
+@dataclass(frozen=True)
+class GitHubIssueLink:
+    """Immutable link for a defect promoted to an authorized GitHub repository."""
+
+    candidate_sha: str
+    evidence_digest: str
+    status: str
+    remote_id: str
+    repo_full_name: str
+    fingerprint: str
+    correlation_token: str
+    project: str
+    withheld_fields: tuple[str, ...] = ()
+
+
+class GitHubDefectAdapter:
+    """TrackerAdapter implementation backed by isolated GitHubIssuesClient."""
+
+    def __init__(self, client: Any, *, owner: str, repo: str) -> None:
+        self.client = client
+        self.owner = str(owner).strip()
+        self.repo = str(repo).strip()
+        if not self.owner or not self.repo:
+            raise ValueError("owner and repo are required")
+
+    @property
+    def repo_full_name(self) -> str:
+        return f"{self.owner}/{self.repo}"
+
+    @property
+    def destination_id(self) -> str:
+        return f"github:{self.repo_full_name}"
+
+    def preview(self, intent: TrackerIntent) -> dict[str, Any]:
+        title = redact_text(str(intent.fields.get("summary") or "Synapse defect"))[:240]
+        labels = [str(lbl) for lbl in (intent.fields.get("labels") or ())]
+        return self.client.preview_issue_request(self.owner, self.repo, title, labels)
+
+    def lookup(self, intent: TrackerIntent) -> str | None:
+        return self.client.search_issue_by_token(self.owner, self.repo, intent.correlation_token)
+
+    def submit(self, intent: TrackerIntent) -> str:
+        title = redact_text(str(intent.fields.get("summary") or "Synapse defect"))[:240]
+        body = redact_text(str(intent.fields.get("description") or ""))
+        labels = [str(lbl) for lbl in (intent.fields.get("labels") or ())]
+        created = self.client.create_issue(self.owner, self.repo, title, body, labels)
+        return f"{self.repo_full_name}#{created['number']}"
+
+    def get_issue(self, issue_key: str) -> dict[str, Any]:
+        number = int(str(issue_key).rsplit("#", 1)[-1])
+        return self.client.get_issue(self.owner, self.repo, number)
+
+    def transition_issue(self, issue_key: str, target_name: str) -> str:
+        number = int(str(issue_key).rsplit("#", 1)[-1])
+        norm = target_name.strip().lower()
+        gh_state = "closed" if norm in ("closed", "verified", "done") else "open"
+        self.client.update_issue_state(self.owner, self.repo, number, gh_state)
+        return gh_state
+
+
 def _link_from_dict(data: Mapping[str, Any]) -> IssueLink:
     return IssueLink(
         fingerprint=str(data["fingerprint"]),
@@ -730,3 +790,50 @@ class DefectIssueStore:
                 links[intent.fingerprint] = link
                 self._save_links(links)
                 return link
+
+    def submit_github_intent(
+        self,
+        intent: TrackerIntent,
+        policy: DefectPolicy,
+        adapter: GitHubDefectAdapter,
+        *,
+        approved: bool = False,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> GitHubIssueLink:
+        """Promote a TrackerIntent to an authorized GitHub repository without leaking withheld evidence."""
+        if not approved:
+            return GitHubIssueLink(
+                candidate_sha=intent.candidate_sha,
+                evidence_digest=intent.evidence_digest,
+                status="preview_only",
+                remote_id="",
+                repo_full_name=adapter.repo_full_name,
+                fingerprint=intent.fingerprint,
+                correlation_token=intent.correlation_token,
+                project=intent.project,
+                withheld_fields=intent.withheld_fields,
+            )
+        if intent.withheld_fields:
+            return GitHubIssueLink(
+                candidate_sha=intent.candidate_sha,
+                evidence_digest=intent.evidence_digest,
+                status="withheld_blocked",
+                remote_id="",
+                repo_full_name=adapter.repo_full_name,
+                fingerprint=intent.fingerprint,
+                correlation_token=intent.correlation_token,
+                project=intent.project,
+                withheld_fields=intent.withheld_fields,
+            )
+        link = self.submit_intent(intent, policy, adapter, approved=True, sleep_fn=sleep_fn)
+        return GitHubIssueLink(
+            candidate_sha=intent.candidate_sha,
+            evidence_digest=intent.evidence_digest,
+            status=link.state,
+            remote_id=link.issue_key or "",
+            repo_full_name=adapter.repo_full_name,
+            fingerprint=link.fingerprint,
+            correlation_token=link.correlation_token,
+            project=link.project,
+            withheld_fields=intent.withheld_fields,
+        )

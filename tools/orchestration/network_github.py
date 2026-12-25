@@ -8,9 +8,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import os
+import re
 import shutil
 import subprocess
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlparse
 import urllib.request
 
@@ -296,3 +297,154 @@ class GitHubProvider:
             return asdict(rcpt)
         binding = self.resolve_binding()
         return {"state": "requested", "receipt_id": str(receipt_id), "repository_id": binding.repository_id}
+
+
+_NEXT_LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
+
+
+def _parse_next_link(link_header: str) -> str | None:
+    match = _NEXT_LINK_RE.search(str(link_header or ""))
+    return match.group(1).strip() if match else None
+
+
+def _validate_github_issue_response(data: Any, expected_repo: str) -> dict[str, Any]:
+    if not isinstance(data, Mapping):
+        raise ValueError("Invalid GitHub issue response payload")
+    number = data.get("number")
+    html_url = str(data.get("html_url") or "")
+    state = str(data.get("state") or "")
+    if type(number) is not int or number < 1 or not state:
+        raise ValueError("GitHub issue response missing valid number or state")
+    parsed_url = urlparse(html_url)
+    expected_prefix = f"/{expected_repo}/issues/"
+    if parsed_url.scheme != "https" or (parsed_url.hostname or "").lower() != "github.com":
+        raise ValueError(f"Unexpected GitHub issue html_url host: {html_url}")
+    if not parsed_url.path.lower().startswith(expected_prefix.lower()):
+        raise ValueError(f"GitHub issue html_url does not match authorized repository: {html_url}")
+    return dict(data)
+
+
+class GitHubIssuesClient:
+    """Isolated GitHub Issues REST client (never reuses lesson-repo tokens or grants)."""
+
+    def __init__(
+        self,
+        *,
+        allowed_repos: frozenset[str],
+        token: str | None = None,
+        env: Mapping[str, str] | None = None,
+        transport: TransportFn | None = None,
+        timeout_s: float = DEFAULT_TIMEOUT_S,
+    ) -> None:
+        normalized = frozenset(r.strip().lower() for r in allowed_repos if r.strip() and "/" in r)
+        if not normalized:
+            raise ValueError("allowed_repos must contain at least one owner/repo entry")
+        self.allowed_repos = normalized
+        src = env if env is not None else os.environ
+        resolved_token = str(token if token is not None else src.get("SYNAPSE_ISSUE_GITHUB_TOKEN", "")).strip()
+        if not resolved_token:
+            raise PermissionError("Missing issue-scoped GitHub token (SYNAPSE_ISSUE_GITHUB_TOKEN)")
+        self._token = resolved_token
+        self._transport = transport or _default_transport
+        self.timeout_s = float(timeout_s)
+
+    def _require_repo(self, owner: str, repo: str) -> str:
+        full = f"{owner.strip()}/{repo.strip()}"
+        if full.lower() not in self.allowed_repos:
+            raise PermissionError(f"Repository '{full}' is not in GitHub issues allowlist")
+        return full
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "Synapse-Hub-Issues/9.7",
+            "Authorization": f"Bearer {self._token}",
+        }
+
+    def _request_json(
+        self,
+        url: str,
+        *,
+        repo_full: str,
+        method: str = "GET",
+        payload: Mapping[str, Any] | None = None,
+    ) -> tuple[Any, Mapping[str, str]]:
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or (parsed.hostname or "").lower() != "api.github.com":
+            raise ValueError(f"Disallowed GitHub issues endpoint: {url}")
+        raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+        resp = self._transport(url, method, self._headers(), raw_body, self.timeout_s)
+        if resp.status in (301, 302, 303, 307, 308):
+            loc = resp.headers.get("Location") or resp.headers.get("location") or ""
+            loc_parsed = urlparse(loc)
+            repo_prefix = f"/repos/{repo_full}/"
+            if (
+                loc_parsed.scheme != "https"
+                or (loc_parsed.hostname or "").lower() != "api.github.com"
+                or not loc_parsed.path.lower().startswith(repo_prefix.lower())
+            ):
+                raise ValueError(f"Cross-repository redirect rejected: {loc}")
+            raise ValueError(f"Unexpected redirect rejected for GitHub issues write/read: {loc}")
+        if resp.status in (401, 403):
+            raise RuntimeError(f"GitHub Issues API Error [{resp.status}] Permission denied")
+        if resp.status in (429, 502, 503, 504):
+            raise RuntimeError(f"GitHub Issues API Error [{resp.status}] Throttled")
+        if resp.status >= 400:
+            raise RuntimeError(f"GitHub Issues API Error [{resp.status}] Request failed")
+        return (json.loads(resp.body.decode("utf-8")) if resp.body else {}), resp.headers
+
+    def preview_issue_request(self, owner: str, repo: str, title: str, labels: Sequence[str]) -> dict[str, Any]:
+        full = self._require_repo(owner, repo)
+        return {
+            "offline": True,
+            "method": "POST",
+            "endpoint": f"/repos/{full}/issues",
+            "title": str(title),
+            "labels": list(labels),
+        }
+
+    def search_issue_by_token(self, owner: str, repo: str, token: str, *, max_pages: int = 5) -> str | None:
+        full = self._require_repo(owner, repo)
+        url: str | None = f"https://api.github.com/repos/{full}/issues?state=all&per_page=100"
+        pages = 0
+        while url and pages < max(1, int(max_pages)):
+            data, headers = self._request_json(url, repo_full=full, method="GET")
+            if not isinstance(data, list):
+                raise ValueError("Expected list from GitHub issues search endpoint")
+            for item in data:
+                validated = _validate_github_issue_response(item, full)
+                names = {str(lbl.get("name", "")) for lbl in (validated.get("labels") or ()) if isinstance(lbl, Mapping)}
+                if token in names:
+                    return f"{full}#{validated['number']}"
+            link_hdr = headers.get("Link") or headers.get("link") or ""
+            next_url = _parse_next_link(link_hdr)
+            if next_url:
+                nxt = urlparse(next_url)
+                if nxt.scheme != "https" or (nxt.hostname or "").lower() != "api.github.com" or not nxt.path.lower().startswith(f"/repos/{full.lower()}/"):
+                    raise ValueError(f"Cross-repository redirect rejected in Link header: {next_url}")
+            url = next_url
+            pages += 1
+        return None
+
+    def create_issue(self, owner: str, repo: str, title: str, body: str, labels: Sequence[str]) -> dict[str, Any]:
+        full = self._require_repo(owner, repo)
+        url = f"https://api.github.com/repos/{full}/issues"
+        data, _ = self._request_json(url, repo_full=full, method="POST", payload={"title": title, "body": body, "labels": list(labels)})
+        return _validate_github_issue_response(data, full)
+
+    def get_issue(self, owner: str, repo: str, number: int) -> dict[str, Any]:
+        full = self._require_repo(owner, repo)
+        data, _ = self._request_json(f"https://api.github.com/repos/{full}/issues/{int(number)}", repo_full=full, method="GET")
+        return _validate_github_issue_response(data, full)
+
+    def update_issue_state(self, owner: str, repo: str, number: int, state: str) -> dict[str, Any]:
+        full = self._require_repo(owner, repo)
+        if state not in ("open", "closed"):
+            raise ValueError(f"Unsupported GitHub issue state: {state}")
+        data, _ = self._request_json(
+            f"https://api.github.com/repos/{full}/issues/{int(number)}",
+            repo_full=full,
+            method="PATCH",
+            payload={"state": state},
+        )
+        return _validate_github_issue_response(data, full)

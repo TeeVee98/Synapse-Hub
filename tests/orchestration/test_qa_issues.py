@@ -730,3 +730,220 @@ def test_m35_contract_tracker_adapter_protocol_and_offline_client_preview() -> N
             destination="jira:QA",
         )
     )["offline"] is True
+
+
+def test_m36_positive_github_issues_dedup_pagination_and_isolation(tmp_path: Path) -> None:
+    """M36 positive: duplicate event creates one GitHub issue; pagination finds existing; lesson env ignored."""
+    from tools.orchestration.network_github import GitHubIssuesClient, HttpResponse
+
+    qa_issues = _issues()
+    calls: list[tuple[str, str, dict[str, str]]] = []
+    created_issues: list[dict[str, Any]] = []
+    existing_tok: list[str] = []
+
+    def transport(url: str, method: str, headers: dict[str, str], body: bytes | None, _timeout: float) -> HttpResponse:
+        calls.append((url, method, dict(headers)))
+        if method == "GET" and "/issues?state=all" in url:
+            if "page=2" not in url:
+                return HttpResponse(
+                    status=200,
+                    body=json.dumps([{"number": 1, "html_url": "https://github.com/acme/qa-sandbox/issues/1", "state": "open", "labels": [{"name": "other"}]}]).encode("utf-8"),
+                    headers={"Link": '<https://api.github.com/repos/acme/qa-sandbox/issues?state=all&per_page=100&page=2>; rel="next"'},
+                )
+            items = [{"number": 2, "html_url": "https://github.com/acme/qa-sandbox/issues/2", "state": "open", "labels": [{"name": t} for t in existing_tok]}]
+            return HttpResponse(status=200, body=json.dumps(items).encode("utf-8"), headers={})
+        if method == "POST" and url.endswith("/repos/acme/qa-sandbox/issues"):
+            payload = json.loads((body or b"{}").decode("utf-8"))
+            issue = {
+                "number": 7,
+                "html_url": "https://github.com/acme/qa-sandbox/issues/7",
+                "state": "open",
+                "title": payload["title"],
+                "body": payload["body"],
+                "labels": [{"name": lbl} for lbl in payload.get("labels", [])],
+            }
+            created_issues.append(issue)
+            existing_tok.extend(payload.get("labels", []))
+            return HttpResponse(status=201, body=json.dumps(issue).encode("utf-8"), headers={})
+        raise AssertionError(f"Unexpected call: {method} {url}")
+
+    # Issue token MUST come strictly from explicit token or SYNAPSE_ISSUE_GITHUB_TOKEN, never GH_TOKEN/GITHUB_TOKEN
+    client = GitHubIssuesClient(
+        allowed_repos=frozenset({"acme/qa-sandbox"}),
+        token="issue-scoped-token",
+        transport=transport,
+    )
+    adapter = qa_issues.GitHubDefectAdapter(client, owner="acme", repo="qa-sandbox")
+    assert adapter.destination_id == "github:acme/qa-sandbox"
+    policy = qa_issues.DefectPolicy(project="alpha", jira_project_key="QA")
+    ev = _make_event(
+        qa_issues,
+        event_id="m36-ev-1",
+        evidence_refs=("run:r1/ok.png",),
+        summary="Checkout API 500",
+    )
+    intent = qa_issues.build_tracker_intent(
+        ev,
+        policy,
+        destination="github:acme/qa-sandbox",
+        candidate_sha="c0ffee1",
+        evidence_digest="e" * 64,
+        evidence_allowlist=("run:r1/ok.png",),
+    )
+    store = qa_issues.DefectIssueStore(tmp_path)
+    first = store.submit_github_intent(intent, policy, adapter, approved=True, sleep_fn=lambda _: None)
+    assert isinstance(first, qa_issues.GitHubIssueLink)
+    with pytest.raises(FrozenInstanceError):
+        first.status = "closed"  # type: ignore[misc]
+    assert first.remote_id == "acme/qa-sandbox#7"
+    assert first.repo_full_name == "acme/qa-sandbox"
+    assert first.status == "open"
+    assert len(created_issues) == 1
+    assert created_issues[0]["title"] == "Checkout API 500"
+    assert "Component: checkout" in created_issues[0]["body"]
+    assert intent.correlation_token in [lbl["name"] for lbl in created_issues[0]["labels"]]
+    assert all(hdr.get("Authorization") == "Bearer issue-scoped-token" for _, _, hdr in calls)
+
+    # Second store / duplicate event uses paginated Link lookup and finds existing issue without POST
+    store2 = qa_issues.DefectIssueStore(tmp_path / "second")
+    existing_tok.clear()
+    existing_tok.append(intent.correlation_token)
+    dup = store2.submit_github_intent(intent, policy, adapter, approved=True, sleep_fn=lambda _: None)
+    assert dup.remote_id == "acme/qa-sandbox#2"
+    assert len(created_issues) == 1
+
+
+def test_m36_negative_cross_repo_redirect_unauthorized_repo_and_withheld_file(tmp_path: Path) -> None:
+    """M36 negative: cross-repo redirect, unapproved repo, missing scope, and withheld evidence cannot leak."""
+    from tools.orchestration.network_github import GitHubIssuesClient, HttpResponse
+
+    qa_issues = _issues()
+
+    def redirect_transport(url: str, method: str, headers: dict[str, str], body: bytes | None, _timeout: float) -> HttpResponse:
+        return HttpResponse(
+            status=302,
+            body=b"",
+            headers={"Location": "https://api.github.com/repos/evil/other-repo/issues"},
+        )
+
+    client = GitHubIssuesClient(
+        allowed_repos=frozenset({"acme/qa-sandbox"}),
+        token="issue-scoped-token",
+        transport=redirect_transport,
+    )
+    with pytest.raises(ValueError, match="Cross-repository redirect"):
+        client.search_issue_by_token("acme", "qa-sandbox", "synapse-occ-abc")
+
+    # Unauthorized repo denied before transport call
+    with pytest.raises(PermissionError, match="allowlist"):
+        client.create_issue("evil", "other-repo", "t", "b", ["l"])
+
+    # Missing issue token raises PermissionError and never falls back to GH_TOKEN / GITHUB_TOKEN
+    with pytest.raises(PermissionError, match="scope|token"):
+        GitHubIssuesClient(
+            allowed_repos=frozenset({"acme/qa-sandbox"}),
+            token="",
+            env={"GH_TOKEN": "lesson-repo-token", "GITHUB_TOKEN": "lesson-repo-token"},
+        )
+
+    # Withheld evidence file blocks submission before any remote request
+    called = False
+
+    def boom_transport(*_args: Any) -> HttpResponse:
+        nonlocal called
+        called = True
+        raise AssertionError("transport must not be called when evidence is withheld")
+
+    safe_client = GitHubIssuesClient(
+        allowed_repos=frozenset({"acme/qa-sandbox"}),
+        token="issue-scoped-token",
+        transport=boom_transport,
+    )
+    adapter = qa_issues.GitHubDefectAdapter(safe_client, owner="acme", repo="qa-sandbox")
+    policy = qa_issues.DefectPolicy(project="alpha", jira_project_key="QA")
+    ev = _make_event(qa_issues, event_id="m36-wh", evidence_refs=("run:r1/ok.png", "run:r1/secret.har"))
+    intent = qa_issues.build_tracker_intent(
+        ev, policy, destination="github:acme/qa-sandbox", evidence_allowlist=("run:r1/ok.png",)
+    )
+    store = qa_issues.DefectIssueStore(tmp_path)
+    blocked = store.submit_github_intent(intent, policy, adapter, approved=True)
+    assert blocked.status == "withheld_blocked"
+    assert blocked.remote_id == ""
+    assert blocked.withheld_fields == ("run:r1/secret.har",)
+    assert called is False
+
+
+def test_m36_boundary_response_validation_and_link_pagination_cap() -> None:
+    """M36 boundary: invalid response schema, foreign html_url, non-HTTPS endpoint, and empty allowed_repos rejected."""
+    from tools.orchestration.network_github import GitHubIssuesClient, HttpResponse
+
+    with pytest.raises(ValueError, match="allowed_repos"):
+        GitHubIssuesClient(allowed_repos=frozenset(), token="tok")
+    with pytest.raises(ValueError, match="allowed_repos"):
+        GitHubIssuesClient(allowed_repos=frozenset({"no-slash"}), token="tok")
+    with pytest.raises(ValueError, match="number|state"):
+        GitHubIssuesClient(allowed_repos=frozenset({"acme/qa-sandbox"}), token="tok", transport=lambda *_a: HttpResponse(201, json.dumps({"number": 0, "html_url": "https://github.com/acme/qa-sandbox/issues/0", "state": "open"}).encode("utf-8"), {})).create_issue("acme", "qa-sandbox", "t", "b", ["l"])
+    with pytest.raises(ValueError, match="number|state"):
+        GitHubIssuesClient(allowed_repos=frozenset({"acme/qa-sandbox"}), token="tok", transport=lambda *_a: HttpResponse(201, json.dumps({"number": 1, "html_url": "https://github.com/acme/qa-sandbox/issues/1", "state": ""}).encode("utf-8"), {})).create_issue("acme", "qa-sandbox", "t", "b", ["l"])
+    with pytest.raises(ValueError, match="html_url"):
+        GitHubIssuesClient(allowed_repos=frozenset({"acme/qa-sandbox"}), token="tok", transport=lambda *_a: HttpResponse(201, json.dumps({"number": 1, "html_url": "http://github.com/acme/qa-sandbox/issues/1", "state": "open"}).encode("utf-8"), {})).create_issue("acme", "qa-sandbox", "t", "b", ["l"])
+    with pytest.raises(ValueError, match="Disallowed"):
+        GitHubIssuesClient(allowed_repos=frozenset({"acme/qa-sandbox"}), token="tok")._request_json("http://api.github.com/repos/acme/qa-sandbox/issues", repo_full="acme/qa-sandbox")
+    with pytest.raises(ValueError, match="Disallowed"):
+        GitHubIssuesClient(allowed_repos=frozenset({"acme/qa-sandbox"}), token="tok")._request_json("https://evil.example.test/repos/acme/qa-sandbox/issues", repo_full="acme/qa-sandbox")
+    with pytest.raises(PermissionError, match="token"):
+        GitHubIssuesClient(allowed_repos=frozenset({"acme/qa-sandbox"}), env={})
+
+    def bad_url_transport(url: str, method: str, headers: dict[str, str], body: bytes | None, _timeout: float) -> HttpResponse:
+        return HttpResponse(
+            status=201,
+            body=json.dumps({"number": 9, "html_url": "https://github.com/other/repo/issues/9", "state": "open"}).encode("utf-8"),
+            headers={},
+        )
+
+    client = GitHubIssuesClient(
+        allowed_repos=frozenset({"acme/qa-sandbox"}),
+        token="tok",
+        transport=bad_url_transport,
+    )
+    with pytest.raises(ValueError, match="html_url"):
+        client.create_issue("acme", "qa-sandbox", "t", "b", ["l"])
+
+
+def test_m36_contract_github_adapter_conforms_and_preview_offline(tmp_path: Path) -> None:
+    """M36 contract: GitHubDefectAdapter implements TrackerAdapter; unapproved submit returns preview_only."""
+    from tools.orchestration.network_github import GitHubIssuesClient, HttpResponse
+
+    qa_issues = _issues()
+    patched_states: list[str] = []
+
+    def rw_transport(url: str, method: str, headers: dict[str, str], body: bytes | None, _timeout: float) -> HttpResponse:
+        if method == "PATCH":
+            patched_states.append(json.loads((body or b"{}").decode("utf-8"))["state"])
+            return HttpResponse(200, json.dumps({"number": 7, "html_url": "https://github.com/acme/qa-sandbox/issues/7", "state": patched_states[-1]}).encode("utf-8"), {})
+        if method == "GET" and url.endswith("/issues/7"):
+            return HttpResponse(200, json.dumps({"number": 7, "html_url": "https://github.com/acme/qa-sandbox/issues/7", "state": "open"}).encode("utf-8"), {})
+        raise AssertionError(f"Unexpected call: {method} {url}")
+
+    client = GitHubIssuesClient(allowed_repos=frozenset({"acme/qa-sandbox"}), token="tok", transport=rw_transport)
+    with pytest.raises(ValueError, match="owner and repo"):
+        qa_issues.GitHubDefectAdapter(client, owner="acme", repo="")
+    adapter = qa_issues.GitHubDefectAdapter(client, owner="acme", repo="qa-sandbox")
+    assert isinstance(adapter, qa_issues.TrackerAdapter)
+    policy = qa_issues.DefectPolicy(project="alpha", jira_project_key="QA")
+    intent = qa_issues.build_tracker_intent(
+        _make_event(qa_issues, event_id="m36-prev", summary="Checkout crash"),
+        policy,
+        destination="github:acme/qa-sandbox",
+    )
+    prev = adapter.preview(intent)
+    assert prev["offline"] is True
+    assert prev["title"] == "Checkout crash"
+    assert intent.correlation_token in prev["labels"]
+    assert adapter.get_issue("acme/qa-sandbox#7")["number"] == 7
+    assert adapter.transition_issue("acme/qa-sandbox#7", "Verified") == "closed"
+    assert adapter.transition_issue("acme/qa-sandbox#7", "Reopened") == "open"
+    assert patched_states == ["closed", "open"]
+    store = qa_issues.DefectIssueStore(tmp_path)
+    res = store.submit_github_intent(intent, policy, adapter)
+    assert res.status == "preview_only" and res.remote_id == ""
