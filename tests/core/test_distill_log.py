@@ -219,10 +219,10 @@ class TestDistillLog(unittest.TestCase):
 
     def test_cli_negative_token_budget_rejected(self):
         """Verifies CLI rejects negative token-budget via argparse validation."""
-        import subprocess
+        from tests.helpers.cli_harness import run_cli_inprocess
 
         cmd = [sys.executable, os.path.join(REPO_ROOT, "tools", "core", "distill_log.py"), "--token-budget", "-1"]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True)
         self.assertEqual(proc.returncode, 2)
         self.assertIn("token-budget must be a non-negative integer (>= 0)", proc.stderr)
 
@@ -233,7 +233,7 @@ if __name__ == "__main__":
 
 def test_distiller_recovers_after_temporary_estimator_failure():
     """A failed first probe must not poison later calls in the same interpreter."""
-    import subprocess
+    from tests.helpers.cli_harness import run_cli_inprocess
 
     probe = """
 from unittest.mock import patch
@@ -248,5 +248,5 @@ recovered = sentinel.audit_step6_observability()
 assert recovered["passed"], recovered["details"]
 assert "Log Distiller callable smoke probe verified" in recovered["details"]
 """
-    result = subprocess.run([sys.executable, "-c", probe], cwd=REPO_ROOT, text=True, capture_output=True, timeout=30)
+    result = run_cli_inprocess([sys.executable, "-c", probe], cwd=REPO_ROOT, text=True, capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr

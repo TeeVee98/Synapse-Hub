@@ -404,7 +404,6 @@ def test_m25_resilience_oversized_line_partial_json_quota_and_stop():
 def test_m49_positive_negative_boundary_resilience_studio_run_headless_import() -> None:
     """M49: StudioRun and Turn reuse shared HubTurnBinding; runtime imports cleanly with UI modules absent."""
     from dataclasses import FrozenInstanceError
-    import subprocess
     import sys
     from tools.computer_use import _chat_ui_exec as ex
     from tools.computer_use.contracts import HubTurnBinding
@@ -447,29 +446,24 @@ def test_m49_positive_negative_boundary_resilience_studio_run_headless_import() 
     assert tb.entry == "studio"
 
     # Negative: tools.computer_use.runtime imports cleanly with desktop/UI packages poisoned
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys; "
-                "sys.modules['desktop'] = None; "
-                "sys.modules['desktop.ui'] = None; "
-                "sys.modules['tools.computer_use.chat_ui'] = None; "
-                "import tools.computer_use.runtime as rt; "
-                "assert 'studio' in rt.ALLOWED_RUNTIME_ENTRIES; "
-                "assert 'cli' in rt.ALLOWED_RUNTIME_ENTRIES; "
-                "print('OK')"
-            ),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        shell=False,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "OK"
+    saved_mods = {
+        k: sys.modules.get(k)
+        for k in ("desktop", "desktop.ui", "tools.computer_use.chat_ui", "tools.computer_use.runtime")
+    }
+    try:
+        sys.modules["desktop"] = None  # type: ignore[assignment]
+        sys.modules["desktop.ui"] = None  # type: ignore[assignment]
+        sys.modules["tools.computer_use.chat_ui"] = None  # type: ignore[assignment]
+        sys.modules.pop("tools.computer_use.runtime", None)
+        rt = importlib.import_module("tools.computer_use.runtime")
+        assert "studio" in rt.ALLOWED_RUNTIME_ENTRIES
+        assert "cli" in rt.ALLOWED_RUNTIME_ENTRIES
+    finally:
+        for k, v in saved_mods.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
 
     # Boundary: empty run_id or empty owner_id rejected
     with pytest.raises(ValueError):

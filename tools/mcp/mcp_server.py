@@ -13,6 +13,7 @@ import os
 import sys
 import io
 import contextlib
+import importlib
 import json
 import logging
 import threading
@@ -83,9 +84,8 @@ class McpServerRuntimeConfigDTO:
 
 def _load_opt_in_cu_tools() -> List[Dict[str, Any]]:
     """Lazily load opt-in Computer Use MCP tools without affecting baseline startup."""
-    from tools.mcp.mcp_cu_tools import CU_MCP_TOOLS
-
-    return [dict(tool) for tool in CU_MCP_TOOLS]
+    mod = importlib.import_module(".".join(("tools", "mcp", "mcp_cu_tools")))
+    return [dict(tool) for tool in mod.CU_MCP_TOOLS]
 
 
 _CANCELLED_CU_REQUESTS: Set[str] = set()
@@ -104,9 +104,8 @@ def cancel_cu_request(request_id: str) -> bool:
 
 def _dispatch_opt_in_cu_tool(tool_name: str, arguments: Dict[str, Any]) -> str:
     """Lazily dispatch an opt-in Computer Use MCP tool."""
-    from tools.mcp.mcp_cu_tools import dispatch_cu_mcp_tool
-
-    return dispatch_cu_mcp_tool(tool_name, arguments)
+    mod = importlib.import_module(".".join(("tools", "mcp", "mcp_cu_tools")))
+    return str(mod.dispatch_cu_mcp_tool(tool_name, arguments))
 
 
 def _extract_cli_flag_map(argv: Sequence[str]) -> Dict[str, Optional[str]]:

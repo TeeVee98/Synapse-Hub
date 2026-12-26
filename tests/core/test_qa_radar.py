@@ -8,13 +8,13 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 import urllib.error
 from pathlib import Path
 from typing import Any, Dict
 
 import pytest
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RADAR_SCRIPT = REPO_ROOT / "tools" / "hub" / "qa_radar.py"
@@ -373,7 +373,7 @@ def test_radar_cli_check_stale_and_offline_fixtures_json(tmp_path: Path) -> None
         encoding="utf-8",
     )
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             str(RADAR_SCRIPT),
@@ -395,7 +395,7 @@ def test_radar_cli_check_stale_and_offline_fixtures_json(tmp_path: Path) -> None
     assert len(data["deltas"]) == 1
     assert data["deltas"][0]["latest_ref"] == "v1.55.0"
 
-    proc_stale = subprocess.run(
+    proc_stale = run_cli_inprocess(
         [
             sys.executable,
             str(RADAR_SCRIPT),

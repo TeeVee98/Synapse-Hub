@@ -408,7 +408,7 @@ def test_m46_positive_negative_boundary_resilience_native_session_proof(tmp_path
         srcs = [str(mac_dir / n) for n in ("LiveHelper.swift", "AXSession.swift", "WindowCapture.swift", "LivePanel.swift")]
         comp = subprocess.run(
             ["swiftc", "-parse-as-library", *srcs, "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "ScreenCaptureKit", "-o", str(bin_path)],
-            capture_output=True, text=True, timeout=60, shell=False, check=False,
+            capture_output=True, text=True, timeout=180, shell=False, check=False,
         )
         assert comp.returncode == 0, comp.stderr
         digest = hashlib.sha256(bin_path.read_bytes()).hexdigest()

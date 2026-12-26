@@ -511,9 +511,9 @@ def test_m6_run_debate_semantic_entropy_exception_fails_closed(monkeypatch):
 def test_m6_cli_check_precondition_json_output():
     """CLI: fsm_middleware.py check-precondition returns valid JSON status and exit code."""
     import json
-    import subprocess
+    from tests.helpers.cli_harness import run_cli_inprocess
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, "-m", "tools.core.fsm_middleware", "check-precondition", "--action", "view_file"],
         capture_output=True,
         text=True,
@@ -545,8 +545,8 @@ def test_intercept_preserves_handler_result_and_error_contract(temp_middleware):
 
 def test_positive_consolidated_python_and_cli_entry_points():
     import importlib
-    import subprocess
     from pathlib import Path
+    from tests.helpers.cli_harness import run_cli_inprocess
     import tools
 
     for alias, target, symbol, banner in (
@@ -563,7 +563,7 @@ def test_positive_consolidated_python_and_cli_entry_points():
             assert getattr(module, symbol) is getattr(host, symbol)
             assert module.main is not host.main
             assert module.__spec__.origin == host.__file__
-        result = subprocess.run([sys.executable, "-m", "tools." + alias, "--help"],
-                                capture_output=True, text=True, check=True)
+        result = run_cli_inprocess([sys.executable, "-m", "tools." + alias, "--help"],
+                                   capture_output=True, text=True, check=True)
         assert banner in result.stdout
         assert not result.stderr

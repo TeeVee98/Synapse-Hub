@@ -389,7 +389,9 @@ def _tool_bundles() -> dict[str, set[str]]:
     ).decode("utf-8").split("\0")
     files = {p for p in tracked if p.startswith(("tools/", "synapse/", "editors/vscode/")) and (REPO_ROOT / p).is_file()}
     modules = {p for p in files if p.startswith("tools/") and p.endswith(".py")}
+    from tools.core.cu_payload import PAYLOAD_REL
     npm = {item.path for item in inspect_npm_pack_payload(REPO_ROOT)[-1]}
+    npm.discard(PAYLOAD_REL)
     untracked_assets = npm.difference(tracked)
     if untracked_assets:
         raise ValueError(f"Review untracked npm files before packaging: {sorted(untracked_assets)}")

@@ -15,8 +15,10 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import tarfile
 import tempfile
+import time
 from typing import Dict, List, Optional, Sequence, Tuple
 
 PAYLOAD_REL = "tools/core/cu_runtime.tar.xz"
@@ -24,7 +26,6 @@ MANIFEST_MEMBER = "CU_PAYLOAD_MANIFEST.json"
 COMPACT_JSON_FILES: Tuple[str, ...] = (
     "tools/tools_schema.json",
     "tools/core/cli_specs.json",
-    "tools/TOOL_CATALOG.json",
     "skills_manifest.json",
     "skills_index.json",
     "models_manifest.json",
@@ -233,48 +234,8 @@ def ensure_cu_runtime_materialized(
     return ResolvedAssets(origin="materialized", digest=expected_sha, cache_dir=str(target_dir), files=expected_files)
 
 
-def stage_pack(repo_root: Path) -> None:
-    """Temporarily compact JSON metadata and stage cu_runtime.tar.xz for npm pack (silent stdout)."""
-    root = Path(repo_root)
-    stage_dir = root / _STAGE_DIR_REL
-    if stage_dir.exists():
-        restore_pack(root)
-    stage_dir.mkdir(parents=True, exist_ok=True)
-    saved: List[str] = []
-    for rel in (*COMPACT_JSON_FILES, "package.json"):
-        src = root / rel
-        if not src.is_file():
-            continue
-        dst = stage_dir / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
-        saved.append(rel)
-    (stage_dir / "saved_files.json").write_text(json.dumps(saved), encoding="utf-8")
-
-    # Lossless JSON whitespace compaction (semantics unchanged)
-    for rel in COMPACT_JSON_FILES:
-        src = root / rel
-        if not src.is_file():
-            continue
-        parsed = json.loads(src.read_text(encoding="utf-8"))
-        compact = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
-        src.write_text(compact, encoding="utf-8")
-
-    runtime_info = build_cu_payload_archive(root, root / PAYLOAD_REL)
-    pkg_path = root / "package.json"
-    pkg_data = json.loads(pkg_path.read_text(encoding="utf-8"))
-    pkg_data["synapseCuPayload"] = {
-        "file": PAYLOAD_REL,
-        "sha256": runtime_info.integrity,
-        "files": runtime_info.files,
-    }
-    pkg_path.write_text(json.dumps(pkg_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-
-
-def restore_pack(repo_root: Path) -> None:
-    """Restore original pretty JSON files and remove staged transient archive (silent stdout)."""
-    root = Path(repo_root)
-    stage_dir = root / _STAGE_DIR_REL
+def _restore_pack_unlocked(root: Path, stage_dir: Path) -> None:
+    """Restore original pretty JSON files and remove staged transient archive (caller holds lock)."""
     saved_manifest = stage_dir / "saved_files.json"
     if saved_manifest.is_file():
         for rel in json.loads(saved_manifest.read_text(encoding="utf-8")):
@@ -286,6 +247,98 @@ def restore_pack(repo_root: Path) -> None:
         payload_file.unlink()
     if stage_dir.exists():
         shutil.rmtree(stage_dir, ignore_errors=True)
+
+
+def _read_pack_refcount(ref_file: Path) -> Tuple[int, float]:
+    """Read refcount and last update timestamp; return (0, 0.0) if missing or invalid."""
+    if not ref_file.is_file():
+        return 0, 0.0
+    try:
+        raw = json.loads(ref_file.read_text(encoding="utf-8"))
+        count = int(raw.get("count", 0))
+        updated_at = float(raw.get("updated_at", 0.0))
+        return count, updated_at
+    except (OSError, ValueError, TypeError):
+        return 0, 0.0
+
+
+def _import_file_lock() -> type:
+    """Import FileLock safely whether invoked as a module or standalone script."""
+    repo_dir = str(Path(__file__).resolve().parents[2])
+    if repo_dir not in sys.path:
+        sys.path.insert(0, repo_dir)
+    from tools.core.file_lock import FileLock
+
+    return FileLock
+
+
+def stage_pack(repo_root: Path) -> None:
+    """Temporarily compact JSON metadata and stage cu_runtime.tar.xz for npm pack (ref-counted, silent stdout)."""
+    root = Path(repo_root)
+    stage_dir = root / _STAGE_DIR_REL
+    lock_cls = _import_file_lock()
+    lock_path = root / ".synapse" / "runtime" / "cu_pack_stage.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_cls(str(lock_path), timeout=30.0):
+        ref_file = stage_dir / "refcount.json"
+        count, updated_at = _read_pack_refcount(ref_file)
+        if (
+            (stage_dir / "saved_files.json").is_file()
+            and (root / PAYLOAD_REL).is_file()
+            and count >= 1
+            and (time.time() - updated_at) < 120.0
+        ):
+            ref_file.write_text(json.dumps({"count": count + 1, "updated_at": time.time()}), encoding="utf-8")
+            return
+        if stage_dir.exists():
+            _restore_pack_unlocked(root, stage_dir)
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        saved: List[str] = []
+        for rel in (*COMPACT_JSON_FILES, "package.json"):
+            src = root / rel
+            if not src.is_file():
+                continue
+            dst = stage_dir / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            saved.append(rel)
+        (stage_dir / "saved_files.json").write_text(json.dumps(saved), encoding="utf-8")
+
+        # Lossless JSON whitespace compaction (semantics unchanged)
+        for rel in COMPACT_JSON_FILES:
+            src = root / rel
+            if not src.is_file():
+                continue
+            parsed = json.loads(src.read_text(encoding="utf-8"))
+            compact = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+            src.write_text(compact, encoding="utf-8")
+
+        runtime_info = build_cu_payload_archive(root, root / PAYLOAD_REL)
+        pkg_path = root / "package.json"
+        pkg_data = json.loads(pkg_path.read_text(encoding="utf-8"))
+        pkg_data["synapseCuPayload"] = {
+            "file": PAYLOAD_REL,
+            "sha256": runtime_info.integrity,
+            "files": runtime_info.files,
+        }
+        pkg_path.write_text(json.dumps(pkg_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        ref_file.write_text(json.dumps({"count": 1, "updated_at": time.time()}), encoding="utf-8")
+
+
+def restore_pack(repo_root: Path) -> None:
+    """Restore original pretty JSON files and remove staged transient archive when last holder exits."""
+    root = Path(repo_root)
+    stage_dir = root / _STAGE_DIR_REL
+    lock_cls = _import_file_lock()
+    lock_path = root / ".synapse" / "runtime" / "cu_pack_stage.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_cls(str(lock_path), timeout=30.0):
+        ref_file = stage_dir / "refcount.json"
+        count, updated_at = _read_pack_refcount(ref_file)
+        if count > 1 and (time.time() - updated_at) < 120.0:
+            ref_file.write_text(json.dumps({"count": count - 1, "updated_at": time.time()}), encoding="utf-8")
+            return
+        _restore_pack_unlocked(root, stage_dir)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

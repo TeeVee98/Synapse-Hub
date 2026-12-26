@@ -9,10 +9,10 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
-import subprocess
 import sys
 from types import ModuleType
 import pytest
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = REPO_ROOT / "tools" / "computer_use" / "coordinate_mapping.py"
@@ -122,12 +122,11 @@ def test_benchmark_and_mapping_boundary_clamps_out_of_bounds_coords() -> None:
 def test_benchmark_and_mapping_cli_resilience_json_output() -> None:
     """Resilience & Contract: CLI --simulator --runs 10 --json emits valid labeled schema."""
     assert BENCH_PATH.is_file(), f"Missing benchmark script: {BENCH_PATH}"
-    proc = subprocess.run(  # nosec B603
+    proc = run_cli_inprocess(
         [sys.executable, str(BENCH_PATH), "--simulator", "--runs", "10", "--json"],
         capture_output=True,
         text=True,
         timeout=30,
-        shell=False,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -327,12 +326,11 @@ def test_m8_boundary_blocked_only_cohort_and_zero_duration() -> None:
 
 def test_m8_cli_resilience_emits_execution_mode_and_cohort() -> None:
     """CLI Resilience: --simulator --runs 2 --json includes execution_mode and cohort_summary."""
-    proc = subprocess.run(  # nosec B603
+    proc = run_cli_inprocess(
         [sys.executable, str(BENCH_PATH), "--simulator", "--runs", "2", "--json"],
         capture_output=True,
         text=True,
         timeout=30,
-        shell=False,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -535,12 +533,11 @@ def test_m2_boundary_empty_cohort_and_live_mode_no_host_response() -> None:
 
 def test_m2_cli_resilience_live_flag_reports_blocked_honestly() -> None:
     """CLI Resilience: --live --runs 1 --json never fabricates a provider invocation without host response."""
-    proc = subprocess.run(  # nosec B603
+    proc = run_cli_inprocess(
         [sys.executable, str(BENCH_PATH), "--live", "--runs", "1", "--json"],
         capture_output=True,
         text=True,
         timeout=30,
-        shell=False,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

@@ -10,7 +10,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 import threading
 import time
-from typing import Callable, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Tuple, Union
+
+if TYPE_CHECKING:
+    from tools.computer_use.drivers.freefall_ws_driver import FreefallWsSidecarDriver
+    from tools.computer_use.drivers.native_desktop_driver import NativeDesktopDriver
 
 from tools.computer_use.contracts import (
     CuMode,
@@ -332,7 +336,7 @@ def resolve_desktop_driver_for_cli(
     ws_url: str = "ws://127.0.0.1:8765/v1/session",
     surface: str = "native",
     timeout_s: float = 2.0,
-) -> Tuple[object, str]:
+) -> Tuple[Optional[Union[FreefallWsSidecarDriver, NativeDesktopDriver]], str]:
     """Select NativeDesktopDriver by default; choose Freefall sidecar only on explicit opt-in."""
     clean_surface = (surface or "native").strip().lower()
     if clean_surface not in ("native", "freefall"):

@@ -352,6 +352,7 @@ def _import_names(source: Path, package: str) -> Set[str]:
 
 def _module_index(paths: Sequence[str]) -> Dict[str, str]:
     """Support domain, shorthand and legacy bare imports using the same physical files."""
+    domain_dirs = {p.split("/", 2)[1] for p in paths if p.startswith("tools/") and p.count("/") >= 2}
     index: Dict[str, str] = {}
     for path in paths:
         module = path[:-3].replace("/", ".").removesuffix(".__init__")
@@ -359,8 +360,9 @@ def _module_index(paths: Sequence[str]) -> Dict[str, str]:
         index[module.removeprefix("tools.")] = path
         if not path.endswith("/__init__.py"):
             stem = Path(path).stem
-            index.setdefault(stem, path)
-            index.setdefault("tools." + stem, path)
+            if stem not in domain_dirs:
+                index.setdefault(stem, path)
+                index.setdefault("tools." + stem, path)
     return index
 
 

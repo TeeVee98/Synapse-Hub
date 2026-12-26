@@ -304,12 +304,11 @@ class TestBumpVersion(unittest.TestCase):
 
     def test_bump_version_dry_run_cli(self):
         """Validates that bump_version dry-run CLI reports planned updates cleanly."""
-        import subprocess
+        from tests.helpers.cli_harness import run_cli_inprocess
         script = os.path.join(REPO_ROOT, "tools", "hub", "bump_version.py")
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, script, "patch", "--dry-run"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
             cwd=REPO_ROOT,
         )
@@ -459,9 +458,9 @@ class TestBumpVersion(unittest.TestCase):
 
     def test_cli_check_version_sync_includes_multi_ide_manifests(self):
         """CLI contract: check_version_sync.py audits all 3 multi-IDE manifests and exits 0."""
-        import subprocess
+        from tests.helpers.cli_harness import run_cli_inprocess
         script = os.path.join(REPO_ROOT, "tools", "hub", "check_version_sync.py")
-        res = subprocess.run([sys.executable, script], capture_output=True, text=True, cwd=REPO_ROOT, check=False)
+        res = run_cli_inprocess([sys.executable, script], capture_output=True, text=True, cwd=REPO_ROOT, check=False)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn(".agents/plugins/marketplace.json", res.stdout)
         self.assertIn(".codex-plugin/plugin.json", res.stdout)

@@ -209,6 +209,45 @@ def _verify_jsonl_chain(stream_file: Path) -> bool:
     return prev_hash is not None
 
 
+def _build_cu_live_payload(
+    *,
+    result: object,
+    backend: PlannerBackend,
+    mode: CuMode,
+    ev_path: Path,
+    shots_dir: Path,
+    elapsed_ms: float,
+    url: Optional[str],
+    desktop_app: Optional[str],
+    surface: str,
+) -> tuple[int, Dict[str, object]]:
+    from typing import Any
+
+    res: Any = result
+    shots = sorted(str(p) for p in shots_dir.glob("*.png")) if shots_dir.is_dir() else []
+    exit_code = 0 if res.status in ("done", "needs_human") else 1
+    payload: Dict[str, object] = {
+        "status": res.status,
+        "backend": backend,
+        "mode": mode,
+        "turns": res.turns,
+        "passed_steps": res.passed_steps,
+        "failed_steps": res.failed_steps,
+        "elapsed_ms": round(elapsed_ms, 2),
+        "evidence_dir": res.evidence_dir,
+        "evidence_chain_valid": _verify_jsonl_chain(ev_path / "events.jsonl"),
+        "screenshots": shots,
+        "bug_draft": res.bug_draft,
+        "error_code": res.error_code,
+        "cli_run": {
+            "run_id": ev_path.name,
+            "exit_code": exit_code,
+            "surface": "playwright" if url else (surface if desktop_app else "host_mcp"),
+        },
+    }
+    return exit_code, payload
+
+
 def cmd_cu_live(
     *,
     goal: str,
@@ -253,13 +292,8 @@ def cmd_cu_live(
             launch_res = asyncio.run(browser_driver.launch(start_url=url))
             if not launch_res.get("ok"):
                 err_payload: Dict[str, object] = {
-                    "status": "error",
-                    "backend": backend,
-                    "mode": mode,
-                    "error": launch_res,
-                    "evidence_dir": str(ev_path),
-                    "evidence_chain_valid": False,
-                    "screenshots": [],
+                    "status": "error", "backend": backend, "mode": mode, "error": launch_res,
+                    "evidence_dir": str(ev_path), "evidence_chain_valid": False, "screenshots": [],
                 }
                 print(json.dumps(err_payload, indent=2) if emit_json else json.dumps(err_payload))
                 return 1
@@ -267,48 +301,22 @@ def cmd_cu_live(
             from tools.computer_use.runtime import resolve_desktop_driver_for_cli
 
             desktop_driver, _ = resolve_desktop_driver_for_cli(
-                app_name=desktop_app,
-                ws_url=ws_url,
-                surface=surface,
-                timeout_s=2.0,
+                app_name=desktop_app, ws_url=ws_url, surface=surface, timeout_s=2.0,
             )
 
         result = run_autonomous_qa_session(
-            goal,
-            mode=mode,
-            backend=backend,
-            testcase_path=testcase_path,
-            max_turns=max_turns,
-            browser_driver=browser_driver,
-            desktop_driver=desktop_driver,
-            evidence_dir=ev_path,
-            on_event=_stream_cb if stream else None,
+            goal, mode=mode, backend=backend, testcase_path=testcase_path,
+            max_turns=max_turns, browser_driver=browser_driver, desktop_driver=desktop_driver,
+            evidence_dir=ev_path, on_event=_stream_cb if stream else None,
         )
     finally:
         if browser_driver is not None:
             asyncio.run(browser_driver.close())
 
-    shots = sorted(str(p) for p in shots_dir.glob("*.png")) if shots_dir.is_dir() else []
-    exit_code = 0 if result.status in ("done", "needs_human") else 1
-    payload: Dict[str, object] = {
-        "status": result.status,
-        "backend": backend,
-        "mode": mode,
-        "turns": result.turns,
-        "passed_steps": result.passed_steps,
-        "failed_steps": result.failed_steps,
-        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-        "evidence_dir": result.evidence_dir,
-        "evidence_chain_valid": _verify_jsonl_chain(ev_path / "events.jsonl"),
-        "screenshots": shots,
-        "bug_draft": result.bug_draft,
-        "error_code": result.error_code,
-        "cli_run": {
-            "run_id": ev_path.name,
-            "exit_code": exit_code,
-            "surface": "playwright" if url else (surface if desktop_app else "host_mcp"),
-        },
-    }
+    exit_code, payload = _build_cu_live_payload(
+        result=result, backend=backend, mode=mode, ev_path=ev_path, shots_dir=shots_dir,
+        elapsed_ms=(time.perf_counter() - t0) * 1000.0, url=url, desktop_app=desktop_app, surface=surface,
+    )
     print(json.dumps(payload, indent=2) if emit_json else json.dumps(payload))
     return exit_code
 

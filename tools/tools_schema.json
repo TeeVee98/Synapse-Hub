@@ -8331,6 +8331,10 @@
       "category": "core",
       "classification": "internal_helper"
     },
+    "tools/core/cu_payload.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
     "tools/core/debt_harvester.py": {
       "category": "core",
       "classification": "internal_helper"

@@ -118,8 +118,8 @@ def test_solo_and_mcp_wiring_cli_resilience_cu_and_voice_commands(
 def test_m51_positive_negative_boundary_resilience_mcp_shared_runtime(tmp_path: Path) -> None:
     """M51: McpRun routes observe/live/testcases through shared runtime while preserving default-off and stdio framing."""
     from dataclasses import FrozenInstanceError
-    import subprocess
     import sys
+    from tests.helpers.cli_harness import run_cli_inprocess
 
     assert hasattr(mcp_cu_tools, "McpRun")
     mr = mcp_cu_tools.McpRun(run_id="mcp-1", tool="synapse_cu_live_run", terminal=True)
@@ -164,13 +164,12 @@ def test_m51_positive_negative_boundary_resilience_mcp_shared_runtime(tmp_path: 
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
     ]
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, str(repo_root / "tools" / "mcp" / "mcp_server.py")],
         input="\n".join(json.dumps(r) for r in reqs) + "\n",
         capture_output=True,
         text=True,
         timeout=15,
-        shell=False,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -180,7 +179,7 @@ def test_m51_positive_negative_boundary_resilience_mcp_shared_runtime(tmp_path: 
     assert "synapse_cu_live_run" not in listed
 
     # Boundary & Resilience: opt-in stdio server exposes CU tool and handles tools/call cleanly with clean EOF
-    proc_opt = subprocess.run(
+    proc_opt = run_cli_inprocess(
         [sys.executable, str(repo_root / "tools" / "mcp" / "mcp_server.py"), "--tools", "synapse_cu_observe"],
         input="\n".join(
             json.dumps(r)
@@ -193,7 +192,6 @@ def test_m51_positive_negative_boundary_resilience_mcp_shared_runtime(tmp_path: 
         capture_output=True,
         text=True,
         timeout=15,
-        shell=False,
         check=False,
     )
     assert proc_opt.returncode == 0, proc_opt.stderr

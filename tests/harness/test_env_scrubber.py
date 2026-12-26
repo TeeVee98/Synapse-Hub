@@ -9,10 +9,10 @@ from dataclasses import FrozenInstanceError
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 
 import pytest
+from tests.helpers.cli_harness import run_cli_inprocess
 
 from tools.harness.env_scrubber import (
     FORBIDDEN_SECRET_ENV_VARS,
@@ -47,7 +47,7 @@ def test_positive_25_var_secret_matrix_zero_subprocess_leak(tmp_path: Path) -> N
             assert key not in clean
             assert key not in meta.kept_keys
 
-        probe = subprocess.run(
+        probe = run_cli_inprocess(
             [sys.executable, "-c", "import json,os; print(json.dumps(dict(os.environ)))"],
             env=clean,
             capture_output=True,
