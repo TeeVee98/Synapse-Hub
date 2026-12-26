@@ -1,30 +1,47 @@
-## Mẫu pipeline CI/CD cho kiểm thử tự động
+# Mẫu Pipeline CI/CD cho Kiểm thử Tự động (GitHub Actions, GitLab CI, Jenkins)
 
-> **Bản quyền & giấy phép MIT:** Synapse Hub là phần mềm mã nguồn mở do **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) xây dựng theo giấy phép MIT.
+> **Author Attribution & MIT License Guard:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.
 
-### 1. Khi nào kích hoạt
+---
 
-- **Điều kiện dùng:** Cấu hình GitHub Actions (`.github/workflows/*.yml`), GitLab CI/CD (`.gitlab-ci.yml`) hoặc Jenkins Declarative Pipeline (`Jenkinsfile`) để chạy song song nhiều shard Playwright, Katalon KRE, JMeter và gắn các cổng chất lượng Synapse Hub vào pipeline.
-- **Phạm vi:** Các bộ test Playwright, Cypress, Katalon, Pytest, Newman, JMeter cùng chính sách bảo mật supply-chain, che secret và lưu giữ artifact có thời hạn.
+## 1. Điều kiện Kích hoạt & Phạm vi
 
-### 2. Ranh giới & điều cần tránh
+- **Điều kiện kích hoạt:** Sử dụng khi cấu hình GitHub Actions (`.github/workflows/*.yml`), GitLab CI/CD (`.gitlab-ci.yml`), hoặc Jenkins Declarative Pipelines (`Jenkinsfile`) để chia shard ma trận kiểm thử song song, chạy Katalon Runtime Engine (KRE), bộ kiểm thử tải JMeter, hoặc các cổng kiểm soát chất lượng (quality gates) của Synapse Hub.
+- **Phạm vi kích hoạt:**
+  - Các bộ kiểm thử tự động (Playwright, Cypress, Katalon, Pytest, Newman, JMeter).
+  - Chia shard ma trận song song trên các runner và các giai đoạn thực thi.
+  - Bảo mật chuỗi cung ứng (supply-chain security), ẩn secret, quản trị thời gian lưu trữ artifact và xác minh Định nghĩa Hoàn thành (DoD) của Quality Gate.
 
-- **Không được làm:**
-  - Không dùng tag mềm dễ thay đổi (`@v4`, `@main`) trong GitHub Actions hay tag `:latest` cho Docker image; luôn khóa cứng bằng commit SHA 40 ký tự và phiên bản image cụ thể.
-  - Không viết cứng mật khẩu, token hay license key trong file pipeline; chỉ nạp qua kho secret của nền tảng (`${{ secrets.* }}`, `$KATALON_API_KEY`, Jenkins `credentials()`).
-  - Không lưu artifact vô thời hạn hoặc bỏ qua bước dọn workspace; giới hạn lưu giữ `7–14` ngày (`retention-days`, `expire_in`, `buildDiscarder`) và gọi `cleanWs()` trên Jenkins.
-  - Không dùng Jenkins Scripted Pipeline (`node { ... }`) khi Declarative Pipeline (`pipeline { agent ... }`) đã đáp ứng tốt.
-- **Phân tách với kỹ năng lân cận:** `verification-before-completion` kiểm soát bằng chứng chạy lệnh ở phiên cục bộ; kỹ năng này cung cấp cấu hình CI/CD chuẩn cho GitHub Actions, GitLab CI và Jenkins.
+---
 
-### 3. Quy trình thực thi
+## 2. Mục tiêu Loại trừ & Ràng buộc Phạm vi
 
-#### Cấu hình A: GitHub Actions (`.github/workflows/*.yml`)
+- **Những điều KHÔNG được làm:**
+  - KHÔNG sử dụng các tag action có thể thay đổi chưa được ghim (`@v4`, `@main`) trong GitHub Actions hoặc tag container `:latest` trong GitLab CI; phải ghim cố định vào commit SHA 40 ký tự bất biến và phiên bản image cụ thể.
+  - KHÔNG hardcode thông tin xác thực, token riêng tư hoặc license key trong định nghĩa pipeline; chỉ truyền vào thông qua kho lưu trữ secret của nền tảng (`${{ secrets.* }}`, `$KATALON_API_KEY`, Jenkins `credentials()`).
+  - KHÔNG cấu hình lưu trữ artifact không giới hạn hoặc bỏ qua bước dọn dẹp sau khi build; giới hạn thời gian lưu trữ từ 7–14 ngày (`retention-days`, `expire_in`, `buildDiscarder`) và gọi `cleanWs()` trong Jenkins.
+  - KHÔNG sử dụng Scripted Jenkins Pipeline (`node { ... }`) khi Declarative Pipeline (`pipeline { agent ... }`) đáp ứng được yêu cầu.
+- **Ranh giới Skill liên quan:**
+  - `verification-before-completion`: Bắt buộc thu thập bằng chứng DoD cục bộ/trong phiên làm việc trước khi tuyên bố hoàn thành.
+  - `ci-cd-pipeline-templates` (skill này): Quản lý các mẫu workflow CI/CD thống nhất trên GitHub Actions, GitLab CI và Jenkins.
 
-- Khóa mọi `uses:` bằng commit SHA 40 ký tự kèm comment phiên bản.
-- Hủy các lượt chạy cũ trên cùng PR bằng `concurrency: { cancel-in-progress: true }`.
-- Chia shard Playwright (`--shard=${{ matrix.shard }}`), xuất báo cáo HTML/JUnit và giữ artifact tối đa 14 ngày với `if-no-files-found: error`.
+---
 
+## 3. Quy trình Thực thi Theo Thứ tự
+
+Chọn hồ sơ nền tảng CI mục tiêu, điều chỉnh mẫu từ `examples/` và tích hợp các cổng DoD của Hub vào giai đoạn xác minh:
+
+### Hồ sơ A: GitHub Actions (`.github/workflows/*.yml`)
+
+- Mẫu tham chiếu: [matrix_test_pipeline.yml](examples/matrix_test_pipeline.yml) và [jmeter_perf_pipeline.yml](examples/jmeter_perf_pipeline.yml).
+- **Sinh Ma trận Tương thích Được Phê duyệt (ADR-0091):** Đối với ma trận CI Web/Mobile/Desktop đa hệ điều hành (`strategy.matrix.include` và các tag runner GitLab không phải Linux), hãy xuất các workflow đã ghim SHA từ baseline được phê duyệt hoặc ma trận sprint qua `agent-qa lab pairwise emit --matrix <approved.json> --baseline .synapse/compat_baseline.json --out-dir . --targets github,gitlab` thay vì viết thủ công các job ma trận chưa ghim.
+- **Ghim Chuỗi cung ứng:** Ghim tất cả chỉ thị `uses:` vào commit SHA 40 ký tự kèm chú thích phiên bản.
+- **Thực thi Đồng thời (Concurrency):** Hủy các lượt chạy PR cũ (`concurrency: { group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true }`).
+- **Chia Shard Playwright:** Chạy `npx playwright test --shard=${{ matrix.shard }} --reporter=list,html,junit` với `retention-days: 14` và `if-no-files-found: error`.
+
+<!-- classification: illustrative -->
 ```yaml
+# Supply chain security: pin actions to full 40-character commit SHAs
 steps:
   - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
   - uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
@@ -41,11 +58,13 @@ steps:
       retention-days: 14
 ```
 
-#### Cấu hình B: GitLab CI/CD (`.gitlab-ci.yml`)
+### Hồ sơ B: GitLab CI/CD (`.gitlab-ci.yml`)
 
-- Bật `default.interruptible: true`, đặt `timeout: 30m` và cache `.npm-cache` theo `package-lock.json`.
-- Khóa phiên bản image cụ thể (ví dụ `mcr.microsoft.com/playwright:v1.49.0-noble`), không dùng `:latest`, và đặt `expire_in: 7 days`.
+- Mẫu tham chiếu: [sample_gitlab_ci.yml](examples/sample_gitlab_ci.yml) và [jmeter_gitlab_ci.yml](examples/jmeter_gitlab_ci.yml).
+- **Mặc định Giới hạn & Bộ nhớ đệm:** Cấu hình `default.interruptible: true`, `timeout: 30m`, và `.npm-cache` gắn khóa theo `package-lock.json`.
+- **Image Đã ghim & Thời hạn:** Ghim `mcr.microsoft.com/playwright:v1.49.0-noble` và `katalonstudio/katalon:9.7.3` (tuyệt đối không dùng `:latest`); thiết lập `artifacts.expire_in: 7 days` và `artifacts.reports.junit`.
 
+<!-- classification: illustrative -->
 ```yaml
 test:playwright:
   stage: test
@@ -63,11 +82,13 @@ test:playwright:
       junit: test-results/junit-shard-${CI_NODE_INDEX}.xml
 ```
 
-#### Cấu hình C: Jenkins Declarative Pipeline (`Jenkinsfile`)
+### Hồ sơ C: Jenkins Declarative Pipeline (`Jenkinsfile`)
 
-- Khai báo `timeout(time: 45, unit: 'MINUTES')`, `buildDiscarder(...)` và `disableConcurrentBuilds()`.
-- Kiểm tra đủ file JUnit XML từ tất cả shard bắt buộc (`allowEmptyResults: false`), lưu artifact kèm `fingerprint: true` và dọn sạch workspace bằng `cleanWs`.
+- Mẫu tham chiếu: [Jenkinsfile.example](examples/Jenkinsfile.example).
+- **Tùy chọn Declarative:** Bắt buộc cấu hình `timeout(time: 45, unit: 'MINUTES')`, `buildDiscarder(logRotator(numToKeepStr: '15', artifactNumToKeepStr: '10'))`, và `disableConcurrentBuilds()`.
+- **Xác minh Shard Sau Build & Vệ sinh Workspace:** Kiểm tra mọi shard Playwright bắt buộc đều xuất ra tệp JUnit XML (`COUNT -ne 2 -> exit 1`), chỉ cho phép kết quả Katalon trống khi `RUN_KATALON != 'true'`, lưu trữ báo cáo với `fingerprint: true`, và chạy `cleanWs deleteDirs: true, notFailBuild: true`.
 
+<!-- classification: illustrative -->
 ```groovy
 post {
     always {
@@ -78,22 +99,31 @@ post {
 }
 ```
 
-#### Bước cổng kiểm định Synapse Hub (áp dụng cho mọi nền tảng CI)
+### Giai đoạn Xác minh Hub (Tất cả Nền tảng CI)
 
-Trên checkout của Synapse Hub, thêm stage kiểm định bắt buộc chạy:
+Đối với bản checkout của Synapse Hub, thêm một job/stage xác minh CI bắt buộc chạy:
 1. `python3 tools/core/verify_all.py --mode hub --tier impact`
 2. `python3 tools/hub/skillspector.py --scan-skills --strict --format json`
 
-> **Chế độ Client (`SYNAPSE_MODE=client`):** Trên repo dự án khách hàng, dùng `npx @teevee98/synapse-hub verify` hoặc GitHub Action `TeeVee98/Synapse-Hub@v5` thay cho `./tools/`.
+Bảo toàn các mã thoát khác 0 (non-zero exit codes) và xuất các báo cáo đã tạo thành artifact của workflow (`when: always()` / `if: always()`) trước bất kỳ giai đoạn phát hành (release) nào.
 
-### 4. Tiêu chí nghiệm thu (DoD)
+---
 
-1. File cấu hình pipeline hợp lệ cú pháp YAML / Jenkinsfile.
-2. 100% GitHub Actions khóa SHA 40 ký tự, container image khóa phiên bản cụ thể, 0 secret viết cứng.
-3. Mọi shard đều kiểm chứng có file JUnit XML và giới hạn thời gian lưu artifact `<= 14` ngày.
-4. Cổng kiểm định giữ nguyên mã lỗi khác 0 khi fail, không nuốt lỗi.
 
-### 5. Bàn giao
+### Tương đương Thực thi ở Chế độ Client (`ci-cd-pipeline-templates`)
+- **Chế độ Dự án Client (`SYNAPSE_MODE=client`):** Các repository client mục tiêu trong `09-ci-and-devops` không đóng gói sẵn `./tools/`; hãy chạy các test runner gốc của dự án hoặc `npx @teevee98/synapse-hub` / `agent-qa verify` thay cho `tools/hub/skillspector.py`.
 
-- **Đầu ra:** File `.github/workflows/*.yml`, `.gitlab-ci.yml` hoặc `Jenkinsfile` sẵn sàng dùng trong production.
-- **Bước tiếp theo:** `test-runner` / `quality-gatekeeper`.
+## 4. Điểm Xác minh & Định nghĩa Hoàn thành (DoD)
+
+1. **Cú pháp & Schema:** Định nghĩa pipeline vượt qua kiểm tra lint YAML/Jenkinsfile của nền tảng.
+2. **Chuỗi cung ứng & Secrets:** Toàn bộ GitHub Actions được ghim vào SHA 40 ký tự; toàn bộ container image được ghim vào phiên bản cụ thể; 0 secret bị hardcode.
+3. **Tính toàn vẹn Shard & Báo cáo:** Mọi shard ma trận đều xác minh đã xuất JUnit XML và áp dụng giới hạn lưu trữ artifact (`<= 14` ngày).
+4. **Tương đương Cổng Hub:** Giai đoạn xác minh CI thực thi `verify_all.py` và `skillspector.py --strict` mà không che giấu bất kỳ lỗi nào.
+
+---
+
+## 5. Giao thức Bàn giao
+
+- **Sản phẩm bàn giao:** Các định nghĩa `.github/workflows/*.yml`, `.gitlab-ci.yml`, hoặc `Jenkinsfile` sẵn sàng cho production và các mẫu trong `examples/`.
+- **Subagent tiếp theo:** test-runner / quality-gatekeeper
+- **Định dạng đầu ra:** Đặc tả pipeline CI/CD hợp lệ, tuân thủ các chuẩn mực cơ sở về bảo mật và chia shard của doanh nghiệp.
