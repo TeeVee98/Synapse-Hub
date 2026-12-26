@@ -19,23 +19,8 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 
-def render_executive_roi_html(
-    report: Dict[str, Any],
-    default_lang: str = "en",
-) -> str:
-    """Renders a 100% self-contained, zero-CDN, XSS-safe Executive ROI HTML Dashboard with inline SVG."""
-    repo_name = html_lib.escape(str(report.get("repo_name", "Repository")))
-    commits = int(report.get("analyzed_commits", 0))
-    window_days = int(report.get("window_days", 90))
-    fake_passes = int(report.get("fake_passes_blocked", 0))
-    hard_sleeps = int(report.get("hard_sleeps_eliminated", 0))
-    secret_leaks = int(report.get("secret_leaks_prevented", 0))
-    total_defects = int(report.get("total_defects_prevented", 0))
-    hours_saved = float(report.get("estimated_hours_saved", 0.0))
-    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-
-    # Inline SVG bar chart for weekly remediation trend (zero external libraries)
-    trend = report.get("weekly_trend") or []
+def _render_roi_trend_svg(trend: List[Dict[str, Any]]) -> str:
+    """Renders the inline SVG bar chart for weekly remediation velocity."""
     svg_bars: List[str] = []
     if trend:
         max_val = max(max(int(item.get("defects_prevented", 0)) for item in trend), 1)
@@ -56,12 +41,15 @@ def render_executive_roi_html(
             '<text x="280" y="80" text-anchor="middle" font-size="13" fill="#475E7B">'
             'No remediated defect deltas recorded in selected commit window.</text>'
         )
-    trend_svg = (
+    return (
         '<svg viewBox="0 0 600 165" width="100%" height="165" role="img" aria-label="Weekly Remediation Trend">'
         + "".join(svg_bars)
         + "</svg>"
     )
 
+
+def _render_roi_table_rows(report: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """Builds escaped HTML table rows for top improved files and commit evidence ledger."""
     top_files_rows: List[str] = []
     for item in (report.get("top_improved_files") or [])[:10]:
         fname = html_lib.escape(str(item.get("file", "")))
@@ -86,6 +74,26 @@ def render_executive_roi_html(
         )
     if not ledger_rows:
         ledger_rows.append('<tr><td colspan="7" class="muted">Zero remediated defects in selected git history window.</td></tr>')
+    return top_files_rows, ledger_rows
+
+
+def render_executive_roi_html(
+    report: Dict[str, Any],
+    default_lang: str = "en",
+) -> str:
+    """Renders a 100% self-contained, zero-CDN, XSS-safe Executive ROI HTML Dashboard with inline SVG."""
+    repo_name = html_lib.escape(str(report.get("repo_name", "Repository")))
+    commits = int(report.get("analyzed_commits", 0))
+    window_days = int(report.get("window_days", 90))
+    fake_passes = int(report.get("fake_passes_blocked", 0))
+    hard_sleeps = int(report.get("hard_sleeps_eliminated", 0))
+    secret_leaks = int(report.get("secret_leaks_prevented", 0))
+    total_defects = int(report.get("total_defects_prevented", 0))
+    hours_saved = float(report.get("estimated_hours_saved", 0.0))
+    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    trend_svg = _render_roi_trend_svg(report.get("weekly_trend") or [])
+    top_files_rows, ledger_rows = _render_roi_table_rows(report)
 
     lang_attr = "vi" if default_lang == "vi" else "en"
     return f"""<!DOCTYPE html>
