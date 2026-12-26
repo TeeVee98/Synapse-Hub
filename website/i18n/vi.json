@@ -312,7 +312,8 @@
     "ADR-0088-global-knowledge-network": "ADR-0088 | Mạng lưới Tri thức Toàn cầu (kiến trúc ưu tiên GitHub)",
     "ADR-0089-hybrid-synapse-computer-use-engine": "ADR-0089 | Động cơ Computer Use lai của Synapse (Nhánh B v2.0)",
     "ADR-0090-qa-desktop-workflows": "ADR-0090 | Bàn làm việc Desktop QA/QC của Synapse (Bộ chuyển đổi quy trình gọn nhẹ)",
-    "ADR-0091-compatibility-matrix-engine": "ADR-0091 | Động cơ Ma trận Tương thích (Lõi Pairwise chuẩn PICT, Quy trình Tính năng/Sprint & Báo cáo Gọn nhẹ)"
+    "ADR-0091-compatibility-matrix-engine": "ADR-0091 | Động cơ Ma trận Tương thích (Lõi Pairwise chuẩn PICT, Quy trình Tính năng/Sprint & Báo cáo Gọn nhẹ)",
+    "ADR-0092-studio-live-parity": "<ADR-0092: Kiến trúc Đồng bộ Trực tiếp Synapse Studio trên macOS (Nhánh C)>"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",
