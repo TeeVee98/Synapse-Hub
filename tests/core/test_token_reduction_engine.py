@@ -584,8 +584,16 @@ class TestTier1KVCache:
 # -----------------------------------------------------------------------------
 class TestTier2ToolSurface:
     def test_schema_minifier_savings(self):
-        schema_path = os.path.join(_REPO_ROOT, "tools", "tools_schema.json")
-        minified, orig_len, mini_len = SchemaMinifier.minify_schema_file(schema_path)
+        from tools.core.file_lock import FileLock
+
+        # npm prepack compacts the live schema. Read the original while holding
+        # the staging lock so postpack cannot remove the backup mid-read.
+        runtime = os.path.join(_REPO_ROOT, ".synapse", "runtime")
+        schema = os.path.join("tools", "tools_schema.json")
+        with FileLock(os.path.join(runtime, "cu_pack_stage.lock"), timeout=30.0, shared=True):
+            backup = os.path.join(runtime, "cu_pack_stage", schema)
+            schema_path = backup if os.path.isfile(backup) else os.path.join(_REPO_ROOT, schema)
+            minified, orig_len, mini_len = SchemaMinifier.minify_schema_file(schema_path)
         savings = (1 - (mini_len / orig_len)) * 100
         assert savings >= 70.0, f"Expected >= 70% schema savings, got {savings:.1f}%"
         assert "verify_all" in minified
