@@ -16,7 +16,7 @@ Catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 [![npm](https://img.shields.io/npm/v/%40teevee98%2Fsynapse-hub?style=flat-square&labelColor=0F172E&color=006C6A)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![PyPI](https://img.shields.io/pypi/v/synapse-hub?style=flat-square&labelColor=0F172E&color=006C6A)](https://pypi.org/project/synapse-hub/)
 [![Python](https://img.shields.io/badge/python-3.10%2B-2058BD?style=flat-square&labelColor=0F172E)](https://www.python.org/)
-[![MIT](https://img.shields.io/badge/license-MIT-006D56?style=flat-square&labelColor=0F172E)](LICENSE)
+[![MIT](https://img.shields.io/badge/license-MIT-00633A?style=flat-square&labelColor=0F172E)](LICENSE)
 
 🔎 **[Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground)** · 📖 **[QA Wiki](https://github.com/TeeVee98/Synapse-Hub/wiki/Home-EN)** · ⚡ [60-Second Demo](#demo) · 🚀 [Quick Start](#start) · 🤖 [AI Setup](#ai) · 📊 [Quality Gates](#evidence) · 📚 [Docs](#docs)
 

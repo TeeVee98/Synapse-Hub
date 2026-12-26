@@ -38,7 +38,7 @@ def generate_fsm_diagram() -> str:
       <stop offset="100%" stop-color="#C8B9FF"/>
     </linearGradient>
     <linearGradient id="emerald-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#56E6B7"/>
+      <stop offset="0%" stop-color="#64E59A"/>
       <stop offset="100%" stop-color="#51F0CE"/>
     </linearGradient>
     <marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -58,8 +58,8 @@ def generate_fsm_diagram() -> str:
     <rect width="150" height="28" rx="10" fill="#51F0CE"/>
     <text x="75" y="19" text-anchor="middle" fill="#04201C" font-size="12" font-weight="bold">STAGE 1: DISCOVERY</text>
     <text x="75" y="60" text-anchor="middle" fill="#EDF5FF" font-size="13" font-weight="600">test-designer</text>
-    <text x="75" y="80" text-anchor="middle" fill="#A1AFCB" font-size="11">RBT Risk Matrices</text>
-    <text x="75" y="98" text-anchor="middle" fill="#82EBDB" font-size="11">Spec SDD / Gherkin</text>
+    <text x="75" y="80" text-anchor="middle" fill="#8493A7" font-size="11">RBT Risk Matrices</text>
+    <text x="75" y="98" text-anchor="middle" fill="#9EDFFF" font-size="11">Spec SDD / Gherkin</text>
   </g>
 
   <!-- Stage 2 -->
@@ -68,7 +68,7 @@ def generate_fsm_diagram() -> str:
     <rect width="150" height="28" rx="10" fill="#5D9EFF"/>
     <text x="75" y="19" text-anchor="middle" fill="#04201C" font-size="12" font-weight="bold">STAGE 2: SYNTHESIS</text>
     <text x="75" y="60" text-anchor="middle" fill="#EDF5FF" font-size="13" font-weight="600">pom-crafter</text>
-    <text x="75" y="80" text-anchor="middle" fill="#A1AFCB" font-size="11">Clean POM Classes</text>
+    <text x="75" y="80" text-anchor="middle" fill="#8493A7" font-size="11">Clean POM Classes</text>
     <text x="75" y="98" text-anchor="middle" fill="#84C4FF" font-size="11">Zero Script Locators</text>
   </g>
 
@@ -78,28 +78,28 @@ def generate_fsm_diagram() -> str:
     <rect width="150" height="28" rx="10" fill="#A88BFF"/>
     <text x="75" y="19" text-anchor="middle" fill="#080D17" font-size="12" font-weight="bold">STAGE 3: EXECUTION</text>
     <text x="75" y="60" text-anchor="middle" fill="#EDF5FF" font-size="13" font-weight="600">test-runner</text>
-    <text x="75" y="80" text-anchor="middle" fill="#A1AFCB" font-size="11">100% Pure Headless</text>
+    <text x="75" y="80" text-anchor="middle" fill="#8493A7" font-size="11">100% Pure Headless</text>
     <text x="75" y="98" text-anchor="middle" fill="#C8B9FF" font-size="11">Parallel Worktrees</text>
   </g>
 
   <!-- Stage 4 -->
   <g transform="translate(630, 60)">
-    <rect width="150" height="120" rx="10" fill="#0F172E" stroke="#FBBF24" stroke-width="2"/>
-    <rect width="150" height="28" rx="10" fill="#FBBF24"/>
+    <rect width="150" height="120" rx="10" fill="#0F172E" stroke="#FFD16B" stroke-width="2"/>
+    <rect width="150" height="28" rx="10" fill="#FFD16B"/>
     <text x="75" y="19" text-anchor="middle" fill="#080D17" font-size="12" font-weight="bold">STAGE 4: HEALING</text>
     <text x="75" y="60" text-anchor="middle" fill="#EDF5FF" font-size="13" font-weight="600">failure-analyst</text>
-    <text x="75" y="80" text-anchor="middle" fill="#A1AFCB" font-size="11">AOM Diff Healing</text>
-    <text x="75" y="98" text-anchor="middle" fill="#FBBF24" font-size="11">Pinpoint RCA</text>
+    <text x="75" y="80" text-anchor="middle" fill="#8493A7" font-size="11">AOM Diff Healing</text>
+    <text x="75" y="98" text-anchor="middle" fill="#FFD16B" font-size="11">Pinpoint RCA</text>
   </g>
 
   <!-- Stage 5 -->
   <g transform="translate(830, 60)">
-    <rect width="150" height="120" rx="10" fill="#103546" stroke="#56E6B7" stroke-width="2"/>
-    <rect width="150" height="28" rx="10" fill="#56E6B7"/>
+    <rect width="150" height="120" rx="10" fill="#14212E" stroke="#64E59A" stroke-width="2"/>
+    <rect width="150" height="28" rx="10" fill="#64E59A"/>
     <text x="75" y="19" text-anchor="middle" fill="#04201C" font-size="12" font-weight="bold">STAGE 5: DoD ACCEPT</text>
     <text x="75" y="60" text-anchor="middle" fill="#EDF5FF" font-size="13" font-weight="600">quality-gatekeeper</text>
-    <text x="75" y="80" text-anchor="middle" fill="#A1AFCB" font-size="11">10 Quality Gates</text>
-    <text x="75" y="98" text-anchor="middle" fill="#56E6B7" font-size="11">Mutation >= 80%</text>
+    <text x="75" y="80" text-anchor="middle" fill="#8493A7" font-size="11">10 Quality Gates</text>
+    <text x="75" y="98" text-anchor="middle" fill="#64E59A" font-size="11">Mutation >= 80%</text>
   </g>
 
   <!-- Title bar -->
@@ -120,13 +120,13 @@ def generate_clean_pom_diagram() -> str:
 
   <!-- Box 1: Test Scripts -->
   <g transform="translate(40, 70)">
-    <rect width="240" height="160" rx="8" fill="#0F172E" stroke="#FB7185" stroke-width="2"/>
-    <text x="120" y="35" text-anchor="middle" fill="#FB7185" font-size="14" font-weight="bold">Test Scripts (tests/)</text>
+    <rect width="240" height="160" rx="8" fill="#0F172E" stroke="#FF91A0" stroke-width="2"/>
+    <text x="120" y="35" text-anchor="middle" fill="#FF91A0" font-size="14" font-weight="bold">Test Scripts (tests/)</text>
     <line x1="20" y1="50" x2="220" y2="50" stroke="#243454"/>
     <text x="25" y="75" fill="#EDF5FF" font-size="12">✅ Business actions only</text>
     <text x="25" y="100" fill="#EDF5FF" font-size="12">✅ loginPage.login(u, p)</text>
-    <text x="25" y="125" fill="#FB7185" font-size="12">❌ ZERO Raw XPaths / CSS</text>
-    <text x="25" y="145" fill="#FB7185" font-size="12">❌ ZERO findTestObject</text>
+    <text x="25" y="125" fill="#FF91A0" font-size="12">❌ ZERO Raw XPaths / CSS</text>
+    <text x="25" y="145" fill="#FF91A0" font-size="12">❌ ZERO findTestObject</text>
   </g>
 
   <!-- Arrow 1 -> 2 -->
@@ -134,7 +134,7 @@ def generate_clean_pom_diagram() -> str:
 
   <!-- Box 2: Page Classes -->
   <g transform="translate(340, 70)">
-    <rect width="240" height="160" rx="8" fill="#103546" stroke="#51F0CE" stroke-width="2"/>
+    <rect width="240" height="160" rx="8" fill="#14212E" stroke="#51F0CE" stroke-width="2"/>
     <text x="120" y="35" text-anchor="middle" fill="#51F0CE" font-size="14" font-weight="bold">Page Classes (pages/)</text>
     <line x1="20" y1="50" x2="220" y2="50" stroke="#243454"/>
     <text x="25" y="75" fill="#EDF5FF" font-size="12">✅ Encapsulated Locators</text>
@@ -148,8 +148,8 @@ def generate_clean_pom_diagram() -> str:
 
   <!-- Box 3: BasePage / Framework -->
   <g transform="translate(640, 70)">
-    <rect width="220" height="160" rx="8" fill="#0F172E" stroke="#56E6B7" stroke-width="2"/>
-    <text x="110" y="35" text-anchor="middle" fill="#56E6B7" font-size="14" font-weight="bold">BasePage &amp; Helpers</text>
+    <rect width="220" height="160" rx="8" fill="#0F172E" stroke="#64E59A" stroke-width="2"/>
+    <text x="110" y="35" text-anchor="middle" fill="#64E59A" font-size="14" font-weight="bold">BasePage &amp; Helpers</text>
     <line x1="20" y1="50" x2="200" y2="50" stroke="#243454"/>
     <text x="25" y="75" fill="#EDF5FF" font-size="12">✅ uniqueCode("AUTO_")</text>
     <text x="25" y="100" fill="#EDF5FF" font-size="12">✅ Dynamic Smart Waits</text>
@@ -181,7 +181,7 @@ def build_html_wrapper(svg_content: str, title: str = "Synapse Hub Architecture 
       max-width: 1040px;
       width: 100%;
       background: #0F172E;
-      border: 1px solid rgba(139, 172, 245, 0.28);
+      border: 1px solid rgba(145, 178, 218, 0.28);
       border-radius: 16px;
       padding: 24px;
       box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);

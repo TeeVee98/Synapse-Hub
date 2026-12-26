@@ -9,7 +9,7 @@
 
   <!-- Tier 1 -->
   <g transform="translate(24, 60)">
-    <rect width="194" height="132" rx="8" fill="#103546" stroke="#51F0CE" stroke-width="2"/>
+    <rect width="194" height="132" rx="8" fill="#14212E" stroke="#51F0CE" stroke-width="2"/>
     <text x="97" y="28" text-anchor="middle" fill="#51F0CE" font-size="13" font-weight="bold">Tier 1 · Core Automation</text>
     <line x1="16" y1="40" x2="178" y2="40" stroke="#243454"/>
     <text x="16" y="64" fill="#EDF5FF" font-size="12">• Clean POM Flat Arch</text>
@@ -42,8 +42,8 @@
 
   <!-- Tier 4 -->
   <g transform="translate(684, 60)">
-    <rect width="192" height="132" rx="8" fill="#0F172E" stroke="#56E6B7" stroke-width="2"/>
-    <text x="96" y="28" text-anchor="middle" fill="#56E6B7" font-size="13" font-weight="bold">Tier 4 · CI/CD &amp; ADR</text>
+    <rect width="192" height="132" rx="8" fill="#0F172E" stroke="#64E59A" stroke-width="2"/>
+    <text x="96" y="28" text-anchor="middle" fill="#64E59A" font-size="13" font-weight="bold">Tier 4 · CI/CD &amp; ADR</text>
     <line x1="16" y1="40" x2="176" y2="40" stroke="#243454"/>
     <text x="16" y="64" fill="#EDF5FF" font-size="12">• Architecture ADRs</text>
     <text x="16" y="86" fill="#EDF5FF" font-size="12">• CI Sharding &amp; SARIF</text>

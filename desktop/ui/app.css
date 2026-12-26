@@ -1,18 +1,18 @@
 /* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
 :root {
  color-scheme:light dark;
- --bg:#F6F9FD; --panel:#FFFFFF; --rail:#E4EBF9; --wash:#EDF3FC; --text:#0E2139; --muted:#475E7B;
- --line:#D3DFF0; --border:#5F7899; --card-border:#11637A66; --brand:#006C6A; --hover:#005B69; --brand-fg:#FFFFFF; --tint:#DDF0F5;
+ --bg:#F6F9FD; --panel:#FFFFFF; --rail:#E4EBF9; --wash:#EDF3FC; --text:#0E2139; --muted:#526479;
+ --line:#D3DFF0; --border:#667C94; --card-border:#315D7066; --brand:#006C6A; --hover:#005B69; --brand-fg:#FFFFFF; --tint:#E3EBF1;
  --ok:var(--brand); --ok-bg:var(--tint);
  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px;
- --bad:#BE123C; --warn:#FFF1F2; --error:#FFF5F7; --ring:#2058BD; --shade:#0E213910; --hl:#9ADCE2;
- --blue:#2058BD; --purple:#6D28D9; --gold:#92400E; --code:#00646D;
+ --bad:#AF173B; --warn:#FFF1F2; --error:#FFF5F7; --ring:#2058BD; --shade:#0E213910; --hl:#9ADCE2;
+ --blue:#2058BD; --purple:#6D28D9; --gold:#874B00; --code:#075878;
  font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
 }
 @media(prefers-color-scheme:dark){
- :root { --bg:#080D17;--panel:#0F172E;--rail:#0A1125;--wash:#12203B;--text:#EDF5FF;--muted:#A1AFCB;--line:#243454;--border:#637DAA;--card-border:#61D5BE80;
- --brand:#51F0CE;--hover:#82EBDB;--brand-fg:#04201C;--tint:#103546;--hl:#3A8C84;--bad:#FB7185;--warn:#3B1624;--error:#28131E;
- --blue:#84C4FF;--purple:#C8B9FF;--gold:#FBBF24;--shade:#02060F48;--ring:#84C4FF;--code:#82EBDB}
+ :root { --bg:#080D17;--panel:#0F172E;--rail:#0A1125;--wash:#12203B;--text:#EDF5FF;--muted:#8493A7;--line:#243454;--border:#5E7899;--card-border:#80B9BF86;
+ --brand:#51F0CE;--hover:#9EDFFF;--brand-fg:#04201C;--tint:#14212E;--hl:#3A8C84;--bad:#FF91A0;--warn:#3B1624;--error:#28131E;
+ --blue:#84C4FF;--purple:#C8B9FF;--gold:#FFD16B;--shade:#02060F48;--ring:#84C4FF;--code:#9EDFFF}
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -180,7 +180,7 @@ footer svg{width:13px;height:13px}
 #boot,.empty{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px;color:var(--muted);text-align:center;flex:1}
 .empty svg{width:32px;height:32px;color:var(--brand)}
 #notice{position:fixed;z-index:25;top:72px;bottom:auto;left:50%;transform:translateX(-50%);background:var(--text);color:var(--panel);border-radius:10px;padding:11px 18px;max-width:80%;box-shadow:0 6px 18px #0002;font-size:13px}
-#notice.problem{background:#BE123C;color:#FFFFFF;cursor:pointer}
+#notice.problem{background:#AF173B;color:#FFFFFF;cursor:pointer}
 .spinner{height:21px;width:21px;border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%}
 @media(prefers-reduced-motion:no-preference){.spinner,#refresh.working svg{animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

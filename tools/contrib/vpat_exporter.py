@@ -296,12 +296,12 @@ def export_vpat_markdown(vpat_data: Dict[str, Any]) -> str:
 def export_vpat_html(vpat_data: Dict[str, Any]) -> str:
     """Renders VPAT report in standalone styled HTML format."""
     rate = vpat_data["conformance_summary"]["conformance_rate_pct"]
-    rate_color = "#006D56" if rate >= 85 else ("#92400E" if rate >= 65 else "#BE123C")
+    rate_color = "#00633A" if rate >= 85 else ("#874B00" if rate >= 65 else "#AF173B")
 
     rows_html = []
     for c in vpat_data["criteria"]:
         bg_col = "#E6F7F4" if c["conformance"] == "Supports" else ("#FEF9E7" if c["conformance"] == "Partially Supports" else "#FFF1F2")
-        badge_col = "#006D56" if c["conformance"] == "Supports" else ("#92400E" if c["conformance"] == "Partially Supports" else "#BE123C")
+        badge_col = "#00633A" if c["conformance"] == "Supports" else ("#874B00" if c["conformance"] == "Partially Supports" else "#AF173B")
 
         rows_html.append(f"""
         <tr style="background-color: {bg_col};">
@@ -326,7 +326,7 @@ def export_vpat_html(vpat_data: Dict[str, Any]) -> str:
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; margin: 30px; background: #F6F9FD; color: #0E2139; }}
         h1 {{ color: #0E2139; }}
-        .meta-box {{ background: #E4EBF9; border: 1px solid #375D9444; border-radius: 8px; padding: 15px 20px; margin-bottom: 25px; }}
+        .meta-box {{ background: #E4EBF9; border: 1px solid #34547844; border-radius: 8px; padding: 15px 20px; margin-bottom: 25px; }}
         .scorecard {{ display: inline-block; font-size: 28px; font-weight: bold; color: {rate_color}; }}
         table {{ width: 100%; border-collapse: collapse; margin-top: 20px; }}
         th {{ background: #0F172E; color: #EDF5FF; padding: 12px; text-align: left; font-size: 14px; border: 1px solid #0F172E; }}

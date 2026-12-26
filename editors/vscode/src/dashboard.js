@@ -56,10 +56,10 @@ function render(root,data,busy=false) {
   body{padding:0 14px 14px;font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-foreground);overflow-wrap:anywhere}
   header,.row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
   header,small{display:block;color:var(--vscode-descriptionForeground);font-size:11px}
-  header{padding-top:10px}section{padding:14px 0;border-bottom:1px solid var(--vscode-panel-border,rgba(139,172,245,0.28))}
+  header{padding-top:10px}section{padding:14px 0;border-bottom:1px solid var(--vscode-panel-border,rgba(145,178,218,0.28))}
   h2{margin:0 0 8px;font-size:12px;font-weight:600}b{font-size:29px;letter-spacing:-1px;font-weight:500}
   strong,b{font-variant-numeric:tabular-nums}strong{white-space:nowrap}
-  .accent{color:var(--vscode-charts-blue,#51F0CE)}.alert{color:var(--vscode-errorForeground,#FB7185)}
+  .accent{color:var(--vscode-charts-blue,#51F0CE)}.alert{color:var(--vscode-errorForeground,#FF91A0)}
   .row{margin:6px 0}small{margin-top:10px}progress{width:100%;height:7px;accent-color:var(--vscode-charts-blue,#51F0CE)}
   summary{cursor:pointer;margin-top:10px}summary:focus-visible{outline:1px solid var(--vscode-focusBorder)}
   </style></head><body>

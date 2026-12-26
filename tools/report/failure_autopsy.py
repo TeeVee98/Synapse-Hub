@@ -123,8 +123,8 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
         if code_frame:
             rows = []
             for row in code_frame:
-                line_bg = "background: #FB718522; border-left: 3px solid #FB7185;" if row["is_target"] else ""
-                num_color = "#FB7185" if row["is_target"] else "#7E91B3"
+                line_bg = "background: #FF91A022; border-left: 3px solid #FF91A0;" if row["is_target"] else ""
+                num_color = "#FF91A0" if row["is_target"] else "#7E91B3"
                 escaped_text = html_lib.escape(row["text"])
                 rows.append(f"""
                 <tr style="{line_bg}">
@@ -152,8 +152,8 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
             <div class="rca-box">
                 <div style="font-weight: 700; margin-bottom: 0.25rem; color: #EDF5FF;">💡 Chẩn Đoán Nguyên Nhân Gốc (Root Cause Analysis):</div>
                 <div style="color: #C4D4EC; font-size: 0.9rem; margin-bottom: 0.25rem;">🇻🇳 {classification['rca_vi']}</div>
-                <div style="color: #A1AFCB; font-size: 0.85rem; margin-bottom: 0.5rem;">🇬🇧 {classification['rca_en']}</div>
-                <div style="font-size: 0.85rem; color: #82EBDB; background: #0A1125; padding: 0.5rem 0.75rem; border-radius: 6px;">
+                <div style="color: #8493A7; font-size: 0.85rem; margin-bottom: 0.5rem;">🇬🇧 {classification['rca_en']}</div>
+                <div style="font-size: 0.85rem; color: #9EDFFF; background: #0A1125; padding: 0.5rem 0.75rem; border-radius: 6px;">
                     🛠️ <b>Hành động khắc phục:</b> {classification['action_vi']}
                 </div>
             </div>
@@ -182,11 +182,11 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
         :root {{
             --bg: #080D17;
             --card-bg: #0F172E;
-            --border: rgba(139, 172, 245, 0.28);
+            --border: rgba(145, 178, 218, 0.28);
             --text-main: #EDF5FF;
-            --text-sub: #A1AFCB;
-            --danger: #FB7185;
-            --warning: #FBBF24;
+            --text-sub: #8493A7;
+            --danger: #FF91A0;
+            --warning: #FFD16B;
             --primary: #51F0CE;
         }}
         * {{ box-sizing: border-box; margin: 0; padding: 0; }}
@@ -210,8 +210,8 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
         }}
         .brand-title {{ font-size: 1.5rem; font-weight: 800; display: flex; align-items: center; gap: 0.5rem; }}
         .badge-fail {{
-            background: rgba(251, 113, 133, 0.16); color: #FB7185; font-size: 0.85rem; font-weight: 700;
-            padding: 0.25rem 0.75rem; border-radius: 9999px; border: 1px solid rgba(251, 113, 133, 0.45);
+            background: rgba(255, 145, 160, 0.16); color: #FF91A0; font-size: 0.85rem; font-weight: 700;
+            padding: 0.25rem 0.75rem; border-radius: 9999px; border: 1px solid rgba(255, 145, 160, 0.45);
         }}
         .autopsy-card {{
             background: var(--card-bg);
@@ -232,7 +232,7 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
         .badge {{ font-size: 0.75rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px; }}
         .tc-time {{ color: var(--text-sub); font-size: 0.85rem; margin-left: auto; }}
         .rca-box {{
-            background: #103546;
+            background: #14212E;
             border-left: 4px solid var(--primary);
             border-radius: 6px;
             padding: 1rem;
@@ -246,7 +246,7 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
             margin-bottom: 1rem;
             color: #EDF5FF;
         }}
-        .raw-cause code {{ color: #FB7185; font-family: monospace; }}
+        .raw-cause code {{ color: #FF91A0; font-family: monospace; }}
         .code-frame-box {{
             background: #080D17;
             border: 1px solid var(--border);

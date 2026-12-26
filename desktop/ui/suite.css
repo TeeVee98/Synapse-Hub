@@ -86,7 +86,7 @@ dialog img{width:100%;height:auto}
  .metrics{gap:8px}.overview{gap:12px}.feed td,.feed th{padding:10px 7px}
 }
 .guideNames{font-size:12px;color:var(--brand);overflow-wrap:anywhere;padding:0 6px 7px}
-.panic,.panic:hover:not(:disabled){background:#BE123C;color:#FFFFFF;border-color:transparent}
+.panic,.panic:hover:not(:disabled){background:#AF173B;color:#FFFFFF;border-color:transparent}
 .thumbnail{padding:0;overflow:hidden;max-height:76px}
 .thumbnail img{width:110px}
 .answer pre{background:var(--wash);border-radius:9px;border:1px solid var(--line)}

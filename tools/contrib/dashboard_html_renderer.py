@@ -34,11 +34,11 @@ def _render_roi_trend_svg(trend: List[Dict[str, Any]]) -> str:
             svg_bars.append(
                 f'<rect x="{x}" y="{y}" width="{bar_w}" height="{bar_h}" rx="5" fill="#006C6A" />'
                 f'<text x="{x + bar_w // 2}" y="{y - 6}" text-anchor="middle" font-size="11" fill="currentColor">{val}</text>'
-                f'<text x="{x + bar_w // 2}" y="148" text-anchor="middle" font-size="10" fill="#475E7B">{wk}</text>'
+                f'<text x="{x + bar_w // 2}" y="148" text-anchor="middle" font-size="10" fill="#526479">{wk}</text>'
             )
     else:
         svg_bars.append(
-            '<text x="280" y="80" text-anchor="middle" font-size="13" fill="#475E7B">'
+            '<text x="280" y="80" text-anchor="middle" font-size="13" fill="#526479">'
             'No remediated defect deltas recorded in selected commit window.</text>'
         )
     return (
@@ -103,18 +103,18 @@ def render_executive_roi_html(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Synapse-Hub Executive ROI Dashboard — {repo_name}</title>
 <style>
-:root{{--ink:#0E2139;--muted:#475E7B;--line:rgba(55,93,148,0.24);--bg:#F6F9FD;--card:#FFFFFF;--surface:#DDF0F5;--th-bg:#E4EBF9;--code-bg:#E4EBF9;--code:#00646D;--blue:#006C6A;--link:#2058BD;--green:#006D56;--amber:#92400E;--red:#BE123C}}
-@media(prefers-color-scheme:dark){{:root{{--ink:#EDF5FF;--muted:#A1AFCB;--line:rgba(139,172,245,0.26);--bg:#080D17;--card:#0F172E;--surface:#103546;--th-bg:#0A1125;--code-bg:#0A1125;--code:#82EBDB;--blue:#51F0CE;--link:#84C4FF;--green:#56E6B7;--amber:#FBBF24;--red:#FB7185}}}}
+:root{{--ink:#0E2139;--muted:#526479;--line:rgba(52,84,120,0.28);--bg:#F6F9FD;--card:#FFFFFF;--surface:#E3EBF1;--th-bg:#E4EBF9;--code-bg:#E4EBF9;--code:#075878;--blue:#006C6A;--link:#2058BD;--green:#00633A;--amber:#874B00;--red:#AF173B}}
+@media(prefers-color-scheme:dark){{:root{{--ink:#EDF5FF;--muted:#8493A7;--line:rgba(145,178,218,0.28);--bg:#080D17;--card:#0F172E;--surface:#14212E;--th-bg:#0A1125;--code-bg:#0A1125;--code:#9EDFFF;--blue:#51F0CE;--link:#84C4FF;--green:#64E59A;--amber:#FFD16B;--red:#FF91A0}}}}
 *{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}}
-.wrap{{max-width:1100px;margin:auto;padding:24px}}.hero{{background:linear-gradient(125deg,#080D17,#0F172E 58%,#103546);color:#EDF5FF;padding:32px 24px;border-radius:16px;border-top:3px solid #51F0CE;margin-bottom:20px}}
-.hero h1{{margin:0 0 8px;font-size:1.9rem}}.hero p{{margin:0;color:#A1AFCB}}.grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}}
+.wrap{{max-width:1100px;margin:auto;padding:24px}}.hero{{background:linear-gradient(125deg,#080D17,#0F172E 58%,#14212E);color:#EDF5FF;padding:32px 24px;border-radius:16px;border-top:3px solid #51F0CE;margin-bottom:20px}}
+.hero h1{{margin:0 0 8px;font-size:1.9rem}}.hero p{{margin:0;color:#8493A7}}.grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}}
 .kpi,.card{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}}.kpi strong{{display:block;font-size:2rem;line-height:1.1;margin-bottom:4px}}
 .kpi span{{color:var(--muted);font-size:.85rem}}.card{{margin-bottom:18px}}.card h2{{margin:0 0 12px;font-size:1.15rem}}
 table{{width:100%;border-collapse:collapse;font-size:.9rem}}th,td{{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left}}
 th{{font-size:.75rem;text-transform:uppercase;color:var(--muted);background:var(--th-bg)}}code{{background:var(--code-bg);color:var(--code);padding:2px 5px;border-radius:4px;font-size:.88em}}
 .pill{{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.75rem;font-weight:700;background:var(--surface);color:var(--blue)}}.muted{{color:var(--muted)}}
 .toolbar{{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px}}
-.btn{{border:1px solid #61D5BE80;background:#103546;color:#51F0CE;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600}}
+.btn{{border:1px solid #80B9BF86;background:#14212E;color:#51F0CE;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600}}
 @media(max-width:780px){{.grid{{grid-template-columns:repeat(2,1fr)}}}}
 </style>
 </head>
@@ -327,17 +327,17 @@ DASHBOARD_COMMON_CSS = """
         :root {
             --bg-primary: #080D17;
             --bg-secondary: #0F172E;
-            --bg-card: #103546;
+            --bg-card: #14212E;
             --bg-hover: #154257;
-            --border-color: rgba(139, 172, 245, 0.28);
+            --border-color: rgba(145, 178, 218, 0.30);
             --text-primary: #EDF5FF;
-            --text-secondary: #A1AFCB;
+            --text-secondary: #8493A7;
             --text-muted: #7E91B3;
             --accent-cyan: #51F0CE;
             --accent-indigo: #5D9EFF;
-            --accent-emerald: #56E6B7;
-            --accent-amber: #FBBF24;
-            --accent-rose: #FB7185;
+            --accent-emerald: #64E59A;
+            --accent-amber: #FFD16B;
+            --accent-rose: #FF91A0;
             --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
             --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", "Segoe UI Emoji", monospace;
         }
@@ -456,10 +456,10 @@ DASHBOARD_COMMON_CSS = """
         tr:hover td { background: var(--bg-hover); }
 
         .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
-        .badge-pass { background: rgba(86, 230, 183, 0.16); color: var(--accent-emerald); border: 1px solid rgba(86, 230, 183, 0.35); }
-        .badge-fail { background: rgba(251, 113, 133, 0.16); color: var(--accent-rose); border: 1px solid rgba(251, 113, 133, 0.35); }
+        .badge-pass { background: rgba(100, 229, 154, 0.16); color: var(--accent-emerald); border: 1px solid rgba(100, 229, 154, 0.35); }
+        .badge-fail { background: rgba(255, 145, 160, 0.16); color: var(--accent-rose); border: 1px solid rgba(255, 145, 160, 0.35); }
         .badge-cat { background: rgba(93, 158, 255, 0.16); color: #84C4FF; border: 1px solid rgba(132, 196, 255, 0.35); }
-        .badge-ver { background: rgba(139, 172, 245, 0.14); color: #C4D4EC; font-family: var(--font-mono); }
+        .badge-ver { background: rgba(145, 178, 218, 0.14); color: #C4D4EC; font-family: var(--font-mono); }
 
         .filter-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
         .filter-btn {
@@ -484,9 +484,9 @@ DASHBOARD_COMMON_CSS = """
         .fsm-step-desc { font-size: 11px; color: var(--text-secondary); line-height: 1.3; }
 
         .badge-llm { background: rgba(168, 139, 255, 0.18); color: #C8B9FF; border: 1px solid rgba(168, 139, 255, 0.35); }
-        .badge-tool { background: rgba(81, 240, 206, 0.14); color: var(--accent-cyan); border: 1px solid rgba(97, 213, 190, 0.35); }
-        .badge-gate { background: rgba(86, 230, 183, 0.16); color: var(--accent-emerald); border: 1px solid rgba(86, 230, 183, 0.35); }
-        .step-detail-box { font-family: var(--font-mono); font-size: 11px; color: #82EBDB; background: #0A1125; padding: 4px 8px; border-radius: 4px; display: inline-block; }
+        .badge-tool { background: rgba(81, 240, 206, 0.14); color: var(--accent-cyan); border: 1px solid rgba(128, 185, 191, 0.35); }
+        .badge-gate { background: rgba(100, 229, 154, 0.16); color: var(--accent-emerald); border: 1px solid rgba(100, 229, 154, 0.35); }
+        .step-detail-box { font-family: var(--font-mono); font-size: 11px; color: #9EDFFF; background: #0A1125; padding: 4px 8px; border-radius: 4px; display: inline-block; }
 
         footer { text-align: center; font-size: 12px; color: var(--text-muted); padding-top: 24px; border-top: 1px solid var(--border-color); }
         footer a { color: var(--accent-cyan); text-decoration: none; }

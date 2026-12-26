@@ -16,7 +16,7 @@ Hỗ trợ bắt test "xanh giả", giữ sạch Clean POM và xuất bộ test 
 [![npm](https://img.shields.io/npm/v/%40teevee98%2Fsynapse-hub?style=flat-square&labelColor=0F172E&color=006C6A)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![PyPI](https://img.shields.io/pypi/v/synapse-hub?style=flat-square&labelColor=0F172E&color=006C6A)](https://pypi.org/project/synapse-hub/)
 [![Python](https://img.shields.io/badge/python-3.10%2B-2058BD?style=flat-square&labelColor=0F172E)](https://www.python.org/)
-[![MIT](https://img.shields.io/badge/license-MIT-006D56?style=flat-square&labelColor=0F172E)](LICENSE)
+[![MIT](https://img.shields.io/badge/license-MIT-00633A?style=flat-square&labelColor=0F172E)](LICENSE)
 
 🔎 **[Tra cứu nhanh](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground)** · 📖 **[Sổ tay Wiki](https://github.com/TeeVee98/Synapse-Hub/wiki)** · ⚡ [Ví dụ 60 giây](#demo) · 🚀 [Bắt đầu nhanh](#start) · 🤖 [Tích hợp AI](#ai) · 📊 [Cổng chất lượng](#evidence) · 📚 [Tài liệu](#docs)
 

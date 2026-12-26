@@ -89,8 +89,8 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
     defects_section = "\n".join(defects_html) if defects_html else """
         <div class="clean-banner">
             <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🎉</div>
-            <div style="font-weight: 700; font-size: 1.2rem; color: #56E6B7;">100% CLEAN TEST SUITE!</div>
-            <div style="color: #A1AFCB; margin-top: 0.25rem;">Tất cả kịch bản kiểm thử đều đạt chuẩn 10/10 DoD của Synapse Hub.</div>
+            <div style="font-weight: 700; font-size: 1.2rem; color: #64E59A;">100% CLEAN TEST SUITE!</div>
+            <div style="color: #8493A7; margin-top: 0.25rem;">Tất cả kịch bản kiểm thử đều đạt chuẩn 10/10 DoD của Synapse Hub.</div>
         </div>
     """
 
@@ -104,13 +104,13 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
         :root {{
             --bg: #080D17;
             --card-bg: #0F172E;
-            --border: rgba(139, 172, 245, 0.28);
+            --border: rgba(145, 178, 218, 0.28);
             --text-main: #EDF5FF;
-            --text-sub: #A1AFCB;
+            --text-sub: #8493A7;
             --primary: #51F0CE;
-            --success: #56E6B7;
-            --warning: #FBBF24;
-            --danger: #FB7185;
+            --success: #64E59A;
+            --warning: #FFD16B;
+            --danger: #FF91A0;
         }}
         * {{ box-sizing: border-box; margin: 0; padding: 0; }}
         body {{
@@ -133,8 +133,8 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
         }}
         .brand-title {{ font-size: 1.5rem; font-weight: 800; display: flex; align-items: center; gap: 0.5rem; }}
         .badge-ver {{
-            background: #103546; color: #82EBDB; font-size: 0.8rem;
-            padding: 0.2rem 0.6rem; border-radius: 9999px; border: 1px solid #61D5BE80;
+            background: #14212E; color: #9EDFFF; font-size: 0.8rem;
+            padding: 0.2rem 0.6rem; border-radius: 9999px; border: 1px solid #80B9BF86;
         }}
         .meta-info {{ color: var(--text-sub); font-size: 0.85rem; text-align: right; }}
 
@@ -217,16 +217,16 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
         .defect-loc {{ color: var(--text-sub); font-size: 0.85rem; }}
         .defect-msg {{ font-size: 0.9rem; margin-bottom: 0.6rem; color: #EDF5FF; }}
         .defect-hint {{
-            font-size: 0.82rem; background: #103546; padding: 0.5rem 0.75rem;
+            font-size: 0.82rem; background: #14212E; padding: 0.5rem 0.75rem;
             border-radius: 6px; border-left: 3px solid var(--primary); color: #C4D4EC;
         }}
-        .defect-hint code {{ color: #82EBDB; font-weight: 600; }}
+        .defect-hint code {{ color: #9EDFFF; font-weight: 600; }}
 
         .clean-banner {{
             text-align: center;
             padding: 3rem 1rem;
-            background: rgba(86, 230, 183, 0.08);
-            border: 1px dashed rgba(86, 230, 183, 0.35);
+            background: rgba(100, 229, 154, 0.08);
+            border: 1px dashed rgba(100, 229, 154, 0.35);
             border-radius: 8px;
         }}
 
@@ -268,7 +268,7 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
             </div>
             <div class="stat-card">
                 <div class="stat-label">Critical Defects</div>
-                <div class="stat-val" style="color: {'#FB7185' if critical_defects > 0 else '#56E6B7'};">{critical_defects}</div>
+                <div class="stat-val" style="color: {'#FF91A0' if critical_defects > 0 else '#64E59A'};">{critical_defects}</div>
                 <div style="font-size: 0.8rem; color: var(--text-sub); margin-top: 0.25rem;">Cần giải quyết ngay</div>
             </div>
             <div class="stat-card">
@@ -296,11 +296,11 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
                     <!-- Radar Polygon -->
                     <polygon points="{points_str}" fill="#51F0CE33" stroke="#51F0CE" stroke-width="2.5"/>
                     <!-- Corner labels -->
-                    <text x="150" y="45" fill="#A1AFCB" font-size="11" text-anchor="middle">Assertions</text>
-                    <text x="250" y="120" fill="#A1AFCB" font-size="11" text-anchor="start">Smart Waits</text>
-                    <text x="215" y="240" fill="#A1AFCB" font-size="11" text-anchor="middle">Exception Safety</text>
-                    <text x="85" y="240" fill="#A1AFCB" font-size="11" text-anchor="middle">Async Await</text>
-                    <text x="50" y="120" fill="#A1AFCB" font-size="11" text-anchor="end">Clean Script</text>
+                    <text x="150" y="45" fill="#8493A7" font-size="11" text-anchor="middle">Assertions</text>
+                    <text x="250" y="120" fill="#8493A7" font-size="11" text-anchor="start">Smart Waits</text>
+                    <text x="215" y="240" fill="#8493A7" font-size="11" text-anchor="middle">Exception Safety</text>
+                    <text x="85" y="240" fill="#8493A7" font-size="11" text-anchor="middle">Async Await</text>
+                    <text x="50" y="120" fill="#8493A7" font-size="11" text-anchor="end">Clean Script</text>
                 </svg>
             </div>
 
@@ -318,9 +318,9 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
                 <div class="dimension-bar">
                     <div class="dim-label">
                         <span>2. Dynamic Smart Waits (Không Hard Sleep)</span>
-                        <span style="font-weight: 700; color: #56E6B7;">{dim_waits}%</span>
+                        <span style="font-weight: 700; color: #64E59A;">{dim_waits}%</span>
                     </div>
-                    <div class="dim-track"><div class="dim-fill" style="width: {dim_waits}%; background: #56E6B7;"></div></div>
+                    <div class="dim-track"><div class="dim-fill" style="width: {dim_waits}%; background: #64E59A;"></div></div>
                 </div>
 
                 <div class="dimension-bar">
@@ -334,9 +334,9 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
                 <div class="dimension-bar">
                     <div class="dim-label">
                         <span>4. Tính Bất Đồng Bộ Playwright (Awaited Expect)</span>
-                        <span style="font-weight: 700; color: #FBBF24;">{dim_async}%</span>
+                        <span style="font-weight: 700; color: #FFD16B;">{dim_async}%</span>
                     </div>
-                    <div class="dim-track"><div class="dim-fill" style="width: {dim_async}%; background: #FBBF24;"></div></div>
+                    <div class="dim-track"><div class="dim-fill" style="width: {dim_async}%; background: #FFD16B;"></div></div>
                 </div>
 
                 <div class="dimension-bar">

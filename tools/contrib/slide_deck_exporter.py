@@ -50,13 +50,13 @@ SLIDE_TEMPLATE = """<!DOCTYPE html>
 :root {{
   --bg-color: #080D17;
   --slide-bg: #0F172E;
-  --card-bg: #103546;
+  --card-bg: #14212E;
   --accent-cyan: #51F0CE;
-  --accent-green: #56E6B7;
+  --accent-green: #64E59A;
   --accent-pink: #C8B9FF;
   --text-main: #EDF5FF;
-  --text-muted: #A1AFCB;
-  --border-color: rgba(139, 172, 245, 0.32);
+  --text-muted: #8493A7;
+  --border-color: rgba(145, 178, 218, 0.32);
 }}
 
 * {{

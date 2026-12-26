@@ -14,7 +14,7 @@ history.replaceState(null, '', '/');
 if (capability) sessionStorage.setItem('ui',capability);
 </script>
 <style>
-:root{color-scheme:dark;--base:#080D17;--panel:#0F172E;--deep:#0A1125;--card:#103546;--edge:#2B4269;--card-edge:#61D5BE80;--muted:#A1AFCB;--ink:#EDF5FF;--accent:#51F0CE;--accent-fg:#04201C;--link:#84C4FF;--code:#82EBDB;--green:#56E6B7;--warn:#FBBF24;--red:#FB7185}
+:root{color-scheme:dark;--base:#080D17;--panel:#0F172E;--deep:#0A1125;--card:#14212E;--edge:#2B4269;--card-edge:#80B9BF86;--muted:#8493A7;--ink:#EDF5FF;--accent:#51F0CE;--accent-fg:#04201C;--link:#84C4FF;--code:#9EDFFF;--green:#64E59A;--warn:#FFD16B;--red:#FF91A0}
 *{box-sizing:border-box}
 body{margin:0;background:var(--base);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink)}
 #app{margin:auto;max-width:750px;height:100dvh;display:flex;flex-direction:column;min-height:430px}
@@ -22,7 +22,7 @@ svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.65;strok
 button,input,select,textarea{font:inherit;color:inherit}
 button,select{cursor:pointer}
 button{border:0;border-radius:9px;background:none;padding:7px 10px;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:.16s}
-button:hover{background:#8BACF51A}
+button:hover{background:#91B2DA1A}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 [hidden]{display:none!important}
@@ -42,12 +42,12 @@ label:first-child{flex:1.45}
 .control .chev{right:8px;width:13px}
 select{width:100%;min-width:0;appearance:none;background:none;border:0;font-size:12px;font-weight:540;text-overflow:ellipsis;outline-offset:-1px;position:absolute;inset:0;padding:0 24px 0 31px}
 option{background:var(--panel)}
-.dot{width:7px;height:7px;border-radius:50%;background:#637DAA;display:inline-block;flex:none}
+.dot{width:7px;height:7px;border-radius:50%;background:#5E7899;display:inline-block;flex:none}
 #sourceDot{margin-left:3px}
-.ready{background:var(--green);box-shadow:0 0 7px #56E6B744}
+.ready{background:var(--green);box-shadow:0 0 7px #64E59A44}
 .missing{background:var(--warn)}
-#stop{height:37px;background:#3B1624;color:var(--red);border:1px solid #FB718566;font-size:12px;font-weight:650;padding:0 13px}
-#stop:hover,#stop.active{color:#FFFFFF;background:#BE123C;border-color:#FB7185}
+#stop{height:37px;background:#3B1624;color:var(--red);border:1px solid #FF91A066;font-size:12px;font-weight:650;padding:0 13px}
+#stop:hover,#stop.active{color:#FFFFFF;background:#AF173B;border-color:#FF91A0}
 #stop svg{width:12px;fill:currentColor;stroke:none}
 main{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:#2B4269 transparent}
 #welcome{margin:auto;padding:26px 22px 34px;text-align:center;width:100%;background:radial-gradient(ellipse 220px 140px at 50% 21%,#43DAD926,transparent)}
@@ -73,7 +73,7 @@ p{margin:0}
 .step{display:flex;gap:12px;align-items:center}
 .step>div{flex:1;min-width:0}
 .thumb{width:84px;max-height:64px;object-fit:cover;border-radius:7px;border:1px solid var(--edge);cursor:zoom-in}
-.alert{border-color:#FBBF2466;background:#2A2212}
+.alert{border-color:#FFD16B66;background:#2A2212}
 .action{margin-top:12px;flex-wrap:wrap}
 .primary{background:var(--accent);color:var(--accent-fg);font-weight:650}
 .primary:hover{background:var(--code)}
@@ -194,7 +194,7 @@ button[disabled]{cursor:default}
 <svg class="orbit" viewBox="0 0 116 94" aria-hidden="true">
 <defs><linearGradient id="glow" x1="0" x2=".8" y1="0" y2="1"><stop stop-color="#51F0CE"/><stop offset=".55" stop-color="#5D9EFF"/><stop offset="1" stop-color="#A88BFF"/></linearGradient></defs>
 <circle cx="58" cy="47" r="41" stroke="#243454" stroke-dasharray="2 6" stroke-width="1"/>
-<circle cx="58" cy="47" r="31" fill="#0F172E" stroke="#61D5BE80" stroke-width="1"/>
+<circle cx="58" cy="47" r="31" fill="#0F172E" stroke="#80B9BF86" stroke-width="1"/>
 <ellipse cx="58" cy="47" rx="54" ry="15" transform="rotate(-24 58 47)" stroke="#5D9EFF" stroke-width="1"/>
 <circle cx="17" cy="55" r="3.2" fill="#51F0CE" stroke="none"/>
 <path d="m46 30 31 16-13 4-5 13Z" fill="url(#glow)" stroke="#EDF5FF" stroke-width="1.25"/>

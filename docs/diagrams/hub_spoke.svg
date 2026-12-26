@@ -9,7 +9,7 @@
 
   <!-- Left: Central Hub -->
   <g transform="translate(36, 58)">
-    <rect width="380" height="212" rx="10" fill="#103546" stroke="#51F0CE" stroke-width="2"/>
+    <rect width="380" height="212" rx="10" fill="#14212E" stroke="#51F0CE" stroke-width="2"/>
     <text x="190" y="30" text-anchor="middle" fill="#51F0CE" font-size="14" font-weight="bold">Synapse Hub (Central QA Brain)</text>
     <line x1="20" y1="42" x2="360" y2="42" stroke="#243454"/>
 
@@ -30,7 +30,7 @@
   <line x1="416" y1="108" x2="508" y2="96" stroke="#51F0CE" stroke-width="2" marker-end="url(#hs-arrow)"/>
   <line x1="416" y1="164" x2="508" y2="164" stroke="#51F0CE" stroke-width="2" marker-end="url(#hs-arrow)"/>
   <line x1="416" y1="220" x2="508" y2="232" stroke="#51F0CE" stroke-width="2" marker-end="url(#hs-arrow)"/>
-  <text x="464" y="150" text-anchor="middle" fill="#A1AFCB" font-size="11">Skills &amp; Gates</text>
+  <text x="464" y="150" text-anchor="middle" fill="#8493A7" font-size="11">Skills &amp; Gates</text>
 
   <!-- Right: Target Spokes -->
   <g transform="translate(516, 58)">
@@ -38,16 +38,16 @@
     <text x="174" y="30" text-anchor="middle" fill="#84C4FF" font-size="14" font-weight="bold">Target Test Repositories (Spokes)</text>
     <line x1="20" y1="42" x2="328" y2="42" stroke="#243454"/>
 
-    <rect x="20" y="56" width="308" height="42" rx="6" fill="#0A1125" stroke="#56E6B7"/>
-    <text x="34" y="74" fill="#56E6B7" font-size="12.5" font-weight="bold">Repo A — Web E2E (Playwright / TS)</text>
-    <text x="34" y="90" fill="#A1AFCB" font-size="11">Clean POM + Smart Waits + Gate 3</text>
+    <rect x="20" y="56" width="308" height="42" rx="6" fill="#0A1125" stroke="#64E59A"/>
+    <text x="34" y="74" fill="#64E59A" font-size="12.5" font-weight="bold">Repo A — Web E2E (Playwright / TS)</text>
+    <text x="34" y="90" fill="#8493A7" font-size="11">Clean POM + Smart Waits + Gate 3</text>
 
     <rect x="20" y="108" width="308" height="42" rx="6" fill="#0A1125" stroke="#84C4FF"/>
     <text x="34" y="126" fill="#84C4FF" font-size="12.5" font-weight="bold">Repo B — Enterprise (Katalon / Groovy)</text>
-    <text x="34" y="142" fill="#A1AFCB" font-size="11">Flat Keywords + Universal IR</text>
+    <text x="34" y="142" fill="#8493A7" font-size="11">Flat Keywords + Universal IR</text>
 
     <rect x="20" y="160" width="308" height="42" rx="6" fill="#0A1125" stroke="#C8B9FF"/>
     <text x="34" y="178" fill="#C8B9FF" font-size="12.5" font-weight="bold">Repo C — API / Mobile (Pytest / Appium)</text>
-    <text x="34" y="194" fill="#A1AFCB" font-size="11">Contract + SOM + 12-Col Manual Excel</text>
+    <text x="34" y="194" fill="#8493A7" font-size="11">Contract + SOM + 12-Col Manual Excel</text>
   </g>
 </svg>

@@ -122,7 +122,7 @@ onMounted(() => {
         indigo: 'rgba(32, 88, 189, 0.50)',
         violet: 'rgba(109, 40, 217, 0.46)',
       },
-      edgeBase: [55, 93, 148] as const,
+      edgeBase: [52, 84, 120] as const,
       edgeBoost: [0, 108, 106] as const,
       edgeAlpha: 0.16,
       pointerEdgeAlpha: 0.30,

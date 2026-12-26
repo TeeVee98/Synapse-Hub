@@ -61,7 +61,7 @@ internal sealed class StudioPointer : Form
         string label = String.IsNullOrEmpty(StatusText) ? "Synapse" : StatusText;
         if (label.Length > 20) label = label.Substring(0, 20);
         using (var aqua = new SolidBrush(Color.FromArgb(81, 240, 206)))
-        using (var ink = new SolidBrush(Color.FromArgb(16, 53, 70)))
+        using (var ink = new SolidBrush(Color.FromArgb(20, 33, 46)))
         using (var rim = new Pen(ink, 2.5f))
         using (var font = new Font("Segoe UI", 8.5f, FontStyle.Bold))
         {

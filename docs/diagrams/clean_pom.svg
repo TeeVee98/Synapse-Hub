@@ -9,13 +9,13 @@
 
   <!-- Box 1: Test Scripts -->
   <g transform="translate(40, 70)">
-    <rect width="240" height="160" rx="8" fill="#0F172E" stroke="#FB7185" stroke-width="2"/>
-    <text x="120" y="35" text-anchor="middle" fill="#FB7185" font-size="14" font-weight="bold">Test Scripts (tests/)</text>
+    <rect width="240" height="160" rx="8" fill="#0F172E" stroke="#FF91A0" stroke-width="2"/>
+    <text x="120" y="35" text-anchor="middle" fill="#FF91A0" font-size="14" font-weight="bold">Test Scripts (tests/)</text>
     <line x1="20" y1="50" x2="220" y2="50" stroke="#243454"/>
     <text x="25" y="75" fill="#EDF5FF" font-size="12">✅ Business actions only</text>
     <text x="25" y="100" fill="#EDF5FF" font-size="12">✅ loginPage.login(u, p)</text>
-    <text x="25" y="125" fill="#FB7185" font-size="12">❌ ZERO Raw XPaths / CSS</text>
-    <text x="25" y="145" fill="#FB7185" font-size="12">❌ ZERO findTestObject</text>
+    <text x="25" y="125" fill="#FF91A0" font-size="12">❌ ZERO Raw XPaths / CSS</text>
+    <text x="25" y="145" fill="#FF91A0" font-size="12">❌ ZERO findTestObject</text>
   </g>
 
   <!-- Arrow 1 -> 2 -->
@@ -23,7 +23,7 @@
 
   <!-- Box 2: Page Classes -->
   <g transform="translate(340, 70)">
-    <rect width="240" height="160" rx="8" fill="#103546" stroke="#51F0CE" stroke-width="2"/>
+    <rect width="240" height="160" rx="8" fill="#14212E" stroke="#51F0CE" stroke-width="2"/>
     <text x="120" y="35" text-anchor="middle" fill="#51F0CE" font-size="14" font-weight="bold">Page Classes (pages/)</text>
     <line x1="20" y1="50" x2="220" y2="50" stroke="#243454"/>
     <text x="25" y="75" fill="#EDF5FF" font-size="12">✅ Encapsulated Locators</text>
@@ -37,8 +37,8 @@
 
   <!-- Box 3: BasePage / Framework -->
   <g transform="translate(640, 70)">
-    <rect width="220" height="160" rx="8" fill="#0F172E" stroke="#56E6B7" stroke-width="2"/>
-    <text x="110" y="35" text-anchor="middle" fill="#56E6B7" font-size="14" font-weight="bold">BasePage &amp; Helpers</text>
+    <rect width="220" height="160" rx="8" fill="#0F172E" stroke="#64E59A" stroke-width="2"/>
+    <text x="110" y="35" text-anchor="middle" fill="#64E59A" font-size="14" font-weight="bold">BasePage &amp; Helpers</text>
     <line x1="20" y1="50" x2="200" y2="50" stroke="#243454"/>
     <text x="25" y="75" fill="#EDF5FF" font-size="12">✅ uniqueCode("AUTO_")</text>
     <text x="25" y="100" fill="#EDF5FF" font-size="12">✅ Dynamic Smart Waits</text>
