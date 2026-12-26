@@ -165,11 +165,18 @@ def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
     watched = [
         root / "plugin.json",
         root / "assets" / "logo.svg",
+        root / "assets" / "theme" / "theme-bundle.json",
         root / "skills_index.json",
         root / "templates" / "ai_bridges" / "AGENTS.md",
         root / "templates" / "ai_bridges" / "CLAUDE.md",
         root / "templates" / "ai_bridges" / "windsurfrules",
     ]
+    themes_dir = root / "themes"
+    if themes_dir.is_dir():
+        watched.extend(sorted(themes_dir.glob("*.json")))
+    theme_assets = root / "assets" / "theme"
+    if theme_assets.is_dir():
+        watched.extend(sorted(theme_assets.glob("*.svg")))
     wf_dir = root / ".agent" / "skills"
     if wf_dir.is_dir():
         watched.extend(sorted(wf_dir.glob("*/SKILL.md")))
@@ -720,13 +727,17 @@ def _sync_antigravity(
     plugin_dir = home / ".gemini" / "config" / "plugins" / "synapse-hub"
     owner_file = plugin_dir / ".synapse-owner.json"
     current_ver = setup_project._resolve_hub_pkg_version()
+    current_theme_digest = setup_project.compute_antigravity_theme_digest()
 
     if dry_run:
         needs_sync = True
         if owner_file.is_file():
             try:
                 odata = json.loads(owner_file.read_text(encoding="utf-8"))
-                needs_sync = odata.get("version") != current_ver
+                needs_sync = (
+                    odata.get("version") != current_ver
+                    or odata.get("theme_digest", "") != current_theme_digest
+                )
             except (OSError, json.JSONDecodeError):
                 needs_sync = True
         if needs_sync:
@@ -734,15 +745,19 @@ def _sync_antigravity(
         return HostSyncOutcome("antigravity", True, "up_to_date")
 
     before_ver = None
+    before_theme_digest = None
     if owner_file.is_file():
         try:
-            before_ver = json.loads(owner_file.read_text(encoding="utf-8")).get("version")
+            odata = json.loads(owner_file.read_text(encoding="utf-8"))
+            before_ver = odata.get("version")
+            before_theme_digest = odata.get("theme_digest", "")
         except (OSError, json.JSONDecodeError):
             before_ver = None
+            before_theme_digest = None
     ok = setup_project.inject_antigravity_global_plugin(session_hook=session_hooks, home_dir=home)
     if not ok:
         return HostSyncOutcome("antigravity", True, "error", details="Global Antigravity plugin sync reported conflicts or error")
-    if before_ver == current_ver:
+    if before_ver == current_ver and before_theme_digest == current_theme_digest:
         return HostSyncOutcome("antigravity", True, "up_to_date")
     return HostSyncOutcome("antigravity", True, "synced", (".gemini/config/plugins/synapse-hub",))
 

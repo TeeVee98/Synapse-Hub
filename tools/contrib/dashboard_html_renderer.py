@@ -47,13 +47,13 @@ def render_executive_roi_html(
             x = 24 + idx * (bar_w + 12)
             y = 130 - bar_h
             svg_bars.append(
-                f'<rect x="{x}" y="{y}" width="{bar_w}" height="{bar_h}" rx="5" fill="#2563eb" />'
-                f'<text x="{x + bar_w // 2}" y="{y - 6}" text-anchor="middle" font-size="11" fill="#172033">{val}</text>'
-                f'<text x="{x + bar_w // 2}" y="148" text-anchor="middle" font-size="10" fill="#5e6c82">{wk}</text>'
+                f'<rect x="{x}" y="{y}" width="{bar_w}" height="{bar_h}" rx="5" fill="#006C6A" />'
+                f'<text x="{x + bar_w // 2}" y="{y - 6}" text-anchor="middle" font-size="11" fill="currentColor">{val}</text>'
+                f'<text x="{x + bar_w // 2}" y="148" text-anchor="middle" font-size="10" fill="#475E7B">{wk}</text>'
             )
     else:
         svg_bars.append(
-            '<text x="280" y="80" text-anchor="middle" font-size="13" fill="#5e6c82">'
+            '<text x="280" y="80" text-anchor="middle" font-size="13" fill="#475E7B">'
             'No remediated defect deltas recorded in selected commit window.</text>'
         )
     trend_svg = (
@@ -95,17 +95,18 @@ def render_executive_roi_html(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Synapse-Hub Executive ROI Dashboard — {repo_name}</title>
 <style>
-:root{{--ink:#172033;--muted:#5e6c82;--line:#e2e8f0;--bg:#f4f7fb;--card:#fff;--blue:#2563eb;--green:#0e966f;--amber:#b45309;--red:#be123c}}
+:root{{--ink:#0E2139;--muted:#475E7B;--line:rgba(55,93,148,0.24);--bg:#F6F9FD;--card:#FFFFFF;--surface:#DDF0F5;--th-bg:#E4EBF9;--code-bg:#E4EBF9;--code:#00646D;--blue:#006C6A;--link:#2058BD;--green:#006D56;--amber:#92400E;--red:#BE123C}}
+@media(prefers-color-scheme:dark){{:root{{--ink:#EDF5FF;--muted:#A1AFCB;--line:rgba(139,172,245,0.26);--bg:#080D17;--card:#0F172E;--surface:#103546;--th-bg:#0A1125;--code-bg:#0A1125;--code:#82EBDB;--blue:#51F0CE;--link:#84C4FF;--green:#56E6B7;--amber:#FBBF24;--red:#FB7185}}}}
 *{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}}
-.wrap{{max-width:1100px;margin:auto;padding:24px}}.hero{{background:linear-gradient(120deg,#0f172a,#1e3a8a 65%,#0f766e);color:#fff;padding:32px 24px;border-radius:16px;margin-bottom:20px}}
-.hero h1{{margin:0 0 8px;font-size:1.9rem}}.hero p{{margin:0;color:#dbeafe}}.grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}}
+.wrap{{max-width:1100px;margin:auto;padding:24px}}.hero{{background:linear-gradient(125deg,#080D17,#0F172E 58%,#103546);color:#EDF5FF;padding:32px 24px;border-radius:16px;border-top:3px solid #51F0CE;margin-bottom:20px}}
+.hero h1{{margin:0 0 8px;font-size:1.9rem}}.hero p{{margin:0;color:#A1AFCB}}.grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}}
 .kpi,.card{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}}.kpi strong{{display:block;font-size:2rem;line-height:1.1;margin-bottom:4px}}
 .kpi span{{color:var(--muted);font-size:.85rem}}.card{{margin-bottom:18px}}.card h2{{margin:0 0 12px;font-size:1.15rem}}
 table{{width:100%;border-collapse:collapse;font-size:.9rem}}th,td{{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left}}
-th{{font-size:.75rem;text-transform:uppercase;color:var(--muted);background:#f8fafc}}code{{background:#eff3f8;padding:2px 5px;border-radius:4px;font-size:.88em}}
-.pill{{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.75rem;font-weight:700;background:#e0e7ff;color:#1d4ed8}}.muted{{color:var(--muted)}}
+th{{font-size:.75rem;text-transform:uppercase;color:var(--muted);background:var(--th-bg)}}code{{background:var(--code-bg);color:var(--code);padding:2px 5px;border-radius:4px;font-size:.88em}}
+.pill{{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.75rem;font-weight:700;background:var(--surface);color:var(--blue)}}.muted{{color:var(--muted)}}
 .toolbar{{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px}}
-.btn{{border:1px solid #ffffff55;background:#ffffff1a;color:#fff;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600}}
+.btn{{border:1px solid #61D5BE80;background:#103546;color:#51F0CE;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600}}
 @media(max-width:780px){{.grid{{grid-template-columns:repeat(2,1fr)}}}}
 </style>
 </head>
@@ -316,19 +317,19 @@ def build_swarm_timeline_html(default_lang: str = "vi") -> str:
 
 DASHBOARD_COMMON_CSS = """
         :root {
-            --bg-primary: #0b0f19;
-            --bg-secondary: #131b2e;
-            --bg-card: #1a243b;
-            --bg-hover: #22304e;
-            --border-color: #2a3b60;
-            --text-primary: #f8fafc;
-            --text-secondary: #94a3b8;
-            --text-muted: #64748b;
-            --accent-cyan: #06b6d4;
-            --accent-indigo: #6366f1;
-            --accent-emerald: #10b981;
-            --accent-amber: #f59e0b;
-            --accent-rose: #f43f5e;
+            --bg-primary: #080D17;
+            --bg-secondary: #0F172E;
+            --bg-card: #103546;
+            --bg-hover: #154257;
+            --border-color: rgba(139, 172, 245, 0.28);
+            --text-primary: #EDF5FF;
+            --text-secondary: #A1AFCB;
+            --text-muted: #7E91B3;
+            --accent-cyan: #51F0CE;
+            --accent-indigo: #5D9EFF;
+            --accent-emerald: #56E6B7;
+            --accent-amber: #FBBF24;
+            --accent-rose: #FB7185;
             --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
             --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", "Segoe UI Emoji", monospace;
         }
@@ -357,10 +358,10 @@ DASHBOARD_COMMON_CSS = """
         }
         .brand-box { display: flex; align-items: center; gap: 14px; }
         .logo-badge {
-            background: linear-gradient(135deg, var(--accent-indigo), var(--accent-cyan));
-            color: #ffffff; width: 48px; height: 48px; border-radius: 12px;
+            background: linear-gradient(135deg, #51F0CE, #5D9EFF);
+            color: #04201C; width: 48px; height: 48px; border-radius: 12px;
             display: flex; align-items: center; justify-content: center;
-            font-size: 24px; box-shadow: 0 4px 16px rgba(6, 182, 212, 0.3);
+            font-size: 24px; box-shadow: 0 4px 16px rgba(81, 240, 206, 0.28);
         }
         .brand-title h1 { font-size: 20px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em; }
         .brand-title p { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
@@ -375,7 +376,7 @@ DASHBOARD_COMMON_CSS = """
             background: transparent; border: none; color: var(--text-secondary); font-size: 12px;
             font-weight: 700; padding: 4px 10px; border-radius: 6px; cursor: pointer; transition: all 0.2s ease;
         }
-        .lang-btn.active { background: var(--accent-indigo); color: #ffffff; }
+        .lang-btn.active { background: #51F0CE; color: #04201C; }
 
         .execution-banner {
             display: flex; justify-content: space-between; align-items: center;
@@ -447,10 +448,10 @@ DASHBOARD_COMMON_CSS = """
         tr:hover td { background: var(--bg-hover); }
 
         .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
-        .badge-pass { background: rgba(16, 185, 129, 0.15); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.3); }
-        .badge-fail { background: rgba(244, 63, 94, 0.15); color: var(--accent-rose); border: 1px solid rgba(244, 63, 94, 0.3); }
-        .badge-cat { background: rgba(99, 102, 241, 0.15); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.3); }
-        .badge-ver { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; font-family: var(--font-mono); }
+        .badge-pass { background: rgba(86, 230, 183, 0.16); color: var(--accent-emerald); border: 1px solid rgba(86, 230, 183, 0.35); }
+        .badge-fail { background: rgba(251, 113, 133, 0.16); color: var(--accent-rose); border: 1px solid rgba(251, 113, 133, 0.35); }
+        .badge-cat { background: rgba(93, 158, 255, 0.16); color: #84C4FF; border: 1px solid rgba(132, 196, 255, 0.35); }
+        .badge-ver { background: rgba(139, 172, 245, 0.14); color: #C4D4EC; font-family: var(--font-mono); }
 
         .filter-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
         .filter-btn {
@@ -458,8 +459,8 @@ DASHBOARD_COMMON_CSS = """
             color: var(--text-secondary); padding: 6px 12px; border-radius: 8px;
             font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s ease;
         }
-        .filter-btn:hover { border-color: var(--accent-cyan); color: #ffffff; }
-        .filter-btn.active { background: var(--accent-indigo); border-color: var(--accent-indigo); color: #ffffff; }
+        .filter-btn:hover { border-color: var(--accent-cyan); color: #EDF5FF; }
+        .filter-btn.active { background: #51F0CE; border-color: #51F0CE; color: #04201C; }
 
         /* FSM Swarm Stepper & Step Inspector */
         .fsm-stepper { display: flex; gap: 12px; margin-bottom: 20px; overflow-x: auto; padding-bottom: 8px; }
@@ -470,14 +471,14 @@ DASHBOARD_COMMON_CSS = """
         .fsm-step:hover { border-color: var(--accent-cyan); transform: translateY(-2px); }
         .fsm-step-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
         .fsm-step-num { font-size: 11px; font-weight: 800; color: var(--accent-cyan); font-family: var(--font-mono); }
-        .fsm-step-agent { font-size: 10px; background: rgba(99, 102, 241, 0.15); color: #818cf8; padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono); }
-        .fsm-step-title { font-size: 13px; font-weight: 700; color: #ffffff; margin-bottom: 4px; }
+        .fsm-step-agent { font-size: 10px; background: rgba(93, 158, 255, 0.16); color: #84C4FF; padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono); }
+        .fsm-step-title { font-size: 13px; font-weight: 700; color: #EDF5FF; margin-bottom: 4px; }
         .fsm-step-desc { font-size: 11px; color: var(--text-secondary); line-height: 1.3; }
 
-        .badge-llm { background: rgba(168, 85, 247, 0.18); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); }
-        .badge-tool { background: rgba(6, 182, 212, 0.15); color: var(--accent-cyan); border: 1px solid rgba(6, 182, 212, 0.3); }
-        .badge-gate { background: rgba(16, 185, 129, 0.15); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.3); }
-        .step-detail-box { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); background: var(--bg-primary); padding: 4px 8px; border-radius: 4px; display: inline-block; }
+        .badge-llm { background: rgba(168, 139, 255, 0.18); color: #C8B9FF; border: 1px solid rgba(168, 139, 255, 0.35); }
+        .badge-tool { background: rgba(81, 240, 206, 0.14); color: var(--accent-cyan); border: 1px solid rgba(97, 213, 190, 0.35); }
+        .badge-gate { background: rgba(86, 230, 183, 0.16); color: var(--accent-emerald); border: 1px solid rgba(86, 230, 183, 0.35); }
+        .step-detail-box { font-family: var(--font-mono); font-size: 11px; color: #82EBDB; background: #0A1125; padding: 4px 8px; border-radius: 4px; display: inline-block; }
 
         footer { text-align: center; font-size: 12px; color: var(--text-muted); padding-top: 24px; border-top: 1px solid var(--border-color); }
         footer a { color: var(--accent-cyan); text-decoration: none; }

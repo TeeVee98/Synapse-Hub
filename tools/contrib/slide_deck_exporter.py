@@ -48,15 +48,15 @@ SLIDE_TEMPLATE = """<!DOCTYPE html>
 <title>{deck_title}</title>
 <style>
 :root {{
-  --bg-color: #0b0f19;
-  --slide-bg: #111827;
-  --card-bg: #1f2937;
-  --accent-cyan: #00f0ff;
-  --accent-green: #10b981;
-  --accent-pink: #ec4899;
-  --text-main: #f3f4f6;
-  --text-muted: #9ca3af;
-  --border-color: #374151;
+  --bg-color: #080D17;
+  --slide-bg: #0F172E;
+  --card-bg: #103546;
+  --accent-cyan: #51F0CE;
+  --accent-green: #56E6B7;
+  --accent-pink: #C8B9FF;
+  --text-main: #EDF5FF;
+  --text-muted: #A1AFCB;
+  --border-color: rgba(139, 172, 245, 0.32);
 }}
 
 * {{
@@ -203,7 +203,7 @@ body {{
 
 .nav-btn:hover {{
   background: var(--accent-cyan);
-  color: #000;
+  color: #04201C;
 }}
 
 @media print {{

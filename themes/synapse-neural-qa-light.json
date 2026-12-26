@@ -1,0 +1,62 @@
+{
+  "id": "synapse-neural-qa-light",
+  "label": "Synapse Neural QA",
+  "mode": "light",
+  "seeds": {
+    "background": "#F6F9FD",
+    "foreground": "#0E2139",
+    "primary": "#006C6A",
+    "primaryForeground": "#FFFFFF",
+    "codeForeground": "#00646D",
+    "sidebar": "#E4EBF9",
+    "sidebarStrong": "#D7E5F8",
+    "card": "#DDF0F5",
+    "cardStrong": "#D4EAF1",
+    "homeGlow": "#318FDF19",
+    "border": "#375D946A",
+    "cardBorder": "#11637AAD",
+    "borderStrong": "#33598896",
+    "cardBorderStrong": "#005B69BE",
+    "link": "#2058BD",
+    "success": "#006D56",
+    "warning": "#92400E",
+    "error": "#BE123C"
+  },
+  "syntax": {
+    "comment": "#475E7B",
+    "punctuation": "#475569",
+    "property": "#07657B",
+    "deleted": "#BE123C",
+    "inserted": "#006D56",
+    "tag": "#BE185D",
+    "constant": "#6D28D9",
+    "number": "#B43403",
+    "string": "#01654E",
+    "attrName": "#4338CA",
+    "builtin": "#006C69",
+    "operator": "#0369A1",
+    "variable": "#142033",
+    "attrValue": "#066D65",
+    "keyword": "#6D28D9",
+    "function": "#0369A1",
+    "className": "#7E5206",
+    "regex": "#9D174D"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/theme/verify-light.svg",
+      "rendering": "auto",
+      "opacity": 1
+    },
+    "chat": {
+      "src": "assets/theme/field-light.svg",
+      "rendering": "auto",
+      "opacity": 0.89
+    },
+    "chatColumn": {
+      "src": "assets/theme/margin-light.svg",
+      "rendering": "auto",
+      "opacity": 1
+    }
+  }
+}

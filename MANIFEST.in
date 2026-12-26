@@ -4,6 +4,7 @@ include NOTICE
 include AGENTS.md
 include plugin.json
 include assets/logo.svg
+include assets/theme/theme-bundle.json
 include requirements.txt
 include requirements-dev.txt
 include requirements.lock

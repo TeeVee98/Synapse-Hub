@@ -304,7 +304,7 @@ function runChildProcess(command, args, envExtra = {}) {
   return child;
 }
 
-const ALLOWED_TOP_LEVEL_FLAGS = new Set(['-h', '--help', '-v', '--version', '-V']);
+const ALLOWED_TOP_LEVEL_FLAGS = new Set(['-h', '--help', '-v', '--version', '-V', '--postinstall']);
 const VALID_ENGINES = new Set(['auto', 'python', 'native-js']);
 const NATIVE_JS_SUBCOMMANDS = new Set(['lint', 'fix', 'doctor', 'update', 'version', 'help']);
 const DAEMON_ELIGIBLE_COMMANDS = new Set([
@@ -771,6 +771,38 @@ function main() {
     console.error(`Direct Python interpreter pass-through and arbitrary flags are prohibited.`);
     console.error(`Run ${CYAN}synapse-hub --help${RESET} to view all authorized subcommands.\n`);
     process.exit(1);
+  }
+
+  // Fail-safe postinstall fast-path: auto-sync Antigravity plugin & theme when ~/.gemini exists
+  if (firstArg === '--postinstall') {
+    if (
+      isCiEnvironment(process.env)
+      || process.env.SYNAPSE_NO_POSTINSTALL === '1'
+      || String(process.env.SYNAPSE_AUTO_SYNC_HOSTS || '1').trim().toLowerCase() === '0'
+    ) {
+      process.exit(0);
+    }
+    const os = require('os');
+    const homeDir = process.env.HOME || process.env.USERPROFILE || os.homedir();
+    const geminiDir = path.join(homeDir, '.gemini');
+    const hostSyncPath = path.join(REPO_ROOT, 'tools', 'core', 'host_sync.py');
+    if (fs.existsSync(geminiDir) && fs.existsSync(hostSyncPath)) {
+      const py = resolvePython();
+      if (py) {
+        try {
+          execFileSync(py.command, ['-I', hostSyncPath, '--hosts', 'antigravity', '--if-stale', '--quiet'], {
+            cwd: REPO_ROOT,
+            stdio: 'ignore',
+            timeout: 15000,
+          });
+        } catch (err) {
+          if (process.env.SYNAPSE_DEBUG) {
+            process.stderr.write(`[synapse-hub] postinstall Antigravity sync skipped: ${err && err.message ? err.message : String(err)}\n`);
+          }
+        }
+      }
+    }
+    process.exit(0);
   }
 
   const nativeSubcmd = normalizeNativeSubcommand(firstArg);

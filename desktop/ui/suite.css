@@ -1,6 +1,6 @@
 /* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
 body{grid-template-columns:204px minmax(0,1fr)}
-#rail{grid-column:1;grid-row:1/-1;background:var(--panel);border-right:1px solid var(--line);padding:0 12px 12px;gap:8px;min-height:0}
+#rail{grid-column:1;grid-row:1/-1;background:var(--rail,var(--panel));border-right:1px solid var(--line);padding:0 12px 12px;gap:8px;min-height:0}
 .brand{min-height:64px;padding-left:7px}
 #heading{font-size:16px;letter-spacing:-.3px}
 header,main,footer,#boot{grid-column:2;min-width:0}
@@ -64,7 +64,7 @@ nav .group:first-child{padding-top:4px}
 .message{display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:12px 16px;margin-bottom:10px;overflow-wrap:anywhere}
 .message strong,.waiting{font-size:13px;color:var(--brand)}
 .message>span{font-size:13px;color:var(--muted)}
-.message.mine{background:var(--panel);border-radius:12px;border:1px solid var(--line);width:fit-content;max-width:90%;margin-left:auto}
+.message.mine{background:var(--tint);border-radius:12px;border:1px solid var(--card-border,var(--line));width:fit-content;max-width:90%;margin-left:auto}
 .answer{width:100%;white-space:pre-wrap;line-height:1.65;user-select:text}
 .approval{background:var(--warn);border-radius:10px;padding:15px;max-height:160px;flex-shrink:0;overflow:auto}
 .approval p{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 0}
@@ -86,7 +86,7 @@ dialog img{width:100%;height:auto}
  .metrics{gap:8px}.overview{gap:12px}.feed td,.feed th{padding:10px 7px}
 }
 .guideNames{font-size:12px;color:var(--brand);overflow-wrap:anywhere;padding:0 6px 7px}
-.panic,.panic:hover:not(:disabled){background:#b13326;color:white;border-color:transparent}
+.panic,.panic:hover:not(:disabled){background:#BE123C;color:#FFFFFF;border-color:transparent}
 .thumbnail{padding:0;overflow:hidden;max-height:76px}
 .thumbnail img{width:110px}
 .answer pre{background:var(--wash);border-radius:9px;border:1px solid var(--line)}
@@ -145,11 +145,11 @@ body.rail-collapsed .railHead{flex-direction:column;justify-content:center;gap:2
 .badgeMuted{background:var(--wash);color:var(--muted);border:1px solid var(--line)}
 .highContrastRing:focus-visible,#assistantDrawer button:focus-visible,#globalScope select:focus-visible,.queueCard button:focus-visible,.subnav button:focus-visible,#toggleRail:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 @media(prefers-contrast:more){
- :root{--line:#5e7282;--border:#2d404f}
+ :root{--line:#335988;--border:#0E2139;--card-border:#005B69BE}
  button,.card,textarea,input,select{border-width:1.5px}
 }
 @media(prefers-contrast:more) and (prefers-color-scheme:dark){
- :root{--line:#8ea2b3;--border:#b0c3d2}
+ :root{--line:#A4CAFF;--border:#A4CAFF;--card-border:#81E8D4AF}
 }
 @media(prefers-reduced-motion:reduce){
  #assistantDrawer,.splitResizer{transition:none!important;animation:none!important}

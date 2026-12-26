@@ -46,6 +46,8 @@ import argparse
 import shlex
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 from tools.core.file_lock import FileLock
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -526,10 +528,15 @@ def register_session_hook(settings: Path, host: str) -> None:
             _save_manifest(settings, data)
 
 
+_THEME_TRUSTED_URL_PREFIXES = ("https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/",)
+_THEME_MAX_SVG_BYTES = 524_288
+_THEME_MAX_RASTER_BYTES = 4_194_304
+
+
 def _plugin_package_files(root: Path) -> dict[str, Path]:
     """Collect distributed plugin files, excluding transient repository maps."""
     files: dict[str, Path] = {}
-    for name in ("skills", "ai-agents", "commands", "tools", "assets"):
+    for name in ("skills", "ai-agents", "commands", "tools", "assets", "themes"):
         source = root / name
         if name == "skills" and not source.is_dir():
             source = root / ".agents/skills"
@@ -543,7 +550,186 @@ def _plugin_package_files(root: Path) -> dict[str, Path]:
     return files
 
 
-def inject_antigravity_global_plugin(session_hook: bool = False, home_dir: Optional[Path] = None) -> Any:
+def _read_theme_bundle(root: Path) -> Optional[dict[str, Any]]:
+    bundle_path = root / "assets" / "theme" / "theme-bundle.json"
+    if not bundle_path.is_file():
+        return None
+    try:
+        parsed = json.loads(bundle_path.read_text(encoding="utf-8"))
+        return parsed if isinstance(parsed, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def compute_antigravity_theme_digest(root: Optional[Path] = None) -> str:
+    """Deterministic SHA-256 digest of bundled Antigravity theme manifests and assets."""
+    base = Path(root or HUB_ROOT).resolve()
+    hasher = hashlib.sha256()
+    watched: list[Path] = []
+    bundle = base / "assets" / "theme" / "theme-bundle.json"
+    if bundle.is_file():
+        watched.append(bundle)
+    themes_dir = base / "themes"
+    if themes_dir.is_dir():
+        watched.extend(sorted(themes_dir.glob("*.json")))
+    assets_theme = base / "assets" / "theme"
+    if assets_theme.is_dir():
+        watched.extend(sorted(p for p in assets_theme.iterdir() if p.is_file() and p.name != "theme-bundle.json"))
+    if not watched:
+        return ""
+    for path in watched:
+        hasher.update(path.relative_to(base).as_posix().encode("utf-8"))
+        hasher.update(b"\0")
+        hasher.update(path.read_bytes())
+        hasher.update(b"\0")
+    return hasher.hexdigest()
+
+
+def _fetch_trusted_theme_bytes(url: str, timeout: float = 8.0) -> bytes:
+    if not isinstance(url, str) or not any(url.startswith(prefix) for prefix in _THEME_TRUSTED_URL_PREFIXES):
+        raise ValueError(f"Untrusted theme asset URL: {url!r}")
+    max_bytes = _THEME_MAX_SVG_BYTES if url.lower().endswith(".svg") else _THEME_MAX_RASTER_BYTES
+    req = urllib.request.Request(url, headers={"User-Agent": "synapse-hub-theme-sync"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # validated HTTPS allowlist outbound client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
+        data = resp.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError(f"Theme asset exceeds size limit ({max_bytes} B): {url}")
+    return data
+
+
+def _sanitize_theme_json_bytes(raw_bytes: bytes, available_rel_paths: set[str]) -> bytes:
+    """Drop wallpaper entries whose relative assets are unavailable on disk so Antigravity loads cleanly."""
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return raw_bytes
+    if not isinstance(parsed, dict):
+        return raw_bytes
+    wallpapers = parsed.get("wallpapers")
+    if isinstance(wallpapers, dict):
+        filtered = {
+            surf: cfg
+            for surf, cfg in wallpapers.items()
+            if isinstance(cfg, dict) and isinstance(cfg.get("src"), str) and cfg["src"] in available_rel_paths
+        }
+        if filtered:
+            parsed["wallpapers"] = filtered
+        else:
+            parsed.pop("wallpapers", None)
+    return (json.dumps(parsed, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _resolve_cached_theme_asset(dest: Path, rel_path: str, expected_sha: str, max_bytes: int) -> Optional[bytes]:
+    cached = dest / rel_path
+    if not (cached.is_file() and expected_sha):
+        return None
+    try:
+        cached_bytes = cached.read_bytes()
+    except OSError as exc:
+        sys.stderr.write(f"[setup_project] Cached theme asset unreadable ({rel_path}): {exc}\n")
+        return None
+    if len(cached_bytes) <= max_bytes and hashlib.sha256(cached_bytes).hexdigest() == expected_sha:
+        return cached_bytes
+    return None
+
+
+def _hydrate_single_theme_media(
+    dest: Path,
+    rel_path: str,
+    meta: Any,
+    *,
+    allow_download: bool,
+    fetcher: Any,
+) -> Optional[bytes]:
+    if not isinstance(rel_path, str) or not rel_path.startswith("assets/theme/") or ".." in rel_path:
+        return None
+    if not isinstance(meta, dict):
+        return None
+    expected_sha = str(meta.get("sha256") or "").strip().lower()
+    url = str(meta.get("url") or "").strip()
+    max_bytes = _THEME_MAX_SVG_BYTES if rel_path.lower().endswith(".svg") else _THEME_MAX_RASTER_BYTES
+
+    cached_bytes = _resolve_cached_theme_asset(dest, rel_path, expected_sha, max_bytes)
+    if cached_bytes is not None:
+        return cached_bytes
+    if not allow_download or not expected_sha or not any(url.startswith(p) for p in _THEME_TRUSTED_URL_PREFIXES):
+        return None
+
+    try:
+        blob = fetcher(url, timeout=8.0)
+    except (OSError, ValueError, urllib.error.URLError) as exc:
+        print(f"Notice: Could not hydrate theme asset {rel_path} (offline fallback active): {exc}", file=sys.stderr)
+        return None
+    if not isinstance(blob, (bytes, bytearray)) or len(blob) == 0 or len(blob) > max_bytes:
+        return None
+    if hashlib.sha256(blob).hexdigest() != expected_sha:
+        print(f"Skipped theme asset with mismatched SHA-256: {rel_path}", file=sys.stderr)
+        return None
+    return bytes(blob)
+
+
+def _hydrate_antigravity_theme_payloads(
+    root: Path,
+    dest: Path,
+    file_bytes: dict[str, bytes],
+    *,
+    allow_download: bool,
+    fetcher: Any,
+) -> None:
+    """Populate themes/*.json and SHA-256 verified media assets for both git-clone and npm/wheel installs."""
+    bundle = _read_theme_bundle(root)
+    if bundle is None:
+        return
+
+    media_spec = bundle.get("media")
+    if isinstance(media_spec, dict):
+        for rel_path, meta in media_spec.items():
+            if rel_path in file_bytes:
+                continue
+            blob = _hydrate_single_theme_media(dest, rel_path, meta, allow_download=allow_download, fetcher=fetcher)
+            if blob is not None:
+                file_bytes[rel_path] = blob
+
+    # Unpack theme JSON definitions from theme-bundle.json when local themes/*.json are absent (npm/wheel)
+    bundled_themes = bundle.get("themes")
+    if isinstance(bundled_themes, dict):
+        for rel_path, payload in bundled_themes.items():
+            if (
+                isinstance(rel_path, str)
+                and rel_path.startswith("themes/")
+                and rel_path.endswith(".json")
+                and ".." not in rel_path
+                and rel_path not in file_bytes
+                and isinstance(payload, dict)
+            ):
+                file_bytes[rel_path] = (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+    # Sanitize every theme JSON so missing optional assets never leave broken references
+    available = set(file_bytes.keys())
+    for rel_path in list(file_bytes.keys()):
+        if rel_path.startswith("themes/") and rel_path.endswith(".json"):
+            file_bytes[rel_path] = _sanitize_theme_json_bytes(file_bytes[rel_path], available)
+
+
+def _theme_auto_download_enabled(explicit: Optional[bool]) -> bool:
+    if explicit is not None:
+        return bool(explicit)
+    if os.environ.get("SYNAPSE_OFFLINE", "").strip().lower() in ("1", "true", "yes", "on"):
+        return False
+    if os.environ.get("SYNAPSE_THEME_AUTO_DOWNLOAD", "1").strip().lower() in ("0", "false", "no", "off"):
+        return False
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return False
+    return True
+
+
+def inject_antigravity_global_plugin(
+    session_hook: bool = False,
+    home_dir: Optional[Path] = None,
+    *,
+    allow_theme_download: Optional[bool] = None,
+    theme_fetcher: Optional[Any] = None,
+) -> Any:
     root = Path(HUB_ROOT).resolve()
     base_home = Path(home_dir).resolve() if home_dir is not None else Path(os.path.expanduser("~"))
     dest = base_home / ".gemini" / "config" / "plugins" / "synapse-hub"
@@ -560,10 +746,24 @@ def inject_antigravity_global_plugin(session_hook: bool = False, home_dir: Optio
             files.update(_plugin_package_files(root))
             rules = root / "templates/ai_bridges/CLAUDE.md"
             files["rules/AGENTS.md"] = rules if rules.exists() else root / "AGENTS.md"
-            desired = {name for name, path in files.items() if path.is_file()}
+            file_bytes: dict[str, bytes] = {
+                name: path.read_bytes() for name, path in files.items() if path.is_file()
+            }
+            _hydrate_antigravity_theme_payloads(
+                root,
+                dest,
+                file_bytes,
+                allow_download=_theme_auto_download_enabled(allow_theme_download),
+                fetcher=theme_fetcher or _fetch_trusted_theme_bytes,
+            )
+            desired = set(file_bytes.keys())
             for name in sorted(set(owned.baselines) | desired):
-                owned.apply(name, files[name].read_bytes() if name in desired else None)
-            owned.save(owner=str(root), version=json.loads(files["plugin.json"].read_bytes())["version"])
+                owned.apply(name, file_bytes[name] if name in desired else None)
+            owned.save(
+                owner=str(root),
+                version=json.loads(file_bytes["plugin.json"])["version"],
+                theme_digest=compute_antigravity_theme_digest(root),
+            )
             if session_hook:
                 register_session_hook(dest / "hooks.json", "antigravity")
             if owned.conflicts:

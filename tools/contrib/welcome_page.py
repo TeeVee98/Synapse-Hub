@@ -130,7 +130,7 @@ def generate_welcome_html(target_repo: Optional[str] = None, stack_info: Optiona
     if not template_str:
         return f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><title>Synapse Hub</title></head>
-<body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:40px;text-align:center;">
+<body style="font-family:sans-serif;background:#080D17;color:#EDF5FF;padding:40px;text-align:center;">
 <h1>🛡️ Synapse Hub Enterprise QA v{meta.get('version', '2.4.0')}</h1>
 <p>{hero_pill_content}</p>
 <p>Total Standardized Skills: {meta.get('totalSkills', 57)}</p>

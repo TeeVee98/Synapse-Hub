@@ -51,7 +51,7 @@ internal sealed class StudioPointer : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         if (RippleRadius > 0)
         {
-            using (var ring = new Pen(Color.FromArgb(60, 236, 201), 2.5f))
+            using (var ring = new Pen(Color.FromArgb(81, 240, 206), 2.5f))
             {
                 int r = RippleRadius;
                 g.DrawEllipse(ring, Math.Max(1, 14 - r), Math.Max(1, 14 - r), r * 2, r * 2);
@@ -60,8 +60,8 @@ internal sealed class StudioPointer : Form
         Point[] arrow = { new Point(2, 2), new Point(26, 15), new Point(14, 18), new Point(9, 30) };
         string label = String.IsNullOrEmpty(StatusText) ? "Synapse" : StatusText;
         if (label.Length > 20) label = label.Substring(0, 20);
-        using (var aqua = new SolidBrush(Color.FromArgb(60, 236, 201)))
-        using (var ink = new SolidBrush(Color.FromArgb(10, 39, 52)))
+        using (var aqua = new SolidBrush(Color.FromArgb(81, 240, 206)))
+        using (var ink = new SolidBrush(Color.FromArgb(16, 53, 70)))
         using (var rim = new Pen(ink, 2.5f))
         using (var font = new Font("Segoe UI", 8.5f, FontStyle.Bold))
         {
@@ -112,7 +112,7 @@ internal sealed class HighlightForm : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using (var pen = new Pen(Color.FromArgb(60, 236, 201), 3))
+        using (var pen = new Pen(Color.FromArgb(81, 240, 206), 3))
         {
             e.Graphics.DrawRectangle(pen, 1, 1, Math.Max(2, ClientSize.Width - 3), Math.Max(2, ClientSize.Height - 3));
         }

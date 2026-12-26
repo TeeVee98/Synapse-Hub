@@ -104,30 +104,30 @@ onMounted(() => {
     if (isDark.value) {
       return {
         node: {
-          cyan: 'rgba(34, 211, 238, 0.78)',
-          indigo: 'rgba(129, 140, 248, 0.78)',
-          violet: 'rgba(192, 132, 252, 0.76)',
+          cyan: 'rgba(81, 240, 206, 0.80)',
+          indigo: 'rgba(132, 196, 255, 0.78)',
+          violet: 'rgba(200, 185, 255, 0.76)',
         },
-        edgeBase: [99, 102, 241] as const,
-        edgeBoost: [34, 211, 238] as const,
+        edgeBase: [93, 158, 255] as const,
+        edgeBoost: [81, 240, 206] as const,
         edgeAlpha: 0.26,
         pointerEdgeAlpha: 0.44,
-        pulseCyan: '#22d3ee',
-        pulseViolet: '#c084fc',
+        pulseCyan: '#51F0CE',
+        pulseViolet: '#A88BFF',
       }
     }
     return {
       node: {
-        cyan: 'rgba(2, 132, 199, 0.52)',
-        indigo: 'rgba(79, 70, 229, 0.50)',
-        violet: 'rgba(147, 51, 234, 0.46)',
+        cyan: 'rgba(0, 108, 106, 0.55)',
+        indigo: 'rgba(32, 88, 189, 0.50)',
+        violet: 'rgba(109, 40, 217, 0.46)',
       },
-      edgeBase: [79, 70, 229] as const,
-      edgeBoost: [2, 132, 199] as const,
+      edgeBase: [55, 93, 148] as const,
+      edgeBoost: [0, 108, 106] as const,
       edgeAlpha: 0.16,
       pointerEdgeAlpha: 0.30,
-      pulseCyan: '#0284c7',
-      pulseViolet: '#7c3aed',
+      pulseCyan: '#006C6A',
+      pulseViolet: '#6D28D9',
     }
   }
 
@@ -241,7 +241,7 @@ onMounted(() => {
       const py = a.y + (b.y - a.y) * pulse.progress
       const glow = ctx.createRadialGradient(px, py, 0, px, py, 7)
       glow.addColorStop(0, pulse.color)
-      glow.addColorStop(1, 'rgba(34, 211, 238, 0)')
+      glow.addColorStop(1, 'rgba(81, 240, 206, 0)')
       ctx.fillStyle = glow
       ctx.beginPath()
       ctx.arc(px, py, 7, 0, Math.PI * 2)

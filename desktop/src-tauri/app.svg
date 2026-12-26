@@ -1,29 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Synapse Hub Logo">
   <defs>
     <linearGradient id="synapseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#22d3ee"/>
-      <stop offset="52%" stop-color="#6366f1"/>
-      <stop offset="100%" stop-color="#a855f7"/>
+      <stop offset="0%" stop-color="#51F0CE"/>
+      <stop offset="52%" stop-color="#5D9EFF"/>
+      <stop offset="100%" stop-color="#A88BFF"/>
     </linearGradient>
     <radialGradient id="coreSpark" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
-      <stop offset="45%" stop-color="#38bdf8" stop-opacity="0.9"/>
-      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="45%" stop-color="#51F0CE" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#5D9EFF" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <g transform="translate(70,70) scale(11.6315789)">
-    <rect x="1" y="1" width="74" height="74" rx="18" fill="#0b1224" stroke="url(#synapseGrad)" stroke-width="2"/>
-    <circle cx="38" cy="38" r="26" fill="none" stroke="#334155" stroke-width="1.2" stroke-dasharray="3 4"/>
-    <path d="M 20 23 C 29 17, 45 18, 55 24" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
-    <path d="M 21 52 C 31 58, 47 59, 56 53" fill="none" stroke="#a855f7" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+    <rect x="1" y="1" width="74" height="74" rx="18" fill="#080D17" stroke="url(#synapseGrad)" stroke-width="2"/>
+    <circle cx="38" cy="38" r="26" fill="none" stroke="#243454" stroke-width="1.2" stroke-dasharray="3 4"/>
+    <path d="M 20 23 C 29 17, 45 18, 55 24" fill="none" stroke="#51F0CE" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+    <path d="M 21 52 C 31 58, 47 59, 56 53" fill="none" stroke="#A88BFF" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
     <path d="M 20 23 C 22 36, 31 37, 38 38 C 45 39, 54 40, 56 53" fill="none" stroke="url(#synapseGrad)" stroke-width="2.8" stroke-linecap="round"/>
-    <line x1="55" y1="24" x2="43" y2="33" stroke="#6366f1" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
-    <line x1="21" y1="52" x2="33" y2="43" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
-    <circle cx="20" cy="23" r="4.8" fill="#0b1224" stroke="#22d3ee" stroke-width="2.2"/>
-    <circle cx="55" cy="24" r="4.2" fill="#0b1224" stroke="#818cf8" stroke-width="2"/>
-    <circle cx="21" cy="52" r="4.2" fill="#0b1224" stroke="#38bdf8" stroke-width="2"/>
-    <circle cx="56" cy="53" r="4.8" fill="#0b1224" stroke="#a855f7" stroke-width="2.2"/>
+    <line x1="55" y1="24" x2="43" y2="33" stroke="#5D9EFF" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
+    <line x1="21" y1="52" x2="33" y2="43" stroke="#62EAFF" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
+    <circle cx="20" cy="23" r="4.8" fill="#0F172E" stroke="#51F0CE" stroke-width="2.2"/>
+    <circle cx="55" cy="24" r="4.2" fill="#0F172E" stroke="#84C4FF" stroke-width="2"/>
+    <circle cx="21" cy="52" r="4.2" fill="#0F172E" stroke="#62EAFF" stroke-width="2"/>
+    <circle cx="56" cy="53" r="4.8" fill="#0F172E" stroke="#A88BFF" stroke-width="2.2"/>
     <circle cx="38" cy="38" r="11" fill="url(#coreSpark)"/>
-    <circle cx="38" cy="38" r="4.8" fill="#f8fafc" stroke="#22d3ee" stroke-width="1.8"/>
+    <circle cx="38" cy="38" r="4.8" fill="#EDF5FF" stroke="#51F0CE" stroke-width="1.8"/>
   </g>
 </svg>

@@ -2,7 +2,9 @@
 
 🌐 [Tiếng Việt](README.md) · [English](README.en.md)
 
-# 🧠 Synapse Hub
+<p align="center"><img src="assets/logo.svg" width="60" height="60" alt="Synapse Hub" /></p>
+
+# Synapse Hub
 
 **Turn requirements into evidence-backed tests.**
 
@@ -11,10 +13,10 @@ Catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 *All local checks run standalone, with no AI subscription or API key required.*
 
 [![CI](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
-[![npm](https://img.shields.io/npm/v/%40teevee98%2Fsynapse-hub)](https://www.npmjs.com/package/@teevee98/synapse-hub)
-[![PyPI](https://img.shields.io/pypi/v/synapse-hub)](https://pypi.org/project/synapse-hub/)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
-[![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![npm](https://img.shields.io/npm/v/%40teevee98%2Fsynapse-hub?style=flat-square&labelColor=0F172E&color=006C6A)](https://www.npmjs.com/package/@teevee98/synapse-hub)
+[![PyPI](https://img.shields.io/pypi/v/synapse-hub?style=flat-square&labelColor=0F172E&color=006C6A)](https://pypi.org/project/synapse-hub/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-2058BD?style=flat-square&labelColor=0F172E)](https://www.python.org/)
+[![MIT](https://img.shields.io/badge/license-MIT-006D56?style=flat-square&labelColor=0F172E)](LICENSE)
 
 🔎 **[Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground)** · 📖 **[QA Wiki](https://github.com/TeeVee98/Synapse-Hub/wiki/Home-EN)** · ⚡ [60-Second Demo](#demo) · 🚀 [Quick Start](#start) · 🤖 [AI Setup](#ai) · 📊 [Quality Gates](#evidence) · 📚 [Docs](#docs)
 

@@ -123,8 +123,8 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
         if code_frame:
             rows = []
             for row in code_frame:
-                line_bg = "background: #ef444422; border-left: 3px solid #ef4444;" if row["is_target"] else ""
-                num_color = "#ef4444" if row["is_target"] else "#64748b"
+                line_bg = "background: #FB718522; border-left: 3px solid #FB7185;" if row["is_target"] else ""
+                num_color = "#FB7185" if row["is_target"] else "#7E91B3"
                 escaped_text = html_lib.escape(row["text"])
                 rows.append(f"""
                 <tr style="{line_bg}">
@@ -150,10 +150,10 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
             </div>
 
             <div class="rca-box">
-                <div style="font-weight: 700; margin-bottom: 0.25rem; color: #f8fafc;">💡 Chẩn Đoán Nguyên Nhân Gốc (Root Cause Analysis):</div>
-                <div style="color: #cbd5e1; font-size: 0.9rem; margin-bottom: 0.25rem;">🇻🇳 {classification['rca_vi']}</div>
-                <div style="color: #94a3b8; font-size: 0.85rem; margin-bottom: 0.5rem;">🇬🇧 {classification['rca_en']}</div>
-                <div style="font-size: 0.85rem; color: #38bdf8; background: #0f172a; padding: 0.5rem 0.75rem; border-radius: 6px;">
+                <div style="font-weight: 700; margin-bottom: 0.25rem; color: #EDF5FF;">💡 Chẩn Đoán Nguyên Nhân Gốc (Root Cause Analysis):</div>
+                <div style="color: #C4D4EC; font-size: 0.9rem; margin-bottom: 0.25rem;">🇻🇳 {classification['rca_vi']}</div>
+                <div style="color: #A1AFCB; font-size: 0.85rem; margin-bottom: 0.5rem;">🇬🇧 {classification['rca_en']}</div>
+                <div style="font-size: 0.85rem; color: #82EBDB; background: #0A1125; padding: 0.5rem 0.75rem; border-radius: 6px;">
                     🛠️ <b>Hành động khắc phục:</b> {classification['action_vi']}
                 </div>
             </div>
@@ -180,14 +180,14 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
     <title>Synapse Hub — Interactive Failure Autopsy Report</title>
     <style>
         :root {{
-            --bg: #0b0f19;
-            --card-bg: #151d2f;
-            --border: #23314d;
-            --text-main: #f8fafc;
-            --text-sub: #94a3b8;
-            --danger: #ef4444;
-            --warning: #f59e0b;
-            --primary: #38bdf8;
+            --bg: #080D17;
+            --card-bg: #0F172E;
+            --border: rgba(139, 172, 245, 0.28);
+            --text-main: #EDF5FF;
+            --text-sub: #A1AFCB;
+            --danger: #FB7185;
+            --warning: #FBBF24;
+            --primary: #51F0CE;
         }}
         * {{ box-sizing: border-box; margin: 0; padding: 0; }}
         body {{
@@ -210,8 +210,8 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
         }}
         .brand-title {{ font-size: 1.5rem; font-weight: 800; display: flex; align-items: center; gap: 0.5rem; }}
         .badge-fail {{
-            background: #ef444422; color: #ef4444; font-size: 0.85rem; font-weight: 700;
-            padding: 0.25rem 0.75rem; border-radius: 9999px; border: 1px solid #ef444444;
+            background: rgba(251, 113, 133, 0.16); color: #FB7185; font-size: 0.85rem; font-weight: 700;
+            padding: 0.25rem 0.75rem; border-radius: 9999px; border: 1px solid rgba(251, 113, 133, 0.45);
         }}
         .autopsy-card {{
             background: var(--card-bg);
@@ -228,34 +228,34 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
             margin-bottom: 1rem;
             flex-wrap: wrap;
         }}
-        .tc-title {{ font-size: 1.15rem; font-weight: 700; color: #f8fafc; }}
+        .tc-title {{ font-size: 1.15rem; font-weight: 700; color: #EDF5FF; }}
         .badge {{ font-size: 0.75rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px; }}
         .tc-time {{ color: var(--text-sub); font-size: 0.85rem; margin-left: auto; }}
         .rca-box {{
-            background: #1e293b;
+            background: #103546;
             border-left: 4px solid var(--primary);
             border-radius: 6px;
             padding: 1rem;
             margin-bottom: 1rem;
         }}
         .raw-cause {{
-            background: #0f172a;
+            background: #0A1125;
             padding: 0.75rem 1rem;
             border-radius: 6px;
             font-size: 0.85rem;
             margin-bottom: 1rem;
-            color: #f1f5f9;
+            color: #EDF5FF;
         }}
-        .raw-cause code {{ color: #f87171; font-family: monospace; }}
+        .raw-cause code {{ color: #FB7185; font-family: monospace; }}
         .code-frame-box {{
-            background: #0a0f1d;
+            background: #080D17;
             border: 1px solid var(--border);
             border-radius: 8px;
             margin-bottom: 1rem;
             overflow-x: auto;
         }}
         .code-frame-header {{
-            background: #131c31;
+            background: #0F172E;
             padding: 0.4rem 0.8rem;
             font-size: 0.8rem;
             color: var(--text-sub);

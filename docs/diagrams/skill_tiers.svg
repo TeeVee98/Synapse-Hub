@@ -1,52 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 220" width="100%" height="220" style="background:#0b1120; border-radius:12px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 220" width="100%" height="220" style="background:#080D17; border-radius:12px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
   <defs>
     <marker id="st-arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 8 5 L 0 9 z" fill="#38bdf8"/>
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#51F0CE"/>
     </marker>
   </defs>
 
-  <text x="450" y="34" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="bold">4-TIER QA SKILL STRATIFICATION (51 SKILLS)</text>
+  <text x="450" y="34" text-anchor="middle" fill="#EDF5FF" font-size="16" font-weight="bold">4-TIER QA SKILL STRATIFICATION (51 SKILLS)</text>
 
   <!-- Tier 1 -->
   <g transform="translate(24, 60)">
-    <rect width="194" height="132" rx="8" fill="#131c31" stroke="#38bdf8" stroke-width="2"/>
-    <text x="97" y="28" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="bold">Tier 1 · Core Automation</text>
-    <line x1="16" y1="40" x2="178" y2="40" stroke="#1e293b"/>
-    <text x="16" y="64" fill="#e2e8f0" font-size="12">• Clean POM Flat Arch</text>
-    <text x="16" y="86" fill="#e2e8f0" font-size="12">• Live DOM (&lt;200ms)</text>
-    <text x="16" y="108" fill="#e2e8f0" font-size="12">• Self-Healing Locators</text>
+    <rect width="194" height="132" rx="8" fill="#103546" stroke="#51F0CE" stroke-width="2"/>
+    <text x="97" y="28" text-anchor="middle" fill="#51F0CE" font-size="13" font-weight="bold">Tier 1 · Core Automation</text>
+    <line x1="16" y1="40" x2="178" y2="40" stroke="#243454"/>
+    <text x="16" y="64" fill="#EDF5FF" font-size="12">• Clean POM Flat Arch</text>
+    <text x="16" y="86" fill="#EDF5FF" font-size="12">• Live DOM (&lt;200ms)</text>
+    <text x="16" y="108" fill="#EDF5FF" font-size="12">• Self-Healing Locators</text>
   </g>
-  <line x1="218" y1="126" x2="240" y2="126" stroke="#38bdf8" stroke-width="2" marker-end="url(#st-arrow)"/>
+  <line x1="218" y1="126" x2="240" y2="126" stroke="#51F0CE" stroke-width="2" marker-end="url(#st-arrow)"/>
 
   <!-- Tier 2 -->
   <g transform="translate(244, 60)">
-    <rect width="194" height="132" rx="8" fill="#131c31" stroke="#818cf8" stroke-width="2"/>
-    <text x="97" y="28" text-anchor="middle" fill="#a5b4fc" font-size="13" font-weight="bold">Tier 2 · Quality Sentinel</text>
-    <line x1="16" y1="40" x2="178" y2="40" stroke="#1e293b"/>
-    <text x="16" y="64" fill="#e2e8f0" font-size="12">• WCAG 2.2 &amp; Security</text>
-    <text x="16" y="86" fill="#e2e8f0" font-size="12">• Visual &amp; Core Web Vitals</text>
-    <text x="16" y="108" fill="#e2e8f0" font-size="12">• Synthetic Test Data</text>
+    <rect width="194" height="132" rx="8" fill="#0F172E" stroke="#5D9EFF" stroke-width="2"/>
+    <text x="97" y="28" text-anchor="middle" fill="#84C4FF" font-size="13" font-weight="bold">Tier 2 · Quality Sentinel</text>
+    <line x1="16" y1="40" x2="178" y2="40" stroke="#243454"/>
+    <text x="16" y="64" fill="#EDF5FF" font-size="12">• WCAG 2.2 &amp; Security</text>
+    <text x="16" y="86" fill="#EDF5FF" font-size="12">• Visual &amp; Core Web Vitals</text>
+    <text x="16" y="108" fill="#EDF5FF" font-size="12">• Synthetic Test Data</text>
   </g>
-  <line x1="438" y1="126" x2="460" y2="126" stroke="#38bdf8" stroke-width="2" marker-end="url(#st-arrow)"/>
+  <line x1="438" y1="126" x2="460" y2="126" stroke="#51F0CE" stroke-width="2" marker-end="url(#st-arrow)"/>
 
   <!-- Tier 3 -->
   <g transform="translate(464, 60)">
-    <rect width="194" height="132" rx="8" fill="#131c31" stroke="#c084fc" stroke-width="2"/>
-    <text x="97" y="28" text-anchor="middle" fill="#d8b4fe" font-size="13" font-weight="bold">Tier 3 · AI Context Ops</text>
-    <line x1="16" y1="40" x2="178" y2="40" stroke="#1e293b"/>
-    <text x="16" y="64" fill="#e2e8f0" font-size="12">• Token Compression</text>
-    <text x="16" y="86" fill="#e2e8f0" font-size="12">• AST Repo Mapping</text>
-    <text x="16" y="108" fill="#e2e8f0" font-size="12">• Memory OS &amp; RAG Eval</text>
+    <rect width="194" height="132" rx="8" fill="#0F172E" stroke="#A88BFF" stroke-width="2"/>
+    <text x="97" y="28" text-anchor="middle" fill="#C8B9FF" font-size="13" font-weight="bold">Tier 3 · AI Context Ops</text>
+    <line x1="16" y1="40" x2="178" y2="40" stroke="#243454"/>
+    <text x="16" y="64" fill="#EDF5FF" font-size="12">• Token Compression</text>
+    <text x="16" y="86" fill="#EDF5FF" font-size="12">• AST Repo Mapping</text>
+    <text x="16" y="108" fill="#EDF5FF" font-size="12">• Memory OS &amp; RAG Eval</text>
   </g>
-  <line x1="658" y1="126" x2="680" y2="126" stroke="#38bdf8" stroke-width="2" marker-end="url(#st-arrow)"/>
+  <line x1="658" y1="126" x2="680" y2="126" stroke="#51F0CE" stroke-width="2" marker-end="url(#st-arrow)"/>
 
   <!-- Tier 4 -->
   <g transform="translate(684, 60)">
-    <rect width="192" height="132" rx="8" fill="#131c31" stroke="#34d399" stroke-width="2"/>
-    <text x="96" y="28" text-anchor="middle" fill="#34d399" font-size="13" font-weight="bold">Tier 4 · CI/CD &amp; ADR</text>
-    <line x1="16" y1="40" x2="176" y2="40" stroke="#1e293b"/>
-    <text x="16" y="64" fill="#e2e8f0" font-size="12">• Architecture ADRs</text>
-    <text x="16" y="86" fill="#e2e8f0" font-size="12">• CI Sharding &amp; SARIF</text>
-    <text x="16" y="108" fill="#e2e8f0" font-size="12">• Release Governance</text>
+    <rect width="192" height="132" rx="8" fill="#0F172E" stroke="#56E6B7" stroke-width="2"/>
+    <text x="96" y="28" text-anchor="middle" fill="#56E6B7" font-size="13" font-weight="bold">Tier 4 · CI/CD &amp; ADR</text>
+    <line x1="16" y1="40" x2="176" y2="40" stroke="#243454"/>
+    <text x="16" y="64" fill="#EDF5FF" font-size="12">• Architecture ADRs</text>
+    <text x="16" y="86" fill="#EDF5FF" font-size="12">• CI Sharding &amp; SARIF</text>
+    <text x="16" y="108" fill="#EDF5FF" font-size="12">• Release Governance</text>
   </g>
 </svg>

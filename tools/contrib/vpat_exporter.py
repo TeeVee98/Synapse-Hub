@@ -296,25 +296,25 @@ def export_vpat_markdown(vpat_data: Dict[str, Any]) -> str:
 def export_vpat_html(vpat_data: Dict[str, Any]) -> str:
     """Renders VPAT report in standalone styled HTML format."""
     rate = vpat_data["conformance_summary"]["conformance_rate_pct"]
-    rate_color = "#10b981" if rate >= 85 else ("#f59e0b" if rate >= 65 else "#ef4444")
+    rate_color = "#006D56" if rate >= 85 else ("#92400E" if rate >= 65 else "#BE123C")
 
     rows_html = []
     for c in vpat_data["criteria"]:
-        bg_col = "#ecfdf5" if c["conformance"] == "Supports" else ("#fffbeb" if c["conformance"] == "Partially Supports" else "#fef2f2")
-        badge_col = "#047857" if c["conformance"] == "Supports" else ("#b45309" if c["conformance"] == "Partially Supports" else "#b91c1c")
+        bg_col = "#E6F7F4" if c["conformance"] == "Supports" else ("#FEF9E7" if c["conformance"] == "Partially Supports" else "#FFF1F2")
+        badge_col = "#006D56" if c["conformance"] == "Supports" else ("#92400E" if c["conformance"] == "Partially Supports" else "#BE123C")
 
         rows_html.append(f"""
         <tr style="background-color: {bg_col};">
-            <td style="padding: 10px; border: 1px solid #e5e7eb;"><strong>{c['wcag_id']} {c['name']}</strong></td>
-            <td style="padding: 10px; border: 1px solid #e5e7eb; text-align: center;">Level {c['level']}</td>
-            <td style="padding: 10px; border: 1px solid #e5e7eb; font-size: 13px;">{c['section_508']}</td>
-            <td style="padding: 10px; border: 1px solid #e5e7eb; font-size: 13px;">{c['en_301_549']}</td>
-            <td style="padding: 10px; border: 1px solid #e5e7eb; text-align: center;">
-                <span style="display: inline-block; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; color: white; background-color: {badge_col};">
+            <td style="padding: 10px; border: 1px solid #D3DFF0;"><strong>{c['wcag_id']} {c['name']}</strong></td>
+            <td style="padding: 10px; border: 1px solid #D3DFF0; text-align: center;">Level {c['level']}</td>
+            <td style="padding: 10px; border: 1px solid #D3DFF0; font-size: 13px;">{c['section_508']}</td>
+            <td style="padding: 10px; border: 1px solid #D3DFF0; font-size: 13px;">{c['en_301_549']}</td>
+            <td style="padding: 10px; border: 1px solid #D3DFF0; text-align: center;">
+                <span style="display: inline-block; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; color: #FFFFFF; background-color: {badge_col};">
                     {c['conformance']}
                 </span>
             </td>
-            <td style="padding: 10px; border: 1px solid #e5e7eb; font-size: 13px;">{c['remarks']}</td>
+            <td style="padding: 10px; border: 1px solid #D3DFF0; font-size: 13px;">{c['remarks']}</td>
         </tr>
         """)
 
@@ -324,12 +324,12 @@ def export_vpat_html(vpat_data: Dict[str, Any]) -> str:
     <meta charset="UTF-8">
     <title>VPAT® 2.5 - {vpat_data['product_name']}</title>
     <style>
-        body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; margin: 30px; color: #1f2937; }}
-        h1 {{ color: #111827; }}
-        .meta-box {{ background: #f3f4f6; border-radius: 8px; padding: 15px 20px; margin-bottom: 25px; }}
+        body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; margin: 30px; background: #F6F9FD; color: #0E2139; }}
+        h1 {{ color: #0E2139; }}
+        .meta-box {{ background: #E4EBF9; border: 1px solid #375D9444; border-radius: 8px; padding: 15px 20px; margin-bottom: 25px; }}
         .scorecard {{ display: inline-block; font-size: 28px; font-weight: bold; color: {rate_color}; }}
         table {{ width: 100%; border-collapse: collapse; margin-top: 20px; }}
-        th {{ background: #1f2937; color: white; padding: 12px; text-align: left; font-size: 14px; border: 1px solid #1f2937; }}
+        th {{ background: #0F172E; color: #EDF5FF; padding: 12px; text-align: left; font-size: 14px; border: 1px solid #0F172E; }}
     </style>
 </head>
 <body>

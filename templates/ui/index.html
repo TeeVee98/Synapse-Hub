@@ -6,27 +6,28 @@
   <title>Synapse Hub — Interactive QA Mission Control & Analytics</title>
   <style>
     :root {
-      --bg: #07090e;
-      --card-bg: rgba(15, 23, 42, 0.75);
-      --card-border: rgba(255, 255, 255, 0.08);
-      --card-hover-border: rgba(6, 182, 212, 0.4);
-      --primary: #06b6d4;
-      --primary-glow: rgba(6, 182, 212, 0.25);
-      --indigo: #6366f1;
-      --success: #10b981;
-      --error: #ef4444;
-      --warning: #f59e0b;
-      --text: #f8fafc;
-      --text-muted: #94a3b8;
-      --console-bg: #030712;
+      --bg: #080D17;
+      --card-bg: rgba(15, 23, 46, 0.82);
+      --card-border: rgba(139, 172, 245, 0.26);
+      --card-hover-border: rgba(97, 213, 190, 0.55);
+      --primary: #51F0CE;
+      --primary-fg: #04201C;
+      --primary-glow: rgba(67, 218, 217, 0.28);
+      --indigo: #5D9EFF;
+      --success: #56E6B7;
+      --error: #FB7185;
+      --warning: #FBBF24;
+      --text: #EDF5FF;
+      --text-muted: #A1AFCB;
+      --console-bg: #0A1125;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       background-color: var(--bg);
-      background-image: 
-        radial-gradient(circle at 15% 15%, rgba(6, 182, 212, 0.08) 0%, transparent 40%),
-        radial-gradient(circle at 85% 85%, rgba(99, 102, 241, 0.08) 0%, transparent 40%);
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(67, 218, 217, 0.12) 0%, transparent 42%),
+        radial-gradient(circle at 85% 85%, rgba(93, 158, 255, 0.10) 0%, transparent 42%);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       min-height: 100vh;
@@ -41,7 +42,7 @@
       align-items: center;
       padding: 1rem 2rem;
       border-bottom: 1px solid var(--card-border);
-      background: rgba(10, 15, 29, 0.85);
+      background: rgba(10, 17, 37, 0.88);
       backdrop-filter: blur(12px);
       position: sticky;
       top: 0;
@@ -60,9 +61,9 @@
     }
     .logo-badge svg { fill: var(--primary); }
     .version-tag {
-      background: rgba(6, 182, 212, 0.15);
+      background: rgba(81, 240, 206, 0.14);
       color: var(--primary);
-      border: 1px solid rgba(6, 182, 212, 0.3);
+      border: 1px solid rgba(97, 213, 190, 0.45);
       padding: 0.15rem 0.5rem;
       border-radius: 9999px;
       font-size: 0.75rem;
@@ -140,8 +141,8 @@
       cursor: pointer;
     }
     .lang-btn.active {
-      background: linear-gradient(135deg, var(--primary), var(--indigo));
-      color: #fff;
+      background: linear-gradient(135deg, var(--primary), #38D9E6);
+      color: var(--primary-fg);
     }
 
     /* Main Container */
@@ -270,9 +271,9 @@
     }
 
     .btn-run {
-      background: linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(99, 102, 241, 0.2));
-      color: #fff;
-      border: 1px solid rgba(6, 182, 212, 0.4);
+      background: rgba(16, 53, 70, 0.9);
+      color: var(--text);
+      border: 1px solid rgba(97, 213, 190, 0.45);
       padding: 0.65rem 1rem;
       border-radius: 8px;
       font-size: 0.85rem;
@@ -285,7 +286,8 @@
       transition: all 0.2s ease;
     }
     .btn-run:hover:not(:disabled) {
-      background: linear-gradient(135deg, var(--primary), var(--indigo));
+      background: linear-gradient(135deg, var(--primary), #38D9E6);
+      color: var(--primary-fg);
       box-shadow: 0 4px 14px var(--primary-glow);
       border-color: transparent;
     }
@@ -305,7 +307,7 @@
       box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
     }
     .console-header {
-      background: rgba(15, 23, 42, 0.9);
+      background: #0F172E;
       padding: 0.75rem 1.25rem;
       display: flex;
       justify-content: space-between;
@@ -319,9 +321,9 @@
     }
     .terminal-dots { display: flex; gap: 0.35rem; }
     .dot { width: 10px; height: 10px; border-radius: 50%; }
-    .dot-red { background: #ef4444; }
-    .dot-yellow { background: #f59e0b; }
-    .dot-green { background: #10b981; }
+    .dot-red { background: #FB7185; }
+    .dot-yellow { background: #FBBF24; }
+    .dot-green { background: #56E6B7; }
 
     .console-cmd-name {
       font-family: "Fira Code", Consolas, monospace;
@@ -367,10 +369,10 @@
       word-break: break-all;
     }
     .console-line { margin-bottom: 2px; }
-    .line-pass { color: #34d399; font-weight: 600; }
-    .line-fail { color: #f87171; font-weight: 600; }
-    .line-warn { color: #fbbf24; }
-    .line-info { color: #38bdf8; }
+    .line-pass { color: #56E6B7; font-weight: 600; }
+    .line-fail { color: #FB7185; font-weight: 600; }
+    .line-warn { color: #FBBF24; }
+    .line-info { color: #84C4FF; }
 
     /* Historical Trends Section */
     .trends-grid {

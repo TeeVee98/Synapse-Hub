@@ -617,6 +617,21 @@ function runUpdate(argv = [], context = {}) {
       timeout: 90000,
       stdio: isJson ? ['ignore', 'pipe', 'pipe'] : 'inherit'
     });
+    // Best-effort Antigravity plugin & theme refresh even if npm ran with --ignore-scripts
+    try {
+      const launcher = path.join(REPO_ROOT, 'bin', 'agent-qa.js');
+      if (fs.existsSync(launcher)) {
+        runExec(process.execPath, [launcher, '--postinstall'], {
+          encoding: 'utf-8',
+          timeout: 15000,
+          stdio: 'ignore'
+        });
+      }
+    } catch (syncErr) {
+      if (process.env.SYNAPSE_DEBUG) {
+        process.stderr.write(`[synapse-hub] post-update Antigravity sync skipped: ${syncErr && syncErr.message ? syncErr.message : String(syncErr)}\n`);
+      }
+    }
     if (isJson) {
       console.log(JSON.stringify({ status: 'UPDATED', engine: 'native-js', package: '@teevee98/synapse-hub@latest' }, null, 2));
     } else {

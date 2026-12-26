@@ -44,6 +44,11 @@ Reports/
 allure-results/
 allure-report/
 
+# Theme raw SVGs/WebPs live in Git; NPM ships compact assets/theme/theme-bundle.json
+themes/
+assets/theme/*.svg
+assets/theme/*.webp
+
 # OS and IDE
 .DS_Store
 Thumbs.db

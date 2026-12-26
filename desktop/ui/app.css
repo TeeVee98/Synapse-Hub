@@ -1,18 +1,18 @@
 /* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
 :root {
  color-scheme:light dark;
- --bg:#f3f6f8; --panel:#fff; --wash:#f7f9fa; --text:#172732; --muted:#596a78;
- --line:#dfe6eb; --border:#768896; --brand:#007667; --hover:#005b51; --tint:#e6f6f1;
+ --bg:#F6F9FD; --panel:#FFFFFF; --rail:#E4EBF9; --wash:#EDF3FC; --text:#0E2139; --muted:#475E7B;
+ --line:#D3DFF0; --border:#5F7899; --card-border:#11637A66; --brand:#006C6A; --hover:#005B69; --brand-fg:#FFFFFF; --tint:#DDF0F5;
  --ok:var(--brand); --ok-bg:var(--tint);
  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px;
- --bad:#b04527; --warn:#fff4ed; --error:#fff8f3; --ring:#138bcb; --shade:#182c4008; --hl:#c6e8dd;
- --blue:#385ebb; --purple:#7855bd; --gold:#9c6209;
+ --bad:#BE123C; --warn:#FFF1F2; --error:#FFF5F7; --ring:#2058BD; --shade:#0E213910; --hl:#9ADCE2;
+ --blue:#2058BD; --purple:#6D28D9; --gold:#92400E; --code:#00646D;
  font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
 }
 @media(prefers-color-scheme:dark){
- :root { --bg:#101519;--panel:#191f25;--wash:#202830;--text:#e9eff3;--muted:#a4b4c2;--line:#303a43;--border:#728594;
- --brand:#55d7be;--hover:#87edd9;--tint:#143b38;--hl:#22554f;--bad:#ffac89;--warn:#472c22;--error:#2b2322;
- --blue:#93b4fc;--purple:#c8aaff;--gold:#f0c47b;--shade:#05070930;--ring:#6ac2fa}
+ :root { --bg:#080D17;--panel:#0F172E;--rail:#0A1125;--wash:#12203B;--text:#EDF5FF;--muted:#A1AFCB;--line:#243454;--border:#637DAA;--card-border:#61D5BE80;
+ --brand:#51F0CE;--hover:#82EBDB;--brand-fg:#04201C;--tint:#103546;--hl:#3A8C84;--bad:#FB7185;--warn:#3B1624;--error:#28131E;
+ --blue:#84C4FF;--purple:#C8B9FF;--gold:#FBBF24;--shade:#02060F48;--ring:#84C4FF;--code:#82EBDB}
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -22,7 +22,7 @@ header,footer{background:var(--panel);padding-inline:24px;justify-content:space-
 header{gap:18px}
 .brand{font-size:15px;letter-spacing:-.4px;font-weight:720;white-space:nowrap;gap:4px}
 .brand b{color:var(--brand)}
-.brand [data-icon]{width:33px;height:33px;background:#097c6c;color:white;border-radius:10px;margin-right:5px}
+.brand [data-icon]{width:33px;height:33px;background:var(--brand);color:var(--brand-fg);border-radius:10px;margin-right:5px}
 .brand .brandMark{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;overflow:hidden;margin-right:2px;flex-shrink:0}
 .brand .brandMark img{width:28px;height:28px;display:block}
 .brand svg{width:25px;height:25px}
@@ -35,7 +35,7 @@ button{display:inline-flex;align-items:center;justify-content:center;gap:7px;fon
 button:hover:not(:disabled){background:var(--wash);border-color:var(--muted)}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible,.search:focus-within{outline:2px solid var(--ring);outline-offset:2px;scroll-margin:52px 16px}
-button.primary{background:var(--brand);color:var(--panel);border-color:transparent}
+button.primary{background:var(--brand);color:var(--brand-fg);border-color:transparent}
 button.primary:not(:disabled):hover{background:var(--hover)}
 .icon,.quiet{background:transparent;color:var(--muted);border:0}
 .icon{padding:7px;width:34px;min-height:32px}
@@ -153,6 +153,7 @@ article>.info{flex:0 0 auto;overflow:visible}
 .errorbox .between{padding:4px 12px;color:var(--bad);background:var(--error);border-bottom:1px solid var(--line);font-size:13px;font-weight:620}
 .between{justify-content:space-between}
 pre,code{font:12.5px/1.62 ui-monospace,"SFMono-Regular",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+code{color:var(--code)}
 pre{padding:14px;overflow:auto;scrollbar-width:thin;user-select:text}
 .options{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
 .choice{text-align:left;justify-content:flex-start;gap:10px;min-height:65px;padding:10px 12px}
@@ -165,7 +166,7 @@ pre{padding:14px;overflow:auto;scrollbar-width:thin;user-select:text}
 .choice:nth-child(3) svg{color:var(--purple)}
 .choice:nth-child(4) svg{color:var(--gold)}
 kbd{font:11px system-ui;color:var(--muted);margin-left:auto;border:1px solid var(--line);border-radius:5px;padding:1px 5px;background:var(--wash)}
-.choice[aria-pressed=true] kbd{background:var(--brand);color:var(--panel)}
+.choice[aria-pressed=true] kbd{background:var(--brand);color:var(--brand-fg)}
 .controls{border-top:1px solid var(--line);padding-top:13px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .controlsSplit{justify-content:space-between;row-gap:8px}
 .controlsPrimary,.controlsSecondary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -179,7 +180,7 @@ footer svg{width:13px;height:13px}
 #boot,.empty{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px;color:var(--muted);text-align:center;flex:1}
 .empty svg{width:32px;height:32px;color:var(--brand)}
 #notice{position:fixed;z-index:25;top:72px;bottom:auto;left:50%;transform:translateX(-50%);background:var(--text);color:var(--panel);border-radius:10px;padding:11px 18px;max-width:80%;box-shadow:0 6px 18px #0002;font-size:13px}
-#notice.problem{background:#97391f;color:white;cursor:pointer}
+#notice.problem{background:#BE123C;color:#FFFFFF;cursor:pointer}
 .spinner{height:21px;width:21px;border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%}
 @media(prefers-reduced-motion:no-preference){.spinner,#refresh.working svg{animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -199,7 +200,7 @@ tr:last-child td{border:0}
 tr:hover td{background:var(--wash)}
 td:last-child .line{justify-content:flex-end}
 dialog{width:min(485px,90%);max-height:88vh;overflow:auto;overscroll-behavior:contain;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 20px 80px #0003;padding:22px}
-dialog::backdrop{background:#07172466}
+dialog::backdrop{background:#080D1788}
 dialog.wide{width:min(740px,90%)}
 dialog form{display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
 dialog label{display:grid;gap:5px;font-size:13px;overflow-wrap:anywhere}

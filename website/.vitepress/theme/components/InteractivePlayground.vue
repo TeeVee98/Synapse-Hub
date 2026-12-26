@@ -556,7 +556,7 @@ const sarifPreview = computed(() =>
   background: var(--vp-c-brand-3);
   color: #ffffff;
   border-color: var(--vp-c-brand-3);
-  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.32);
+  box-shadow: 0 4px 14px rgba(0, 108, 106, 0.28);
 }
 .pg-controls {
   display: flex;
@@ -661,7 +661,7 @@ const sarifPreview = computed(() =>
 .pg-card:hover {
   border-color: var(--vp-c-brand-1);
   transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 8px 20px rgba(0, 108, 106, 0.14);
 }
 .pg-card-head {
   display: flex;

@@ -111,6 +111,7 @@
     "skills_index.json",
     "plugin.json",
     "assets/logo.svg",
+    "assets/theme/theme-bundle.json",
     "agentskills.json",
     "!**/node_modules/**",
     "!**/playwright-report/**",
@@ -129,6 +130,7 @@
     "!**/*.bak"
   ],
   "scripts": {
+    "postinstall": "node ./bin/agent-qa.js --postinstall",
     "start": "node ./bin/agent-qa.js welcome",
     "welcome": "node ./bin/agent-qa.js welcome",
     "landing": "node ./bin/agent-qa.js welcome",
