@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from packaging_support import (
-    REPO_ROOT, WORKFLOW_DIR, CATALOG_SKILLS, _resolve_local_cli_bin, _pack_npm_tarball, _install_npm_tarball_locked,
+    REPO_ROOT, WORKFLOW_DIR, CATALOG_SKILLS, _resolve_npm_bin, _resolve_local_cli_bin, _pack_npm_tarball, _install_npm_tarball_locked,
 )
 
 pytestmark = pytest.mark.xdist_group("npm_pack")
@@ -412,11 +412,21 @@ def test_m55_positive_negative_boundary_resilience_cu_payload_tarball():
         assert cu_payload.verify_cu_payload_archive(Path(td1) / "missing.tar.xz", expected_sha256=r1.integrity) is False
 
     # Boundary: real npm pack embeds cu_payload.py + cu_runtime.tar.xz + synapseCuPayload within P2 limits
-    with tempfile.TemporaryDirectory() as pack_dir:
+    # Other workers can hold the shared prepack stage open. Check the complete
+    # lifecycle in a private checkout, including byte-for-byte manifest restoration.
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as source_dir:
+        source = Path(source_dir)
+        subprocess.run(
+            ["git", "checkout-index", "--all", f"--prefix={source.as_posix()}/"],
+            cwd=REPO_ROOT, check=True, timeout=60,
+        )
+        manifest = source / "package.json"
+        original = manifest.read_bytes()
         res = subprocess.run(
-            ["npm", "pack", "--pack-destination", pack_dir],
-            cwd=REPO_ROOT,
+            [_resolve_npm_bin(), "pack", "--pack-destination", pack_dir],
+            cwd=source,
             capture_output=True,
+            encoding="utf-8",
             text=True,
             timeout=180,
             check=False,
@@ -435,10 +445,10 @@ def test_m55_positive_negative_boundary_resilience_cu_payload_tarball():
             assert pkg_json["synapseCuPayload"]["file"] == "tools/core/cu_runtime.tar.xz"
             assert len(pkg_json["synapseCuPayload"]["sha256"]) == 64
 
-    # Resilience: postpack cleaned temporary archive and restored pretty package.json
-    assert not (Path(REPO_ROOT) / "tools" / "core" / "cu_runtime.tar.xz").exists()
-    host_pkg = json.loads((Path(REPO_ROOT) / "package.json").read_text(encoding="utf-8"))
-    assert "synapseCuPayload" not in host_pkg
+        # Resilience: postpack must restore the original files after the final pack.
+        assert not (source / "tools" / "core" / "cu_runtime.tar.xz").exists()
+        assert manifest.read_bytes() == original
+        assert "synapseCuPayload" not in json.loads(manifest.read_bytes())
 
 
 def test_m58_empty_client_offline_install_bin_npx_mcp_and_corrupt_refusal():
@@ -454,12 +464,7 @@ def test_m58_empty_client_offline_install_bin_npx_mcp_and_corrupt_refusal():
         verified: bool
 
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir, tempfile.TemporaryDirectory() as iso_home, tempfile.TemporaryDirectory() as iso_cache:
-        res = subprocess.run(
-            ["npm", "pack", "--pack-destination", pack_dir],
-            cwd=REPO_ROOT, capture_output=True, text=True, timeout=180, check=False,
-        )
-        assert res.returncode == 0, res.stderr
-        tgz = str(next(Path(pack_dir).glob("*.tgz")))
+        tgz = _pack_npm_tarball(pack_dir)
         tgz_sha = hashlib.sha256(Path(tgz).read_bytes()).hexdigest()
         _install_npm_tarball_isolated(tgz, client_dir)
         cli_bin = _resolve_local_cli_bin(client_dir)

@@ -481,3 +481,22 @@ def test_m46_positive_negative_boundary_resilience_native_session_proof(tmp_path
     )
     assert bad_hs.verified is False
     assert bad_hs.transport == "native_helper"
+
+
+def test_unlaunchable_native_helper_fails_closed(tmp_path: Path) -> None:
+    """A matching digest does not guarantee that the OS can execute the helper."""
+    import hashlib
+
+    binary = tmp_path / "invalid.exe"
+    binary.write_bytes(b"invalid executable format")
+    binary.chmod(0o755)
+    drv = nd.NativeDesktopDriver(platform="darwin", runner=lambda _a: (0, "{}", ""))
+    proof = drv.verify_native_helper_session(
+        binary_path=binary,
+        expected_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
+        run_id="invalid-format",
+    )
+    assert proof.verified is False
+    assert proof.pid == 0
+    assert proof.transport == "native_helper"
+    assert not proof.capabilities

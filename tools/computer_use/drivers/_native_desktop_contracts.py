@@ -327,6 +327,9 @@ def run_native_helper_session_probe(
                 transport="native_helper",
                 capabilities=caps,
             )
+    except OSError:
+        # A trusted digest cannot guarantee that the host can launch the binary.
+        return NativeSessionProof(helper_hash="", pid=0, verified=False, transport="native_helper")
     except ValueError:
         return NativeSessionProof(helper_hash="", pid=0, verified=False, transport="rejected_untrusted_helper")
 
