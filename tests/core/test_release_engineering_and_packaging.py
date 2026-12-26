@@ -19,12 +19,15 @@ and Clean Onboarding:
 import json
 import os
 from pathlib import Path
+import pytest
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
+
+pytestmark = pytest.mark.xdist_group("npm_pack")
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOLS_DIR = os.path.join(REPO_ROOT, "tools")

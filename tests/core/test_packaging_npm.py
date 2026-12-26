@@ -13,10 +13,13 @@ import tempfile
 import subprocess
 import shutil
 from pathlib import Path
+import pytest
 
 from packaging_support import (
     REPO_ROOT, WORKFLOW_DIR, CATALOG_SKILLS, _resolve_local_cli_bin, _pack_npm_tarball, _install_npm_tarball_locked,
 )
+
+pytestmark = pytest.mark.xdist_group("npm_pack")
 
 
 def test_npm_tarball_installs_catalog_default_empty_client():
@@ -345,7 +348,8 @@ def test_m54_package_budget_and_staged_cu_payload_fit():
         xz_len = len(buf.getvalue())
         json_savings = 0
         for rel in ("tools/tools_schema.json", "tools/core/cli_specs.json", "tools/TOOL_CATALOG.json", "skills_manifest.json", "skills_index.json", "models_manifest.json"):
-            fp = root / rel
+            backup = root / ".synapse" / "runtime" / "cu_pack_stage" / rel
+            fp = backup if backup.is_file() else (root / rel)
             orig = fp.read_bytes()
             comp = json.dumps(json.loads(orig), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             json_savings += len(orig) - len(comp)

@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 from tools.core.file_lock import FileLock
 
+pytestmark = pytest.mark.xdist_group("npm_pack")
+
 from packaging_support import (
     REPO_ROOT, WORKFLOW_DIR, CATALOG_SKILLS, _WHEEL_LOCK, _resolve_local_cli_bin, _pack_npm_tarball, _install_npm_tarball_locked,
 )

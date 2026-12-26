@@ -29,3 +29,4 @@ global-exclude __pycache__ */__pycache__/* *.py[cod] *.py[cod].*
 global-exclude node_modules/* */node_modules/* playwright-report/* */playwright-report/* test-results/* */test-results/*
 global-exclude *.lock *.tmp
 global-exclude .DS_Store
+global-exclude cu_runtime.tar.xz
