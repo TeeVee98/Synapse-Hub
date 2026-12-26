@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "themeVersion": "7.1.0",
+  "themeVersion": "7.1.6",
   "themeName": "Synapse Neural QA",
-  "description": "Synapse Hub × Antigravity · Precision Refined. Slate surfaces, distinct code and QC colors, and short one-shot motion. Focus presets omit wallpaper.",
+  "description": "Synapse Hub × Antigravity · Precision Refined. Subtle looping logos on New Chat, brief accents elsewhere. Focus presets omit wallpaper.",
   "author": "Thế Vị (@TeeVee98)",
   "license": "MIT",
   "themes": {
@@ -243,13 +243,13 @@
       "url": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/assets/theme/margin-light.svg"
     },
     "assets/theme/verify-dark.svg": {
-      "sha256": "b2e921023ad813fff490342bbd25ffd8fb8103746a7680fe2624b89735317bd2",
-      "bytes": 276419,
+      "sha256": "5cc549059985ae15d58550934b5695722e5a715837e5302923fdcb73e6caca24",
+      "bytes": 115743,
       "url": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/assets/theme/verify-dark.svg"
     },
     "assets/theme/verify-light.svg": {
-      "sha256": "2c45750e5132c3f74747f5f2ae6001a740d24eaf94ea58ca9233f919846328f8",
-      "bytes": 276416,
+      "sha256": "45b699194fb26449d93574248bdbac1f312216e8500281297ec22978c503adf0",
+      "bytes": 115741,
       "url": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/assets/theme/verify-light.svg"
     }
   }
