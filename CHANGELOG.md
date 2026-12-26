@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [10.2.0] - 2026-12-26
+
+### Added
+- **Computer Use live parity (M36–M61, ADR-0092):** Shared Hub runtime (`tools/computer_use/runtime.py`), native macOS `MacChannel`/`AXSession`/`WindowCapture`/`LiveHelper`, `codex_session`, deterministic offline `tools/core/cu_runtime.tar.xz` payload, and Computer Use UX/diagnostics/caching upgrades.
+- **Theme bundle v7.1.6:** Updated Synapse Neural QA theme bundle and refreshed verify wallpapers.
+- **Vietnamese documentation:** Synced Vietnamese ADR and skill translations (including `ADR-0092-studio-live-parity`).
+
+### Fixed
+- **CI & packaging hardening:** Resolved `mypy` errors, maintainability ratchet decompositions across `tools/computer_use/` and `solo_cli.py`, circular import SCC in `tools/core/file_lock.py`, non-darwin `tree_hash`, P2 npm 800-file budget, `tools/TOOL_CATALOG.json` byte parity, `core.zip` namespace shadowing, ref-counted `prepack`/`postpack` locking, and slow-tier ratchet (`130/130`).
+
 ## [10.1.0] - 2026-12-26
 
 ### Changed
