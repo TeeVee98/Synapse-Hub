@@ -857,9 +857,7 @@ function applySkills(tab){
 }
 function refreshProviders(){
   if(running)return;
-  providers.clear();catalog=null;loading=null;
-  for(const state of [chatState,runState])resetModel(state);
-  showStudio(active);
+  showStudio(active,true);
 }
 let escapeTime=-1000;
 document.addEventListener("keydown",event=>{
@@ -907,22 +905,81 @@ async function stopActiveRun(){
 }
 const providerName=id=>names[id]||t(id==="auto"?"automatic":"direct");
 const modeName=mode=>t({"dry-run":"dryRun","read-only":"inspect",drive:"drive"}[mode]);
-const reportError=err=>toast(t(["busy","denied","unavailable","stale"].includes(err?.code)?err.code:"failedRun"),true);
+const reportError=err=>{
+  if(err?.detail==="no_browser_for_recording")return toast(t("recordNeedsBrowser"),true);
+  return toast(t(["busy","denied","unavailable","stale","invalid"].includes(err?.code)?err.code:"failedRun"),true);
+};
+function localizeWorkerReason(reason){
+  if(!reason)return reason;
+  const raw=String(reason);
+  const missing=raw.match(/^Application '([^']+)' was not found on this machine\.?$/);
+  if(missing)return `${t("errAppNotFound")}: ${missing[1]}`;
+  if(raw==="accessibility_permission_required")return t("errAccessibilityNeeded");
+  if(raw.startsWith("Desktop action did not complete."))return t("errDesktopIncomplete");
+  if(raw.startsWith("Use a direct instruction or a JSON array of browser steps"))return t("errDirectOnly");
+  if(raw.startsWith("Navigation timed out or host unreachable."))return t("errNavigationTimeout");
+  if(raw.startsWith("Unable to open Chrome."))return t("errChromeOpen");
+  return raw;
+}
+function extractGoalUrl(text){
+  const m=String(text||"").match(/https?:\/\/[^\s"'<>]+/i);
+  return m?m[0].slice(0,96):"";
+}
+function openVoiceReview(state,draft){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  const openModal=(initial,note)=>{
+    const editor=Object.assign(el("textarea"),{rows:4,maxLength:4000,value:initial,placeholder:t("goal")});
+    editor.id="cuVoiceTranscript";
+    dialog(t("voiceInput"),[hint(note),hint(t("voiceReviewHint")),editor],"apply",()=>{
+      const val=editor.value.trim();
+      $("modal").close();
+      if(val){
+        state.draft=val;
+        draft.value=val;
+        draft.dispatchEvent(new Event("input"));
+        draft.focus();
+      }
+    });
+  };
+  if(!SR)return openModal(state.draft,t("voiceUnsupported"));
+  try{
+    const rec=new SR();
+    rec.lang=language==="vi"?"vi-VN":"en-US";
+    rec.interimResults=false;
+    rec.maxAlternatives=1;
+    let settled=false;
+    toast(t("voiceListening"));
+    rec.onresult=e=>{
+      settled=true;
+      const text=e.results?.[0]?.[0]?.transcript||"";
+      openModal(text,t("voiceListening"));
+    };
+    rec.onerror=()=>{
+      if(!settled){settled=true;openModal(state.draft,t("voiceUnsupported"));}
+    };
+    rec.onend=()=>{
+      if(!settled){settled=true;openModal(state.draft,t("voiceUnsupported"));}
+    };
+    rec.start();
+  }catch(_err){
+    openModal(state.draft,t("voiceUnsupported"));
+  }
+}
 
 async function studio(op,body={},flags={}){
   const result=await window.__TAURI__.core.invoke("studio",{input:{op,body,...flags}});
-  if(result.error)throw Object.assign(Error(t("failedRun")),{code:result.error});
+  if(result.error)throw Object.assign(Error(t("failedRun")),{code:result.error,detail:result.message||""});
   return result;
 }
 
-async function showStudio(tab){
-  if(catalog&&!running&&Date.now()-catalogReadAt>30000){
+async function showStudio(tab,force=false){
+  if(force||(catalog&&!running&&Date.now()-catalogReadAt>30000)){
     providers.clear();catalog=null;loading=null;
   }
   if(!catalog){
     $(tab).replaceChildren(el("div","empty",el("span","spinner"),t("updating")));
     try{
-      loading??=studio("catalog");
+      loading??=studio("catalog",force?{force:true}:{});
       catalog=await loading;
       catalogReadAt=Date.now();
       if(!catalog.sources.some(s=>s.installed&&s.id===runState.source))runState.source="deterministic_only";
@@ -1224,12 +1281,44 @@ function renderComposer(tab){
   }
   const draft=Object.assign(el("textarea"),{value:state.draft,maxLength:16000,placeholder:t(chat?"typeHere":"goal"),rows:3});
   draft.setAttribute("aria-label",draft.placeholder);
-  draft.oninput=()=>state.draft=draft.value;
+  const urlChip=!chat?chip("","badgeMuted"):null;
+  if(urlChip){
+    urlChip.id="cuDetectedUrlChip";
+    const syncUrlChip=()=>{
+      const found=extractGoalUrl(state.draft);
+      urlChip.hidden=!found;
+      if(found){urlChip.textContent=t("detectedUrl")+": "+found;urlChip.title=found;}
+    };
+    syncUrlChip();
+    draft.oninput=()=>{state.draft=draft.value;syncUrlChip()};
+  }else{
+    draft.oninput=()=>state.draft=draft.value;
+  }
   draft.onkeydown=e=>{
     if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&!e.repeat){e.preventDefault();send.click()}
   };
   const buttons=el("div","line composeActions");
   if(!chat){
+    const modeLabel=m=>t(m==="dry-run"?"dryRun":(m==="read-only"?"inspect":"standardMode"));
+    const modeOrder=["drive","read-only","dry-run"];
+    const modeBtn=button(state.mode==="dry-run"?"dryRun":(state.mode==="read-only"?"inspect":"standardMode"),()=>{
+      const idx=modeOrder.indexOf(state.mode);
+      state.mode=modeOrder[(idx+1)%modeOrder.length];
+      redraw();
+    },"quiet");
+    modeBtn.id="cuModeCycleBtn";
+    modeBtn.title=modeLabel(state.mode);
+    modeBtn.disabled=!!running;
+    const panelBtn=button(panelViewMode==="compact"?"fullPanel":"compactPanel",()=>{
+      const next=panelViewMode==="compact"?"full":"compact";
+      togglePanelViewMode(next);
+      studio("panel-visibility",{visible:next==="compact"}).catch(err=>reportError(err));
+      redraw();
+    },"quiet","expand");
+    panelBtn.id="cuPanelToggleBtn";
+    const voiceBtn=button("voiceInput",()=>openVoiceReview(state,draft),"quiet");
+    voiceBtn.id="cuVoiceBtn";
+    voiceBtn.disabled=!!running;
     const file=input("file",{accept:".xlsx,.md",hidden:true});
     const upload=async f=>{
       if(attaching)return;
@@ -1249,7 +1338,8 @@ function renderComposer(tab){
     composer.ondragover=e=>e.preventDefault();
     composer.ondrop=e=>{e.preventDefault();upload(e.dataTransfer.files[0])};
     const attach=button(attaching?"updating":"attach",()=>file.click(),"quiet","add");
-    attach.disabled=attaching;buttons.append(file,attach);
+    attach.disabled=attaching;buttons.append(file,attach,modeBtn,voiceBtn,panelBtn);
+    if(urlChip)composer.append(urlChip);
     if(state.file){
       const remove=button("",()=>{state.file=null;redraw()},"quiet","close");
       remove.title=t("fileRemove");remove.append(truncate(state.file.name));buttons.append(remove);
@@ -1317,7 +1407,7 @@ function message(event){
     node.append(content,copy);
   }
   else{
-    const info=[event.turn?t("turn")+" "+event.turn:null,event.action,event.target,event.stage?t(event.stage):null,event.reason,
+    const info=[event.turn?t("turn")+" "+event.turn:null,event.action,event.target,event.stage?t(event.stage):null,localizeWorkerReason(event.reason),
       event.mode?modeName(event.mode):null,event.resolved?providerName(event.resolved):null,event.step,
       event.steps==null?null:t("steps")+" "+event.steps,
       event.ok==null||isQuotaBlocked?null:t(event.ok?(event.live?"pass":"simulated"):"fail"),event.latency_ms==null?null:ms(event.latency_ms),
@@ -1344,7 +1434,7 @@ function approval(){
     try{await studio("confirm",{approved,confirmation_id:pending.confirmation_id});pending=null;redraw()}
     catch(err){reportError(err)}
   };
-  return el("div","approval",el("b","",t("needs_human")),hint(pending.bug_draft||t("approvalHint")+" "+pending.reason),
+  return el("div","approval",el("b","",t("needs_human")),hint(pending.bug_draft||t("approvalHint")+" "+localizeWorkerReason(pending.reason)),
     el("div","line",button("decline",()=>confirm(false)),button(pending.bug_draft?"approvePost":"continueRun",()=>confirm(true),"primary")));
 }
 async function submitTurn(tab,state){

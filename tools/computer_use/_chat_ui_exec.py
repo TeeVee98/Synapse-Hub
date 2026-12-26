@@ -19,7 +19,7 @@ from typing import Any, Callable, Optional
 from tools.computer_use.contracts import ExecutionSurface, HubTurnBinding
 from tools.computer_use.drivers import native_desktop_driver, paint_plan
 from tools.computer_use.evidence_collector import EvidenceVerdict, evaluate_evidence_verdict
-from tools.computer_use.fast_compiler import RouteTrace
+from tools.computer_use.fast_compiler import RouteTrace, can_fast_compile_browser_goal
 from tools.computer_use.grounding.ax_matcher import fold_diacritics
 import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.live_operator import run_autonomous_qa_session
@@ -307,6 +307,11 @@ def execute_browser_turn(
     final_ref: list[Payload],
 ) -> Payload:
     """Execute a warm browser automation turn with evidence-chain validation."""
+    if deterministic and batch is None and not run.testcase and not can_fast_compile_browser_goal(run.goal):
+        return {
+            "event": "error",
+            "reason": "Use a direct instruction or a JSON array of browser steps, or connect an AI provider.",
+        }
     if not run.url:
         inferred_url = instant_launcher.extract_implied_url(run.goal)
         if inferred_url:

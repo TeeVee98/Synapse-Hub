@@ -247,3 +247,38 @@ def test_m31_positive_negative_boundary_resilience_panel_intent_and_ops(tmp_path
     finally:
         state.close_workspace()
 
+
+def test_runtime_capabilities_frozen_and_record_start_detail(tmp_path, monkeypatch):
+    """Frozen bundles report hub/python as bundled, detect live-helper, and pass force + record detail."""
+    from types import SimpleNamespace
+    from desktop import workspace
+
+    # Frozen macOS bundle with _MEIPASS/live-helper
+    monkeypatch.setattr(workspace.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(workspace.sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.setattr(workspace.sys, "platform", "darwin")
+    (tmp_path / "live-helper").write_bytes(b"helper")
+    caps = workspace.runtime_capabilities({})
+    assert caps["hub"] == "bundled"
+    assert caps["python"] == "bundled"
+    assert caps["helper"] == "detected"
+
+    # record-start without browser emits no_browser_for_recording message
+    calls = []
+    fake_state = SimpleNamespace(
+        browser=None,
+        worker=None,
+        busy=False,
+        _recording=None,
+        backend_status=lambda *, force=False: calls.append(("catalog", force)) or [],
+        model_list=lambda name, *, force=False: calls.append(("models", name, force)) or {"resolved": name, "models": []},
+    )
+    workspace.dispatch(fake_state, {"op": "catalog", "body": {"force": True}})
+    workspace.dispatch(fake_state, {"op": "catalog", "body": {}})
+    workspace.dispatch(fake_state, {"op": "models", "allow_ai": True, "body": {"backend": "codex_cli", "force": True}})
+    assert calls == [("catalog", True), ("catalog", False), ("models", "codex_cli", True)]
+
+    import pytest
+    with pytest.raises(ValueError, match="no_browser_for_recording"):
+        workspace.dispatch(fake_state, {"op": "record-start", "allow_browser": True, "body": {"opt_in": True}})
+

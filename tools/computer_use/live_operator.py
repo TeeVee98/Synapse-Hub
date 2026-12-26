@@ -637,7 +637,8 @@ def _plan_turn(ctx: _SessionCtx, planner_obs: Dict[str, object]) -> object:
     plan_t0 = time.perf_counter()
     ctx.turn_provider_start_ns = time.perf_counter_ns()
     ctx.turn_token_ns = None
-    ctx.ai_calls += 1
+    if ctx.backend != "host_mcp" and ctx.host_response is None:
+        ctx.ai_calls += 1
     plan = plan_next_live_turn(
         ctx.effective_goal, planner_obs, backend=ctx.backend, history=tuple(ctx.history),
         host_response=ctx.host_response, runner=ctx.planner_runner,

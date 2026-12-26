@@ -441,3 +441,98 @@ def test_m60_positive_negative_boundary_resilience_cost_trace_and_memoize() -> N
     runtime.memoize_scoped_context(small, scope_hash="a", obs_digest="1", build_fn=_build, max_entries=1)
     runtime.memoize_scoped_context(small, scope_hash="b", obs_digest="2", build_fn=_build, max_entries=1)
     assert len(small) == 1 and "b" in small
+
+
+def test_cu_ux_fixes_fail_fast_ai_calls_nav_error_and_caching(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify deterministic browser fail-fast, ai_calls=0, navigation error distinction, and model/health caches."""
+    from types import SimpleNamespace
+    from tools.computer_use import _chat_ui_exec, chat_ui, fast_compiler, live_operator
+
+    # Positive/Negative/Boundary: can_fast_compile_browser_goal
+    assert fast_compiler.can_fast_compile_browser_goal("open https://example.com") is True
+    assert fast_compiler.can_fast_compile_browser_goal("bam 'Submit'") is True
+    assert fast_compiler.can_fast_compile_browser_goal("mở google.com và tìm thời tiết Hà Nội") is False
+    assert fast_compiler.can_fast_compile_browser_goal("") is False
+
+    # Fail-fast before launching Chrome in deterministic mode
+    state = chat_ui.ChatState(tmp_path, None, None)
+    called_session = {"n": 0}
+    def _boom_session(_run: object) -> object:
+        called_session["n"] += 1
+        raise AssertionError("Browser should not launch for uncompilable deterministic goal")
+    monkeypatch.setattr(state, "_session", _boom_session)
+    run = chat_ui.Run("mở google.com và tìm thời tiết Hà Nội", "", "deterministic_only", "drive", 12, None)
+    turn = SimpleNamespace(options=SimpleNamespace(guides=()), planner=None)
+    res = _chat_ui_exec.execute_browser_turn(state, run, turn, chat_ui.Run, chat_ui.Rejected, True, "host_mcp", None, lambda _e: None, [{"event": "error"}])
+    assert res["event"] == "error" and "direct instruction" in str(res["reason"])
+    assert called_session["n"] == 0
+
+    # ai_calls stays 0 for host_mcp / deterministic host_response
+    ev_log: list[dict[str, object]] = []
+    sess = live_operator.run_autonomous_qa_session(
+        "assert text 'hi'",
+        mode="dry-run",
+        backend="host_mcp",
+        max_turns=1,
+        host_response={"steps": [{"surface": "playwright", "action": "assert_text", "target": "body", "value": "hi"}], "done": True, "summary": "ok"},
+        browser_driver=SimpleNamespace(
+            capabilities=lambda: None,
+            observe_masked=lambda *_a, **_k: _async_val({"ok": True, "elements": [], "url": "https://x.test", "text": "hi"}),
+            dispatch=lambda *_a, **_k: _async_val(SimpleNamespace(ok=True, action_id="a1", mode="dry-run", surface="playwright", latency_ms=1.0, evidence_sha256="abc", redacted_summary="ok", error_code="", error="")),
+            last_result={},
+            stopped=False,
+        ),
+        evidence_dir=tmp_path / "ev_aicalls",
+        on_event=lambda e: ev_log.append(dict(e)),
+    )
+    planned = [e for e in ev_log if e.get("event") == "planned"]
+    assert sess.turns >= 1 and all(e.get("ai_calls", 0) == 0 for e in planned)
+
+    # Navigation timeout vs Chrome open error distinction
+    class _FailNavDriver:
+        stopped = False
+        trace_finalized = False
+        closing = False
+        collector = None
+        current_url = ""
+        driver = None
+        def open_browser(self, _body: dict[str, object]) -> dict[str, object]:
+            return {"ok": False, "error": "{'code': -32000, 'message': 'NAVIGATION_TIMEOUT: Navigation timed out'}"}
+        def close_browser(self) -> dict[str, object]:
+            return {"ok": True}
+
+    monkeypatch.setattr(chat_ui, "WarmBrowserSessionState", lambda **_kw: _FailNavDriver())
+    state_nav = chat_ui.ChatState(tmp_path / "nav", None, None)
+    with pytest.raises(chat_ui.Rejected, match="Navigation timed out"):
+        state_nav._session(chat_ui.Run("check", "https://example.com", "codex_cli", "read-only", 1, None))
+    state_nav.close_workspace()
+
+    # Parallel backend_status health cache & model_list cache
+    probes = {"n": 0}
+    def _fake_probe(key: str, _path: str | None) -> SimpleNamespace:
+        probes["n"] += 1
+        return SimpleNamespace(authenticated="signed_in", available=True, quota_status="ok", supports_vision=True, supports_streaming=True, supports_persistent_session=True)
+    monkeypatch.setattr(chat_ui, "discover_subscription_cli_backends", lambda: {"codex_cli": "/bin/codex", "agy_cli": "/bin/agy", "host_mcp": "host"})
+    monkeypatch.setattr(chat_ui, "probe_provider_health", _fake_probe)
+    s1 = state.backend_status(force=False)
+    n1 = probes["n"]
+    s2 = state.backend_status(force=False)
+    assert n1 > 0 and probes["n"] == n1 and len(s1) == len(s2)
+    state.backend_status(force=True)
+    assert probes["n"] == n1 * 2
+
+    disc = {"n": 0}
+    def _fake_discover(_src: str, _bin: str) -> list[object]:
+        disc["n"] += 1
+        return []
+    monkeypatch.setattr(chat_ui.workspace, "discover_models", _fake_discover)
+    state.model_list("codex_cli")
+    state.model_list("codex_cli")
+    assert disc["n"] == 1
+    state.model_list("codex_cli", force=True)
+    assert disc["n"] == 2
+    state.close_workspace()
+
+
+async def _async_val(val: object) -> object:
+    return val

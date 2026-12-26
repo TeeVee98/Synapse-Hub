@@ -618,7 +618,22 @@ const EN = {
   "panelExpandStudio": "Expand Studio",
   "panelStateSimulated": "Simulated (no OS input sent)",
   "panelStateInputSent": "Input sent (awaiting verification)",
-  "panelStateVerified": "Outcome verified"
+  "panelStateVerified": "Outcome verified",
+  "standardMode": "Standard",
+  "compactPanel": "Compact",
+  "fullPanel": "Full view",
+  "voiceInput": "Voice",
+  "voiceListening": "Listening…",
+  "voiceReviewHint": "Review or edit the transcript before running. Speech is never auto-executed.",
+  "voiceUnsupported": "Live browser speech recognition is unavailable here. Type or paste your dictated command below to review.",
+  "detectedUrl": "URL",
+  "recordNeedsBrowser": "Open a browser session before starting Record & Replay.",
+  "errAppNotFound": "Application not found on this machine",
+  "errDesktopIncomplete": "Desktop action did not complete. Grant Accessibility permission in System Settings and retry.",
+  "errAccessibilityNeeded": "Accessibility permission is required to inspect or interact with desktop apps.",
+  "errDirectOnly": "Direct mode only runs single commands or JSON browser steps. Connect Codex or Antigravity for multi-step natural language tasks.",
+  "errNavigationTimeout": "Navigation timed out or host unreachable. Check the URL and network connection.",
+  "errChromeOpen": "Unable to open Chrome. Check the URL and local Playwright installation."
 };
 
 // The generated Vietnamese dictionary loads after this script.

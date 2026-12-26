@@ -547,8 +547,8 @@ class Turn:
         if self.source == "agy_cli" and planning:
             return self._call_agy_persistent(args, prompt, env, timeout, t0)
 
-        if self.source == "codex_cli" and planning:
-            return self._call_codex_streaming(args, prompt, env, timeout, t0, image_path=image_path)
+        if self.source == "codex_cli" and (planning or self._codex_thread_id):
+            return self._call_codex_streaming(args, prompt, env, timeout, t0, image_path=image_path, planning=planning)
 
         if self.source == "agy_cli":
             prompt = json.dumps({"event": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n"
@@ -677,19 +677,25 @@ class Turn:
         t0: float,
         *,
         image_path: Optional[str] = None,
+        planning: bool = True,
     ) -> str:
         """Stream codex exec JSONL line-by-line, reusing thread via codex exec resume."""
         if self._codex_dir is None:
             self._codex_dir = tempfile.TemporaryDirectory(prefix="synapse-codex-")
         folder = self._codex_dir.name
-        schema = Path(folder) / "plan.json"
-        if not schema.is_file():
-            schema.write_text(json.dumps(LIVE_TURN_OUTPUT_SCHEMA), encoding="utf-8")
+        schema_arg: Optional[str] = None
+        if planning:
+            schema = Path(folder) / "plan.json"
+            if not schema.is_file():
+                schema.write_text(json.dumps(LIVE_TURN_OUTPUT_SCHEMA), encoding="utf-8")
+            schema_arg = str(schema)
 
         attempts = []
         if self._codex_thread_id:
-            attempts.append((True, codex_resume_arguments(self.binary, self._codex_thread_id, self.options, str(schema), image_path)))
-        fresh = [*exec_args, "--output-schema", str(schema)]
+            attempts.append((True, codex_resume_arguments(self.binary, self._codex_thread_id, self.options, schema_arg, image_path)))
+        fresh = [*exec_args]
+        if schema_arg:
+            fresh.extend(["--output-schema", schema_arg])
         if image_path:
             fresh.extend(["-i", image_path])
         fresh.append("-")

@@ -683,3 +683,18 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | panelStateSimulated | Mô phỏng (chưa gửi thao tác hệ thống) |
 | panelStateInputSent | Đã gửi thao tác (đang chờ xác minh) |
 | panelStateVerified | Đã xác minh kết quả thực tế |
+| standardMode | Mặc định |
+| compactPanel | Thu gọn |
+| fullPanel | Đầy đủ |
+| voiceInput | Giọng nói |
+| voiceListening | Đang nghe… |
+| voiceReviewHint | Xem lại hoặc sửa nội dung trước khi chạy. Giọng nói không bao giờ tự thực thi. |
+| voiceUnsupported | Trình duyệt tích hợp chưa hỗ trợ nhận diện giọng nói trực tiếp. Bạn có thể nhập hoặc dán câu đọc vào ô bên dưới để duyệt trước khi chạy. |
+| detectedUrl | Địa chỉ |
+| recordNeedsBrowser | Hãy chạy một phiên trình duyệt trước khi bật Ghi & Phát lại. |
+| errAppNotFound | Không tìm thấy ứng dụng trên máy |
+| errDesktopIncomplete | Thao tác trên ứng dụng chưa hoàn tất. Hãy cấp quyền Trợ năng (Accessibility) trong Cài đặt hệ thống rồi thử lại. |
+| errAccessibilityNeeded | Cần cấp quyền Trợ năng (Accessibility) để quan sát hoặc thao tác trên ứng dụng máy tính. |
+| errDirectOnly | Chế độ Lệnh trực tiếp chỉ chạy lệnh đơn hoặc chuỗi JSON trình duyệt. Hãy chọn nhà cung cấp (Codex/Antigravity) cho yêu cầu tự nhiên nhiều bước. |
+| errNavigationTimeout | Tải trang quá thời gian hoặc không kết nối được máy chủ. Hãy kiểm tra lại địa chỉ web và mạng. |
+| errChromeOpen | Không mở được Chrome. Hãy kiểm tra địa chỉ web và cài đặt Playwright trên máy. |

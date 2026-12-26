@@ -121,14 +121,18 @@ def runtime_capabilities(env=None):
         )
     helper = {"darwin": "/usr/bin/osascript", "win32": "studio-uia.exe"}.get(sys.platform, "linux_access.py")
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
-    native = (
-        Path(helper).is_file()
-        if Path(helper).is_absolute()
-        else (base / helper).is_file() or (base / "tools/computer_use/drivers" / helper).is_file()
-    )
+    if sys.platform == "darwin":
+        native = (base / "live-helper").is_file() or Path(helper).is_file()
+    else:
+        native = (
+            Path(helper).is_file()
+            if Path(helper).is_absolute()
+            else (base / helper).is_file() or (base / "tools/computer_use/drivers" / helper).is_file()
+        )
+    frozen = bool(getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"))
     result = {
-        "hub": binding("SERVICE", hub_service),
-        "python": binding("PYTHON", py_bin),
+        "hub": "bundled" if (frozen and not hub_raw) else binding("SERVICE", hub_service),
+        "python": "bundled" if (frozen and not py_raw) else binding("PYTHON", py_bin),
         "playwright": "detected" if pw_found else "missing",
         "node": "detected" if shutil.which("node") else "missing",
         "browser": "detected" if chrome else "missing",
@@ -161,7 +165,8 @@ def dispatch(state, request):
     if recording and op in ("run", "export", "new-chat"):
         raise ValueError("Stop recording before starting another action")
     if op == "catalog":
-        sources = state.backend_status(force=True) if hasattr(state, "backend_status") else _backend_status()
+        force = bool(body.get("force"))
+        sources = state.backend_status(force=force) if hasattr(state, "backend_status") else _backend_status()
         return {"skills": chat_workspace.directory(), "sources": sources, "runtime": runtime_capabilities()}
     if op == "events":
         after = request.get("after", 0)
@@ -173,7 +178,8 @@ def dispatch(state, request):
             return {"events": [e for _, e in batch], "cursor": cursor,
                     "running": bool(state.worker) or cursor < state.seq}
     if op == "models":
-        return state.model_list(body.get("backend", "auto"))
+        force = bool(body.get("force"))
+        return state.model_list(body.get("backend", "auto"), force=force) if force else state.model_list(body.get("backend", "auto"))
     if op in ("run", "chat"):
         language = body.get("language", "en")
         if language not in ("en", "vi"):
@@ -255,7 +261,7 @@ def dispatch(state, request):
             raise ValueError("An operation is already active")
         driver = getattr(state.browser, "driver", None)
         if not driver:
-            raise ValueError("Open a browser session before recording")
+            raise Rejected(400, "no_browser_for_recording")
         reply = driver.start_recording(opt_in=True)
         if reply.get("recording") is not True:
             raise ValueError("The browser did not start recording")

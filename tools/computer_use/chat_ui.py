@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -84,19 +85,29 @@ def _backend_status(
     if ready:
         ready.add("auto")
     ready.add("deterministic_only")
+    health_map: dict[str, Payload] = {}
+    if include_health:
+        targets = [key for key in SOURCES if key not in ("auto", "deterministic_only")]
+        with ThreadPoolExecutor(max_workers=max(1, len(targets))) as pool:
+            futs = {
+                key: pool.submit(probe_provider_health, key, found.get(cast(PlannerBackend, key)))
+                for key in targets
+            }
+            for key, fut in futs.items():
+                health = fut.result()
+                health_map[key] = {
+                    "authenticated": health.authenticated,
+                    "available": health.available,
+                    "quota_status": health.quota_status,
+                    "supports_vision": health.supports_vision,
+                    "supports_streaming": health.supports_streaming,
+                    "supports_persistent_session": health.supports_persistent_session,
+                }
     rows: list[Payload] = []
     for key in SOURCES:
         entry: Payload = {"id": key, "installed": key in ready}
-        if include_health and key not in ("auto", "deterministic_only"):
-            health = probe_provider_health(key, found.get(cast(PlannerBackend, key)))
-            entry.update({
-                "authenticated": health.authenticated,
-                "available": health.available,
-                "quota_status": health.quota_status,
-                "supports_vision": health.supports_vision,
-                "supports_streaming": health.supports_streaming,
-                "supports_persistent_session": health.supports_persistent_session,
-            })
+        if key in health_map:
+            entry.update(health_map[key])
         rows.append(entry)
     return rows
 
@@ -250,6 +261,9 @@ class ChatState:
         self.turn: Optional[workspace.Turn] = None
         self.history: dict[str, deque[tuple[str, str]]] = {}
         self.models: dict[str, list[workspace.Model]] = {}
+        self._model_cache: dict[tuple[str, str], tuple[float, list[workspace.Model]]] = {}
+        self._health_cache: Optional[tuple[float, str, list[Payload]]] = None
+        self._warm_chat_turn: Optional[tuple[tuple[object, ...], workspace.Turn]] = None
         self._cli_cache: Optional[tuple[float, str, object, dict[PlannerBackend, Optional[str]]]] = None
         self.factory = driver_factory
         self.launching: Optional[VisiblePlaywrightDriver] = None
@@ -420,15 +434,29 @@ class ChatState:
         return found
 
     def backend_status(self, *, force: bool = False) -> list[Payload]:
-        return _backend_status(self._discover_backends(force=force), include_health=force)
+        now = time.monotonic()
+        path_env = os.environ.get("PATH", "")
+        cached = self._health_cache
+        if not force and cached is not None and cached[1] == path_env and now - cached[0] < 45.0:
+            return [dict(row) for row in cached[2]]
+        rows = _backend_status(self._discover_backends(force=force), include_health=True)
+        self._health_cache = (now, path_env, [dict(row) for row in rows])
+        return rows
 
-    def model_list(self, name: str) -> Payload:
+    def model_list(self, name: str, *, force: bool = False) -> Payload:
         if name not in SOURCES:
             raise Rejected(400, "Invalid source")
-        installed = self._discover_backends()
+        installed = self._discover_backends(force=force)
         source = _source(name, available=installed)
-        binary = installed.get(source)
-        models = workspace.discover_models(source, binary) if binary and source != "host_mcp" else []
+        binary = installed.get(source) or ""
+        cache_key = (source, binary)
+        now = time.monotonic()
+        cached = self._model_cache.get(cache_key)
+        if not force and cached is not None and now - cached[0] < 120.0:
+            models = list(cached[1])
+        else:
+            models = workspace.discover_models(source, binary) if binary and source != "host_mcp" else []
+            self._model_cache[cache_key] = (now, list(models))
         with self.condition:
             self.models[source] = models
         return {"resolved": source, "models": [asdict(m) for m in models]}
@@ -437,9 +465,15 @@ class ChatState:
         if self.worker or self.busy or self.closing:
             raise Rejected(409, "A session is already running")
 
+    def _drop_warm_chat_turn(self) -> None:
+        warm, self._warm_chat_turn = self._warm_chat_turn, None
+        if warm is not None:
+            warm[1].close()
+
     def new_chat(self) -> Payload:
         with self.condition:
             self._idle()
+            self._drop_warm_chat_turn()
             self.history.clear()
             self.events = deque(((i, e) for i, e in self.events if not e.get("chat")), maxlen=512)
             self.publish("chat_reset", chat=True)
@@ -461,7 +495,19 @@ class ChatState:
             binary = installed.get(source) if source != "host_mcp" else ""
             if source != "host_mcp" and not binary:
                 raise Rejected(400, "Source unavailable")
-            turn = workspace.Turn(source, binary or "", opts, self.planner_runner)
+            turn: Optional[workspace.Turn] = None
+            warm_key = (source, binary or "", opts.model.id, opts.effort, opts.fast, opts.guides)
+            if chat and source == "codex_cli" and self.planner_runner is None:
+                warm = self._warm_chat_turn
+                if warm is not None and warm[0] == warm_key and not warm[1].canceled:
+                    turn = warm[1]
+                    self._warm_chat_turn = None
+                elif warm is not None:
+                    self._drop_warm_chat_turn()
+            elif chat:
+                self._drop_warm_chat_turn()
+            if turn is None:
+                turn = workspace.Turn(source, binary or "", opts, self.planner_runner)
             self.turn = turn
             self.chat = chat
             self.switch = CuKillSwitch()
@@ -539,8 +585,26 @@ class ChatState:
             result["reason"] = "timeout" if isinstance(exc, subprocess.TimeoutExpired) else "provider"
             result["backend"] = turn.source
         finally:
-            turn.close()
+            keep_warm = (
+                event == "chat_done"
+                and turn.source == "codex_cli"
+                and self.planner_runner is None
+                and not self.switch.check_state()
+                and not self.closing
+                and not turn.canceled
+                and bool(turn._codex_thread_id)
+            )
+            if keep_warm:
+                warm_key = (
+                    turn.source, turn.binary, turn.options.model.id,
+                    turn.options.effort, turn.options.fast, turn.options.guides,
+                )
+            else:
+                turn.close()
             with self.condition:
+                if keep_warm:
+                    self._drop_warm_chat_turn()
+                    self._warm_chat_turn = (warm_key, turn)
                 if not self.switch.check_state():
                     if event == "chat_done":
                         history.append((run.goal, str(result["text"])))
@@ -582,6 +646,9 @@ class ChatState:
                                            "record_trace": run.mode == "drive",
                                            "evidence_dir": str(self.root / ("chat-" + secrets.token_hex(10)))})
             if not result.get("ok"):
+                err_text = str(result.get("error", ""))
+                if "NAVIGATION_TIMEOUT" in err_text or "NAVIGATION_FAILED" in err_text:
+                    raise Rejected(400, "Navigation timed out or host unreachable. Check the URL and network connection.")
                 raise Rejected(400, "Unable to open Chrome. Check the URL and local Playwright installation.")
         return browser
 
@@ -614,6 +681,7 @@ class ChatState:
 
     def stop(self) -> Payload:
         with self.condition:
+            self._drop_warm_chat_turn()
             if self.worker and not self.switch.check_state():
                 self.switch.trip("User stop")
                 self.pause_event.clear()
@@ -758,6 +826,7 @@ class ChatState:
     def close_workspace(self) -> None:
         with self.condition:
             self.closing = True
+            self._drop_warm_chat_turn()
             self.stop()
             self.condition.notify_all()
             worker = self.worker

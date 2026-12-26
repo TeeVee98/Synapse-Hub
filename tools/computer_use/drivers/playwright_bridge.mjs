@@ -144,10 +144,21 @@ async function handleLaunch(params) {
   }
 
   if (params.start_url) {
-    await state.page.goto(webURL(params.start_url), {
-      waitUntil: "domcontentloaded",
-      timeout: 15000,
-    });
+    const targetUrl = webURL(params.start_url);
+    try {
+      await state.page.goto(targetUrl, {
+        waitUntil: "domcontentloaded",
+        timeout: 15000,
+      });
+    } catch (err) {
+      const msg = String(err?.message || err || "");
+      const isTimeout = err?.name === "TimeoutError" || /timeout/i.test(msg);
+      throw new InputError(
+        isTimeout
+          ? "NAVIGATION_TIMEOUT: Navigation timed out"
+          : "NAVIGATION_FAILED: Target URL could not be reached",
+      );
+    }
   }
 
   const { challenge } = await inspect(true);

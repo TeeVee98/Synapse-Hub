@@ -98,6 +98,19 @@ def _resolve_unique_ref(label: str, observation: Dict[str, object]) -> Optional[
     return locator
 
 
+def can_fast_compile_browser_goal(goal: str) -> bool:
+    """Return True iff goal matches an unambiguous deterministic browser command pattern."""
+    cleaned = (goal or "").strip()
+    if not cleaned:
+        return False
+    folded = fold_diacritics(cleaned)
+    if any(marker in f" {folded} " for marker in _COMPLEX_GOAL_MARKERS):
+        return False
+    if _URL_RE.match(cleaned) or _ASSERT_TEXT_RE.match(folded) or _ASSERT_URL_RE.match(folded):
+        return True
+    return bool(_FILL_RE.match(cleaned) or _CHECK_RE.match(cleaned) or _CLICK_RE.match(cleaned))
+
+
 def try_compile_deterministic_turn(
     goal: str,
     observation: Dict[str, object],
