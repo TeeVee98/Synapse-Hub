@@ -4,14 +4,68 @@
 
 """Shared artifact builders, process locks and catalog data for packaging tests."""
 
+from dataclasses import dataclass
 import json
 import os
 import sys
 import glob
+import tarfile
 import tempfile
 import subprocess
 import shutil
 from tools.core.file_lock import FileLock
+
+P2_MAX_PACKED_BYTES = 3_500_000
+P2_MAX_UNPACKED_BYTES = 12_000_000
+P2_MAX_FILES = 800
+
+
+@dataclass(frozen=True)
+class PackageBudget:
+    """Measured npm tarball size and file-count budget."""
+
+    files: int
+    unpacked: int
+    compressed: int
+
+
+def measure_npm_tarball_budget(tarball_path: str) -> PackageBudget:
+    """Inspect a packed .tgz tarball and return exact file count, unpacked, and compressed bytes."""
+    compressed = os.path.getsize(tarball_path)
+    with tarfile.open(tarball_path, "r:gz") as tf:
+        members = [m for m in tf.getmembers() if m.isfile()]
+        unpacked = sum(m.size for m in members)
+        files = len(members)
+    return PackageBudget(files=files, unpacked=unpacked, compressed=compressed)
+
+
+def _install_npm_tarball_isolated(tarball: str, client_dir: str) -> None:
+    """Install tarball offline with scripts disabled and isolated HOME/cache/PYTHONPATH."""
+    npm_bin = _resolve_npm_bin()
+    home_dir = tempfile.mkdtemp(prefix="synapse_iso_home_")
+    cache_dir = tempfile.mkdtemp(prefix="synapse_iso_cache_")
+    env = {
+        **os.environ,
+        "HOME": home_dir,
+        "USERPROFILE": home_dir,
+        "npm_config_cache": cache_dir,
+        "PYTHONPATH": "",
+    }
+    try:
+        with FileLock(_NPM_LOCK, timeout=240.0):
+            inst = subprocess.run(
+                [npm_bin, "install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", tarball],
+                cwd=client_dir,
+                env=env,
+                capture_output=True,
+                encoding="utf-8",
+                text=True,
+                timeout=240,
+            )
+        assert inst.returncode == 0, f"isolated npm install failed:\n{inst.stderr}\n{inst.stdout}"
+    finally:
+        shutil.rmtree(home_dir, ignore_errors=True)
+        shutil.rmtree(cache_dir, ignore_errors=True)
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WORKFLOW_DIR = os.path.join(REPO_ROOT, ".github", "workflows")

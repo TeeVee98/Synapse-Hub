@@ -198,6 +198,39 @@ class WarmBrowserSessionState:
         self.trace_finalized = False
         self._provider_lease: Optional[Any] = None
         self._resume_pointer: Optional[Dict[str, object]] = None
+        from tools.computer_use.runtime import ScopedLeaseRegistry
+        self._scoped_leases = ScopedLeaseRegistry()
+
+    def bind_scoped_lease(self, lease: Any, *, now: Optional[float] = None) -> bool:
+        """Acquire a scoped authorization lease tied to this warm session."""
+        return self._scoped_leases.acquire("active", lease, now=now)
+
+    def can_reuse_scoped_lease(
+        self,
+        *,
+        owner: str,
+        workspace: str,
+        host: str,
+        window_id: str,
+        grant_digest: str,
+        min_epoch: int,
+        now: Optional[float] = None,
+    ) -> bool:
+        """Verify owner, workspace, host, window, grant, epoch, and health before reuse."""
+        return self._scoped_leases.validate_reuse(
+            "active",
+            owner=owner,
+            workspace=workspace,
+            host=host,
+            window_id=window_id,
+            grant_digest=grant_digest,
+            min_epoch=min_epoch,
+            now=now,
+        )
+
+    def revoke_scoped_lease(self, *, owner: str) -> bool:
+        """Revoke the active scoped lease when caller ownership matches."""
+        return self._scoped_leases.revoke("active", owner=owner)
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()

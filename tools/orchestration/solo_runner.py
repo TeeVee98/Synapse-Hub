@@ -267,6 +267,18 @@ def record_solo_swarm_event(
         _solo_phase_certifier._REPO_ROOT = prev_root
 
 
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class SoloRun:
+    """Immutable receipt describing an explicitly opted-in /solo CU surface resolution."""
+
+    run_id: str
+    opted_in: bool
+    surface: str = "cli_api"
+
+
 def resolve_solo_execution_surface(
     task_summary: str,
     *,

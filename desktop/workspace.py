@@ -1,10 +1,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 # SPDX-License-Identifier: MIT
 """Private stdio worker. No vault API, network listener or arbitrary command dispatch."""
+from dataclasses import dataclass
 import base64
 import json
 import os
 import secrets
+from typing import Optional
 from urllib.parse import urlsplit
 from pathlib import Path
 import sys
@@ -13,6 +15,37 @@ from tools.computer_use import chat_workspace
 from tools.computer_use.chat_ui import ChatState, MAX_UPLOAD, Rejected, _backend_status
 
 LIMIT = 8 * 1024 * 1024
+ALLOWED_PANEL_INTENTS = frozenset({"stop", "pause", "resume", "show_target", "expand", "collapse"})
+_PANEL_INTENT_KEYS = frozenset({"run_seq", "epoch", "intent", "approved_nonce"})
+
+
+@dataclass(frozen=True)
+class PanelIntent:
+    """Validated scoped intent emitted from the floating panel to the single owning worker."""
+
+    run_seq: int
+    epoch: int
+    intent: str
+    approved_nonce: Optional[str] = None
+
+
+def validate_panel_intent(body, *, current_run_seq):
+    """Validate PanelIntent strictly; reject unknown fields, stale run_seq, raw scripts, or grant minting."""
+    if not isinstance(body, dict) or not set(body).issubset(_PANEL_INTENT_KEYS):
+        raise ValueError("Invalid or unknown panel intent fields")
+    run_seq = body.get("run_seq")
+    epoch = body.get("epoch")
+    intent = body.get("intent")
+    nonce = body.get("approved_nonce")
+    if isinstance(run_seq, bool) or not isinstance(run_seq, int) or run_seq != int(current_run_seq):
+        raise ValueError("Stale or invalid run_seq")
+    if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
+        raise ValueError("Invalid epoch")
+    if not isinstance(intent, str) or intent not in ALLOWED_PANEL_INTENTS:
+        raise ValueError("Denied panel intent")
+    if nonce is not None and (not isinstance(nonce, str) or not nonce.strip()):
+        raise ValueError("Invalid approved_nonce")
+    return PanelIntent(run_seq=run_seq, epoch=epoch, intent=intent, approved_nonce=nonce)
 
 
 def _reviewed_replay(state, body):
@@ -88,14 +121,18 @@ def runtime_capabilities(env=None):
         )
     helper = {"darwin": "/usr/bin/osascript", "win32": "studio-uia.exe"}.get(sys.platform, "linux_access.py")
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
-    native = (
-        Path(helper).is_file()
-        if Path(helper).is_absolute()
-        else (base / helper).is_file() or (base / "tools/computer_use/drivers" / helper).is_file()
-    )
+    if sys.platform == "darwin":
+        native = (base / "live-helper").is_file() or Path(helper).is_file()
+    else:
+        native = (
+            Path(helper).is_file()
+            if Path(helper).is_absolute()
+            else (base / helper).is_file() or (base / "tools/computer_use/drivers" / helper).is_file()
+        )
+    frozen = bool(getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"))
     result = {
-        "hub": binding("SERVICE", hub_service),
-        "python": binding("PYTHON", py_bin),
+        "hub": "bundled" if (frozen and not hub_raw) else binding("SERVICE", hub_service),
+        "python": "bundled" if (frozen and not py_raw) else binding("PYTHON", py_bin),
         "playwright": "detected" if pw_found else "missing",
         "node": "detected" if shutil.which("node") else "missing",
         "browser": "detected" if chrome else "missing",
@@ -128,7 +165,8 @@ def dispatch(state, request):
     if recording and op in ("run", "export", "new-chat"):
         raise ValueError("Stop recording before starting another action")
     if op == "catalog":
-        sources = state.backend_status(force=True) if hasattr(state, "backend_status") else _backend_status()
+        force = bool(body.get("force"))
+        sources = state.backend_status(force=force) if hasattr(state, "backend_status") else _backend_status()
         return {"skills": chat_workspace.directory(), "sources": sources, "runtime": runtime_capabilities()}
     if op == "events":
         after = request.get("after", 0)
@@ -140,7 +178,8 @@ def dispatch(state, request):
             return {"events": [e for _, e in batch], "cursor": cursor,
                     "running": bool(state.worker) or cursor < state.seq}
     if op == "models":
-        return state.model_list(body.get("backend", "auto"))
+        force = bool(body.get("force"))
+        return state.model_list(body.get("backend", "auto"), force=force) if force else state.model_list(body.get("backend", "auto"))
     if op in ("run", "chat"):
         language = body.get("language", "en")
         if language not in ("en", "vi"):
@@ -222,7 +261,7 @@ def dispatch(state, request):
             raise ValueError("An operation is already active")
         driver = getattr(state.browser, "driver", None)
         if not driver:
-            raise ValueError("Open a browser session before recording")
+            raise Rejected(400, "no_browser_for_recording")
         reply = driver.start_recording(opt_in=True)
         if reply.get("recording") is not True:
             raise ValueError("The browser did not start recording")
@@ -259,6 +298,35 @@ def dispatch(state, request):
             driver.discard_recording()
         state._recording = None
         return {"ok": True, "discarded": True, "verified": False, "exportable": False}
+    if op == "panel-visibility":
+        if set(body) != {"visible"} or not isinstance(body.get("visible"), bool):
+            raise ValueError("panel-visibility requires boolean visible field")
+        state._panel_visible = body["visible"]
+        return {"ok": True, "visible": body["visible"], "run_seq": int(getattr(state, "run_seq", 0))}
+    if op == "panel-state":
+        if body:
+            raise ValueError("panel-state accepts no extra fields")
+        return {
+            "ok": True,
+            "run_seq": int(getattr(state, "run_seq", 0)),
+            "visible": bool(getattr(state, "_panel_visible", False)),
+            "busy": bool(getattr(state, "busy", False)),
+            "paused": bool(state.pause_event.is_set()),
+        }
+    if op == "panel-intent":
+        parsed = validate_panel_intent(body, current_run_seq=int(getattr(state, "run_seq", 0)))
+        if parsed.intent == "stop":
+            barrier = state.forward_native_stop(reason="panel_stop")
+            return {"ok": True, "intent": "stop", "run_seq": parsed.run_seq, "epoch": barrier.epoch, "stopped": barrier.stopped}
+        if parsed.intent == "pause":
+            state.pause_event.set()
+            return {"ok": True, "intent": "pause", "run_seq": parsed.run_seq, "paused": True}
+        if parsed.intent == "resume":
+            state.pause_event.clear()
+            return {"ok": True, "intent": "resume", "run_seq": parsed.run_seq, "paused": False}
+        if parsed.intent in ("expand", "collapse"):
+            state._panel_visible = parsed.intent == "collapse"
+        return {"ok": True, "intent": parsed.intent, "run_seq": parsed.run_seq, "epoch": parsed.epoch}
     raise ValueError("Invalid operation")
 
 

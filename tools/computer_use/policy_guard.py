@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+import hashlib
 import ipaddress
 import re
 import unicodedata
@@ -16,6 +18,8 @@ from tools.computer_use.contracts import (
     CuMode,
     CuPolicyDecisionDTO,
     CuSidecarCapabilitiesDTO,
+    LiveActionStepDTO,
+    LiveTurnPlanDTO,
 )
 from tools.security.safety_firewall import is_action_dangerous
 
@@ -78,6 +82,27 @@ _SENSITIVE_FIELD_RE = re.compile(
 
 MAX_BOUNDED_SEQUENCE_STEPS = 3
 LOW_RISK_SEQUENCE_ACTIONS = frozenset({"click", "observe", "scroll", "wait", "screenshot"})
+READ_ONLY_DESKTOP_ACTIONS: Tuple[str, ...] = ("list_apps", "observe", "wait")
+_NEGOTIATED_MAC_ACTION_GROUPS: Tuple[Tuple[int, Tuple[str, ...]], ...] = (
+    (0b0001, ("list_apps", "observe", "open_app", "focus_app", "wait")),
+    (
+        0b0010,
+        (
+            "click",
+            "double_click",
+            "right_click",
+            "mouse_click",
+            "mouse_drag",
+            "scroll",
+            "fill",
+            "type",
+            "press",
+            "shortcut",
+        ),
+    ),
+    (0b0100, ("screenshot", "draw", "draw_strokes")),
+)
+_DESKTOP_SURFACES = frozenset({"desktop_ax", "coordinate", "visual_som"})
 SPECULATIVE_WRITE_ACTIONS = frozenset({
     "type", "fill", "press", "shortcut", "draw", "draw_strokes",
     "mouse_drag", "open_app", "focus_app", "open_url",
@@ -86,6 +111,148 @@ _DESTRUCTIVE_SEQ_RE = re.compile(
     r"(?:delete|remove|destroy|drop|erase|format|uninstall|reset|submit|send|pay|publish|xóa|xoa|rm\s+-)",
     re.IGNORECASE,
 )
+
+
+@dataclass(frozen=True)
+class AllowedPlan:
+    """Validated bounded action plan bound to the negotiated capability mask."""
+
+    capability_hash: str
+    count: int
+    requires_confirmation: bool
+    validated: bool
+
+
+def resolve_negotiated_actions(capability_mask: int) -> Tuple[str, ...]:
+    """Return sorted desktop action verbs authorized by the negotiated Mac capability bitmask."""
+    mask = int(capability_mask)
+    if mask <= 0:
+        return READ_ONLY_DESKTOP_ACTIONS
+    allowed = set(READ_ONLY_DESKTOP_ACTIONS)
+    for bit, verbs in _NEGOTIATED_MAC_ACTION_GROUPS:
+        if mask & bit:
+            allowed.update(verbs)
+    return tuple(sorted(allowed))
+
+
+def resolve_target_label(
+    target: str,
+    target_labels: Optional[Mapping[str, object]],
+) -> str:
+    """Resolve an opaque target ref to its sanitized semantic label before risk classification."""
+    if not target_labels or target not in target_labels:
+        return ""
+    entry = target_labels[target]
+    if isinstance(entry, str):
+        return _strip_invisible_and_nfc(entry)
+    if isinstance(entry, Mapping):
+        for key in ("label", "name", "title"):
+            val = entry.get(key)
+            if isinstance(val, str) and val.strip():
+                return _strip_invisible_and_nfc(val)
+    return ""
+
+
+def map_composite_gesture(
+    step: LiveActionStepDTO,
+    *,
+    negotiated_actions: Tuple[str, ...],
+) -> Tuple[LiveActionStepDTO, ...]:
+    """Decompose supported composite gestures into negotiated atomic steps (fail closed otherwise)."""
+    action = _strip_invisible_and_nfc(step.action or "").strip().lower()
+    if action == "select_all_and_type":
+        if "shortcut" not in negotiated_actions or "type" not in negotiated_actions:
+            raise ValueError("Composite gesture 'select_all_and_type' is not negotiated")
+        return (
+            LiveActionStepDTO(
+                surface=step.surface,
+                action="shortcut",
+                target=step.target,
+                value="mod+a",
+                requires_confirmation=step.requires_confirmation,
+            ),
+            LiveActionStepDTO(
+                surface=step.surface,
+                action="type",
+                target=step.target,
+                value=step.value,
+                requires_confirmation=step.requires_confirmation,
+            ),
+        )
+    if action == "open_and_focus":
+        if "open_app" not in negotiated_actions or "focus_app" not in negotiated_actions:
+            raise ValueError("Composite gesture 'open_and_focus' is not negotiated")
+        return (
+            LiveActionStepDTO(
+                surface=step.surface,
+                action="open_app",
+                target=step.target,
+                value="",
+                requires_confirmation=step.requires_confirmation,
+            ),
+            LiveActionStepDTO(
+                surface=step.surface,
+                action="focus_app",
+                target=step.target,
+                value="",
+                requires_confirmation=step.requires_confirmation,
+            ),
+        )
+    if action not in negotiated_actions:
+        raise ValueError(f"Action '{action}' is not negotiated")
+    return (step,)
+
+
+def validate_allowed_plan(
+    plan: LiveTurnPlanDTO,
+    *,
+    capability_mask: int,
+    target_labels: Optional[Mapping[str, object]] = None,
+    app_name: str,
+    mode: CuMode = "drive",
+    allowed_apps: Tuple[str, ...] = (),
+    deny_apps: Tuple[str, ...] = (),
+) -> AllowedPlan:
+    """Validate every step atomically against capabilities and semantic target risk (no partial execution)."""
+    if len(plan.steps) > MAX_BOUNDED_SEQUENCE_STEPS:
+        raise ValueError(
+            f"Plan exceeds low-risk ceiling of {MAX_BOUNDED_SEQUENCE_STEPS} steps (got {len(plan.steps)})"
+        )
+    negotiated = resolve_negotiated_actions(capability_mask)
+    capability_hash = hashlib.sha256(",".join(negotiated).encode("utf-8")).hexdigest()[:16]
+    req_confirm = False
+    for idx, step in enumerate(plan.steps):
+        if "\x00" in step.action or "\x00" in step.target or "\x00" in step.value:
+            raise ValueError(f"Step {idx} contains invalid NUL byte")
+        if step.surface in _DESKTOP_SURFACES and step.action not in negotiated:
+            raise ValueError(
+                f"Step {idx} action '{step.action}' is not negotiated for mask {capability_mask}"
+            )
+        resolved_label = resolve_target_label(step.target, target_labels)
+        combined_text = f"{resolved_label} {step.value}".strip()
+        decision = evaluate_cu_policy(
+            step.action,
+            combined_text,
+            step.target,
+            mode=mode,
+            app_name=app_name,
+            allowed_apps=allowed_apps,
+            deny_apps=deny_apps,
+        )
+        if not decision.allowed:
+            raise ValueError(f"Step {idx} blocked: {decision.reason}")
+        if (
+            decision.requires_confirmation
+            or step.requires_confirmation
+            or (resolved_label and _DESTRUCTIVE_SEQ_RE.search(resolved_label))
+        ):
+            req_confirm = True
+    return AllowedPlan(
+        capability_hash=capability_hash,
+        count=len(plan.steps),
+        requires_confirmation=req_confirm,
+        validated=True,
+    )
 
 
 def is_low_risk_sequence_step(action: str, target: str = "", value: str = "") -> bool:

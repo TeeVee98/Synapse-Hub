@@ -142,3 +142,56 @@ def test_review_rag_failure_prevents_auto_review(monkeypatch, capsys):
     assert "FAILED" in capsys.readouterr().out
     show.assert_called_once_with(dict(result["rag"], executed_count=0))
     audit.assert_not_called()
+
+
+def test_m52_positive_negative_boundary_resilience_solo_cu_opt_in(monkeypatch, capsys):
+    """M52: SoloRun wires resolve_solo_execution_surface ONLY on explicit --cu-opt-in; --from-plan never triggers desktop."""
+    from dataclasses import FrozenInstanceError
+
+    assert hasattr(runner, "SoloRun")
+    sr = runner.SoloRun(run_id="solo-1", opted_in=True, surface="playwright")
+    assert sr.opted_in is True
+    with pytest.raises(FrozenInstanceError):
+        sr.opted_in = False  # type: ignore[misc]
+
+    # Positive: explicit --cu-opt-in calls resolve_solo_execution_surface with enabled_override=True
+    captured = {}
+
+    def fake_resolve(task, **kw):
+        captured["task"] = task
+        captured["kw"] = kw
+        return type("Sel", (), {"surface": "playwright", "requires_sidecar": False, "rationale": "dom"})()
+
+    monkeypatch.setattr(runner, "resolve_solo_execution_surface", fake_resolve)
+    monkeypatch.setattr(runner, "certify_purple_phase", lambda **kw: {"passed": True})
+    rc = cli.run_cli_main(runner, ["--purple", "--no-review", "--cu-opt-in", "--cu-goal", "Open fixture", "--json"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["solo_cu_run"]["opted_in"] is True
+    assert out["solo_cu_run"]["surface"] == "playwright"
+    assert captured["task"] == "Open fixture"
+    assert captured["kw"]["enabled_override"] is True
+
+    # Negative: default / --from-plan / titles NEVER invoke desktop CU
+    calls = {"n": 0}
+    monkeypatch.setattr(runner, "resolve_solo_execution_surface", lambda *a, **k: (calls.__setitem__("n", calls["n"] + 1) or None))
+    rc_off = cli.run_cli_main(runner, ["--purple", "--no-review", "--proposal", "Click desktop button", "--json"])
+    assert rc_off == 0
+    out_off = json.loads(capsys.readouterr().out)
+    assert "solo_cu_run" not in out_off
+    assert calls["n"] == 0
+
+    # Boundary: --cu-opt-in without --cu-goal fails closed (no hidden inference from plan/title)
+    rc_empty = cli.run_cli_main(runner, ["--purple", "--no-review", "--cu-opt-in", "--json"])
+    assert rc_empty == 1
+    out_empty = json.loads(capsys.readouterr().out)
+    assert out_empty["solo_cu_run"]["opted_in"] is False
+    assert out_empty["solo_cu_run"]["error"] == "cu_goal_required"
+    assert calls["n"] == 0
+
+    # Resilience: disabled surface returns opted_in=True with surface='disabled' without recursion
+    monkeypatch.setattr(runner, "resolve_solo_execution_surface", lambda *a, **k: None)
+    rc_dis = cli.run_cli_main(runner, ["--purple", "--no-review", "--cu-opt-in", "--cu-goal", "Test UI", "--json"])
+    assert rc_dis == 1
+    out_dis = json.loads(capsys.readouterr().out)
+    assert out_dis["solo_cu_run"]["surface"] == "disabled"

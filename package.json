@@ -147,6 +147,8 @@
     "watch": "node ./bin/agent-qa.js watch",
     "test": "python3 -m pytest",
     "test:parallel": "python3 -m pytest -n auto",
+    "prepack": "node -e \"const cp=require('child_process');const p=process.platform==='win32'?'python':'python3';cp.execFileSync(p,['tools/core/cu_payload.py','stage-pack','--root','.'],{stdio:['ignore','stderr','inherit']});\"",
+    "postpack": "node -e \"const cp=require('child_process');const p=process.platform==='win32'?'python':'python3';cp.execFileSync(p,['tools/core/cu_payload.py','restore-pack','--root','.'],{stdio:['ignore','stderr','inherit']});\"",
     "precommit": "python3 tools/lint/git_pre_commit_guard.py",
     "bump": "python3 tools/hub/bump_version.py",
     "bump:minor": "python3 tools/hub/bump_version.py minor",

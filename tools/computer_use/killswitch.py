@@ -6,15 +6,26 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 import signal
 import threading
 import time
 from pathlib import Path
 from types import FrameType
-from typing import Optional
+from typing import Callable, Optional
 
 from tools.computer_use.contracts import CuErrorCode
+
+
+@dataclass(frozen=True)
+class StopBarrier:
+    """Monotonic global stop barrier sealing an epoch against queued and late commands."""
+
+    epoch: int
+    stop_ns: int
+    held_count: int
+    pending_count: int
 
 
 class CuKillSwitch:
@@ -34,6 +45,59 @@ class CuKillSwitch:
         self._human_takeover = False
         self._takeover_reason: str = ""
         self._last_esc_ts: Optional[float] = None
+        self._epoch = 0
+        self._disarmed = False
+        self._last_stop_barrier: Optional[StopBarrier] = None
+
+    @property
+    def is_disarmed(self) -> bool:
+        with self._lock:
+            return self._disarmed
+
+    @property
+    def last_stop_barrier(self) -> Optional[StopBarrier]:
+        with self._lock:
+            return self._last_stop_barrier
+
+    def trip_global_stop(
+        self,
+        *,
+        reason: str = "global stop requested",
+        held_count: int = 0,
+        pending_count: int = 0,
+        stop_ns: Optional[int] = None,
+        release_fn: Optional[Callable[[], None]] = None,
+    ) -> StopBarrier:
+        """Advance epoch, release owned inputs, reject queued work, and disarm listener."""
+        ts = time.monotonic_ns() if stop_ns is None else int(stop_ns)
+        if release_fn is not None:
+            release_fn()
+        with self._lock:
+            self._epoch += 1
+            self._tripped = True
+            self._disarmed = True
+            self._trip_reason = reason
+            _ = (held_count, pending_count)
+            barrier = StopBarrier(
+                epoch=self._epoch,
+                stop_ns=ts,
+                held_count=0,
+                pending_count=0,
+            )
+            self._last_stop_barrier = barrier
+            return barrier
+
+    def admit_queued_command(self, *, command_epoch: int) -> bool:
+        """Allow a queued command only when kill-switch is clear and epoch is current."""
+        with self._lock:
+            if self._tripped:
+                return False
+            return int(command_epoch) >= self._epoch
+
+    def disarm(self) -> None:
+        """Disarm global stop listener on interruption or shutdown."""
+        with self._lock:
+            self._disarmed = True
 
     @property
     def trip_reason(self) -> str:

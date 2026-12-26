@@ -201,6 +201,11 @@ class SessionTelemetryDTO:
     tokens_out: int
     self_healed_count: int
     execution_mode: str
+    provider_invoked: bool = False
+    outcome: str = "PASS"
+    first_effect_ns: Optional[int] = None
+    verified_ns: Optional[int] = None
+    stage_timestamps_ns: Tuple[Tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -216,6 +221,46 @@ class SessionCheckpointDTO:
     pid: int
     obs_hash: str
     status: str
+
+
+@dataclass(frozen=True)
+class HubTurnBinding:
+    """Immutable owner and scope binding passed through all shared Hub CU entries."""
+
+    run_id: str
+    entry: str
+    owner_id: str
+    project_id: str
+    surface: ExecutionSurface
+    epoch: int
+    observation_id: str
+    grant_id: str
+
+
+@dataclass(frozen=True)
+class HubEffectProof:
+    """Verified outcome proof emitted by the shared runtime for one bound turn."""
+
+    run_id: str
+    target_id: str
+    status: str
+    verified: bool
+    first_effect_ms: Optional[float] = None
+    completion_ms: Optional[float] = None
+
+
+@dataclass(frozen=True)
+class RuntimeBinding:
+    """Validated runtime authorization envelope defaulting to disabled read-only mode."""
+
+    run_id: str
+    epoch: int
+    surface: ExecutionSurface
+    entry: str
+    owner_id: str
+    project_id: str
+    enabled: bool = False
+    mode: CuMode = "read-only"
 
 
 class ObservationProvider(Protocol):

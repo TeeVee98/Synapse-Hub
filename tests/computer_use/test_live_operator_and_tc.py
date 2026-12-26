@@ -735,3 +735,852 @@ def test_m12_resilience_policy_blocks_sensitive_or_dangerous_sequence_step() -> 
         ("open_url", "https://example.com", ""),
     ):
         assert pg.is_low_risk_sequence_step(*args) is False, args
+
+
+def test_m5_positive_bound_target_and_narrow_read_preserves_200_node_identity() -> None:
+    """Positive: BoundTarget validates exact identity and narrow 48-node reads keep 200-node planned bindings."""
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    target = nd_mod.bind_target(
+        session="sess-1",
+        generation=3,
+        pid=1234,
+        process_start=999000,
+        window_id="win-1",
+        node_id="@ax2",
+        role="AXButton",
+        label="Home",
+        parent="Toolbar",
+        geometry=(10, 20, 80, 30),
+    )
+    assert isinstance(target, nd_mod.BoundTarget)
+    assert target.node_id == "@ax2"
+    assert target.role == "AXButton"
+    assert target.pid == 1234
+    assert target.process_start == 999000
+    assert nd_mod.revalidate_bound_target(target, target) is True
+
+    drv = nd_mod.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
+    obs_200 = {
+        "app": "DemoApp",
+        "title": "Main",
+        "pid": 1234,
+        "process_start": 999000,
+        "window_id": "win-1",
+        "generation": 3,
+        "elements": [
+            {"ref": f"@ax{i}", "role": "AXButton", "label": f"Btn{i}" if i != 2 else "Home", "parent": "Toolbar", "enabled": True, "visible": True}
+            for i in range(1, 201)
+        ],
+    }
+    drv._format_observation(obs_200, "DemoApp", [])
+    assert "@ax180" in drv._bound_targets
+    # Narrower 48-node post-step observation must NOT wipe @ax180 identity
+    obs_48 = {
+        "app": "DemoApp",
+        "title": "Main",
+        "pid": 1234,
+        "process_start": 999000,
+        "window_id": "win-1",
+        "generation": 3,
+        "elements": [
+            {"ref": f"@ax{i}", "role": "AXButton", "label": f"Btn{i}" if i != 2 else "Home", "parent": "Toolbar", "enabled": True, "visible": True}
+            for i in range(1, 49)
+        ],
+    }
+    drv._format_observation(obs_48, "DemoApp", [], preserve_existing=True)
+    assert "@ax180" in drv._bound_targets
+    assert drv._last_elements["@ax2"]["label"] == "Home"
+
+
+def test_m5_negative_home_to_help_swap_under_ax2_sends_zero_help_clicks(tmp_path: Path) -> None:
+    """Negative: reproduces View/Home/Zoom -> View/Help/Zoom under @ax2 with all approvals granted; zero Help clicks."""
+    op = _load_operator()
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    clicks_sent: list[str] = []
+    phase = {"swapped": False}
+
+    def fake_runner(argv: list[str]) -> tuple[int, str, str]:
+        script = argv[4] if len(argv) > 4 else ""
+        if "running_apps" in script:
+            mid = "Help" if phase["swapped"] else "Home"
+            return (
+                0,
+                json.dumps(
+                    {
+                        "app": "DemoApp",
+                        "frontmost": "DemoApp",
+                        "title": "Main",
+                        "pid": 4242,
+                        "process_start": 777001,
+                        "window_id": "win-99",
+                        "generation": 2 if phase["swapped"] else 1,
+                        "running_apps": ["DemoApp"],
+                        "elements": [
+                            {"ref": "@ax1", "role": "AXButton", "label": "View", "parent": "Bar", "enabled": True, "visible": True},
+                            {"ref": "@ax2", "role": "AXButton", "label": mid, "parent": "Bar", "enabled": True, "visible": True},
+                            {"ref": "@ax3", "role": "AXButton", "label": "Zoom", "parent": "Bar", "enabled": True, "visible": True},
+                        ],
+                    }
+                ),
+                "",
+            )
+        # Click call: label is last arg
+        clicked_label = argv[-1]
+        clicks_sent.append(clicked_label)
+        if clicked_label == "View":
+            # Mutate @ax2 from Home -> Help right after View click!
+            phase["swapped"] = True
+        return 0, "ok", ""
+
+    drv = nd_mod.NativeDesktopDriver(platform="darwin", runner=fake_runner, active_app="DemoApp")
+    drv.approve_control = lambda _lbl: True  # Approve every prompt!
+    events: list[dict[str, object]] = []
+    res = op.run_autonomous_qa_session(
+        "Click View then Home then Zoom",
+        mode="drive",
+        backend="codex_cli",
+        desktop_driver=drv,
+        evidence_dir=tmp_path / "ev_m5_swap",
+        planner_runner=lambda _a, _p, _e, _t: json.dumps(
+            {
+                "steps": [
+                    {"surface": "desktop_ax", "action": "click", "target": "@ax1"},
+                    {"surface": "desktop_ax", "action": "click", "target": "@ax2"},
+                    {"surface": "desktop_ax", "action": "click", "target": "@ax3"},
+                ],
+                "done": True,
+                "summary": "Navigate toolbar",
+            }
+        ),
+        prefer_planner=True,
+        max_turns=1,
+        on_event=events.append,
+    )
+    assert "Help" not in clicks_sent
+    assert "Zoom" not in clicks_sent
+    assert res.status != "done"
+    assert any(ev.get("event") == "sequence_invalidated" for ev in events)
+
+
+def test_m5_boundary_rejects_pid_reuse_role_parent_state_and_duplicate() -> None:
+    """Boundary: revalidate_bound_target rejects any drift in role, label, parent, state, generation, or process_start."""
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    base = nd_mod.bind_target(
+        session="s", generation=1, pid=100, process_start=500, window_id="w1",
+        node_id="@ax2", role="AXButton", label="Home", parent="Toolbar", geometry=(0, 0, 10, 10),
+    )
+    for overrides in (
+        {"generation": 2},
+        {"pid": 101},
+        {"process_start": 501},
+        {"window_id": "w2"},
+        {"node_id": "@ax9"},
+        {"role": "AXMenuItem"},
+        {"label": "Help"},
+        {"parent": "Menu"},
+        {"enabled": False},
+        {"visible": False},
+        {"geometry": (50, 50, 10, 10)},
+        {"duplicate_count": 2},
+    ):
+        kw = dict(
+            session="s", generation=1, pid=100, process_start=500, window_id="w1",
+            node_id="@ax2", role="AXButton", label="Home", parent="Toolbar", geometry=(0, 0, 10, 10),
+        )
+        kw.update(overrides)
+        cand = nd_mod.bind_target(**kw)
+        assert nd_mod.revalidate_bound_target(base, cand) is False, overrides
+
+
+def test_m5_resilience_post_approval_swap_blocks_help_click() -> None:
+    """Resilience: if control mutates while user approval callback runs, dispatch blocks without clicking Help."""
+    import asyncio
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    clicks: list[str] = []
+    swapped = {"flag": False}
+
+    def fake_runner(argv: list[str]) -> tuple[int, str, str]:
+        script = argv[4] if len(argv) > 4 else ""
+        if "running_apps" in script:
+            return (
+                0,
+                json.dumps(
+                    {
+                        "app": "DemoApp",
+                        "frontmost": "DemoApp",
+                        "title": "Main",
+                        "pid": 10,
+                        "process_start": 200,
+                        "window_id": "win-1",
+                        "generation": 1,
+                        "elements": [
+                            {"ref": "@ax2", "role": "AXButton", "label": "Help" if swapped["flag"] else "Home", "parent": "Bar", "enabled": True, "visible": True}
+                        ],
+                    }
+                ),
+                "",
+            )
+        clicks.append(argv[-1])
+        return 0, "ok", ""
+
+    drv = nd_mod.NativeDesktopDriver(platform="darwin", runner=fake_runner, active_app="DemoApp")
+    asyncio.run(drv.observe_masked("DemoApp"))
+
+    def _approve(_lbl: str) -> bool:
+        swapped["flag"] = True
+        return True
+
+    drv.approve_control = _approve
+    receipt = asyncio.run(drv.dispatch("click", "@ax2", mode="drive"))
+    assert receipt.ok is False
+    assert receipt.error_code == "CU_E009_STALE_TARGET"
+    assert clicks == []
+
+
+def test_m6_positive_verified_effect_checks_value_focus_checked_scroll_and_chain(tmp_path: Path) -> None:
+    """Positive: VerifiedEffect accepts matching fresh after-state and execute_desktop_turn propagates real collector verification."""
+    op = _load_operator()
+    exec_mod = importlib.import_module("tools.computer_use._chat_ui_exec")
+    import hashlib
+
+    val_digest = hashlib.sha256(b"hello world").hexdigest()
+    ve = op.verify_action_effect(
+        action_id="a1",
+        expected="value",
+        before_obs={"tree_hash": "h1", "value_digest": "old", "scroll_y": 0},
+        after_obs={"tree_hash": "h2", "value_digest": val_digest, "checked": True, "scroll_y": 120, "focused": "editor"},
+        expected_value_digest=val_digest,
+        chain_valid=True,
+    )
+    assert isinstance(ve, op.VerifiedEffect)
+    assert ve.verified is True
+    assert ve.status == "verified"
+    assert ve.actual_hash == val_digest
+
+    # Scroll displacement check
+    ve_scroll = op.verify_action_effect(
+        action_id="a2",
+        expected="scroll",
+        before_obs={"scroll_y": 0},
+        after_obs={"scroll_y": 240, "tree_hash": "h3"},
+        chain_valid=True,
+    )
+    assert ve_scroll.verified is True
+
+    # Real collector verification propagated (not literal True!) in _chat_ui_exec
+    assert exec_mod.verify_desktop_evidence_dir(tmp_path / "missing_ev") is False
+
+
+def test_m6_negative_unchanged_screen_broken_chain_and_uncertain_write(tmp_path: Path) -> None:
+    """Negative: unchanged screens, empty/prose results, broken chains, and unverified writes cannot report verified/done."""
+    op = _load_operator()
+
+    # Unchanged screen
+    same = op.verify_action_effect(
+        action_id="u1",
+        expected="screen_change",
+        before_obs={"tree_hash": "same", "title": "Main"},
+        after_obs={"tree_hash": "same", "title": "Main"},
+        chain_valid=True,
+    )
+    assert same.verified is False
+    assert same.status == "unverified_no_change"
+
+    # Broken evidence chain
+    broken = op.verify_action_effect(
+        action_id="b1",
+        expected="screen_change",
+        before_obs={"tree_hash": "h1"},
+        after_obs={"tree_hash": "h2"},
+        chain_valid=False,
+    )
+    assert broken.verified is False
+    assert broken.status == "broken_evidence_chain"
+
+    # Uncertain write quarantined for user review
+    unc = op.verify_action_effect(
+        action_id="w1",
+        expected="value",
+        before_obs={"tree_hash": "h1", "value_digest": "old"},
+        after_obs={"tree_hash": "h2", "value_digest": "wrong"},
+        expected_value_digest="expected_digest_abc",
+        is_write=True,
+        chain_valid=True,
+    )
+    assert unc.verified is False
+    assert unc.status == "quarantined_needs_review"
+
+    # Empty plan with done=True must NOT return done with zero verified steps in _chat_ui_exec
+    import inspect
+    exec_src = inspect.getsource(importlib.import_module("tools.computer_use._chat_ui_exec").execute_desktop_turn)
+    assert '"evidence_chain_valid": True' not in exec_src
+
+
+def test_m6_boundary_checked_focus_modal_and_file_outcomes() -> None:
+    """Boundary: validates checked state, focus change, modal visibility, and file outcome digests."""
+    op = _load_operator()
+    ve_chk = op.verify_action_effect(
+        action_id="c1", expected="checked", before_obs={"checked": False}, after_obs={"checked": True}, chain_valid=True
+    )
+    assert ve_chk.verified is True
+    ve_chk_fail = op.verify_action_effect(
+        action_id="c2", expected="checked", before_obs={"checked": False}, after_obs={"checked": False}, chain_valid=True
+    )
+    assert ve_chk_fail.verified is False
+    ve_modal = op.verify_action_effect(
+        action_id="m1", expected="modal", before_obs={"modal_open": False}, after_obs={"modal_open": True}, chain_valid=True
+    )
+    assert ve_modal.verified is True
+    ve_file = op.verify_action_effect(
+        action_id="f1", expected="file", before_obs={}, after_obs={"file_digest": "abc123"}, expected_value_digest="abc123", chain_valid=True
+    )
+    assert ve_file.verified is True
+
+
+def test_m6_resilience_broken_jsonl_evidence_file_fails_closed(tmp_path: Path) -> None:
+    """Resilience: tampered or truncated evidence.jsonl causes verify_desktop_evidence_dir to return False."""
+    exec_mod = importlib.import_module("tools.computer_use._chat_ui_exec")
+    ev_dir = tmp_path / "tampered_ev"
+    ev_dir.mkdir()
+    (ev_dir / "evidence.jsonl").write_text("{corrupt json\n", encoding="utf-8")
+    assert exec_mod.verify_desktop_evidence_dir(ev_dir) is False
+    # Valid collector chain passes
+    from tools.computer_use.evidence_collector import CuEvidenceCollector
+    good_dir = tmp_path / "good_ev"
+    col = CuEvidenceCollector(output_dir=good_dir, session_id="m6-test")
+    col.record_action(action_id="s1", action="click", selector="#ok", value="", mode="drive", surface="desktop_ax", ok=True, latency_ms=1.0)
+    assert exec_mod.verify_desktop_evidence_dir(good_dir) is True
+
+
+def test_m22_positive_visual_decision_prefers_semantic_and_verifies_visual_bound() -> None:
+    """Positive: prefers DOM/AX when covered; uses SafeCrop + fresh bounds + independent proof on uncovered surfaces."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from tools.computer_use.grounding.visual_healer_bridge import build_safe_crop
+
+    op = _load_operator()
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    assert hasattr(op, "VisualDecision")
+    assert hasattr(op, "resolve_visual_decision")
+    assert hasattr(op, "filter_supported_actions")
+
+    crop = build_safe_crop(
+        frame_id=12,
+        masked_pixels=b"\x10\x20\x30\xff" * 4,
+        mask_verified=True,
+        consent_id="consent-v",
+        region={"x": 0, "y": 0, "width": 2, "height": 2},
+        geometry_hash="geom-v",
+        scope_id="ws-v",
+        now_ns=100,
+        ttl_ns=500,
+    )
+
+    # Covered DOM/AX always wins over visual pixels
+    sem = op.resolve_visual_decision(
+        semantic_available=True,
+        safe_crop=crop,
+        fresh_frame_id=12,
+        fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(15.0, 25.0),
+        target_box=(10.0, 20.0, 40.0, 30.0),
+        now_ns=150,
+        active_consent_id="consent-v",
+    )
+    assert isinstance(sem, op.VisualDecision)
+    assert sem.route == "semantic_dom_ax"
+    assert sem.effect == "semantic_preferred"
+    with pytest.raises(FrozenInstanceError):
+        sem.route = "hack"  # type: ignore[misc]
+
+    # Uncovered canvas/icon-only control with valid crop, bounds, and verified effect
+    ve_ok = op.VerifiedEffect(action_id="va1", expected="value", actual_hash="h2", verified=True, status="verified")
+    vis = op.resolve_visual_decision(
+        semantic_available=False,
+        safe_crop=crop,
+        fresh_frame_id=12,
+        fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(15.0, 25.0),
+        target_box=(10.0, 20.0, 40.0, 30.0),
+        now_ns=150,
+        active_consent_id="consent-v",
+        effect_verified=ve_ok,
+        negotiated_actions=("mouse_click", "observe"),
+    )
+    assert vis.route == "visual_bound"
+    assert vis.consented is True
+    assert vis.effect == "verified"
+    assert len(vis.target_hash) == 16
+
+    # Planner prompt accepts sanitized safe_crop_handle metadata (no raw pixels)
+    prompt = pc._build_fenced_prompt(
+        "Click icon",
+        {"surface": "desktop_ax", "app": "CanvasApp", "window_bound": True},
+        (),
+        safe_crop_handle={
+            "frame_id": crop.frame_id,
+            "masked_digest": crop.masked_digest,
+            "bounds_hash": crop.bounds_hash,
+            "consent_id": crop.consent_id,
+            "mask_verified": True,
+        },
+    )
+    assert "<SAFE_CROP_HANDLE>" in prompt
+    assert crop.masked_digest in prompt
+
+    # Supported actions filtered to negotiated mask
+    ro = op.filter_supported_actions(0b0001)
+    assert "observe" in ro and "mouse_click" not in ro
+
+
+def test_m22_negative_blocks_assertion_challenge_ambiguity_and_unverified_pixels() -> None:
+    """Negative: refuses assertion healing, challenges, ambiguity, unverified pixels, and unconsented handles."""
+    import pytest
+    from tools.computer_use.grounding.visual_healer_bridge import build_safe_crop
+
+    op = _load_operator()
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    crop = build_safe_crop(
+        frame_id=5,
+        masked_pixels=b"\x01\x02\x03\xff" * 4,
+        mask_verified=True,
+        consent_id="c1",
+        region={"x": 0, "y": 0, "width": 2, "height": 2},
+        geometry_hash="g1",
+        scope_id="s1",
+        now_ns=10,
+        ttl_ns=100,
+    )
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        touches_assertion=True,
+    ).route == "blocked_assertion"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        challenge_present=True,
+    ).route == "needs_human"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        ambiguous=True,
+    ).effect == "ambiguous_target"
+
+    ve_fail = op.VerifiedEffect(action_id="a1", expected="screen_change", actual_hash="h", verified=False, status="unverified_no_change")
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        effect_verified=ve_fail,
+    ).effect == "unverified_rejected"
+
+    with pytest.raises(ValueError, match="mask_verified|consent"):
+        pc._build_fenced_prompt(
+            "Click icon",
+            {"surface": "desktop_ax", "app": "CanvasApp"},
+            (),
+            safe_crop_handle={"frame_id": 1, "masked_digest": "abc", "bounds_hash": "b1", "consent_id": "", "mask_verified": False},
+        )
+
+
+def test_m22_boundary_moved_target_stale_frame_out_of_box_and_missing_cap() -> None:
+    """Boundary: stale frame, moved target, missing pixels, out-of-box point, and missing capability fail safely."""
+    from tools.computer_use.grounding.visual_healer_bridge import build_safe_crop
+
+    op = _load_operator()
+    crop = build_safe_crop(
+        frame_id=5,
+        masked_pixels=b"\x01\x02\x03\xff" * 4,
+        mask_verified=True,
+        consent_id="c1",
+        region={"x": 0, "y": 0, "width": 2, "height": 2},
+        geometry_hash="g1",
+        scope_id="s1",
+        now_ns=10,
+        ttl_ns=100,
+    )
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=None, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+    ).effect == "pixels_unavailable_or_unconsented"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=6, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+    ).route == "reobserve"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        moving_target_moved=True,
+    ).route == "reobserve"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(50.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+    ).effect == "out_of_target_bounds"
+
+    assert op.resolve_visual_decision(
+        semantic_available=False, safe_crop=crop, fresh_frame_id=5, fresh_bounds_hash=crop.bounds_hash,
+        proposed_point=(5.0, 5.0), target_box=(0.0, 0.0, 20.0, 20.0), now_ns=20, active_consent_id="c1",
+        negotiated_actions=("observe",),
+    ).route == "blocked_capability"
+
+
+def test_m22_resilience_plan_next_live_turn_forwards_safe_crop_handle_metadata_only() -> None:
+    """Resilience: plan_next_live_turn validates and fences safe_crop_handle without passing raw pixel bytes."""
+    pc = importlib.import_module("tools.computer_use.planner_cli")
+    seen: list[str] = []
+
+    def _runner(_argv, prompt, _env, _timeout):
+        seen.append(prompt)
+        return '{"steps":[{"surface":"desktop_ax","action":"observe","target":"canvas"}],"done":false,"summary":"ok"}'
+
+    res = pc.plan_next_live_turn(
+        "Inspect canvas",
+        {"surface": "desktop_ax", "app": "CanvasApp", "window_bound": True},
+        backend="codex_cli",
+        safe_crop_handle={
+            "frame_id": 42,
+            "masked_digest": "deadbeef" * 8,
+            "bounds_hash": "0123456789abcdef",
+            "consent_id": "consent-z",
+            "mask_verified": True,
+        },
+        runner=_runner,
+    )
+    assert res.steps[0].action == "observe"
+    assert "<SAFE_CROP_HANDLE>" in seen[0]
+    assert "deadbeef" * 8 in seen[0]
+
+
+def test_m23_positive_fresh_state_ignores_noise_and_accepts_post_action_frame() -> None:
+    """Positive: FreshState waits for ack + post-action AX/frame event while ignoring caret/animation/unrelated noise."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+
+    op = _load_operator()
+    assert hasattr(op, "FreshState")
+    assert hasattr(op, "await_fresh_state")
+
+    events = [
+        {"event_id": 1, "kind": "frame_presented", "present_ns": 900, "event_epoch": 2, "window_id": "w1"},
+        {"event_id": 2, "kind": "caret_blink", "present_ns": 1100, "event_epoch": 2, "window_id": "w1"},
+        {"event_id": 3, "kind": "animation_tick", "present_ns": 1150, "event_epoch": 2, "window_id": "w1"},
+        {"event_id": 4, "kind": "ax_update", "present_ns": 1200, "event_epoch": 2, "window_id": "w-other"},
+        {"event_id": 5, "kind": "ax_update", "present_ns": 1250, "event_epoch": 1, "window_id": "w1"},
+        {"event_id": 6, "kind": "frame_presented", "present_ns": 1300, "event_epoch": 2, "window_id": "w1", "after_action_id": "click-1"},
+        {"event_id": 7, "kind": "frame_presented", "present_ns": 1400, "event_epoch": 2, "window_id": "w1", "after_action_id": "click-2"},
+    ]
+    st = op.await_fresh_state(
+        action_id="click-2",
+        ack_ns=1000,
+        ack_received=True,
+        events=events,
+        min_event_epoch=2,
+        target_window_id="w1",
+        deadline_ns=2000,
+        now_ns=1500,
+    )
+    assert isinstance(st, op.FreshState)
+    assert st.ready is True
+    assert st.event_id == 7
+    assert st.present_ns == 1400
+    assert st.pending_reason == "event_ready"
+    with pytest.raises(FrozenInstanceError):
+        st.ready = False  # type: ignore[misc]
+
+    # Empty delta with valid unchanged postcondition avoids starvation via fresh read
+    reads = {"n": 0}
+
+    def _reobs() -> dict[str, object]:
+        reads["n"] += 1
+        return {"ok": True, "postcondition_met": True, "event_id": 9, "present_ns": 1500}
+
+    unchanged = op.await_fresh_state(
+        action_id="click-3",
+        ack_ns=1000,
+        ack_received=True,
+        events=[],
+        reobserve_fn=_reobs,
+        valid_unchanged_postcondition=True,
+        now_ns=1500,
+    )
+    assert unchanged.ready is True
+    assert unchanged.pending_reason == "unchanged_postcondition_verified"
+    assert reads["n"] == 1
+
+
+def test_m23_negative_missing_ack_stale_events_and_deadline_uncertain() -> None:
+    """Negative: rejects missing ack, pre-action/wrong-epoch events, and returns uncertain on unresolved deadline."""
+    op = _load_operator()
+
+    no_ack = op.await_fresh_state(
+        action_id="a1",
+        ack_ns=1000,
+        ack_received=False,
+        events=[{"event_id": 1, "kind": "frame_presented", "present_ns": 1500, "event_epoch": 2}],
+    )
+    assert no_ack.ready is False
+    assert no_ack.pending_reason == "missing_ack"
+
+    reobs_calls = {"n": 0}
+
+    def _unresolved() -> dict[str, object]:
+        reobs_calls["n"] += 1
+        return {"ok": True, "postcondition_met": False}
+
+    unc = op.await_fresh_state(
+        action_id="a2",
+        ack_ns=1000,
+        ack_received=True,
+        events=[
+            {"event_id": 1, "kind": "ax_update", "present_ns": 500, "event_epoch": 2},
+            {"event_id": 2, "kind": "ax_update", "present_ns": True, "event_epoch": 2},
+            {"event_id": 3, "kind": "caret_blink", "present_ns": 1500, "event_epoch": 2},
+        ],
+        reobserve_fn=_unresolved,
+        deadline_ns=2000,
+        now_ns=2500,
+    )
+    assert unc.ready is False
+    assert unc.pending_reason == "uncertain"
+    assert reobs_calls["n"] == 1
+
+
+def test_m23_boundary_before_deadline_and_deadline_reobserve_recovery() -> None:
+    """Boundary: returns awaiting before deadline and recovers if deadline reobserve proves postcondition."""
+    op = _load_operator()
+
+    waiting = op.await_fresh_state(
+        action_id="b1",
+        ack_ns=1000,
+        ack_received=True,
+        events=[],
+        deadline_ns=2000,
+        now_ns=1500,
+    )
+    assert waiting.ready is False
+    assert waiting.pending_reason == "awaiting_post_action_event"
+
+    recovered = op.await_fresh_state(
+        action_id="b2",
+        ack_ns=1000,
+        ack_received=True,
+        events=[],
+        reobserve_fn=lambda: {"ok": True, "postcondition_met": True, "event_id": 12, "present_ns": 2100},
+        deadline_ns=2000,
+        now_ns=2100,
+    )
+    assert recovered.ready is True
+    assert recovered.pending_reason == "deadline_reobserve_verified"
+    assert recovered.event_id == 12
+
+
+def test_m23_resilience_driver_wait_for_fresh_state_has_no_fixed_sleep() -> None:
+    """Resilience: NativeDesktopDriver.wait_for_fresh_state delegates event-driven readiness with zero sleeps."""
+    import inspect
+    nd_mod = importlib.import_module("tools.computer_use.drivers.native_desktop_driver")
+    drv = nd_mod.NativeDesktopDriver(platform="darwin")
+    assert hasattr(drv, "wait_for_fresh_state")
+    assert "sleep" not in inspect.getsource(drv.wait_for_fresh_state)
+
+    st = drv.wait_for_fresh_state(
+        action_id="rep-2",
+        ack_ns=500,
+        ack_received=True,
+        events=[
+            {"event_id": 1, "kind": "frame_presented", "present_ns": 600, "after_action_id": "rep-1"},
+            {"event_id": 2, "kind": "value_change", "present_ns": 650, "after_action_id": "rep-2"},
+        ],
+    )
+    assert st.ready is True
+    assert st.event_id == 2
+
+
+def test_m37_positive_negative_boundary_resilience_tuning_decision_holdout_sealed() -> None:
+    """M37: TuningDecision accepts measured training gain, rejects zero-gain/relaxed checks, and seals holdout seeds."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+
+    op = _load_operator()
+    ws = importlib.import_module("tools.computer_use.chat_workspace")
+    assert hasattr(op, "TuningDecision")
+    assert hasattr(op, "evaluate_tuning_decision")
+    assert hasattr(ws, "summarize_warm_stage_tails")
+
+    # Positive: measured training improvement accepted with dominant tail cause
+    win = op.evaluate_tuning_decision(
+        cohort="F1:codex:warm",
+        seed_split="training",
+        baseline_ms=420.0,
+        candidate_ms=350.0,
+        stage_tails={"observe_ms": 180.0, "provider_ms": 120.0, "action_ms": 50.0},
+        safety_checks_intact=True,
+    )
+    assert isinstance(win, op.TuningDecision)
+    assert win.accepted is True
+    assert win.cause == "observe_ms"
+    assert win.improvement_ms == 70.0
+    assert win.holdout_locked is True
+    assert op.TuningDecision(cohort="c", cause="none", improvement_ms=0.0, holdout_locked=True).accepted is False
+    with pytest.raises(FrozenInstanceError):
+        win.holdout_locked = False  # type: ignore[misc]
+
+    # Negative: touching sealed holdout or relaxing checks raises ValueError
+    with pytest.raises(ValueError, match="holdout_sealed"):
+        op.evaluate_tuning_decision(
+            cohort="F1:codex:warm",
+            seed_split="holdout",
+            baseline_ms=420.0,
+            candidate_ms=300.0,
+            stage_tails={"observe_ms": 100.0},
+        )
+    with pytest.raises(ValueError, match="safety"):
+        op.evaluate_tuning_decision(
+            cohort="F1:codex:warm",
+            seed_split="training",
+            baseline_ms=420.0,
+            candidate_ms=300.0,
+            stage_tails={"observe_ms": 100.0},
+            safety_checks_intact=False,
+        )
+
+    # Boundary: zero or negative gain keeps baseline (accepted=False)
+    flat = op.evaluate_tuning_decision(
+        cohort="F2:agy:warm",
+        seed_split="training",
+        baseline_ms=200.0,
+        candidate_ms=200.0,
+        stage_tails={},
+    )
+    assert flat.accepted is False
+    assert flat.improvement_ms == 0.0
+    assert flat.cause == "none"
+
+    bad_tail = op.evaluate_tuning_decision(
+        cohort="F2:agy:warm",
+        seed_split="training",
+        baseline_ms=200.0,
+        candidate_ms=190.0,
+        stage_tails={"skip_bool": True, "skip_str": "high", "real_ms": 25.0},  # type: ignore[dict-item]
+    )
+    assert bad_tail.cause == "real_ms"
+    assert bad_tail.accepted is True
+
+    worse = op.evaluate_tuning_decision(
+        cohort="F2:agy:warm",
+        seed_split="training",
+        baseline_ms=200.0,
+        candidate_ms=230.0,
+        stage_tails={"provider_ms": 190.0},
+    )
+    assert worse.accepted is False
+    assert worse.improvement_ms == -30.0
+
+    # Resilience: chat_workspace warm tail summary ranks stages descending by p95/max and ignores bool/non-num
+    tails = ws.summarize_warm_stage_tails([
+        {"plan_ms": 300.0, "ttfa_ms": 120.0, "bad_bool": True, "skip": "x"},
+        {"plan_ms": 500.0, "ttfa_ms": 200.0},
+    ])
+    assert tails == [("plan_ms", 500.0), ("ttfa_ms", 200.0)]
+
+
+def test_m48_positive_negative_boundary_resilience_verified_run_operator(tmp_path: Path) -> None:
+    """M48: run_autonomous_qa_session binds to shared runtime, halts uncertain outcomes, and forbids nested agents."""
+    from dataclasses import FrozenInstanceError
+    from tools.computer_use.contracts import HubTurnBinding
+    from tools.computer_use import runtime
+
+    op = _load_operator()
+    assert hasattr(runtime, "VerifiedRun")
+    assert hasattr(runtime, "run_operator_via_runtime")
+
+    # Positive: valid binding delegates once through run_autonomous_qa_session and yields frozen VerifiedRun
+    binding = HubTurnBinding(
+        run_id="run-m48-1",
+        entry="cli",
+        owner_id="user-1",
+        project_id="proj-a",
+        surface="desktop_ax",
+        epoch=1,
+        observation_id="obs-1",
+        grant_id="grant-1",
+    )
+    vr = runtime.run_operator_via_runtime(
+        binding,
+        goal="Open note",
+        enabled=True,
+        mode="dry-run",
+        grant_owner="user-1",
+        grant_project="proj-a",
+        operator_fn=lambda: op.run_autonomous_qa_session(
+            "Check login",
+            mode="dry-run",
+            backend="host_mcp",
+            max_turns=1,
+            evidence_dir=tmp_path / "ev_m48",
+            runtime_binding=binding,
+        ),
+        postcondition_verified=True,
+    )
+    assert isinstance(vr, runtime.VerifiedRun)
+    assert vr.run_id == "run-m48-1"
+    assert vr.verified is True
+    assert vr.status == "verified"
+    with pytest.raises(FrozenInstanceError):
+        vr.verified = False  # type: ignore[misc]
+
+    # Negative: nested agent invocation forbidden; disabled runtime launches zero operators
+    with pytest.raises(ValueError, match="nested"):
+        op.run_autonomous_qa_session(
+            "Check login",
+            mode="dry-run",
+            backend="host_mcp",
+            evidence_dir=tmp_path / "ev_nest",
+            allow_nested_agent=True,
+        )
+    called = {"n": 0}
+    dis = runtime.run_operator_via_runtime(
+        binding,
+        goal="Open note",
+        enabled=False,
+        mode="dry-run",
+        operator_fn=lambda: (called.__setitem__("n", called["n"] + 1) or op.LiveSessionResultDTO("done", 1, 1, 0, str(tmp_path))),
+        postcondition_verified=True,
+    )
+    assert dis.verified is False
+    assert dis.status == "disabled"
+    assert called["n"] == 0
+
+    # Boundary: uncertain/unverified outcome never reports verified=True
+    unc = runtime.run_operator_via_runtime(
+        binding,
+        goal="Open note",
+        enabled=True,
+        mode="dry-run",
+        grant_owner="user-1",
+        grant_project="proj-a",
+        operator_fn=lambda: op.LiveSessionResultDTO("done", 1, 1, 0, str(tmp_path)),
+        postcondition_verified=False,
+    )
+    assert unc.verified is False
+    assert unc.status == "needs_observation"
+
+    # Resilience: stopped result propagates stopped status with verified=False
+    stp = runtime.run_operator_via_runtime(
+        binding,
+        goal="Open note",
+        enabled=True,
+        mode="dry-run",
+        grant_owner="user-1",
+        grant_project="proj-a",
+        operator_fn=lambda: op.LiveSessionResultDTO("stopped", 1, 0, 0, str(tmp_path)),
+        postcondition_verified=True,
+    )
+    assert stp.verified is False
+    assert stp.status == "stopped"

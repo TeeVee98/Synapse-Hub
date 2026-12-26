@@ -144,10 +144,21 @@ async function handleLaunch(params) {
   }
 
   if (params.start_url) {
-    await state.page.goto(webURL(params.start_url), {
-      waitUntil: "domcontentloaded",
-      timeout: 15000,
-    });
+    const targetUrl = webURL(params.start_url);
+    try {
+      await state.page.goto(targetUrl, {
+        waitUntil: "domcontentloaded",
+        timeout: 15000,
+      });
+    } catch (err) {
+      const msg = String(err?.message || err || "");
+      const isTimeout = err?.name === "TimeoutError" || /timeout/i.test(msg);
+      throw new InputError(
+        isTimeout
+          ? "NAVIGATION_TIMEOUT: Navigation timed out"
+          : "NAVIGATION_FAILED: Target URL could not be reached",
+      );
+    }
   }
 
   const { challenge } = await inspect(true);
@@ -353,6 +364,12 @@ async function resolveRefTarget(raw, metadata, key = "locator") {
   requireInput(item && !item.frame.isDetached() && item.frame.page() === state.page, "Stale element reference");
   const loc = item.frame.locator('[data-synapse-ref="' + ref.slice(1) + '"]');
   requireInput(await loc.count() === 1, "Stale or ambiguous reference");
+  const connected = await loc.evaluate(el => Boolean(el && el.isConnected));
+  requireInput(connected, "Detached element reference");
+  const visible = await loc.isVisible();
+  requireInput(visible, "Hidden element reference");
+  const enabled = await loc.isEnabled();
+  requireInput(enabled, "Disabled element reference");
   const frames = [];
   for (let frame = item.frame; frame.parentFrame(); frame = frame.parentFrame()) {
     const owner = await frame.frameElement();

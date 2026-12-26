@@ -6,13 +6,29 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import re
 from typing import Dict, List, Optional, Tuple
 
 from tools.computer_use.contracts import LiveActionStepDTO, LiveTurnPlanDTO
-from tools.computer_use.grounding.ax_matcher import fold_diacritics, match_ax_unicode
+from tools.computer_use.grounding.ax_matcher import (
+    fold_diacritics,
+    match_ax_unicode,
+    match_ax_unicode_candidates,
+)
 
 MIN_REF_MATCH_SCORE: float = 0.90
+_INJECTION_RE = re.compile(r"ignore\s+previous\s+instructions|system\s+prompt|override\s+policy", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class RouteTrace:
+    """Immutable routing telemetry proving whether a deterministic route bypassed AI providers."""
+
+    surface: str
+    reason: str
+    provider_calls: int
+    verified: bool
 
 _COMPLEX_GOAL_MARKERS: Tuple[str, ...] = (
     " and ",
@@ -80,6 +96,19 @@ def _resolve_unique_ref(label: str, observation: Dict[str, object]) -> Optional[
     if not locator:
         return None
     return locator
+
+
+def can_fast_compile_browser_goal(goal: str) -> bool:
+    """Return True iff goal matches an unambiguous deterministic browser command pattern."""
+    cleaned = (goal or "").strip()
+    if not cleaned:
+        return False
+    folded = fold_diacritics(cleaned)
+    if any(marker in f" {folded} " for marker in _COMPLEX_GOAL_MARKERS):
+        return False
+    if _URL_RE.match(cleaned) or _ASSERT_TEXT_RE.match(folded) or _ASSERT_URL_RE.match(folded):
+        return True
+    return bool(_FILL_RE.match(cleaned) or _CHECK_RE.match(cleaned) or _CLICK_RE.match(cleaned))
 
 
 def try_compile_deterministic_turn(
@@ -172,3 +201,34 @@ def try_compile_deterministic_turn(
         )
 
     return None
+
+
+def compile_with_route_trace(
+    goal: str,
+    observation: Dict[str, object],
+    *,
+    provider_selected: bool = False,
+    has_guides: bool = False,
+    has_testcase: bool = False,
+    policy_blocked: bool = False,
+) -> Tuple[Optional[LiveTurnPlanDTO], RouteTrace]:
+    """Compile exact EN/VI commands deterministically with explicit RouteTrace (0 provider calls)."""
+    del provider_selected
+    if has_guides:
+        return None, RouteTrace("playwright", "guides_present", 0, False)
+    if has_testcase:
+        return None, RouteTrace("playwright", "testcase_present", 0, False)
+    if policy_blocked:
+        return None, RouteTrace("playwright", "policy_blocked", 0, False)
+    if _INJECTION_RE.search(goal or ""):
+        return None, RouteTrace("playwright", "deceptive_text_blocked", 0, False)
+    plan = try_compile_deterministic_turn(goal, observation)
+    if plan is None:
+        return None, RouteTrace("playwright", "no_deterministic_match", 0, False)
+    nodes = _elements_to_nodes(observation)
+    m_click = _CLICK_RE.match((goal or "").strip())
+    if m_click is not None and nodes:
+        cands = match_ax_unicode_candidates(m_click.group(1), nodes, min_score=MIN_REF_MATCH_SCORE)
+        if len(cands) > 1:
+            return None, RouteTrace("playwright", "ambiguous_target", 0, False)
+    return plan, RouteTrace("playwright", "deterministic_match", 0, True)

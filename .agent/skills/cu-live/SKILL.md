@@ -1,8 +1,8 @@
 ---
 name: cu-live
-version: 1.0.0
+version: 2.0.0
 category: test_automation_and_execution
-description: "Autonomous in-chat Computer Use QA workflow using the host agent's own quota (zero API keys): drive a warm visible Chrome window via synapse_cu_browser_* MCP tools or `cu session` CLI until every goal and test assertion passes."
+description: "Autonomous in-chat Computer Use QA workflow using the host agent's own quota (zero API keys): drives the shared Hub browser and desktop runtime via opt-in synapse_cu_* MCP tools or installed agent-qa cu CLI until every goal and assertion is independently verified."
 policies:
   network: localhost-only
   shell: workspace-sandbox
@@ -16,37 +16,36 @@ policies:
 # Author: Thế Vị (@TeeVee98) | MIT License
 -->
 
-# /cu-live (Autonomous Host-Quota Computer Use QA Loop)
+# /cu-live (Autonomous Shared Hub Computer Use QA Loop)
 
-> **Core Objective:** Let the user issue natural-language web or desktop QA goals directly inside chat while the host agent (Antigravity, Claude Code, Codex) executes every step autonomously using its own subscription quota — zero API keys, zero terminal commands required from the user.
+> **Core Objective:** Let the user issue natural-language web or desktop QA goals directly inside chat (without requiring Synapse Studio to be open) while the host agent (Antigravity, Codex, Claude Code, Cursor) drives the shared Hub runtime safely using its own quota — zero API keys and zero parallel worker spawning.
 
-## 1. Preferred Fast Transport
+## 1. Preferred Transport Order (Single Shared Runtime)
 
-1. **If `synapse_cu_browser_*` MCP tools are available**, call them directly (`0` subprocess overhead):
-   - `synapse_cu_browser_open`
-   - `synapse_cu_browser_observe`
-   - `synapse_cu_browser_act`
-   - `synapse_cu_browser_close`
-2. **Otherwise**, drive the persistent loopback warm Chrome daemon via `python3 -m tools.core.cli cu session`:
-   - `python3 -m tools.core.cli cu session open --url "<url>" --json`
-   - `python3 -m tools.core.cli cu session observe --json`
-   - `python3 -m tools.core.cli cu session act --steps-json '[...]' --mode drive --json`
-   - `python3 -m tools.core.cli cu session close --json`
+1. **Preflight readiness:** Run `agent-qa cu doctor --json` (or `synapse_cu_doctor` when enabled) to inspect actual CLI availability, optional packages, `native_helper` status, and OS permission remediation hints. Never claim unsupported capabilities or prompt TCC automatically.
+2. **Preferred — explicitly enabled scoped MCP tools** (zero subprocess overhead, default-off until host enables them):
+   - Web warm session: `synapse_cu_browser_open`, `synapse_cu_browser_observe`, `synapse_cu_browser_act`, `synapse_cu_browser_export_playwright`, `synapse_cu_browser_close`
+   - Shared live/desktop/testcases: `synapse_cu_observe`, `synapse_cu_live_run`, `synapse_cu_run_testcases`, `synapse_cu_comment_bug_draft`, `synapse_cu_policy_check`, `synapse_cu_select_surface`
+3. **Fallback — installed Hub CLI** (works headless from any client directory with Studio closed):
+   - Web warm session: `agent-qa cu session open --url "<url>" --json`, `observe --json`, `act --steps-json '[...]' --mode drive --json`, `close --json`
+   - Shared live / desktop: `agent-qa cu observe --app "<app>" --json`, `agent-qa cu live --goal "<goal>" --desktop-app "<app>" --mode dry-run --json` (add `--surface freefall` only when a loopback sidecar is explicitly opted in)
+   - Never rely on source-relative checkout paths or repo-local imports in client instructions.
 
-Always keep the browser session warm across turns until the user goal is verified complete, then close it cleanly.
+Keep the authorized session warm across turns until the user goal is verified complete, then close it cleanly.
 
-## 2. Autonomous Observe -> Batch -> Verify Loop
+## 2. Autonomous Observe -> Verify -> Act -> Confirm Loop
 
-1. Open the target URL in visible Chrome (`headless=false` by default).
-2. Observe live `@e1..@eN` element references, `aria_snapshot`, `console_errors`, and `network_errors`.
-3. For simple unambiguous EN/VI commands, prefer exact `@eN` refs returned by `observe`.
-4. Batch consecutive deterministic steps (up to 8 per call) and always append `assert_text` or `assert_url` verification steps before declaring success.
-5. Re-observe after any failure or state transition; inspect `screenshots` when visual confirmation helps.
-6. Continue iterating autonomously until every requested goal or `.md`/`.xlsx` test case passes, or a hard safety gate pauses execution.
+1. Confirm explicit user authorization and scope (`computer_use.enabled` stays `false` by default; `/solo` requires explicit `--cu-opt-in --cu-goal`).
+2. Prefer deterministic routes (`instant`, `cli_api`, DOM/Playwright for web, native AX for desktop) before scoped visual grounding.
+3. Observe fresh `@eN` / `@axN` element references, `aria_snapshot`, `console_errors`, `network_errors`, or window identity before acting.
+4. Batch consecutive low-risk steps (up to 8 per call) and verify outcomes using independent postconditions (`assert_text`, `assert_url`, external state, or digest) before reporting completion.
+5. Re-observe immediately on state changes, ambiguity, or errors; halt and inspect `screenshots` when visual confirmation helps.
+6. Safe resumption requires a matching scope/owner, fresh observation hash, and explicit resume confirmation — never replay uncertain writes.
 
-## 3. Hard Safety & Truth Anchor Boundaries
+## 3. Hard Safety, Cancellation & Truth Anchor Boundaries
 
-- **Login / 2FA / CAPTCHA:** If `challenge_detected` is non-null (`status == "needs_human"`), pause immediately and ask the user to complete verification directly in the visible Chrome window. Never bypass bot checks or anti-bot challenges.
-- **External comments / posts / submissions:** When `act` returns `status == "needs_human"` with `bug_draft`, show the exact redacted preview to the user and wait for explicit confirmation before re-running with `--confirm-external` (`confirm_external: true`).
-- **Truth Anchor (zero fake passes):** Report failed assertions, console errors, and HTTP `>= 400` responses honestly with screenshot evidence and `evidence_chain_valid`.
-- **Clean shutdown:** Always call `close` when finished so no orphaned Chrome process stays running.
+- **Login / 2FA / CAPTCHA:** If `challenge_detected` is non-null (`status == "needs_human"`), pause immediately and ask the user to complete verification directly. Never bypass bot checks or anti-bot challenges.
+- **External comments / posts / submissions:** Show the exact redacted preview (`bug_draft`) and wait for explicit confirmation before re-running with `--confirm-external` (`confirm_external: true`).
+- **Global Stop & Cancellation:** Honor immediate stop (`Esc`, `cancel`, `StopBarrier`, or MCP request cancellation), release held inputs, and reject late replies.
+- **Truth Anchor (zero fake passes):** Report missing helpers, denied OS permissions, failed assertions, console errors, and HTTP `>= 400` responses honestly with `evidence_chain_valid`.
+- **Clean shutdown:** Always call `close` when finished so no orphaned browser or helper process stays running.

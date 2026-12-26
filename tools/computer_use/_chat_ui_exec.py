@@ -7,16 +7,110 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import json
+import logging
+from pathlib import Path
 import re
 import secrets
 import sys
 from typing import Any, Callable, Optional
 
+from tools.computer_use.contracts import ExecutionSurface, HubTurnBinding
 from tools.computer_use.drivers import native_desktop_driver, paint_plan
+from tools.computer_use.evidence_collector import EvidenceVerdict, evaluate_evidence_verdict
+from tools.computer_use.fast_compiler import RouteTrace, can_fast_compile_browser_goal
 from tools.computer_use.grounding.ax_matcher import fold_diacritics
 import tools.computer_use.instant_launcher as instant_launcher
 from tools.computer_use.live_operator import run_autonomous_qa_session
+from tools.orchestration.qa_event_stream import QaEventStream
+
+_LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class StudioRun:
+    """Immutable run receipt emitted by the Studio adapter over the shared runtime."""
+
+    run_id: str
+    events: int
+    status: str = "done"
+
+
+def build_studio_run_binding(
+    *,
+    run_id: str,
+    owner_id: str,
+    project_id: str,
+    surface: ExecutionSurface,
+    epoch: int,
+    observation_id: str,
+    grant_id: str,
+) -> HubTurnBinding:
+    """Build a validated shared HubTurnBinding tagged for the Studio adapter."""
+    if not run_id.strip() or not owner_id.strip():
+        raise ValueError("Studio run_id and owner_id are required")
+    return HubTurnBinding(
+        run_id=run_id.strip(),
+        entry="studio",
+        owner_id=owner_id.strip(),
+        project_id=project_id.strip(),
+        surface=surface,
+        epoch=int(epoch),
+        observation_id=observation_id.strip(),
+        grant_id=grant_id.strip(),
+    )
+
+
+def build_instant_route_trace(action_kind: str, *, ok: bool) -> RouteTrace:
+    """Emit zero-provider RouteTrace for an instant local command."""
+    reason = f"instant:{action_kind}" if ok else f"instant_failed:{action_kind}"
+    return RouteTrace(surface="instant", reason=reason, provider_calls=0, verified=bool(ok))
+
+
+def verify_front_window_binding(expected: native_desktop_driver.WindowBinding, observed: dict[str, object]) -> bool:
+    """Shared front-window identity verification used across instant launch and multi-step execution."""
+    probe = native_desktop_driver.NativeDesktopDriver(platform="darwin", runner=lambda _argv: (0, "{}", ""))
+    return probe.bind_front_window(expected, observed=observed)
+
+
+def evaluate_run_evidence_verdict(
+    *,
+    run_id: str,
+    evidence_dir: Path | str,
+    effect_verified: bool,
+    grant_valid: bool,
+    screenshot_digest_ok: bool,
+    assertion_passed: bool,
+    exported_locators: tuple[str, ...] = (),
+) -> EvidenceVerdict:
+    """Delegate chain check to verify_desktop_evidence_dir and emit a fail-closed EvidenceVerdict."""
+    chain_ok = verify_desktop_evidence_dir(evidence_dir)
+    return evaluate_evidence_verdict(
+        run_id=run_id,
+        chain_valid=chain_ok,
+        effect_verified=effect_verified,
+        grant_valid=grant_valid,
+        screenshot_digest_ok=screenshot_digest_ok,
+        assertion_passed=assertion_passed,
+        exported_locators=exported_locators,
+    )
+
+
+def verify_desktop_evidence_dir(ev_dir: Path | str) -> bool:
+    """Verify the real SHA-256 hash chain in a desktop run evidence directory (fail closed)."""
+    root = Path(ev_dir)
+    if not root.is_dir():
+        return False
+    stream_file = root / "events.jsonl"
+    if not stream_file.is_file():
+        return False
+    try:
+        res = QaEventStream(repo_root=str(root.resolve())).verify_stream(str(stream_file.resolve()))
+        return bool(res.get("verified"))
+    except (AttributeError, TypeError, OSError, ValueError) as exc:
+        _LOGGER.debug("Desktop evidence verification failed for %s: %s", root, exc)
+        return False
 
 Payload = dict[str, object]
 _WIN_NATIVE_APPS = frozenset({
@@ -168,13 +262,21 @@ def execute_desktop_turn(
         redirect_goal_fn=lambda: state._redirect_queue.popleft() if state._redirect_queue else None,
     )
     if result.status == "done" and result.passed_steps > 0 and not result.failed_steps:
+        chain_valid = verify_desktop_evidence_dir(ev_dir)
+        if not chain_valid:
+            return {
+                "event": "error",
+                "reason": "Desktop evidence chain verification failed.",
+                "evidence_chain_valid": False,
+                "failed_steps": result.failed_steps,
+            }
         return {
             "event": "done",
             "turns": result.turns,
             "passed_steps": result.passed_steps,
             "failed_steps": 0,
             "exportable": False,
-            "evidence_chain_valid": True,
+            "evidence_chain_valid": chain_valid,
             "reason": desktop_drv.last_detail,
         }
     if result.status == "stopped" or state.switch.check_state():
@@ -205,6 +307,11 @@ def execute_browser_turn(
     final_ref: list[Payload],
 ) -> Payload:
     """Execute a warm browser automation turn with evidence-chain validation."""
+    if deterministic and batch is None and not run.testcase and not can_fast_compile_browser_goal(run.goal):
+        return {
+            "event": "error",
+            "reason": "Use a direct instruction or a JSON array of browser steps, or connect an AI provider.",
+        }
     if not run.url:
         inferred_url = instant_launcher.extract_implied_url(run.goal)
         if inferred_url:

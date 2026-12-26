@@ -803,6 +803,8 @@ def _batch(inv: SoloInvocation) -> None:
 def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
     """Runs the Solo 4-Pillar CLI against the supplied runner module."""
     parser = runner.build_parser()
+    parser.add_argument("--cu-opt-in", action="store_true", help="Explicitly opt into shared Computer Use routing")
+    parser.add_argument("--cu-goal", default="", help="Explicit authorized CU goal (never inferred from plans/titles)")
     args = parser.parse_args(argv)
     has_action = _has_action(args)
     options = _rag_options(args)
@@ -845,6 +847,19 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         _speculation, _oracle, _constraints, _batch,
     ):
         handler(inv)
+
+    if getattr(args, "cu_opt_in", False):
+        cu_goal = str(getattr(args, "cu_goal", "") or "").strip()
+        if not cu_goal:
+            results["solo_cu_run"] = {"run_id": "solo-cu", "opted_in": False, "surface": "disabled", "error": "cu_goal_required"}
+            inv.exit_code = 1
+        else:
+            sel = runner.resolve_solo_execution_surface(cu_goal, enabled_override=True)
+            if sel is None:
+                results["solo_cu_run"] = {"run_id": "solo-cu", "opted_in": True, "surface": "disabled"}
+                inv.exit_code = 1
+            else:
+                results["solo_cu_run"] = {"run_id": "solo-cu", "opted_in": True, "surface": str(getattr(sel, "surface", "cli_api"))}
 
     if args.from_plan:
         plan_rc, plan_payload = run_from_plan_cli(

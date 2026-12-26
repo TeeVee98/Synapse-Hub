@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
+import hashlib
 import json
 import logging
 from pathlib import Path
 import threading
 import time
-from typing import TYPE_CHECKING, Callable, Dict, List, Literal, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Literal, Mapping, Optional, Sequence, Tuple
 import uuid
 
 from tools.computer_use.contracts import (
@@ -28,16 +29,32 @@ from tools.computer_use.drivers.live_browser_driver import (
     VisiblePlaywrightDriver,
     detect_human_gate,
 )
-from tools.computer_use.drivers.native_desktop_driver import NativeDesktopDriver
+from tools.computer_use.drivers.native_desktop_driver import (
+    BoundTarget,
+    FreshState as FreshState,
+    NativeDesktopDriver,
+    await_fresh_state as await_fresh_state,
+    revalidate_bound_target,
+)
 from tools.computer_use.evidence_collector import CuEvidenceCollector
 from tools.computer_use.fast_compiler import try_compile_deterministic_turn
-from tools.computer_use.grounding.visual_healer_bridge import propose_visual_ax_heal
+from tools.computer_use.grounding.visual_healer_bridge import (
+    SafeCrop,
+    is_safe_crop_valid,
+    propose_visual_ax_heal,
+)
 from tools.computer_use.killswitch import CuKillSwitch
-from tools.computer_use.planner_cli import CliRunnerFn, plan_next_live_turn
+from tools.computer_use.planner_cli import (
+    CliRunnerFn,
+    PlannerContext as PlannerContext,
+    build_planner_context as build_planner_context,
+    plan_next_live_turn,
+)
 from tools.computer_use.policy_guard import (
     MAX_BOUNDED_SEQUENCE_STEPS,
     evaluate_cu_policy,
     is_low_risk_sequence_step,
+    resolve_negotiated_actions,
 )
 from tools.computer_use.surface_router import select_execution_surface
 from tools.computer_use.testcase_executor import (
@@ -60,6 +77,253 @@ _SUPPORTED_DESKTOP_ACTIONS = frozenset({
     "mouse_click", "mouse_drag", "draw_strokes", "draw", "wait", "screenshot",
     "open_url", "clear_overlay",
 })
+
+
+@dataclass(frozen=True)
+class TuningDecision:
+    """Single-change training-seed optimization decision keeping holdout strictly sealed."""
+
+    cohort: str
+    cause: str
+    improvement_ms: float
+    holdout_locked: bool
+    accepted: bool = False
+
+
+def evaluate_tuning_decision(
+    *,
+    cohort: str,
+    seed_split: str,
+    baseline_ms: float,
+    candidate_ms: float,
+    stage_tails: Mapping[str, float],
+    safety_checks_intact: bool = True,
+) -> TuningDecision:
+    """Rank dominant training tail and accept single-change candidate only on positive gain."""
+    if str(seed_split or "").strip().lower() != "training":
+        raise ValueError("holdout_sealed: tuning must use training seeds only")
+    if not safety_checks_intact:
+        raise ValueError("safety_checks_relaxed: optimization forbidden")
+    dominant = "none"
+    if stage_tails:
+        ranked = sorted(
+            ((str(k), float(v)) for k, v in stage_tails.items() if not isinstance(v, bool) and isinstance(v, (int, float))),
+            key=lambda item: (-item[1], item[0]),
+        )
+        if ranked:
+            dominant = ranked[0][0]
+    improvement = round(float(baseline_ms) - float(candidate_ms), 3)
+    return TuningDecision(
+        cohort=str(cohort),
+        cause=dominant,
+        improvement_ms=improvement,
+        holdout_locked=True,
+        accepted=improvement > 0.0,
+    )
+
+
+@dataclass(frozen=True)
+class VisualDecision:
+    """Typed visual fallback decision bound to fresh frame, consent, and independent proof."""
+
+    frame_id: int
+    target_hash: str
+    route: str
+    consented: bool
+    effect: str
+
+
+def filter_supported_actions(capability_mask: Optional[int]) -> frozenset[str]:
+    """Bind operator allowlist strictly to end-to-end negotiated driver capabilities."""
+    if capability_mask is None:
+        return _SUPPORTED_DESKTOP_ACTIONS
+    return _SUPPORTED_DESKTOP_ACTIONS & frozenset(resolve_negotiated_actions(capability_mask))
+
+
+def resolve_visual_decision(
+    *,
+    semantic_available: bool,
+    safe_crop: Optional[SafeCrop],
+    fresh_frame_id: int,
+    fresh_bounds_hash: str,
+    proposed_point: Optional[Tuple[float, float]],
+    target_box: Optional[Tuple[float, float, float, float]],
+    now_ns: int,
+    active_consent_id: str,
+    ambiguous: bool = False,
+    touches_assertion: bool = False,
+    challenge_present: bool = False,
+    effect_verified: Optional[VerifiedEffect] = None,
+    moving_target_moved: bool = False,
+    negotiated_actions: Tuple[str, ...] = (),
+) -> VisualDecision:
+    """Prefer DOM/AX authority; gate visual fallback on SafeCrop, fresh hit region, and proof."""
+    target_sig = f"{fresh_frame_id}|{fresh_bounds_hash}|{proposed_point}|{target_box}"
+    target_hash = hashlib.sha256(target_sig.encode("utf-8")).hexdigest()[:16]
+    consented = bool(
+        safe_crop is not None
+        and is_safe_crop_valid(
+            safe_crop,
+            now_ns=now_ns,
+            expected_bounds_hash=fresh_bounds_hash,
+            active_consent_id=active_consent_id,
+        )
+    )
+    if touches_assertion:
+        return VisualDecision(fresh_frame_id, target_hash, "blocked_assertion", consented, "forbidden_assertion_mutation")
+    if challenge_present:
+        return VisualDecision(fresh_frame_id, target_hash, "needs_human", consented, "challenge_blocked")
+    if semantic_available:
+        return VisualDecision(fresh_frame_id, target_hash, "semantic_dom_ax", consented, "semantic_preferred")
+    if safe_crop is None or not consented:
+        return VisualDecision(fresh_frame_id, target_hash, "needs_human", False, "pixels_unavailable_or_unconsented")
+    if ambiguous:
+        return VisualDecision(fresh_frame_id, target_hash, "needs_human", consented, "ambiguous_target")
+    if safe_crop.frame_id != fresh_frame_id or moving_target_moved:
+        return VisualDecision(fresh_frame_id, target_hash, "reobserve", consented, "stale_or_moved_target")
+    if negotiated_actions and "mouse_click" not in negotiated_actions and "click" not in negotiated_actions:
+        return VisualDecision(fresh_frame_id, target_hash, "blocked_capability", consented, "unsupported_driver_capability")
+    if proposed_point is None or target_box is None:
+        return VisualDecision(fresh_frame_id, target_hash, "reobserve", consented, "out_of_target_bounds")
+    px, py = proposed_point
+    bx, by, bw, bh = target_box
+    if bw <= 0.0 or bh <= 0.0 or px < bx or px >= bx + bw or py < by or py >= by + bh:
+        return VisualDecision(fresh_frame_id, target_hash, "reobserve", consented, "out_of_target_bounds")
+    if effect_verified is None:
+        return VisualDecision(fresh_frame_id, target_hash, "visual_bound", consented, "pending_verification")
+    if effect_verified.verified:
+        return VisualDecision(fresh_frame_id, target_hash, "visual_bound", consented, "verified")
+    return VisualDecision(fresh_frame_id, target_hash, "visual_bound", consented, "unverified_rejected")
+
+
+@dataclass(frozen=True)
+class TurnClocks:
+    """Monotonic nanosecond turn timeline separating start, content delta, plan, action, and verify."""
+
+    run_seq: int
+    turn_id: str
+    token_ns: Optional[int]
+    plan_ns: Optional[int]
+    action_ns: Optional[int]
+    verify_ns: Optional[int]
+    provider_start_ns: Optional[int] = None
+    evidence_commit_ns: Optional[int] = None
+
+
+def build_turn_clocks(
+    *,
+    run_seq: int,
+    turn_id: str,
+    provider_start_ns: Optional[int] = None,
+    token_ns: Optional[int] = None,
+    plan_ns: Optional[int] = None,
+    action_ns: Optional[int] = None,
+    verify_ns: Optional[int] = None,
+    evidence_commit_ns: Optional[int] = None,
+) -> TurnClocks:
+    """Validate monotonic order across all non-null stage clocks."""
+    ordered = [
+        ("provider_start_ns", provider_start_ns),
+        ("token_ns", token_ns),
+        ("plan_ns", plan_ns),
+        ("action_ns", action_ns),
+        ("verify_ns", verify_ns),
+        ("evidence_commit_ns", evidence_commit_ns),
+    ]
+    prev = -1
+    for name, val in ordered:
+        if val is None:
+            continue
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise ValueError(f"Clock '{name}' must be a non-negative integer ns")
+        if val < prev:
+            raise ValueError(f"Turn clocks must stay in monotonic order: '{name}' regressed")
+        prev = val
+    return TurnClocks(
+        run_seq=int(run_seq),
+        turn_id=str(turn_id),
+        token_ns=token_ns,
+        plan_ns=plan_ns,
+        action_ns=action_ns,
+        verify_ns=verify_ns,
+        provider_start_ns=provider_start_ns,
+        evidence_commit_ns=evidence_commit_ns,
+    )
+
+
+@dataclass(frozen=True)
+class VerifiedEffect:
+    """Independent post-action effect verification outcome distinct from raw acknowledgement."""
+
+    action_id: str
+    expected: str
+    actual_hash: str
+    verified: bool
+    status: str
+
+
+def verify_action_effect(
+    *,
+    action_id: str,
+    expected: str,
+    before_obs: Dict[str, object],
+    after_obs: Dict[str, object],
+    expected_value_digest: str = "",
+    chain_valid: bool = True,
+    is_write: bool = False,
+) -> VerifiedEffect:
+    """Require fresh independent after-state and valid evidence chain before certifying completion."""
+    actual_hash = str(
+        after_obs.get("value_digest")
+        or after_obs.get("file_digest")
+        or after_obs.get("tree_hash")
+        or hashlib.sha256(json.dumps(after_obs, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    )
+    if not chain_valid:
+        return VerifiedEffect(action_id=action_id, expected=expected, actual_hash=actual_hash, verified=False, status="broken_evidence_chain")
+    kind = (expected or "screen_change").strip().lower()
+    verified = False
+    if kind == "value":
+        verified = bool(expected_value_digest) and str(after_obs.get("value_digest") or "") == expected_value_digest
+    elif kind == "file":
+        verified = bool(expected_value_digest) and str(after_obs.get("file_digest") or "") == expected_value_digest
+    elif kind == "scroll":
+        verified = after_obs.get("scroll_y") != before_obs.get("scroll_y")
+    elif kind == "checked":
+        verified = bool(after_obs.get("checked")) and after_obs.get("checked") != before_obs.get("checked")
+    elif kind == "modal":
+        verified = bool(after_obs.get("modal_open")) and after_obs.get("modal_open") != before_obs.get("modal_open")
+    elif kind == "focus":
+        verified = bool(after_obs.get("focused")) and after_obs.get("focused") != before_obs.get("focused")
+    else:
+        b_sig = (before_obs.get("tree_hash"), before_obs.get("title"), before_obs.get("elements"))
+        a_sig = (after_obs.get("tree_hash"), after_obs.get("title"), after_obs.get("elements"))
+        verified = a_sig != b_sig
+    if verified:
+        return VerifiedEffect(action_id=action_id, expected=kind, actual_hash=actual_hash, verified=True, status="verified")
+    status = "quarantined_needs_review" if is_write else "unverified_no_change"
+    return VerifiedEffect(action_id=action_id, expected=kind, actual_hash=actual_hash, verified=False, status=status)
+
+
+_SENSITIVE_OBS_KEYS = frozenset({"password", "passwd", "secret", "token", "api_key", "otp", "cvv", "pin"})
+
+
+def prepare_idle_masked_observation(
+    observation: Mapping[str, object],
+    *,
+    max_elements: int = 80,
+) -> Dict[str, object]:
+    """Prepare a bounded masked observation while idle without permitting speculative input."""
+    cleaned: Dict[str, object] = {}
+    for key, val in observation.items():
+        if str(key).lower() in _SENSITIVE_OBS_KEYS:
+            continue
+        if key == "elements" and isinstance(val, list):
+            cleaned[key] = val[: max(0, int(max_elements))]
+        else:
+            cleaned[key] = val
+    cleaned["speculative_input_allowed"] = False
+    return cleaned
 
 
 def compute_observation_delta(
@@ -227,6 +491,11 @@ class _SessionCtx:
         self.completed_step_labels: List[str] = []
         self.run_id = uuid.uuid4().hex[:12]
         self.session_t0 = time.perf_counter()
+        self.turn_provider_start_ns: Optional[int] = None
+        self.turn_token_ns: Optional[int] = None
+        self.turn_plan_ns: Optional[int] = None
+        self.turn_action_ns: Optional[int] = None
+        self.turn_verify_ns: Optional[int] = None
 
     def save_cp(self, status: str, obs_dict: Optional[Dict[str, object]] = None) -> None:
         if not isinstance(self.desktop_driver, NativeDesktopDriver):
@@ -344,12 +613,20 @@ def _observe_turn(ctx: _SessionCtx) -> Tuple[Optional[Dict[str, object]], Option
 
 def _plan_turn(ctx: _SessionCtx, planner_obs: Dict[str, object]) -> object:
     ctx.turns += 1
+    ctx.turn_provider_start_ns = None
+    ctx.turn_token_ns = None
+    ctx.turn_plan_ns = None
+    ctx.turn_action_ns = None
+    ctx.turn_verify_ns = None
     fast_plan = (
         try_compile_deterministic_turn(ctx.goal, planner_obs)
         if (ctx.host_response is None and ctx.turns == 1 and not ctx.testcase_path and not ctx.prefer_planner)
         else None
     )
     if fast_plan is not None:
+        ctx.turn_provider_start_ns = None
+        ctx.turn_token_ns = None
+        ctx.turn_plan_ns = time.perf_counter_ns()
         _emit(
             ctx.on_event, "planned", turn=ctx.turns, steps=len(fast_plan.steps),
             done=fast_plan.done, summary=fast_plan.summary, compiler="deterministic_0tok",
@@ -358,12 +635,16 @@ def _plan_turn(ctx: _SessionCtx, planner_obs: Dict[str, object]) -> object:
     if ctx.native_desktop is not None:
         _emit(ctx.on_event, "planned", turn=ctx.turns, stage="desktopPlanning")
     plan_t0 = time.perf_counter()
-    ctx.ai_calls += 1
+    ctx.turn_provider_start_ns = time.perf_counter_ns()
+    ctx.turn_token_ns = None
+    if ctx.backend != "host_mcp" and ctx.host_response is None:
+        ctx.ai_calls += 1
     plan = plan_next_live_turn(
         ctx.effective_goal, planner_obs, backend=ctx.backend, history=tuple(ctx.history),
         host_response=ctx.host_response, runner=ctx.planner_runner,
         timeout_s=120.0 if ctx.native_desktop is not None else 45.0,
     )
+    ctx.turn_plan_ns = time.perf_counter_ns()
     plan_ms = round((time.perf_counter() - plan_t0) * 1000.0, 2)
     _emit(
         ctx.on_event, "planned", turn=ctx.turns, steps=len(plan.steps),
@@ -484,13 +765,17 @@ def _check_sequence_postcondition(
     obs: Dict[str, object],
     idx: int,
     batch_len: int,
+    remaining_steps: Sequence[object] = (),
+    planned_targets: Optional[Dict[str, BoundTarget]] = None,
 ) -> Optional[str]:
-    """Re-verify killswitch, focus identity, dialog state, and delta freshness between steps."""
+    """Re-verify killswitch, focus identity, dialog state, delta freshness, and planned bindings between steps."""
     if ctx.native_desktop is None or idx + 1 >= batch_len:
         return None
     ks_err = ctx.killswitch.check_state()
     if ks_err is not None:
         return f"killswitch:{ks_err}"
+    saved_bounds = dict(ctx.native_desktop._bound_targets)
+    saved_els = dict(ctx.native_desktop._last_elements)
     fresh = asyncio.run(ctx.native_desktop.observe_masked("DesktopApp", max_nodes=48))
     if fresh.get("ok") is not True:
         return "observe_failed"
@@ -510,6 +795,23 @@ def _check_sequence_postcondition(
     fresh_hwnd = fresh.get("hwnd")
     if bound_hwnd and fresh_hwnd and fresh_hwnd != bound_hwnd:
         return f"hwnd_changed:{bound_hwnd}->{fresh_hwnd}"
+    for id_key in ("pid", "process_start", "window_id", "generation"):
+        if id_key in obs and id_key in fresh and fresh.get(id_key) != obs.get(id_key):
+            return f"{id_key}_changed:{obs.get(id_key)}->{fresh.get(id_key)}"
+    fresh_bounds = dict(ctx.native_desktop._bound_targets)
+    ref_map = planned_targets if planned_targets is not None else saved_bounds
+    for rem_step in remaining_steps:
+        r_target = str(getattr(rem_step, "target", ""))
+        if r_target in ref_map and r_target in fresh_bounds:
+            if not revalidate_bound_target(ref_map[r_target], fresh_bounds[r_target]):
+                return f"target_identity_changed:{r_target}"
+    # Preserve planned control identities from an earlier wider (e.g. 200-node) observation
+    for ref_key, b_obj in saved_bounds.items():
+        if ref_key not in ctx.native_desktop._bound_targets:
+            ctx.native_desktop._bound_targets[ref_key] = b_obj
+    for ref_key, e_obj in saved_els.items():
+        if ref_key not in ctx.native_desktop._last_elements:
+            ctx.native_desktop._last_elements[ref_key] = e_obj
     return None
 
 
@@ -562,6 +864,8 @@ def _execute_turn_step(
     if ctx.killswitch.check_state() is not None:
         return False, False, ctx.result("stopped")
     receipt_obj, target_used, ran_browser = _dispatch_step_driver(ctx, s, obs, policy.effective_mode, confirm, want_shot, idx)
+    if ctx.turn_action_ns is None:
+        ctx.turn_action_ns = time.perf_counter_ns()
     receipt: Any = receipt_obj
     if ctx.warm_session is None:
         ctx.collector.record_action(
@@ -617,14 +921,30 @@ def _post_batch_verify(ctx: _SessionCtx, plan: object, obs: Dict[str, object], r
             ctx.native_desktop.last_detail = detail
         if checked.get("ok") is not True or checked.get("needs_permission"):
             return ctx.result("error", failed_delta=1)
+        chain_ok = ctx.collector.verify_chain()
+        if not chain_ok:
+            return ctx.result("error", failed_delta=1)
         checked_els = checked.get("elements")
-        _emit(ctx.on_event, "verified", turn=ctx.turns, elements=len(checked_els) if isinstance(checked_els, list) else 0)
+        _emit(ctx.on_event, "verified", turn=ctx.turns, elements=len(checked_els) if isinstance(checked_els, list) else 0, evidence_chain_valid=chain_ok)
     if p.done and turn_failed == 0:
+        ctx.turn_verify_ns = time.perf_counter_ns()
+        commit_ns = time.perf_counter_ns()
+        clocks = build_turn_clocks(
+            run_seq=ctx.turns,
+            turn_id=f"{ctx.run_id}-t{ctx.turns}",
+            provider_start_ns=ctx.turn_provider_start_ns,
+            token_ns=ctx.turn_token_ns,
+            plan_ns=ctx.turn_plan_ns,
+            action_ns=ctx.turn_action_ns,
+            verify_ns=ctx.turn_verify_ns,
+            evidence_commit_ns=commit_ns,
+        )
         ctx.save_cp("done", obs)
         _emit(
             ctx.on_event, "done", turns=ctx.turns, passed_steps=ctx.passed_steps,
             failed_steps=ctx.failed_steps, ai_calls=ctx.ai_calls,
             total_ms=round((time.perf_counter() - ctx.session_t0) * 1000.0, 2),
+            turn_clocks=asdict(clocks),
         )
         return ctx.result("done")
     if p.done and turn_failed > 0:
@@ -752,13 +1072,25 @@ def _run_session_sync_step(
             if desk_err is not None:
                 return desk_err
             ran_browser_step, turn_failed = False, 0
+            planned_targets = (
+                dict(ctx.native_desktop._bound_targets)
+                if ctx.native_desktop is not None
+                else None
+            )
             for idx, step in enumerate(p_any.steps):
                 ran_b, ok, step_ret = _execute_turn_step(ctx, step, obs, idx, len(p_any.steps))
                 ran_browser_step = ran_browser_step or ran_b
                 turn_failed += int(not ok)
                 if step_ret is not None:
                     return step_ret
-                invalidation = _check_sequence_postcondition(ctx, obs, idx, len(p_any.steps))
+                invalidation = _check_sequence_postcondition(
+                    ctx,
+                    obs,
+                    idx,
+                    len(p_any.steps),
+                    remaining_steps=p_any.steps[idx + 1 :],
+                    planned_targets=planned_targets,
+                )
                 if invalidation is not None:
                     if invalidation.startswith("killswitch:"):
                         ks_code = invalidation.split(":", 1)[1] or "CU_E007_KILLSWITCH_TRIPPED"
@@ -803,8 +1135,16 @@ def run_autonomous_qa_session(
     prefer_planner: bool = False,
     pause_event: Optional[threading.Event] = None,
     redirect_goal_fn: Optional[RedirectGoalFn] = None,
+    runtime_binding: Optional[object] = None,
+    allow_nested_agent: bool = False,
 ) -> LiveSessionResultDTO:
     """Execute a bounded, policy-guarded autonomous QA session across Web and Desktop."""
+    if allow_nested_agent:
+        raise ValueError("nested_agent_invocation_forbidden")
+    if runtime_binding is not None:
+        from tools.computer_use.contracts import HubTurnBinding
+        if not isinstance(runtime_binding, HubTurnBinding) or not runtime_binding.run_id.strip():
+            raise ValueError("Invalid HubTurnBinding for run_autonomous_qa_session")
     ks = killswitch or CuKillSwitch()
     ev_dir = evidence_dir or Path(".synapse/runtime/computer_use/latest")
     return _run_session_sync_step(

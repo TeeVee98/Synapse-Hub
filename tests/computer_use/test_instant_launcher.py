@@ -322,3 +322,113 @@ def test_resilience_chat_state_instant_bypasses_playwright_and_infers_url(tmp_pa
     target = {"win32": "excel.exe", "darwin": "Microsoft Excel"}.get(sys.platform, "libreoffice")
     assert launched == [("open_app", target, "drive")]
     state.close_workspace()
+
+
+def test_m9_positive_app_choice_exact_unicode_localized_and_running_pid():
+    """Positive: resolve_app_choice prefers exact Unicode before folded aliases, resolves localized/bundle/spaces/running PID."""
+    from tools.computer_use.grounding import ax_matcher
+
+    catalog = [
+        {"display_name": "My Space App", "localized_name": "Ứng dụng Mẫu", "bundle_id": "com.example.myspace", "path": "~/Applications/My Space App.app"},
+        {"display_name": "Ghi chu", "localized_name": "Ghi chu", "bundle_id": "com.example.ascii", "path": "/Applications/Ghi chu.app"},
+        {"display_name": "Ghi chú", "localized_name": "Ghi chú", "bundle_id": "com.apple.Notes", "path": "/System/Applications/Notes.app"},
+    ]
+    running = [{"bundle_id": "com.example.myspace", "pid": 4321, "name": "My Space App"}]
+
+    choice = il.resolve_app_choice("Ứng dụng Mẫu", catalog=catalog, running=running)
+    assert isinstance(choice, il.AppChoice)
+    assert choice.bundle_id == "com.example.myspace"
+    assert choice.pid == 4321
+    assert choice.ambiguity_count == 1
+    assert choice.match_kind == "exact_unicode"
+    assert len(choice.location_hash) == 64
+    with pytest.raises(FrozenInstanceError):
+        choice.bundle_id = "mutated"  # type: ignore[misc]
+
+    # Exact display_name when localized_name is missing
+    disp_only = il.resolve_app_choice(
+        "My Space App",
+        catalog=[{"display_name": "My Space App", "bundle_id": "com.example.myspace", "path": "/Applications/My Space App.app"}],
+        running=[{"bundle_id": "com.example.myspace", "pid": "bad"}, {"bundle_id": "", "pid": 99}],
+    )
+    assert disp_only is not None and disp_only.bundle_id == "com.example.myspace" and disp_only.pid is None
+    assert disp_only.match_kind == "exact_unicode"
+
+    # Folded alias on both display_name and localized_name
+    folded_loc = il.resolve_app_choice("ung dung mau", catalog=catalog, running=running)
+    assert folded_loc is not None and folded_loc.bundle_id == "com.example.myspace" and folded_loc.match_kind == "folded_alias"
+    folded_disp = il.resolve_app_choice(
+        "ban do",
+        catalog=[{"display_name": "Bản Đồ", "bundle_id": "com.example.map", "path": "/Applications/Map.app"}],
+        running=[],
+    )
+    assert folded_disp is not None and folded_disp.bundle_id == "com.example.map" and folded_disp.match_kind == "folded_alias"
+
+    exact_vi = il.resolve_app_choice("Ghi chú", catalog=catalog, running=running)
+    assert exact_vi is not None
+    assert exact_vi.bundle_id == "com.apple.Notes"
+    assert exact_vi.ambiguity_count == 1
+
+    # By bundle_id
+    by_bid = il.resolve_app_choice("com.example.myspace", catalog=catalog, running=running)
+    assert by_bid is not None and by_bid.bundle_id == "com.example.myspace" and by_bid.match_kind == "bundle_id"
+
+    # ax_matcher returns all tied candidates
+    cands = ax_matcher.match_ax_unicode_candidates(
+        "Delete",
+        [{"label": "Delete", "locator": "a"}, {"label": "Delete", "locator": "b"}],
+    )
+    assert len(cands) == 2
+
+
+def test_m9_negative_collision_two_versions_and_never_web_search_unknown():
+    """Negative: two versions return ambiguity_count=2 with no guessed bundle_id; unknown app never becomes web search."""
+    two_versions = [
+        {"display_name": "Studio", "localized_name": "Studio", "bundle_id": "com.example.studio.v1", "path": "/Applications/Studio v1.app"},
+        {"display_name": "Studio", "localized_name": "Studio", "bundle_id": "com.example.studio.v2", "path": "/Applications/Studio v2.app"},
+    ]
+    coll = il.resolve_app_choice("Studio", catalog=two_versions, running=())
+    assert coll is not None
+    assert coll.ambiguity_count == 2
+    assert coll.bundle_id == ""
+    assert coll.match_kind == "ambiguous"
+    assert coll.candidates == ("com.example.studio.v1", "com.example.studio.v2")
+    no_bid_coll = il.resolve_app_choice(
+        "Dup",
+        catalog=[{"display_name": "Dup", "bundle_id": ""}, {"display_name": "Dup", "bundle_id": ""}],
+        running=[],
+    )
+    assert no_bid_coll is not None and no_bid_coll.candidates == ("Dup", "Dup")
+
+    # Unknown app never turns into a web search
+    unknown = il.resolve_instant_command("mở totally_missing_app_xyz_99", platform="darwin", installed_apps={})
+    assert unknown is None
+    assert il.resolve_app_choice("totally_missing_app_xyz_99", catalog=two_versions, running=()) is None
+
+
+def test_m9_boundary_stale_catalog_refresh_on_miss_and_empty_query():
+    """Boundary: refreshes stale catalog once on miss; blank query returns None without refresh."""
+    refreshes = {"count": 0}
+    initial = [{"display_name": "OldApp", "localized_name": "OldApp", "bundle_id": "com.old", "path": "/Applications/OldApp.app"}]
+    fresh = initial + [{"display_name": "NewTool", "localized_name": "NewTool", "bundle_id": "com.new", "path": "/Applications/NewTool.app"}]
+
+    def refresh_fn():
+        refreshes["count"] += 1
+        return fresh
+
+    assert il.resolve_app_choice("   ", catalog=initial, running=(), refresh_fn=refresh_fn) is None
+    assert refreshes["count"] == 0
+
+    found = il.resolve_app_choice("NewTool", catalog=initial, running=(), refresh_fn=refresh_fn)
+    assert refreshes["count"] == 1
+    assert found is not None and found.bundle_id == "com.new"
+
+
+def test_m9_resilience_fuzzy_match_does_not_auto_launch_wrong_app():
+    """Resilience: near-name fuzzy match never silently executes a wrong app when ambiguity or distance exists."""
+    catalog = [
+        {"display_name": "AlphaMail", "localized_name": "AlphaMail", "bundle_id": "com.alpha.mail", "path": "/Applications/AlphaMail.app"},
+        {"display_name": "AlphaMap", "localized_name": "AlphaMap", "bundle_id": "com.alpha.map", "path": "/Applications/AlphaMap.app"},
+    ]
+    res = il.resolve_app_choice("AlphaM", catalog=catalog, running=())
+    assert res is None or (res.ambiguity_count >= 2 and res.bundle_id == "")

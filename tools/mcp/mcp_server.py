@@ -88,6 +88,20 @@ def _load_opt_in_cu_tools() -> List[Dict[str, Any]]:
     return [dict(tool) for tool in CU_MCP_TOOLS]
 
 
+_CANCELLED_CU_REQUESTS: Set[str] = set()
+_CANCEL_LOCK = threading.Lock()
+
+
+def cancel_cu_request(request_id: str) -> bool:
+    """Record cancellation for an active opt-in CU MCP request id."""
+    clean = str(request_id or "").strip()
+    if not clean:
+        return False
+    with _CANCEL_LOCK:
+        _CANCELLED_CU_REQUESTS.add(clean)
+    return True
+
+
 def _dispatch_opt_in_cu_tool(tool_name: str, arguments: Dict[str, Any]) -> str:
     """Lazily dispatch an opt-in Computer Use MCP tool."""
     from tools.mcp.mcp_cu_tools import dispatch_cu_mcp_tool

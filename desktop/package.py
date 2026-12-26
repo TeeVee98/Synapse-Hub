@@ -98,6 +98,198 @@ def stage_ui_fixture(dest_dir):
     return len(en_keys)
 
 
+MAC_HELPER_USAGE_KEYS = (
+    "NSScreenCaptureUsageDescription",
+    "NSMicrophoneUsageDescription",
+    "NSAppleEventsUsageDescription",
+)
+MAC_HELPER_SOURCE_NAMES = (
+    "LiveHelper.swift",
+    "AXSession.swift",
+    "WindowCapture.swift",
+    "LivePanel.swift",
+)
+
+
+def resolve_portable_mac_helper(
+    *,
+    helper_path=None,
+    expected_sha256="",
+    platform_name=None,
+    studio_running=False,
+):
+    """Resolve an independently trusted macOS helper without relying on a running Studio app."""
+    from tools.computer_use.drivers.mac_channel import PortableHelper, verify_helper_trust
+
+    _ = studio_running
+    plat = sys.platform if platform_name is None else str(platform_name)
+    if plat != "darwin":
+        return PortableHelper(
+            identity="",
+            compatible=False,
+            helper_path="",
+            transport="non_darwin",
+            reason="Native macOS helper applies to darwin only.",
+        )
+    if helper_path is None:
+        return PortableHelper(
+            identity="",
+            compatible=False,
+            helper_path="",
+            transport="jxa_legacy",
+            reason="No staged native helper binary provided; fallback to legacy transport.",
+        )
+    try:
+        verified_sha = verify_helper_trust(Path(helper_path), str(expected_sha256))
+    except ValueError as exc:
+        return PortableHelper(
+            identity="",
+            compatible=False,
+            helper_path="",
+            transport="rejected_untrusted_helper",
+            reason=str(exc),
+        )
+    return PortableHelper(
+        identity=verified_sha,
+        compatible=True,
+        helper_path=str(Path(helper_path)),
+        transport="native_helper",
+        reason="ok",
+    )
+
+
+@dataclass(frozen=True)
+class HelperBuild:
+    """Verified build metadata for the optional native macOS LiveHelper executable."""
+
+    digest: str
+    team_id: str
+    min_os: str
+    supported: bool
+
+
+def discover_mac_helper_sources(mac_dir=None):
+    """Return landed reviewed Swift helper sources in deterministic compile order."""
+    base = Path(mac_dir) if mac_dir is not None else (HERE / "mac")
+    return [base / name for name in MAC_HELPER_SOURCE_NAMES if (base / name).is_file()]
+
+
+def is_macos_version_supported(version_str, *, min_os="13.0"):
+    """Return True iff version_str parses cleanly as major.minor >= min_os."""
+    def _parse(raw):
+        parts = str(raw or "").strip().split(".")
+        if len(parts) < 2 or not all(p.isdigit() for p in parts[:2]):
+            return None
+        return (int(parts[0]), int(parts[1]))
+
+    cur = _parse(version_str)
+    req = _parse(min_os)
+    if cur is None or req is None:
+        return False
+    return cur >= req
+
+
+def build_mac_helper(work, *, platform_name=None, min_os="13.0", team_id=""):
+    """Compile reviewed Swift helper sources during macOS staging; fall back to JXA otherwise."""
+    plat = platform_name or sys.platform
+    if plat != "darwin":
+        return HelperBuild(digest="", team_id="", min_os=min_os, supported=False)
+    swiftc = shutil.which("swiftc")
+    sources = discover_mac_helper_sources()
+    if not swiftc or not sources:
+        return HelperBuild(digest="", team_id="", min_os=min_os, supported=False)
+    work_dir = Path(work)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    out_bin = work_dir / "live-helper"
+    cmd = [
+        swiftc,
+        "-parse-as-library",
+        *[str(s) for s in sources],
+        "-framework", "AppKit",
+        "-framework", "ApplicationServices",
+        "-framework", "ScreenCaptureKit",
+        "-o", str(out_bin),
+    ]
+    subprocess.run(cmd, cwd=work_dir, check=True)
+    return HelperBuild(digest=sha_file(out_bin), team_id=str(team_id or ""), min_os=min_os, supported=True)
+
+
+@dataclass(frozen=True)
+class BundleReceipt:
+    """Verified staged trial bundle metadata (never overwrites installed Applications bundles)."""
+
+    artifact_sha: str
+    helper_sha: str
+    usage_keys: bool
+    smoke_ok: bool
+
+
+def verify_staged_trial_bundle(stage_dir, *, plist_path, run_smoke=True):
+    """Verify staged trial directory usage descriptions, helper digest, and optional smoke check."""
+    import plistlib
+
+    target = Path(stage_dir)
+    resolved_str = str(target.resolve())
+    home_apps = str((Path.home() / "Applications").resolve())
+    if resolved_str.startswith("/Applications") or resolved_str.startswith(home_apps):
+        raise ValueError("Refusing to overwrite installed Applications bundle")
+
+    usage_ok = False
+    p_path = Path(plist_path)
+    if p_path.is_file() and not p_path.is_symlink():
+        try:
+            plist_data = plistlib.loads(p_path.read_bytes())
+            if isinstance(plist_data, dict):
+                usage_ok = all(
+                    isinstance(plist_data.get(k), str) and bool(str(plist_data[k]).strip())
+                    for k in MAC_HELPER_USAGE_KEYS
+                )
+        except (OSError, ValueError, plistlib.InvalidFileException):
+            usage_ok = False
+
+    helper_bin = target / "live-helper"
+    helper_sha = ""
+    if helper_bin.is_file() and not helper_bin.is_symlink():
+        helper_sha = sha_file(helper_bin)
+
+    smoke_ok = False
+    if run_smoke and helper_sha and usage_ok:
+        try:
+            proc = subprocess.run(  # nosec B603
+                [str(helper_bin), "--smoke-check"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                shell=False,
+                check=False,
+            )
+            if proc.returncode == 0:
+                payload = json.loads(proc.stdout)
+                smoke_ok = isinstance(payload, dict) and payload.get("ok") is True
+        except (OSError, ValueError, subprocess.SubprocessError):
+            smoke_ok = False
+
+    h = hashlib.sha256()
+    if target.is_dir():
+        for fp in sorted(p for p in target.rglob("*") if p.is_file() and not p.is_symlink()):
+            rel = fp.relative_to(target).as_posix()
+            h.update(f"{rel}:{sha_file(fp)}\n".encode("utf-8"))
+    return BundleReceipt(
+        artifact_sha=h.hexdigest(),
+        helper_sha=helper_sha,
+        usage_keys=usage_ok,
+        smoke_ok=smoke_ok,
+    )
+
+
+def verify_helper_build(binary_path, expected):
+    """Verify helper exists as a non-symlink regular file matching expected SHA-256."""
+    path = Path(binary_path)
+    if not expected.supported or path.is_symlink() or not path.is_file():
+        return False
+    return sha_file(path) == expected.digest
+
+
 def build_windows_bridge(work):
     """Compile the UI Automation client with the Windows inbox .NET Framework."""
     framework = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319"
@@ -174,7 +366,7 @@ def write_identity(engine):
         "worker_sha256": components[worker.name],
         "helpers": {
             k: v for k, v in components.items()
-            if k.endswith(("studio-uia.exe", "linux_access.py", "playwright_bridge.mjs"))
+            if k.endswith(("studio-uia.exe", "linux_access.py", "playwright_bridge.mjs", "live-helper"))
         },
         "files": components,
     }
@@ -258,6 +450,10 @@ def package(cli, work):
     data = [arg for path in assets for arg in ("--add-data", f"{path}:{path.parent.relative_to(ROOT)}")]
     if sys.platform == "win32":
         data.extend(["--add-binary", f"{build_windows_bridge(work)}:."])
+    if sys.platform == "darwin":
+        hb = build_mac_helper(work)
+        if hb.supported:
+            data.extend(["--add-binary", f"{work / 'live-helper'}:."])
     hidden = [
         "desktop.jobs", "desktop.watch", "scripts.m23s_intake",
         "desktop.qc_store", "desktop.qc_intake", "desktop.qc_design", "desktop.qc_api",

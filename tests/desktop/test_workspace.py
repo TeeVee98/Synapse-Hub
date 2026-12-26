@@ -188,3 +188,97 @@ def test_qc_context_preview_validation_prompt_injection_and_isolation(studio, mo
     # Free chat history must NOT be polluted by scoped qc_context task
     assert not state.history
 
+
+def test_m31_positive_negative_boundary_resilience_panel_intent_and_ops(tmp_path):
+    """M31: allowlisted panel ops validate PanelIntent, reject unknown fields/stale seq/raw script, and respect shutdown."""
+    from dataclasses import FrozenInstanceError
+    from desktop import workspace
+    from tools.computer_use.chat_ui import ChatState
+
+    assert hasattr(workspace, "PanelIntent")
+    assert hasattr(workspace, "validate_panel_intent")
+
+    state = ChatState(tmp_path / "m31", None, None)
+    try:
+        state.run_seq = 3
+        vis = workspace.dispatch(state, {"op": "panel-visibility", "body": {"visible": True}})
+        assert vis["ok"] is True and vis["visible"] is True
+
+        st = workspace.dispatch(state, {"op": "panel-state"})
+        assert st["ok"] is True and st["run_seq"] == 3 and st["visible"] is True
+
+        res = workspace.dispatch(
+            state,
+            {"op": "panel-intent", "body": {"run_seq": 3, "epoch": 1, "intent": "pause", "approved_nonce": None}},
+        )
+        assert res["ok"] is True
+        assert res["intent"] == "pause"
+
+        intent = workspace.validate_panel_intent(
+            {"run_seq": 3, "epoch": 1, "intent": "stop", "approved_nonce": "n-1"},
+            current_run_seq=3,
+        )
+        assert isinstance(intent, workspace.PanelIntent)
+        with pytest.raises(FrozenInstanceError):
+            intent.intent = "hack"  # type: ignore[misc]
+
+        # Negative: stale run_seq, unknown field, raw script, grant minting rejected
+        for bad in (
+            {"run_seq": 2, "epoch": 1, "intent": "pause"},
+            {"run_seq": 3, "epoch": 1, "intent": "pause", "extra_field": 1},
+            {"run_seq": 3, "epoch": 1, "intent": "exec_script"},
+            {"run_seq": 3, "epoch": 1, "intent": "mint_grant"},
+            {"run_seq": 3, "epoch": -1, "intent": "stop"},
+            {"run_seq": True, "epoch": 1, "intent": "stop"},
+        ):
+            with pytest.raises(ValueError):
+                workspace.dispatch(state, {"op": "panel-intent", "body": bad})
+
+        # Boundary: stop intent allowed even if run_seq == current_run_seq, visibility requires bool
+        with pytest.raises(ValueError):
+            workspace.dispatch(state, {"op": "panel-visibility", "body": {"visible": "yes"}})
+
+        # Resilience: confirm/stop intent seals run barrier on stop
+        stopped = workspace.dispatch(
+            state,
+            {"op": "panel-intent", "body": {"run_seq": 3, "epoch": 1, "intent": "stop", "approved_nonce": None}},
+        )
+        assert stopped["stopped"] is True
+    finally:
+        state.close_workspace()
+
+
+def test_runtime_capabilities_frozen_and_record_start_detail(tmp_path, monkeypatch):
+    """Frozen bundles report hub/python as bundled, detect live-helper, and pass force + record detail."""
+    from types import SimpleNamespace
+    from desktop import workspace
+
+    # Frozen macOS bundle with _MEIPASS/live-helper
+    monkeypatch.setattr(workspace.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(workspace.sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.setattr(workspace.sys, "platform", "darwin")
+    (tmp_path / "live-helper").write_bytes(b"helper")
+    caps = workspace.runtime_capabilities({})
+    assert caps["hub"] == "bundled"
+    assert caps["python"] == "bundled"
+    assert caps["helper"] == "detected"
+
+    # record-start without browser emits no_browser_for_recording message
+    calls = []
+    fake_state = SimpleNamespace(
+        browser=None,
+        worker=None,
+        busy=False,
+        _recording=None,
+        backend_status=lambda *, force=False: calls.append(("catalog", force)) or [],
+        model_list=lambda name, *, force=False: calls.append(("models", name, force)) or {"resolved": name, "models": []},
+    )
+    workspace.dispatch(fake_state, {"op": "catalog", "body": {"force": True}})
+    workspace.dispatch(fake_state, {"op": "catalog", "body": {}})
+    workspace.dispatch(fake_state, {"op": "models", "allow_ai": True, "body": {"backend": "codex_cli", "force": True}})
+    assert calls == [("catalog", True), ("catalog", False), ("models", "codex_cli", True)]
+
+    import pytest
+    with pytest.raises(ValueError, match="no_browser_for_recording"):
+        workspace.dispatch(fake_state, {"op": "record-start", "allow_browser": True, "body": {"opt_in": True}})
+

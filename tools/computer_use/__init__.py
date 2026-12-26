@@ -23,6 +23,32 @@ def _module_installed(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
 
+def _probe_native_helper_status() -> Dict[str, object]:
+    """Report truthful native helper status without touching secrets or prompting TCC."""
+    repo_root = Path(__file__).resolve().parents[2]
+    staged = repo_root / ".synapse" / "runtime" / "live-parity" / "trial_bundle" / "live-helper"
+    helper_present = staged.is_file() and not staged.is_symlink()
+    if sys.platform != "darwin":
+        return {
+            "platform": sys.platform,
+            "helper_present": False,
+            "transport": "non_darwin",
+            "capabilities": [],
+            "remediation": "Native macOS helper applies to darwin only.",
+        }
+    return {
+        "platform": sys.platform,
+        "helper_present": helper_present,
+        "transport": "native_helper" if helper_present else "jxa_legacy",
+        "capabilities": ["stop"] if helper_present else [],
+        "remediation": (
+            "Verify Accessibility and Screen Recording grants in System Settings > Privacy & Security."
+            if helper_present
+            else "Build or stage LiveHelper from desktop/mac/*.swift via desktop/package.py."
+        ),
+    }
+
+
 def run_cu_doctor() -> Dict[str, object]:
     """Inspect local optional runtime readiness without touching secrets or network."""
     return {
@@ -40,6 +66,7 @@ def run_cu_doctor() -> Dict[str, object]:
             "playwright": shutil.which("playwright") is not None,
             "node": shutil.which("node") is not None,
         },
+        "native_helper": _probe_native_helper_status(),
         "core_dependencies_preserved": True,
         "websocket_transport": "pure_stdlib_rfc6455_loopback",
     }
@@ -106,8 +133,9 @@ def _build_cu_parser() -> argparse.ArgumentParser:
     p_doc = sub.add_parser("doctor", help="Check optional CU binaries and packages")
     p_doc.add_argument("--json", action="store_true", help="Emit JSON output")
 
-    p_obs = sub.add_parser("observe", help="Inspect privacy-masked desktop AX tree via loopback sidecar")
+    p_obs = sub.add_parser("observe", help="Inspect privacy-masked desktop AX tree")
     p_obs.add_argument("--app", required=True, help="Target application name")
+    p_obs.add_argument("--surface", choices=["native", "freefall"], default="native", help="Desktop observation transport")
     p_obs.add_argument("--ws-url", default="ws://127.0.0.1:8765/v1/session", help="Loopback sidecar WS URL")
     p_obs.add_argument("--json", action="store_true", help="Emit JSON output")
 
@@ -147,7 +175,8 @@ def _build_cu_parser() -> argparse.ArgumentParser:
     p_live.add_argument("--url", default=None, help="Target URL to open in visible Chrome automatically")
     p_live.add_argument("--headless", action="store_true", help="Run Playwright headless (default: visible Chrome)")
     p_live.add_argument("--profile-dir", default=None, help="Optional persistent Chromium profile directory")
-    p_live.add_argument("--desktop-app", default=None, help="Optional macOS app name via loopback Freefall sidecar")
+    p_live.add_argument("--desktop-app", default=None, help="Optional desktop app name (uses shared native driver)")
+    p_live.add_argument("--surface", choices=["native", "freefall"], default="native", help="Desktop transport (freefall opt-in only)")
     p_live.add_argument(
         "--ws-url",
         default="ws://127.0.0.1:8765/v1/session",
@@ -192,6 +221,7 @@ def cmd_cu_live(
     headless: bool = False,
     profile_dir: Optional[str] = None,
     desktop_app: Optional[str] = None,
+    surface: str = "native",
     ws_url: str = "ws://127.0.0.1:8765/v1/session",
     stream: bool = False,
     emit_json: bool = True,
@@ -234,9 +264,14 @@ def cmd_cu_live(
                 print(json.dumps(err_payload, indent=2) if emit_json else json.dumps(err_payload))
                 return 1
         elif desktop_app:
-            from tools.computer_use.drivers.freefall_ws_driver import FreefallWsSidecarDriver
+            from tools.computer_use.runtime import resolve_desktop_driver_for_cli
 
-            desktop_driver = FreefallWsSidecarDriver(ws_url=ws_url, timeout_s=2.0)
+            desktop_driver, _ = resolve_desktop_driver_for_cli(
+                app_name=desktop_app,
+                ws_url=ws_url,
+                surface=surface,
+                timeout_s=2.0,
+            )
 
         result = run_autonomous_qa_session(
             goal,
@@ -254,6 +289,7 @@ def cmd_cu_live(
             asyncio.run(browser_driver.close())
 
     shots = sorted(str(p) for p in shots_dir.glob("*.png")) if shots_dir.is_dir() else []
+    exit_code = 0 if result.status in ("done", "needs_human") else 1
     payload: Dict[str, object] = {
         "status": result.status,
         "backend": backend,
@@ -267,9 +303,14 @@ def cmd_cu_live(
         "screenshots": shots,
         "bug_draft": result.bug_draft,
         "error_code": result.error_code,
+        "cli_run": {
+            "run_id": ev_path.name,
+            "exit_code": exit_code,
+            "surface": "playwright" if url else (surface if desktop_app else "host_mcp"),
+        },
     }
     print(json.dumps(payload, indent=2) if emit_json else json.dumps(payload))
-    return 0 if result.status in ("done", "needs_human") else 1
+    return exit_code
 
 
 def _dispatch_cu_run(args: argparse.Namespace) -> int:
@@ -382,10 +423,19 @@ def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     if args.cu_command == "observe":
-        from tools.computer_use.drivers.freefall_ws_driver import FreefallWsSidecarDriver
+        from tools.computer_use.runtime import resolve_desktop_driver_for_cli
 
-        driver = FreefallWsSidecarDriver(ws_url=args.ws_url, timeout_s=1.0)
-        obs = asyncio.run(driver.observe_masked(args.app))
+        driver, transport = resolve_desktop_driver_for_cli(
+            app_name=args.app,
+            ws_url=args.ws_url,
+            surface=args.surface,
+            timeout_s=1.0,
+        )
+        obs_fn = getattr(driver, "observe_masked", None)
+        if callable(obs_fn):
+            obs = asyncio.run(obs_fn(args.app))
+        else:
+            obs = {"ok": False, "transport": transport, "error": "native_observation_requires_helper_grant"}
         print(json.dumps(obs, indent=2) if args.json else json.dumps(obs))
         return 0 if obs.get("ok", False) else 1
 
@@ -411,6 +461,7 @@ def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
             headless=bool(args.headless),
             profile_dir=args.profile_dir,
             desktop_app=args.desktop_app,
+            surface=args.surface,
             ws_url=args.ws_url,
             stream=bool(args.stream),
             emit_json=bool(args.json),

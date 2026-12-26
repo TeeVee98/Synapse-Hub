@@ -67,6 +67,34 @@ def score_unicode_label_match(query: str, candidate: str) -> float:
     return 0.0
 
 
+def match_ax_unicode_candidates(
+    target_label: str,
+    nodes: Sequence[Dict[str, object]],
+    *,
+    min_score: float = 0.50,
+) -> list[Dict[str, object]]:
+    """Return all top-scoring AX/AOM candidates above min_score so collisions remain visible."""
+    if not (target_label or "").strip() or not nodes:
+        return []
+    scored: list[tuple[float, Dict[str, object], str]] = []
+    best_score = 0.0
+    for node in nodes:
+        label = _extract_node_label(node)
+        score = score_unicode_label_match(target_label, label)
+        if score >= min_score:
+            scored.append((score, node, label))
+            if score > best_score:
+                best_score = score
+    if not scored:
+        return []
+    out: list[Dict[str, object]] = []
+    for score, node, label in scored:
+        if score == best_score:
+            locator = str(node.get("locator", "")).strip() or f"ax:{fold_diacritics(label).replace(' ', '_')}"
+            out.append({"role": str(node.get("role", "")), "label": label, "locator": locator, "score": score})
+    return out
+
+
 def match_ax_unicode(
     target_label: str,
     nodes: Sequence[Dict[str, object]],

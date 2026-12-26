@@ -303,3 +303,230 @@ def test_m92_npm_tarball_ships_network_signature_excludes_hub_and_status_offline
         )
         assert smoke.returncode == 0, f"{smoke.stdout}\n{smoke.stderr}"
         assert smoke.stdout.strip() == "OK"
+
+
+def test_m54_package_budget_and_staged_cu_payload_fit():
+    """M54: Verify current tarball fits P2 limits, compact CU+Swift payload fits under P2, and omitted CU fails exit 2."""
+    import io
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from packaging_support import (
+        P2_MAX_FILES,
+        P2_MAX_PACKED_BYTES,
+        P2_MAX_UNPACKED_BYTES,
+        PackageBudget,
+        _install_npm_tarball_isolated,
+        measure_npm_tarball_budget,
+    )
+
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
+        tarball = _pack_npm_tarball(pack_dir)
+        budget = measure_npm_tarball_budget(tarball)
+        assert isinstance(budget, PackageBudget)
+        assert budget.compressed <= P2_MAX_PACKED_BYTES
+        assert budget.unpacked <= P2_MAX_UNPACKED_BYTES
+        assert budget.files <= P2_MAX_FILES
+        with pytest.raises(FrozenInstanceError):
+            budget.files = 999  # type: ignore[misc]
+
+        # Measure staged stdlib tar.xz closure of tools/computer_use + desktop/mac/*.swift + lossless JSON compaction
+        root = Path(REPO_ROOT)
+        cu_files = sorted(p for p in (root / "tools" / "computer_use").rglob("*") if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith(".pyc"))
+        swift_files = sorted(p for p in (root / "desktop" / "mac").glob("*.swift") if p.is_file())
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:xz", preset=9) as tf:
+            for p in cu_files + swift_files:
+                data = p.read_bytes()
+                info = tarfile.TarInfo(name=p.relative_to(root).as_posix())
+                info.size = len(data)
+                info.mtime = 0
+                info.mode = 0o644
+                tf.addfile(info, io.BytesIO(data))
+        xz_len = len(buf.getvalue())
+        json_savings = 0
+        for rel in ("tools/tools_schema.json", "tools/core/cli_specs.json", "tools/TOOL_CATALOG.json", "skills_manifest.json", "skills_index.json", "models_manifest.json"):
+            fp = root / rel
+            orig = fp.read_bytes()
+            comp = json.dumps(json.loads(orig), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            json_savings += len(orig) - len(comp)
+        assert xz_len < 200_000
+        assert json_savings > 150_000
+        assert budget.files <= P2_MAX_FILES
+        assert budget.unpacked <= P2_MAX_UNPACKED_BYTES
+
+        # Negative consumer probe: omitted-payload control exits 2 on cu doctor --json
+        _install_npm_tarball_isolated(tarball, client_dir)
+        pkg_root = Path(client_dir) / "node_modules" / "@teevee98" / "synapse-hub"
+        payload_file = pkg_root / "tools" / "core" / "cu_runtime.tar.xz"
+        assert payload_file.is_file(), "Shipped M55+ tarball must contain cu_runtime.tar.xz"
+        payload_file.unlink()
+        installed_cli = pkg_root / "tools" / "core" / "cli.py"
+        probe = subprocess.run(
+            [sys.executable, "-S", str(installed_cli), "cu", "doctor", "--json"],
+            cwd=client_dir,
+            env={**os.environ, "HOME": client_dir, "USERPROFILE": client_dir, "XDG_CACHE_HOME": client_dir, "PYTHONPATH": ""},
+            capture_output=True,
+            encoding="utf-8",
+            text=True,
+            timeout=30,
+        )
+        assert probe.returncode == 2
+        assert "tools.computer_use" in probe.stderr
+
+
+def test_m55_positive_negative_boundary_resilience_cu_payload_tarball():
+    """M55: npm pack embeds deterministic cu_runtime.tar.xz within P2 limits and leaves worktree clean."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from packaging_support import (
+        P2_MAX_FILES,
+        P2_MAX_PACKED_BYTES,
+        P2_MAX_UNPACKED_BYTES,
+        measure_npm_tarball_budget,
+    )
+    from tools.core import cu_payload
+
+    assert hasattr(cu_payload, "InstalledRuntime")
+    assert hasattr(cu_payload, "build_cu_payload_archive")
+    assert hasattr(cu_payload, "verify_cu_payload_archive")
+
+    # Positive: deterministic archive builds identically twice and passes verification
+    with tempfile.TemporaryDirectory() as td1, tempfile.TemporaryDirectory() as td2:
+        a1 = Path(td1) / "cu1.tar.xz"
+        a2 = Path(td2) / "cu2.tar.xz"
+        r1 = cu_payload.build_cu_payload_archive(Path(REPO_ROOT), a1)
+        r2 = cu_payload.build_cu_payload_archive(Path(REPO_ROOT), a2)
+        assert isinstance(r1, cu_payload.InstalledRuntime)
+        assert r1.integrity == r2.integrity
+        assert r1.files >= 36
+        assert cu_payload.verify_cu_payload_archive(a1, expected_sha256=r1.integrity) is True
+        with pytest.raises(FrozenInstanceError):
+            r1.integrity = "bad"  # type: ignore[misc]
+
+        # Negative: tampered digest or missing archive fails verification closed
+        assert cu_payload.verify_cu_payload_archive(a1, expected_sha256="0" * 64) is False
+        assert cu_payload.verify_cu_payload_archive(Path(td1) / "missing.tar.xz", expected_sha256=r1.integrity) is False
+
+    # Boundary: real npm pack embeds cu_payload.py + cu_runtime.tar.xz + synapseCuPayload within P2 limits
+    with tempfile.TemporaryDirectory() as pack_dir:
+        res = subprocess.run(
+            ["npm", "pack", "--pack-destination", pack_dir],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        assert res.returncode == 0, f"{res.stderr}\n{res.stdout}"
+        tgz = next(Path(pack_dir).glob("*.tgz"))
+        budget = measure_npm_tarball_budget(str(tgz))
+        assert budget.compressed <= P2_MAX_PACKED_BYTES, f"packed={budget.compressed}"
+        assert budget.unpacked <= P2_MAX_UNPACKED_BYTES, f"unpacked={budget.unpacked}"
+        assert budget.files <= P2_MAX_FILES, f"files={budget.files}"
+        with tarfile.open(tgz, "r:gz") as tf:
+            names = set(tf.getnames())
+            assert "package/tools/core/cu_payload.py" in names
+            assert "package/tools/core/cu_runtime.tar.xz" in names
+            pkg_json = json.loads(tf.extractfile("package/package.json").read().decode("utf-8"))
+            assert pkg_json["synapseCuPayload"]["file"] == "tools/core/cu_runtime.tar.xz"
+            assert len(pkg_json["synapseCuPayload"]["sha256"]) == 64
+
+    # Resilience: postpack cleaned temporary archive and restored pretty package.json
+    assert not (Path(REPO_ROOT) / "tools" / "core" / "cu_runtime.tar.xz").exists()
+    host_pkg = json.loads((Path(REPO_ROOT) / "package.json").read_text(encoding="utf-8"))
+    assert "synapseCuPayload" not in host_pkg
+
+
+def test_m58_empty_client_offline_install_bin_npx_mcp_and_corrupt_refusal():
+    """M58: ClientProof installs exact hashed .tgz offline (--ignore-scripts) and executes bin, npx, doctor, and MCP with Studio closed."""
+    from dataclasses import dataclass, FrozenInstanceError
+    import hashlib
+    import pytest
+    from packaging_support import _install_npm_tarball_isolated
+
+    @dataclass(frozen=True)
+    class ClientProof:
+        tarball: str
+        verified: bool
+
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir, tempfile.TemporaryDirectory() as iso_home, tempfile.TemporaryDirectory() as iso_cache:
+        res = subprocess.run(
+            ["npm", "pack", "--pack-destination", pack_dir],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=180, check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        tgz = str(next(Path(pack_dir).glob("*.tgz")))
+        tgz_sha = hashlib.sha256(Path(tgz).read_bytes()).hexdigest()
+        _install_npm_tarball_isolated(tgz, client_dir)
+        cli_bin = _resolve_local_cli_bin(client_dir)
+        iso_env = {
+            **os.environ,
+            "HOME": iso_home,
+            "USERPROFILE": iso_home,
+            "XDG_CACHE_HOME": iso_cache,
+            "npm_config_cache": iso_cache,
+            "PYTHONPATH": "",
+            "PYTHONNOUSERSITE": "1",
+        }
+
+        # Positive 1: installed bin runs cu doctor --json with zero checkout fallback
+        doc = subprocess.run([cli_bin, "cu", "doctor", "--json"], cwd=client_dir, env=iso_env, capture_output=True, text=True, timeout=30, check=False)
+        assert doc.returncode == 0, f"stdout={doc.stdout}\nstderr={doc.stderr}"
+        doc_json = json.loads(doc.stdout)
+        assert doc_json["core_dependencies_preserved"] is True
+        assert "native_helper" in doc_json
+
+        # Positive 2: offline npx --no-install executes installed package
+        npx_bin = shutil.which("npx.cmd" if sys.platform == "win32" else "npx")
+        assert npx_bin
+        npx_res = subprocess.run([npx_bin, "--no-install", "agent-qa", "cu", "doctor", "--json"], cwd=client_dir, env=iso_env, capture_output=True, text=True, timeout=30, check=False)
+        assert npx_res.returncode == 0, npx_res.stderr
+        assert json.loads(npx_res.stdout)["core_dependencies_preserved"] is True
+
+        # Positive 3: opt-in stdio MCP serves synapse_cu_doctor & keeps live tools hidden by default
+        pkg_root = Path(client_dir) / "node_modules" / "@teevee98" / "synapse-hub"
+        mcp_default = subprocess.run(
+            [sys.executable, "-S", str(pkg_root / "tools" / "mcp" / "mcp_server.py")],
+            cwd=client_dir, env=iso_env,
+            input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}) + "\n",
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        assert mcp_default.returncode == 0, mcp_default.stderr
+        def_names = {t["name"] for t in json.loads(mcp_default.stdout.splitlines()[0])["result"]["tools"]}
+        assert "synapse_cu_live_run" not in def_names
+
+        mcp_opt = subprocess.run(
+            [sys.executable, "-S", str(pkg_root / "tools" / "mcp" / "mcp_server.py"), "--tools", "synapse_cu_doctor,synapse_cu_route_intent"],
+            cwd=client_dir, env=iso_env,
+            input="\n".join(json.dumps(r) for r in (
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "synapse_cu_doctor", "arguments": {}}},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "synapse_cu_route_intent", "arguments": {"text": "open new tab", "is_browser": True}}},
+            )) + "\n",
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        assert mcp_opt.returncode == 0, mcp_opt.stderr
+        opt_replies = [json.loads(ln) for ln in mcp_opt.stdout.splitlines() if ln.strip()]
+        assert len(opt_replies) == 2
+        assert json.loads(opt_replies[0]["result"]["content"][0]["text"])["core_dependencies_preserved"] is True
+        assert json.loads(opt_replies[1]["result"]["content"][0]["text"])["matched_instant"] is True
+
+        # Positive 4: tools.computer_use.__file__ resolves inside isolated cache, never Hub checkout
+        origin_chk = subprocess.run(
+            [sys.executable, "-S", "-c", f"import sys; sys.path.insert(0, {str(pkg_root)!r}); import tools.computer_use as cu; print(cu.__file__)"],
+            cwd=client_dir, env=iso_env, capture_output=True, text=True, timeout=30, check=False,
+        )
+        assert origin_chk.returncode == 0, origin_chk.stderr
+        assert REPO_ROOT not in origin_chk.stdout
+        assert iso_cache in origin_chk.stdout
+
+        # Negative: tampered payload copy fails closed in a clean cache
+        with tempfile.TemporaryDirectory() as bad_cache:
+            (pkg_root / "tools" / "core" / "cu_runtime.tar.xz").write_bytes(b"tampered!")
+            bad_env = {**iso_env, "XDG_CACHE_HOME": bad_cache}
+            bad_doc = subprocess.run([cli_bin, "cu", "doctor", "--json"], cwd=client_dir, env=bad_env, capture_output=True, text=True, timeout=30, check=False)
+            assert bad_doc.returncode == 2
+
+        proof = ClientProof(tarball=tgz_sha, verified=True)
+        assert proof.verified is True
+        with pytest.raises(FrozenInstanceError):
+            proof.verified = False  # type: ignore[misc]

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 import json
 from pathlib import Path
@@ -13,7 +14,8 @@ import re
 import subprocess
 import sys
 import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+import uuid
 
 from tools.computer_use.contracts import (
     CuActionReceiptDTO,
@@ -40,6 +42,200 @@ from tools.computer_use.drivers._native_desktop_helpers import (  # noqa: F401
     verify_native_effect as verify_native_effect,
 )
 from tools.computer_use.policy_guard import evaluate_cu_policy, redact_sensitive_summary
+
+_IGNORED_NOISE_KINDS = frozenset({
+    "caret_blink",
+    "animation_tick",
+    "hover_pulse",
+    "cursor_blink",
+    "unrelated_window",
+})
+_READY_EVENT_KINDS = frozenset({
+    "ax_update",
+    "frame_presented",
+    "state_change",
+    "value_change",
+    "focus_change",
+})
+
+
+@dataclass(frozen=True)
+class FreshState:
+    """Event-driven post-action readiness state rejecting pre-action/noise events."""
+
+    action_id: str
+    event_id: int
+    present_ns: int
+    ready: bool
+    pending_reason: str
+
+
+def await_fresh_state(
+    *,
+    action_id: str,
+    ack_ns: int,
+    ack_received: bool,
+    events: Sequence[Mapping[str, object]],
+    reobserve_fn: Optional[Callable[[], Mapping[str, object]]] = None,
+    valid_unchanged_postcondition: bool = False,
+    min_event_epoch: int = 0,
+    target_window_id: str = "",
+    deadline_ns: int = 0,
+    now_ns: int = 0,
+) -> FreshState:
+    """Synchronize on ack + post-action AX/presented frame without fixed settling delays."""
+    if not ack_received:
+        return FreshState(action_id=action_id, event_id=0, present_ns=int(ack_ns), ready=False, pending_reason="missing_ack")
+    for ev in events:
+        kind = str(ev.get("kind") or "").strip().lower()
+        if kind in _IGNORED_NOISE_KINDS or kind not in _READY_EVENT_KINDS:
+            continue
+        ev_win = str(ev.get("window_id") or "")
+        if target_window_id and ev_win and ev_win != target_window_id:
+            continue
+        ev_epoch = ev.get("event_epoch", min_event_epoch)
+        if isinstance(ev_epoch, bool) or not isinstance(ev_epoch, int) or ev_epoch < min_event_epoch:
+            continue
+        raw_ns = ev.get("present_ns")
+        if isinstance(raw_ns, bool) or not isinstance(raw_ns, int) or raw_ns < ack_ns:
+            continue
+        after_id = str(ev.get("after_action_id") or "")
+        if after_id and after_id != action_id:
+            continue
+        ev_id = int(ev.get("event_id", 0)) if not isinstance(ev.get("event_id", 0), bool) else 0
+        return FreshState(action_id=action_id, event_id=ev_id, present_ns=raw_ns, ready=True, pending_reason="event_ready")
+
+    if valid_unchanged_postcondition and reobserve_fn is not None:
+        fresh = reobserve_fn()
+        if fresh.get("ok") is True and fresh.get("postcondition_met") is True:
+            ev_id = int(fresh.get("event_id", 0))  # type: ignore[arg-type]
+            raw_p = fresh.get("present_ns", now_ns or ack_ns)
+            present_ns = max(int(ack_ns), int(raw_p)) if not isinstance(raw_p, bool) else int(ack_ns)
+            return FreshState(
+                action_id=action_id,
+                event_id=ev_id,
+                present_ns=present_ns,
+                ready=True,
+                pending_reason="unchanged_postcondition_verified",
+            )
+    if deadline_ns > 0 and now_ns >= deadline_ns:
+        if reobserve_fn is not None:
+            fresh = reobserve_fn()
+            if fresh.get("ok") is True and fresh.get("postcondition_met") is True:
+                ev_id = int(fresh.get("event_id", 0))  # type: ignore[arg-type]
+                raw_p = fresh.get("present_ns", now_ns)
+                present_ns = max(int(ack_ns), int(raw_p)) if not isinstance(raw_p, bool) else int(now_ns)
+                return FreshState(
+                    action_id=action_id,
+                    event_id=ev_id,
+                    present_ns=present_ns,
+                    ready=True,
+                    pending_reason="deadline_reobserve_verified",
+                )
+        return FreshState(action_id=action_id, event_id=0, present_ns=int(now_ns), ready=False, pending_reason="uncertain")
+    return FreshState(action_id=action_id, event_id=0, present_ns=int(now_ns), ready=False, pending_reason="awaiting_post_action_event")
+
+
+@dataclass(frozen=True)
+class NativeSession:
+    """Single active persistent Mac helper session bound to workspace and grant digest."""
+
+    session_id: str
+    capabilities: int
+    epoch: int
+    fallback_reason: str = ""
+
+
+_GESTURE_CAPABILITY_BITS: Dict[str, int] = {
+    "observe_ax": 0b0001,
+    "pointer_key": 0b0010,
+    "crop_transport": 0b0100,
+    "panel_overlay": 0b1000,
+}
+
+
+@dataclass(frozen=True)
+class WindowBinding:
+    """Verified frontmost window identity shared between instant launch and multi-step execution."""
+
+    bundle_id: str
+    pid: int
+    process_start: int
+    window_id: str
+    generation: int
+
+
+@dataclass(frozen=True)
+class BoundTarget:
+    """Immutable AX control identity preventing ref reuse across changed UI or PID reuse."""
+
+    session: str
+    generation: int
+    pid: int
+    process_start: int
+    window_id: str
+    node_id: str
+    label_hash: str
+    role: str
+    ancestor_hash: str = ""
+    geometry_hash: str = ""
+    enabled: bool = True
+    visible: bool = True
+    duplicate_count: int = 1
+
+
+def bind_target(
+    *,
+    session: str,
+    generation: int,
+    pid: int,
+    process_start: int,
+    window_id: str,
+    node_id: str,
+    role: str,
+    label: str,
+    parent: str = "",
+    geometry: Tuple[int, int, int, int] = (0, 0, 0, 0),
+    enabled: bool = True,
+    visible: bool = True,
+    duplicate_count: int = 1,
+) -> BoundTarget:
+    """Construct a hashed BoundTarget snapshot for a single observed control."""
+    geom_str = ",".join(str(int(v)) for v in geometry)
+    return BoundTarget(
+        session=str(session),
+        generation=int(generation),
+        pid=int(pid),
+        process_start=int(process_start),
+        window_id=str(window_id),
+        node_id=str(node_id),
+        label_hash=_digest(str(label)),
+        role=str(role),
+        ancestor_hash=_digest(str(parent)),
+        geometry_hash=_digest(geom_str),
+        enabled=bool(enabled),
+        visible=bool(visible),
+        duplicate_count=int(duplicate_count),
+    )
+
+
+def revalidate_bound_target(expected: BoundTarget, current: BoundTarget) -> bool:
+    """Return True iff every identity, state, geometry, and uniqueness field matches."""
+    if not current.enabled or not current.visible or current.duplicate_count != 1:
+        return False
+    return (
+        expected.session == current.session
+        and expected.generation == current.generation
+        and expected.pid == current.pid
+        and expected.process_start == current.process_start
+        and expected.window_id == current.window_id
+        and expected.node_id == current.node_id
+        and expected.label_hash == current.label_hash
+        and expected.role == current.role
+        and expected.ancestor_hash == current.ancestor_hash
+        and expected.geometry_hash == current.geometry_hash
+    )
+
 
 DesktopRunner = Callable[[List[str]], Tuple[int, str, str]]
 
@@ -231,6 +427,7 @@ class NativeDesktopDriver:
         platform: Optional[str] = None,
         runner: Optional[DesktopRunner] = None,
         active_app: str = "",
+        external_vision_consent: bool = False,
     ) -> None:
         self.screenshot_dir = screenshot_dir
         self.platform = platform or sys.platform
@@ -238,6 +435,12 @@ class NativeDesktopDriver:
         self.active_app = active_app
         self.stopped = False
         self._last_elements: Dict[str, Dict[str, object]] = {}
+        self._bound_targets: Dict[str, BoundTarget] = {}
+        self._window_binding: Optional[WindowBinding] = None
+        self.active_native_session: Optional[NativeSession] = None
+        self._session_scope_key: Optional[Tuple[str, str]] = None
+        self._session_epoch = 0
+        self._session_id: str = uuid.uuid4().hex[:10]
         self._shot_counter = 0
         self._binding: Dict[str, int] = {}
         self.last_detail = ""
@@ -250,7 +453,8 @@ class NativeDesktopDriver:
         self._last_screenshot_path: str = ""
         self.last_mode: str = ""
         self.last_render_mode: str = ""
-        self.external_vision_consent: bool = False
+        self.external_vision_consent: bool = bool(external_vision_consent)
+        self._active_ephemeral_crops: List[Any] = []
         self.roi_count: int = 0
         self.last_human_interference: bool = False
         self._linux_pid: Optional[int] = None
@@ -279,13 +483,34 @@ class NativeDesktopDriver:
         except (OSError, RuntimeError, ValueError):
             return False
 
+    def revoke_visual_crops(self) -> int:
+        """Expire and remove every short-lived redacted crop file created by this driver."""
+        from tools.computer_use.grounding.visual_healer_bridge import expire_safe_crop
+
+        removed = 0
+        for crop in list(self._active_ephemeral_crops):
+            if expire_safe_crop(crop):
+                removed += 1
+        self._active_ephemeral_crops.clear()
+        return removed
+
     def capture_visual_roi(
         self,
         *,
         region: Mapping[str, int],
         external_vision: bool = False,
+        frame_id: int = 0,
+        raw_rgba: Optional[bytes] = None,
+        mask_boxes: Tuple[Tuple[int, int, int, int], ...] = (),
+        mask_verified: bool = False,
+        consent_id: str = "",
+        geometry_hash: str = "",
+        scope_id: str = "",
+        now_ns: int = 0,
+        ttl_ns: int = 15_000_000_000,
+        ephemeral_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """Bind an authorized ROI crop to the active window; require explicit consent for external vision."""
+        """Bind an authorized masked ROI crop to the active window; require explicit consent for external vision."""
         if not self._binding or self._binding.get("hwnd", 0) <= 0 or self._binding.get("pid", 0) <= 0:
             return {"ok": False, "error": "Active window binding required for visual ROI."}
         if external_vision and not self.external_vision_consent:
@@ -294,8 +519,45 @@ class NativeDesktopDriver:
         height = int(region.get("height", 0))
         if width <= 0 or height <= 0:
             return {"ok": False, "error": "ROI region width and height must be positive."}
+        safe_crop_info: Optional[Dict[str, Any]] = None
+        if raw_rgba is not None:
+            if not mask_verified:
+                return {"ok": False, "error": "Unverified mask rejected before crop egress."}
+            from tools.computer_use.grounding.visual_healer_bridge import (
+                build_safe_crop,
+                redact_masked_crop_regions,
+            )
+
+            try:
+                redacted, _ = redact_masked_crop_regions(
+                    raw_rgba, width=width, height=height, mask_boxes=mask_boxes
+                )
+                crop = build_safe_crop(
+                    frame_id=frame_id,
+                    masked_pixels=redacted,
+                    mask_verified=True,
+                    consent_id=consent_id or ("local" if not external_vision else ""),
+                    region=region,
+                    geometry_hash=geometry_hash or f"hwnd:{self._binding['hwnd']}",
+                    scope_id=scope_id or self._session_id,
+                    now_ns=now_ns,
+                    ttl_ns=ttl_ns,
+                    ephemeral_dir=ephemeral_dir,
+                )
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+            self._active_ephemeral_crops.append(crop)
+            safe_crop_info = {
+                "frame_id": crop.frame_id,
+                "masked_digest": crop.masked_digest,
+                "consent_id": crop.consent_id,
+                "bounds_hash": crop.bounds_hash,
+                "expires_ns": crop.expires_ns,
+                "ephemeral_path": crop.ephemeral_path,
+                "mask_verified": crop.mask_verified,
+            }
         self.roi_count += 1
-        return {
+        result: Dict[str, Any] = {
             "ok": True,
             "hwnd": self._binding["hwnd"],
             "pid": self._binding["pid"],
@@ -309,6 +571,9 @@ class NativeDesktopDriver:
             "external_vision": bool(external_vision),
             "roi_count": self.roi_count,
         }
+        if safe_crop_info is not None:
+            result["safe_crop"] = safe_crop_info
+        return result
 
     def capabilities(self) -> CuSidecarCapabilitiesDTO:
         os_name: SidecarOsName = "macos" if self.platform == "darwin" else ("windows" if self.platform == "win32" else "linux")
@@ -326,8 +591,153 @@ class NativeDesktopDriver:
             supports_draw=self._use_windows,
         )
 
+    def ensure_native_session(
+        self,
+        *,
+        workspace_id: str,
+        grant_digest: str,
+        capabilities_mask: int = 0,
+    ) -> NativeSession:
+        """Reuse one helper session per workspace+grant; rotate epoch on scope or grant change."""
+        if self.platform != "darwin":
+            self._session_epoch += 1
+            sess = NativeSession(
+                session_id=f"fallback-{uuid.uuid4().hex[:8]}",
+                capabilities=0,
+                epoch=self._session_epoch,
+                fallback_reason="non_darwin_platform",
+            )
+            self.active_native_session = sess
+            return sess
+        key = (str(workspace_id or ""), str(grant_digest or ""))
+        if self.active_native_session is not None and self._session_scope_key == key and not self.stopped:
+            return self.active_native_session
+        self._session_epoch += 1
+        self._session_scope_key = key
+        sess = NativeSession(
+            session_id=f"mac-{uuid.uuid4().hex[:8]}",
+            capabilities=int(capabilities_mask),
+            epoch=self._session_epoch,
+            fallback_reason="",
+        )
+        self.active_native_session = sess
+        return sess
+
+    def supports_negotiated_gesture(self, gesture: str) -> bool:
+        """Check whether a typed gesture/crop capability bit is negotiated on the active session."""
+        if self.active_native_session is None:
+            return False
+        bit = _GESTURE_CAPABILITY_BITS.get(gesture, 0)
+        return bit != 0 and bool(self.active_native_session.capabilities & bit)
+
+    def allow_retry_after_failure(self, *, operation: str, write_dispatched: bool) -> bool:
+        """Forbid automatic replay after any uncertain dispatched write; reads may retry safely."""
+        if write_dispatched:
+            return False
+        return (operation or "").strip().lower() in ("observe", "list_apps", "ping", "handshake")
+
+    def select_transport_label(
+        self,
+        *,
+        has_native_helper: bool,
+        use_freefall_sidecar: bool = False,
+    ) -> str:
+        """Report exact active desktop transport without silent substitution."""
+        if self.platform != "darwin":
+            return "non_darwin"
+        if has_native_helper:
+            return "native_helper"
+        return "freefall_sidecar" if use_freefall_sidecar else "jxa_legacy"
+
+    def allow_post_dispatch_switch(self, *, dispatched: bool) -> bool:
+        """Forbid switching desktop drivers silently after a command was dispatched."""
+        return not bool(dispatched)
+
+    def verify_native_helper_session(
+        self,
+        *,
+        binary_path: Optional[Path] = None,
+        expected_sha256: str = "",
+        run_id: str = "native-probe",
+        fixture_mode: bool = False,
+    ) -> Any:
+        """Exercise verified MacChannel launch, handshake, observe/frame/action/stop, and teardown."""
+        from tools.computer_use.drivers.mac_channel import MacChannel, NativeSessionProof
+
+        if self.platform != "darwin":
+            return NativeSessionProof(helper_hash="", pid=0, verified=False, transport="non_darwin")
+        if binary_path is None:
+            return NativeSessionProof(helper_hash="", pid=0, verified=False, transport="jxa_legacy")
+        try:
+            with MacChannel(binary_path=binary_path, expected_sha256=expected_sha256, run_id=run_id) as ch:
+                hs = ch.handshake()
+                pid = ch.pid
+                if hs.get("ok") is not True or pid <= 0:
+                    return NativeSessionProof(helper_hash=ch.expected_sha256, pid=pid, verified=False, transport="native_helper")
+                caps = tuple(sorted(str(k) for k, v in (hs.get("capabilities") or {}).items() if v is True))
+                obs_ok = True
+                if fixture_mode:
+                    obs = ch.request("observe_ax", {
+                        "grant_active": True, "fixture_mode": True, "production": False,
+                        "pid": pid, "process_start": 1, "window_id": "probe-win",
+                        "controls": [{"role": "AXButton", "label": "OK", "parent": "Root", "value": "", "enabled": True}],
+                    })
+                    frm = ch.request("latest_frame", {
+                        "grant_active": True, "fixture_mode": True, "window_id": 101,
+                        "captured_ns": 1000, "now_ns": 1000, "mask_ok": True, "occluded": False, "pixel_seed": 32,
+                    })
+                    act = ch.request("action", {
+                        "action_grant_active": True, "fixture_mode": True, "action_id": f"{run_id}-act",
+                        "verb": "click", "target_hash": "th-ok", "x": 10.0, "y": 10.0,
+                        "focus_ok": True, "binding_ok": True, "geometry_ok": True,
+                        "visible": True, "hit_test_ok": True, "in_scope": True,
+                    })
+                    obs_ok = (obs.get("ok") is True) and (frm.get("ok") is True) and (act.get("ok") is True and act.get("verified") is False)
+                stop_reply = ch.send_priority_stop(reason="probe_teardown")
+                verified = obs_ok and (stop_reply.get("ok") is True) and (stop_reply.get("stopped") is True)
+                return NativeSessionProof(
+                    helper_hash=ch.expected_sha256,
+                    pid=pid,
+                    verified=verified,
+                    transport="native_helper",
+                    capabilities=caps,
+                )
+        except ValueError:
+            return NativeSessionProof(helper_hash="", pid=0, verified=False, transport="rejected_untrusted_helper")
+
+    def wait_for_fresh_state(
+        self,
+        *,
+        action_id: str,
+        ack_ns: int,
+        ack_received: bool,
+        events: List[Mapping[str, Any]],
+        reobserve_fn: Optional[Callable[[], Mapping[str, Any]]] = None,
+        valid_unchanged_postcondition: bool = False,
+        min_event_epoch: int = 0,
+        target_window_id: str = "",
+        deadline_ns: int = 0,
+        now_ns: int = 0,
+    ) -> Any:
+        """Delegate event-driven post-action readiness synchronization."""
+        return await_fresh_state(
+            action_id=action_id,
+            ack_ns=ack_ns,
+            ack_received=ack_received,
+            events=events,
+            reobserve_fn=reobserve_fn,
+            valid_unchanged_postcondition=valid_unchanged_postcondition,
+            min_event_epoch=min_event_epoch,
+            target_window_id=target_window_id,
+            deadline_ns=deadline_ns,
+            now_ns=now_ns,
+        )
+
     def interrupt(self) -> None:
         self.stopped = True
+        self.active_native_session = None
+        self._session_scope_key = None
+        self.revoke_visual_crops()
         if self.channel:
             self.channel.close()
 
@@ -517,10 +927,14 @@ class NativeDesktopDriver:
     def _capture_shot(self) -> Optional[str]:
         if self.platform != "darwin" or self.screenshot_dir is None:
             return None
+        win_id = int(self._binding.get("window_id") or self._binding.get("hwnd") or 0) if self._binding else 0
+        if self._binding and self._binding.get("require_window_only") and win_id <= 0:
+            return None
         self.screenshot_dir.mkdir(parents=True, exist_ok=True)
         self._shot_counter += 1
         dest = self.screenshot_dir / f"desktop-{self._shot_counter}.png"
-        rc, _, _ = self._runner(["/usr/sbin/screencapture", "-x", str(dest)])
+        cmd = ["/usr/sbin/screencapture", "-x", "-o", "-l", str(win_id), str(dest)] if win_id > 0 else ["/usr/sbin/screencapture", "-x", str(dest)]
+        rc, _, _ = self._runner(cmd)
         if rc == 0 and dest.is_file():
             return dest.name
         return None
@@ -601,9 +1015,104 @@ class NativeDesktopDriver:
             }
         return self._format_observation(parsed, requested, installed_names)
 
-    def _format_observation(self, parsed: Mapping[str, Any], requested: str, installed_names: list[str]) -> Dict[str, object]:
+    def bind_front_window(
+        self,
+        expected: WindowBinding,
+        *,
+        observed: Mapping[str, Any],
+    ) -> bool:
+        """Verify front window matches expected identity and invalidate prior refs on authorized switch."""
+        if not observed or observed.get("permission_dialog") is True:
+            return False
+        matched = (
+            str(observed.get("bundle_id") or "") == expected.bundle_id
+            and observed.get("pid") == expected.pid
+            and observed.get("process_start") == expected.process_start
+            and str(observed.get("window_id") or "") == expected.window_id
+            and observed.get("generation") == expected.generation
+        )
+        if not matched:
+            return False
+        if self._window_binding is not None and self._window_binding != expected:
+            self._last_elements.clear()
+            self._bound_targets.clear()
+        self._window_binding = expected
+        return True
+
+    def validate_search_selection(
+        self,
+        *,
+        expected_results_digest: str,
+        current_results_digest: str,
+        granted_scope: str,
+        item_scope: str,
+    ) -> bool:
+        """Allow controlled Finder/Spotlight selection only when result digest matches inside granted scope."""
+        clean_scope = (granted_scope or "").strip().strip("/")
+        clean_item = (item_scope or "").strip().strip("/")
+        if not expected_results_digest or expected_results_digest != current_results_digest:
+            return False
+        if not clean_scope or not clean_item:
+            return False
+        item_parts = Path(clean_item).parts
+        scope_parts = Path(clean_scope).parts
+        if ".." in item_parts or ".." in scope_parts:
+            return False
+        return item_parts[: len(scope_parts)] == scope_parts
+
+    def _build_bound_map(self, parsed: Mapping[str, Any]) -> Dict[str, BoundTarget]:
+        raw_els = [e for e in (parsed.get("elements") or []) if isinstance(e, dict)]
+        label_counts: Dict[Tuple[str, str], int] = {}
+        for item in raw_els:
+            key = (str(item.get("role") or ""), str(item.get("label") or ""))
+            label_counts[key] = label_counts.get(key, 0) + 1
+        pid = int(parsed.get("pid") or 0) if not isinstance(parsed.get("pid"), bool) else 0
+        proc_start = int(parsed.get("process_start") or 0) if not isinstance(parsed.get("process_start"), bool) else 0
+        window_id = str(parsed.get("window_id") or "")
+        gen = int(parsed.get("generation") or 0) if not isinstance(parsed.get("generation"), bool) else 0
+        out: Dict[str, BoundTarget] = {}
+        for item in raw_els:
+            ref = str(item.get("ref") or "")
+            if not ref:
+                continue
+            role = str(item.get("role") or "")
+            label = str(item.get("label") or "")
+            raw_geom = item.get("geometry")
+            geom: Tuple[int, int, int, int] = (
+                (int(raw_geom[0]), int(raw_geom[1]), int(raw_geom[2]), int(raw_geom[3]))
+                if isinstance(raw_geom, (list, tuple)) and len(raw_geom) == 4
+                else (0, 0, 0, 0)
+            )
+            out[ref] = bind_target(
+                session=self._session_id,
+                generation=gen,
+                pid=pid,
+                process_start=proc_start,
+                window_id=window_id,
+                node_id=ref,
+                role=role,
+                label=label,
+                parent=str(item.get("parent") or ""),
+                geometry=geom,
+                enabled=(item.get("enabled") is not False),
+                visible=(item.get("visible") is not False),
+                duplicate_count=label_counts.get((role, label), 1),
+            )
+        return out
+
+    def _format_observation(
+        self,
+        parsed: Mapping[str, Any],
+        requested: str,
+        installed_names: list[str],
+        *,
+        preserve_existing: bool = False,
+    ) -> Dict[str, object]:
         elements: List[Dict[str, object]] = []
-        self._last_elements.clear()
+        if not preserve_existing:
+            self._last_elements.clear()
+            self._bound_targets.clear()
+        fresh_bounds = self._build_bound_map(parsed)
         for item in parsed.get("elements") or []:
             if not isinstance(item, dict):
                 continue
@@ -620,13 +1129,17 @@ class NativeDesktopDriver:
                 entry["selected"] = item["selected"]
             if item.get("enabled") is False:
                 entry["enabled"] = False
+            if item.get("visible") is False:
+                entry["visible"] = False
             elements.append(entry)
             if ref:
                 self._last_elements[ref] = entry
+                if ref in fresh_bounds:
+                    self._bound_targets[ref] = fresh_bounds[ref]
         app_seen = str(parsed.get("app") or requested)
         if app_seen:
             self.active_app = app_seen
-        return {
+        out: Dict[str, object] = {
             "ok": True,
             "surface": "desktop_ax",
             "runtime_env": self.runtime_env(),
@@ -638,6 +1151,10 @@ class NativeDesktopDriver:
             "installed_apps": installed_names,
             "elements": elements,
         }
+        for meta_key in ("pid", "process_start", "window_id", "generation"):
+            if meta_key in parsed:
+                out[meta_key] = parsed[meta_key]
+        return out
 
     def _is_sensitive_target(self, target: str) -> bool:
         cached = self._last_elements.get(target)
@@ -712,10 +1229,26 @@ class NativeDesktopDriver:
     def _dispatch_macos_action(self, verb: str, target: str, value: str) -> Tuple[bool, Optional[str]]:
         if verb == "click":
             cached = self._last_elements.get(target)
+            expected_bound = self._bound_targets.get(target)
             label = str(cached["label"]) if cached is not None else target
             if self._is_sensitive_target(label) or (self.approve_control and not self.approve_control(
                     f"{self.active_app} · click · {label}")):
                 return False, "CU_E005_POLICY_BLOCKED"
+            if expected_bound is not None and target.startswith("@ax") and (
+                expected_bound.pid > 0 or expected_bound.process_start > 0 or bool(expected_bound.window_id)
+            ):
+                rc_chk, out_chk, _ = self._run_jxa(_JXA_OBSERVE, [self.active_app or "", "200"])
+                if rc_chk != 0:
+                    return False, "CU_E009_STALE_TARGET"
+                try:
+                    fresh_parsed = json.loads(out_chk)
+                except json.JSONDecodeError:
+                    return False, "CU_E009_STALE_TARGET"
+                fresh_map = self._build_bound_map(fresh_parsed)
+                curr_bound = fresh_map.get(target)
+                if curr_bound is None or not revalidate_bound_target(expected_bound, curr_bound):
+                    self.last_detail = f"Control {target} changed before dispatch."
+                    return False, "CU_E009_STALE_TARGET"
             rc, _, _ = self._run_jxa(_JXA_CLICK, [self.active_app or "Finder", label])
             return rc == 0, None
         if verb in ("type", "fill"):

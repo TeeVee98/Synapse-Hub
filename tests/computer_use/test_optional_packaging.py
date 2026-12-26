@@ -69,3 +69,77 @@ def test_optional_packaging_cli_resilience_pyproject_utf8_no_bom() -> None:
     assert isinstance(project, dict)
     assert project["name"] == "synapse-hub"
     assert project["requires-python"] == ">=3.10"
+
+
+def test_m54_optional_packaging_js_and_swift_closure_inventory() -> None:
+    """M54: Verify JS bridge helpers and macOS Swift sources exist for compact offline closure."""
+    for rel in (
+        "tools/computer_use/drivers/playwright_bridge.mjs",
+        "tools/browser_helpers.js",
+        "tools/network_signature.js",
+        "desktop/mac/LiveHelper.swift",
+        "desktop/mac/AXSession.swift",
+        "desktop/mac/WindowCapture.swift",
+        "desktop/mac/LivePanel.swift",
+    ):
+        assert (REPO_ROOT / rel).is_file(), f"Missing closure asset: {rel}"
+
+
+def test_m56_positive_negative_boundary_resilience_resolved_assets(tmp_path: Path) -> None:
+    """M56: ensure_cu_runtime_materialized verifies digests, rejects traversal/symlinks/tamper, and resolves CU lazily."""
+    from dataclasses import FrozenInstanceError
+    import json
+    import pytest
+    import tarfile
+    import io
+    from tools.core import cu_payload
+
+    # Build a synthetic package root holding the real deterministic archive
+    pkg = tmp_path / "pkg"
+    (pkg / "tools" / "core").mkdir(parents=True)
+    archive = pkg / cu_payload.PAYLOAD_REL
+    info = cu_payload.build_cu_payload_archive(REPO_ROOT, archive)
+    (pkg / "package.json").write_text(
+        json.dumps({"name": "test", "synapseCuPayload": {"file": cu_payload.PAYLOAD_REL, "sha256": info.integrity, "files": info.files}}),
+        encoding="utf-8",
+    )
+    cache_root = tmp_path / "cache"
+    res1 = cu_payload.ensure_cu_runtime_materialized(pkg, cache_root=cache_root)
+    assert isinstance(res1, cu_payload.ResolvedAssets)
+    assert res1.origin == "materialized"
+    assert res1.digest == info.integrity
+    assert (Path(res1.cache_dir) / "tools" / "computer_use" / "__init__.py").is_file()
+    assert (Path(res1.cache_dir) / "tools" / "computer_use" / "drivers" / "playwright_bridge.mjs").is_file()
+    assert (Path(res1.cache_dir) / "desktop" / "mac" / "LiveHelper.swift").is_file()
+    res2 = cu_payload.ensure_cu_runtime_materialized(pkg, cache_root=cache_root)
+    assert res2.origin == "cache"
+    assert res2.cache_dir == res1.cache_dir
+    with pytest.raises(FrozenInstanceError):
+        res1.origin = "fake"  # type: ignore[misc]
+
+    # Negative: tampered archive rejected
+    tampered_pkg = tmp_path / "tampered"
+    (tampered_pkg / "tools" / "core").mkdir(parents=True)
+    (tampered_pkg / cu_payload.PAYLOAD_REL).write_bytes(b"corrupt")
+    (tampered_pkg / "package.json").write_text(
+        json.dumps({"name": "t", "synapseCuPayload": {"file": cu_payload.PAYLOAD_REL, "sha256": info.integrity, "files": info.files}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        cu_payload.ensure_cu_runtime_materialized(tampered_pkg, cache_root=tmp_path / "c2")
+
+    # Boundary: archive containing traversal or symlink member rejected
+    evil_tar = tmp_path / "evil.tar.xz"
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:xz") as tf:
+        ti = tarfile.TarInfo(name="../escape.py")
+        ti.size = 1
+        tf.addfile(ti, io.BytesIO(b"x"))
+    evil_tar.write_bytes(buf.getvalue())
+    import hashlib
+    evil_sha = hashlib.sha256(evil_tar.read_bytes()).hexdigest()
+    assert cu_payload.verify_cu_payload_archive(evil_tar, expected_sha256=evil_sha) is False
+
+    # Resilience: tools/__init__.py exposes lazy CU materialization helper without affecting non-CU imports
+    import tools as tools_pkg
+    assert hasattr(tools_pkg, "_resolve_materialized_cu_root")

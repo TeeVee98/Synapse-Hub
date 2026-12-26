@@ -136,3 +136,75 @@ def test_negative_boundary_actions_and_human_pause(browser, filesystem_alias):
     obs = call("observe")
     assert obs["elements"][0]["value"] == "[REDACTED]"
     assert "private-marker" not in json.dumps(obs)
+
+
+def test_m12_positive_dom_snapshot_and_reuse_when_unchanged():
+    """Positive: DomSnapshot captures tab/frame/epoch/target_hash and reuses only when unchanged."""
+    from dataclasses import FrozenInstanceError
+    import subprocess
+    from tools.computer_use.drivers import live_browser_driver as lbd
+
+    snap = lbd.DomSnapshot(tab_id="t0", frame_id="main", document_epoch=4, target_hash="h" * 64)
+    assert snap.tab_id == "t0"
+    assert snap.frame_id == "main"
+    assert snap.document_epoch == 4
+    with pytest.raises(FrozenInstanceError):
+        snap.document_epoch = 5  # type: ignore[misc]
+
+    assert lbd.can_reuse_dom_snapshot(
+        snap,
+        tab_id="t0",
+        frame_id="main",
+        document_epoch=4,
+    ) is True
+    rd = lbd.RecordedDraft(session_id="s", steps=())
+    assert rd.verified is False
+    with pytest.raises(FrozenInstanceError):
+        rd.verified = True  # type: ignore[misc]
+
+    bridge_path = Path(__file__).resolve().parents[2] / "tools" / "computer_use" / "drivers" / "playwright_bridge.mjs"
+    chk = subprocess.run(["node", "--check", str(bridge_path)], capture_output=True, text=True, check=False)
+    assert chk.returncode == 0, chk.stderr
+    src = bridge_path.read_text(encoding="utf-8")
+    assert "isConnected" in src and "isVisible" in src and "isEnabled" in src
+
+
+def test_m12_negative_invalidates_snapshot_and_forbids_web_pixel_downgrade():
+    """Negative: navigation, modal, rerender, tab/frame change invalidate snapshot; web pixel fallback forbidden."""
+    from tools.computer_use.drivers import live_browser_driver as lbd
+
+    snap = lbd.DomSnapshot(tab_id="t0", frame_id="main", document_epoch=4, target_hash="h" * 64)
+    for kw in (
+        {"tab_id": "t1"},
+        {"frame_id": "f1"},
+        {"document_epoch": 5},
+        {"navigated": True},
+        {"modal_changed": True},
+        {"rerendered": True},
+    ):
+        args = {
+            "tab_id": "t0",
+            "frame_id": "main",
+            "document_epoch": 4,
+            "navigated": False,
+            "modal_changed": False,
+            "rerendered": False,
+            **kw,
+        }
+        assert lbd.can_reuse_dom_snapshot(snap, **args) is False, kw
+
+    assert lbd.allow_web_pixel_fallback(surface="playwright", policy_denied=True, locator_failed=False) is False
+    assert lbd.allow_web_pixel_fallback(surface="playwright", policy_denied=False, locator_failed=False) is False
+    assert lbd.allow_web_pixel_fallback(surface="playwright", policy_denied=False, locator_failed=True) is False
+    assert lbd.allow_web_pixel_fallback(surface="playwright", policy_denied=False, locator_failed=False, explicit_canvas=True) is True
+
+
+def test_m12_boundary_and_resilience_missing_snapshot_and_empty_hash():
+    """Boundary & Resilience: None snapshot or empty target_hash never reuses; explicit_canvas blocked when denied."""
+    from tools.computer_use.drivers import live_browser_driver as lbd
+
+    assert lbd.can_reuse_dom_snapshot(None, tab_id="t0", frame_id="main", document_epoch=1) is False
+    empty_hash = lbd.DomSnapshot(tab_id="t0", frame_id="main", document_epoch=1, target_hash="")
+    assert lbd.can_reuse_dom_snapshot(empty_hash, tab_id="t0", frame_id="main", document_epoch=1) is False
+    assert lbd.allow_web_pixel_fallback(surface="playwright", policy_denied=True, locator_failed=False, explicit_canvas=True) is False
+    assert lbd.allow_web_pixel_fallback(surface="desktop_ax", policy_denied=False, locator_failed=False, explicit_canvas=True) is False

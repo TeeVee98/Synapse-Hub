@@ -31,6 +31,51 @@ class RecordedDraft:
     verified: bool = False
 
 
+@dataclass(frozen=True)
+class DomSnapshot:
+    """Verified browser DOM snapshot identity guarding reuse across navigation/frame replacement."""
+
+    tab_id: str
+    frame_id: str
+    document_epoch: int
+    target_hash: str
+
+
+def can_reuse_dom_snapshot(
+    snapshot: Optional[DomSnapshot],
+    *,
+    tab_id: str,
+    frame_id: str,
+    document_epoch: int,
+    navigated: bool = False,
+    modal_changed: bool = False,
+    rerendered: bool = False,
+) -> bool:
+    """Reuse a verified DOM snapshot only while tab, frame, epoch, and layout remain unchanged."""
+    if snapshot is None or not snapshot.target_hash:
+        return False
+    if navigated or modal_changed or rerendered:
+        return False
+    return (
+        snapshot.tab_id == tab_id
+        and snapshot.frame_id == frame_id
+        and snapshot.document_epoch == document_epoch
+    )
+
+
+def allow_web_pixel_fallback(
+    *,
+    surface: str,
+    policy_denied: bool,
+    locator_failed: bool,
+    explicit_canvas: bool = False,
+) -> bool:
+    """Forbid downgrading web targets to desktop pixel clicks on policy or locator failure."""
+    if surface != "playwright" or policy_denied or locator_failed:
+        return False
+    return bool(explicit_canvas)
+
+
 def sanitize_recorded_steps(raw_steps: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
     """Strip untrusted or sensitive entries and replace typed values with placeholders."""
     cleaned: list[dict[str, Any]] = []

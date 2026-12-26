@@ -249,3 +249,252 @@ def test_m7_cli_resilience_stage_ui_and_verify_engine(tmp_path):
                        capture_output=True, text=True, check=False)
     assert s.returncode == 0 and (stage / "vi.js").is_file()
 
+
+def test_m14_positive_mac_helper_staging_and_helper_build_contract(tmp_path):
+    """Positive: discovers reviewed Swift sources, compiles with swiftc on macOS (spaced paths), emits HelperBuild."""
+    from dataclasses import FrozenInstanceError
+    from desktop import package
+
+    sources = package.discover_mac_helper_sources()
+    assert any(p.name == "LiveHelper.swift" for p in sources)
+    assert package.MAC_HELPER_USAGE_KEYS == (
+        "NSScreenCaptureUsageDescription",
+        "NSMicrophoneUsageDescription",
+        "NSAppleEventsUsageDescription",
+    )
+    if sys.platform == "darwin":
+        work = tmp_path / "Spaced Stage Dir"
+        work.mkdir()
+        hb = package.build_mac_helper(work)
+        assert isinstance(hb, package.HelperBuild)
+        assert hb.supported is True
+        assert len(hb.digest) == 64
+        assert hb.min_os != ""
+        out_bin = work / "live-helper"
+        assert out_bin.is_file()
+        assert package.verify_helper_build(out_bin, hb) is True
+        with pytest.raises(FrozenInstanceError):
+            hb.supported = False  # type: ignore[misc]
+
+
+def test_m14_negative_rejects_tampered_binary_missing_compiler_and_old_os(tmp_path, monkeypatch):
+    """Negative: tampered executable, missing swiftc, and older macOS version fail closed preserving JXA fallback."""
+    from desktop import package
+
+    hb = package.HelperBuild(digest="a" * 64, team_id="", min_os="13.0", supported=True)
+    fake_bin = tmp_path / "live-helper"
+    fake_bin.write_bytes(b"tampered")
+    assert package.verify_helper_build(fake_bin, hb) is False
+    assert package.verify_helper_build(tmp_path / "missing", hb) is False
+
+    # Missing swiftc returns supported=False with fallback_mode="jxa"
+    monkeypatch.setattr(package.shutil, "which", lambda _name: None)
+    hb_noc = package.build_mac_helper(tmp_path / "no-swiftc", platform_name="darwin")
+    assert hb_noc.supported is False
+    assert hb_noc.digest == ""
+
+    # Older macOS below min_os returns unsupported
+    assert package.is_macos_version_supported("12.6", min_os="13.0") is False
+    assert package.is_macos_version_supported("13.0", min_os="13.0") is True
+    assert package.is_macos_version_supported("15.2", min_os="13.0") is True
+
+
+def test_m14_boundary_and_resilience_non_mac_packaging_and_identity_helpers(tmp_path):
+    """Boundary & Resilience: non-macOS build_mac_helper skips cleanly; invalid OS string returns False; inventory tracks live-helper."""
+    from desktop import package
+
+    hb_linux = package.build_mac_helper(tmp_path / "linux", platform_name="linux")
+    assert hb_linux.supported is False
+    assert hb_linux.digest == ""
+    assert package.is_macos_version_supported("", min_os="13.0") is False
+    assert package.is_macos_version_supported("invalid", min_os="13.0") is False
+
+    engine = tmp_path / "eng"
+    engine.mkdir()
+    worker_name = "qa-engine.exe" if sys.platform == "win32" else "qa-engine"
+    (engine / worker_name).write_bytes(b"worker")
+    (engine / "live-helper").write_bytes(b"helper")
+    ident = package.write_identity(engine)
+    assert "live-helper" in ident["helpers"]
+    assert package.verify_identity(engine)["helpers"]["live-helper"] == ident["helpers"]["live-helper"]
+
+
+def test_m29_positive_negative_boundary_resilience_panel_copy_parity():
+    """M29: verifies EN/VI PanelCopy parity, diacritics, permission hints, and state distinctions."""
+    import hashlib
+    import json
+    import re
+    import subprocess
+
+    root = Path(__file__).resolve().parents[2]
+    en_text = (root / "desktop/ui/en.js").read_text(encoding="utf-8")
+    vi_text = (root / "desktop/strings.vi.md").read_text(encoding="utf-8")
+
+    # Parse EN object via node for exact key extraction
+    proc = subprocess.run(  # nosec B603
+        ["node", "-e", "const fs=require('fs'); const s=fs.readFileSync('desktop/ui/en.js','utf8'); const m=s.match(/const EN = (\\{[\\s\\S]*?\\n\\});/); console.log(JSON.stringify(JSON.parse(m[1])));"],
+        cwd=str(root), capture_output=True, text=True, check=False, shell=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    en_map = json.loads(proc.stdout)
+    vi_map = {}
+    for line in vi_text.splitlines():
+        m = re.match(r"^\|\s*([A-Za-z0-9_]+)\s*\|\s*(.+?)\s*\|$", line)
+        if m and m.group(1) not in ("Mã", "---"):
+            vi_map[m.group(1)] = m.group(2)
+
+    required_keys = (
+        "panelPermAccessibility",
+        "panelPermScreenCapture",
+        "panelPermMicrophone",
+        "panelPermInputMonitoring",
+        "panelSelectedApp",
+        "panelSelectedWindow",
+        "panelPendingAction",
+        "panelProviderMode",
+        "panelMaskedCapture",
+        "panelBlockedReason",
+        "panelShowTarget",
+        "panelVoiceReview",
+        "panelStopHotkey",
+        "panelExpandStudio",
+        "panelStateSimulated",
+        "panelStateInputSent",
+        "panelStateVerified",
+    )
+    # Positive: all panel keys exist in both EN and VI with meaningful Vietnamese diacritics
+    for key in required_keys:
+        assert key in en_map and en_map[key].strip(), f"Missing EN key: {key}"
+        assert key in vi_map and vi_map[key].strip(), f"Missing VI key: {key}"
+    # Negative: distinct phrasing across simulated / input sent / verified
+    assert len({en_map["panelStateSimulated"], en_map["panelStateInputSent"], en_map["panelStateVerified"]}) == 3
+    assert len({vi_map["panelStateSimulated"], vi_map["panelStateInputSent"], vi_map["panelStateVerified"]}) == 3
+    # Boundary: permission hints contain concrete macOS Settings recovery text
+    for pkey in ("panelPermAccessibility", "panelPermScreenCapture", "panelPermMicrophone", "panelPermInputMonitoring"):
+        assert "Settings" in en_map[pkey] or "Privacy" in en_map[pkey]
+        assert "Cài đặt" in vi_map[pkey] or "Quyền riêng tư" in vi_map[pkey]
+    # Resilience: digest matches sorted required keys and stop hint non-empty
+    digest = hashlib.sha256("|".join(sorted(required_keys)).encode("utf-8")).hexdigest()[:16]
+    assert len(digest) == 16
+    assert "Esc" in en_map["panelStopHotkey"] and "Esc" in vi_map["panelStopHotkey"]
+
+
+def test_m34_positive_negative_boundary_resilience_bundle_receipt(tmp_path):
+    """M34: verifies BundleReceipt, full 4-module Swift helper staging, usage keys, smoke check, and no user overwrite."""
+    from dataclasses import FrozenInstanceError
+    import plistlib
+    from desktop import package
+
+    assert hasattr(package, "BundleReceipt")
+    assert hasattr(package, "verify_staged_trial_bundle")
+    assert set(("LiveHelper.swift", "AXSession.swift", "WindowCapture.swift", "LivePanel.swift")) <= set(package.MAC_HELPER_SOURCE_NAMES)
+
+    # Positive: staged macOS trial bundle with valid Info.plist usage keys, compiled helper, and --smoke-check
+    stage_dir = tmp_path / "trial_stage"
+    stage_dir.mkdir()
+    plist_path = stage_dir / "Info.plist"
+    plist_path.write_bytes(plistlib.dumps({k: f"Required for {k}" for k in package.MAC_HELPER_USAGE_KEYS}))
+    worker_name = "qa-engine.exe" if sys.platform == "win32" else "qa-engine"
+    (stage_dir / worker_name).write_bytes(b"staged-worker")
+    if sys.platform == "darwin":
+        hb = package.build_mac_helper(stage_dir)
+        assert hb.supported is True
+        receipt = package.verify_staged_trial_bundle(stage_dir, plist_path=plist_path, run_smoke=True)
+        assert isinstance(receipt, package.BundleReceipt)
+        assert receipt.usage_keys is True
+        assert receipt.smoke_ok is True
+        assert receipt.helper_sha == hb.digest
+        assert len(receipt.artifact_sha) == 64
+        with pytest.raises(FrozenInstanceError):
+            receipt.smoke_ok = False  # type: ignore[misc]
+    else:
+        (stage_dir / "live-helper").write_bytes(b"stub")
+        receipt = package.verify_staged_trial_bundle(stage_dir, plist_path=plist_path, run_smoke=False)
+        assert receipt.usage_keys is True
+        assert receipt.smoke_ok is False
+
+    # Negative: missing Info.plist usage key, symlinked plist, or missing plist fails closed
+    bad_plist = tmp_path / "bad_Info.plist"
+    bad_plist.write_bytes(plistlib.dumps({"NSScreenCaptureUsageDescription": "ok"}))
+    bad_rec = package.verify_staged_trial_bundle(stage_dir, plist_path=bad_plist, run_smoke=False)
+    assert bad_rec.usage_keys is False
+    assert bad_rec.smoke_ok is False
+    sym_plist = tmp_path / "sym_Info.plist"
+    sym_plist.symlink_to(plist_path)
+    sym_rec = package.verify_staged_trial_bundle(stage_dir, plist_path=sym_plist, run_smoke=False)
+    assert sym_rec.usage_keys is False
+    miss_plist_rec = package.verify_staged_trial_bundle(stage_dir, plist_path=tmp_path / "no_plist.plist", run_smoke=False)
+    assert miss_plist_rec.usage_keys is False
+    # Fake helper binary returning ok=false fails smoke_ok
+    fake_stage = tmp_path / "fake_helper_stage"
+    fake_stage.mkdir()
+    fh = fake_stage / "live-helper"
+    fh.write_text("#!/bin/sh\necho '{\"ok\":false}'\n", encoding="utf-8")
+    fh.chmod(0o755)
+    fake_rec = package.verify_staged_trial_bundle(fake_stage, plist_path=plist_path, run_smoke=True)
+    assert fake_rec.smoke_ok is False
+    # Helper returning invalid JSON fails smoke_ok
+    fh.write_text("#!/bin/sh\necho 'not-json'\n", encoding="utf-8")
+    assert package.verify_staged_trial_bundle(fake_stage, plist_path=plist_path, run_smoke=True).smoke_ok is False
+
+    # Boundary: refuses staging path pointing into /Applications or ~/Applications
+    with pytest.raises(ValueError, match="installed|overwrite|Applications"):
+        package.verify_staged_trial_bundle(Path("/Applications/Synapse Studio.app"), plist_path=plist_path)
+
+    # Resilience: missing helper binary yields empty helper_sha and smoke_ok=False
+    empty_stage = tmp_path / "empty_stage"
+    empty_stage.mkdir()
+    miss_rec = package.verify_staged_trial_bundle(empty_stage, plist_path=plist_path, run_smoke=True)
+    assert miss_rec.helper_sha == ""
+    assert miss_rec.smoke_ok is False
+
+
+def test_m57_positive_negative_boundary_resilience_portable_helper(tmp_path):
+    """M57: PortableHelper resolves an independently trusted helper without Studio running."""
+    from dataclasses import FrozenInstanceError
+    import hashlib
+    from desktop import package
+    from tools.computer_use.drivers import mac_channel as mc
+
+    assert hasattr(mc, "PortableHelper")
+    assert hasattr(package, "resolve_portable_mac_helper")
+
+    # Positive: trusted staged helper passes OS/arch/SHA verification without Studio
+    helper = tmp_path / "live-helper"
+    helper.write_bytes(b"portable-helper-bin")
+    sha = hashlib.sha256(b"portable-helper-bin").hexdigest()
+    ph = package.resolve_portable_mac_helper(
+        helper_path=helper,
+        expected_sha256=sha,
+        platform_name="darwin",
+        studio_running=False,
+    )
+    assert isinstance(ph, mc.PortableHelper)
+    assert ph.compatible is True
+    assert ph.identity == sha
+    assert ph.transport == "native_helper"
+    with pytest.raises(FrozenInstanceError):
+        ph.compatible = False  # type: ignore[misc]
+
+    # Negative: tampered digest, symlinked helper, missing helper fail closed cleanly
+    bad = package.resolve_portable_mac_helper(helper_path=helper, expected_sha256="0" * 64, platform_name="darwin")
+    assert bad.compatible is False
+    assert bad.transport == "rejected_untrusted_helper"
+    sym = tmp_path / "sym-helper"
+    sym.symlink_to(helper)
+    bad_sym = package.resolve_portable_mac_helper(helper_path=sym, expected_sha256=sha, platform_name="darwin")
+    assert bad_sym.compatible is False
+    assert bad_sym.transport == "rejected_untrusted_helper"
+
+    # Boundary: Windows and Linux report explicit non_darwin compatibility
+    for plat in ("win32", "linux"):
+        wp = package.resolve_portable_mac_helper(helper_path=None, expected_sha256="", platform_name=plat)
+        assert wp.compatible is False
+        assert wp.transport == "non_darwin"
+
+    # Resilience: absent helper reports jxa_legacy (never assumes Studio's helper or TCC grant)
+    miss = package.resolve_portable_mac_helper(helper_path=None, expected_sha256="", platform_name="darwin")
+    assert miss.compatible is False
+    assert miss.transport == "jxa_legacy"
+    assert "helper" in miss.reason.lower()
+

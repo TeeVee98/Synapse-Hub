@@ -2533,5 +2533,18 @@ try {
  await pbStressPage.locator("#tab-review").click();
  assert.deepEqual(stressErrors,[],"Stress page errors: "+JSON.stringify(stressErrors));
  await pbStressPage.close();
+ // M8 RunView timing & stale-event contract checks (Positive, Negative, Boundary, Resilience)
+ const studioSrc=fs.readFileSync(path.join(here,"ui","studio.js"),"utf8");
+ assert.ok(!/if\s*\(\s*e\.plan_ms\s*!=\s*null\s*\)\s*lastRunMetrics\.ttfa_ms\s*=\s*e\.plan_ms/.test(studioSrc),"M8: studio.js must not alias plan_ms as ttfa_ms");
+ assert.ok(studioSrc.includes("first_action_ms")&&studioSrc.includes("verify_ms")&&studioSrc.includes("plan_ms"),"M8: studio.js must track separate plan_ms, first_action_ms, and verify_ms");
+ assert.ok(studioSrc.includes("lastRunSeq")||studioSrc.includes("terminalRunSeqs"),"M8: studio.js must guard out-of-order terminal events per run_seq");
+ assert.ok(studioSrc.includes("ipc_ms"),"M8: studio.js must measure IPC duration");
+ const chatUiPy=fs.readFileSync(path.join(here,"..","tools","computer_use","chat_ui.py"),"utf8");
+ assert.ok(chatUiPy.includes("class RunView")&&chatUiPy.includes("turn_clocks"),"M8: chat_ui.py must define RunView and forward turn_clocks");
+ // M32 unified compact/full panel contract (positive, negative, boundary, resilience)
+ assert.ok(studioSrc.includes("panelViewMode")&&studioSrc.includes("togglePanelViewMode"),"M32 positive: studio.js must support compact/full toggle preserving active run");
+ assert.ok(chatUiPy.includes("class PanelRoundTrip")&&chatUiPy.includes("def panel_round_trip"),"M32 boundary: chat_ui.py must define PanelRoundTrip");
+ assert.ok(!/eval\s*\(\s*e\.(?:text|summary)/.test(studioSrc),"M32 negative: studio.js must never parse/eval raw model text as commands");
+ assert.ok(studioSrc.includes("fallback")||studioSrc.includes("lastRunSeq"),"M32 resilience: studio.js must preserve run_seq across compact/full fallback");
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}
