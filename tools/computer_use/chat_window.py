@@ -14,11 +14,43 @@ history.replaceState(null, '', '/');
 if (capability) sessionStorage.setItem('ui',capability);
 </script>
 <style>
-:root{color-scheme:dark;--base:#080D17;--panel:#0F172E;--deep:#0A1125;--card:#14212E;--edge:#2B4269;--card-edge:#80B9BF86;--muted:#8493A7;--ink:#EDF5FF;--accent:#51F0CE;--accent-fg:#04201C;--link:#84C4FF;--code:#9EDFFF;--green:#64E59A;--warn:#FFD16B;--red:#FF91A0}
+/* hub:start */
+/* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
+:root {
+  --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
+  --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
+  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
+  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
+  --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
+  --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
+  --hub-fail-bg: #351A29; --hub-warn-bg: #2E2415; --hub-pass-bg: #10352C;
+}
+svg[data-hub-icon] {
+  width: 1.125em; height: 1.125em; display: inline-block; flex: none;
+  vertical-align: -.18em; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --hub-bg: #F6F9FD; --hub-panel: #FFFFFF; --hub-rail: #E4EBF9; --hub-card: #E3EBF1;
+    --hub-text: #0E2139; --hub-muted: #465D75; --hub-line: #CEDAEA; --hub-border: #667C94;
+    --hub-brand: #006C6A; --hub-on-brand: #FFFFFF; --hub-code: #075878;
+    --hub-pass: #00633A; --hub-fail: #AF173B; --hub-warn: #874B00;
+    --hub-active: #2058BD; --hub-ai: #6035A2; --hub-sim: #465D75;
+    --hub-fail-bg: #FFF0F3; --hub-warn-bg: #FFF4D8; --hub-pass-bg: #E0F6EA;
+  }
+}
+/* hub:end */
+
+:root{color-scheme:light dark;--base:var(--hub-bg);--panel:var(--hub-panel);--deep:var(--hub-rail);--card:var(--hub-card);
+--edge:var(--hub-border);--card-edge:var(--hub-border);--muted:var(--hub-muted);--ink:var(--hub-text);--accent:var(--hub-brand);
+--accent-fg:var(--hub-on-brand);--link:var(--hub-active);--code:var(--hub-code);--green:var(--hub-pass);--warn:var(--hub-warn);--red:var(--hub-fail)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--base);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink)}
+body{margin:0;background:var(--base);font:13px/1.5 var(--hub-sans);color:var(--ink)}
 #app{margin:auto;max-width:750px;height:100dvh;display:flex;flex-direction:column;min-height:430px}
-svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 button,input,select,textarea{font:inherit;color:inherit}
 button,select{cursor:pointer}
 button{border:0;border-radius:9px;background:none;padding:7px 10px;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:.16s}
@@ -26,11 +58,11 @@ button:hover{background:#91B2DA1A}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 [hidden]{display:none!important}
-header{padding:18px 20px 15px;border-bottom:1px solid #243454;background:var(--deep)}
+header{padding:18px 20px 15px;border-bottom:1px solid var(--hub-line);background:var(--deep)}
 .row,.brand,.control,.bar,.caption,.meta,.action,.title{display:flex;align-items:center;gap:8px}
 .row{justify-content:space-between}
 .brand{font-size:16px;letter-spacing:-.45px;font-weight:650}
-.logo{width:26px;height:26px;color:var(--accent);stroke-width:2.15}
+.brand img{width:26px;height:26px}
 .brand small{font-size:12px;font-weight:450;letter-spacing:0;color:var(--muted);border-left:1px solid var(--edge);padding-left:10px;margin-left:3px}
 #close{color:var(--muted);font-size:12px;padding:6px}
 .bar{margin-top:17px;align-items:flex-end;gap:10px}
@@ -39,24 +71,24 @@ label:first-child{flex:1.45}
 .caption{color:var(--muted);font-size:11px;font-weight:520;margin:0 0 5px 2px}
 .control{height:37px;position:relative;border-radius:9px;background:var(--panel);border:1px solid var(--edge);padding-left:10px}
 .control svg{color:var(--muted);width:15px;position:absolute;pointer-events:none}
-.control .chev{right:8px;width:13px}
+.control svg[data-hub-icon="chev"]{right:8px;width:13px}
 select{width:100%;min-width:0;appearance:none;background:none;border:0;font-size:12px;font-weight:540;text-overflow:ellipsis;outline-offset:-1px;position:absolute;inset:0;padding:0 24px 0 31px}
 option{background:var(--panel)}
 .dot{width:7px;height:7px;border-radius:50%;background:#5E7899;display:inline-block;flex:none}
 #sourceDot{margin-left:3px}
 .ready{background:var(--green);box-shadow:0 0 7px #64E59A44}
 .missing{background:var(--warn)}
-#stop{height:37px;background:#3B1624;color:var(--red);border:1px solid #FF91A066;font-size:12px;font-weight:650;padding:0 13px}
+#stop{height:37px;background:var(--hub-fail-bg);color:var(--red);border:1px solid #FF91A066;font-size:12px;font-weight:650;padding:0 13px}
 #stop:hover,#stop.active{color:#FFFFFF;background:#AF173B;border-color:#FF91A0}
 #stop svg{width:12px;fill:currentColor;stroke:none}
-main{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:#2B4269 transparent}
+main{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
 #welcome{margin:auto;padding:26px 22px 34px;text-align:center;width:100%;background:radial-gradient(ellipse 220px 140px at 50% 21%,#43DAD926,transparent)}
 .orbit{width:116px;height:94px;color:var(--accent);overflow:visible}
 h1{font-size:24px;letter-spacing:-.85px;font-weight:580;line-height:1.25;margin:15px 0 8px}
 p{margin:0}
 .sub{color:var(--muted);max-width:295px;margin:auto;font-size:13px}
 .samples{max-width:330px;margin:24px auto 0;display:grid;gap:8px}
-.sample{padding:12px 13px;border:1px solid var(--edge);border-radius:12px;text-align:left;justify-content:flex-start;gap:12px;font-weight:500;background:linear-gradient(110deg,#0F172E,#0A1125)}
+.sample{padding:12px 13px;border:1px solid var(--edge);border-radius:var(--hub-radius);text-align:left;justify-content:flex-start;gap:12px;font-weight:500;background:linear-gradient(110deg,var(--panel),var(--deep))}
 .sample svg:first-child{color:var(--accent)}
 .sample:last-child svg:first-child{color:var(--link)}
 .sample:hover{border-color:var(--card-edge);background:var(--card)}
@@ -73,7 +105,7 @@ p{margin:0}
 .step{display:flex;gap:12px;align-items:center}
 .step>div{flex:1;min-width:0}
 .thumb{width:84px;max-height:64px;object-fit:cover;border-radius:7px;border:1px solid var(--edge);cursor:zoom-in}
-.alert{border-color:#FFD16B66;background:#2A2212}
+.alert{border-color:#FFD16B66;background:var(--hub-warn-bg)}
 .action{margin-top:12px;flex-wrap:wrap}
 .primary{background:var(--accent);color:var(--accent-fg);font-weight:650}
 .primary:hover{background:var(--code)}
@@ -81,17 +113,17 @@ pre{font-size:12px;white-space:pre-wrap;word-break:break-word;color:var(--code)}
 footer{padding:10px 18px 13px}
 #notice{margin:0 0 8px;color:var(--red);font-size:12px}
 #notice:empty{display:none}
-#composer{background:var(--panel);border:1px solid var(--edge);border-radius:17px;box-shadow:0 6px 22px #02060F66}
+#composer{background:var(--panel);border:1px solid var(--edge);border-radius:17px;box-shadow:0 6px 22px #02060F18}
 #composer:focus-within,#composer.drag{border-color:var(--accent);box-shadow:0 0 0 3px #43DAD921}
-.url{display:flex;align-items:center;color:var(--muted);gap:9px;padding:10px 14px;border-bottom:1px solid #243454}
+.url{display:flex;align-items:center;color:var(--muted);gap:9px;padding:10px 14px;border-bottom:1px solid var(--hub-line)}
 .url svg{width:15px}
 input,textarea{border:0;outline:none;background:transparent;min-width:0;color:var(--ink)}
 .url input{font-size:12px;flex:1}
 input:focus-visible,textarea:focus-visible{outline:none}
-::placeholder{color:#7E91B3}
+::placeholder{color:var(--muted)}
 textarea{resize:none;display:block;width:100%;font-size:14px;padding:13px 15px 3px;line-height:1.45;height:72px}
 #tools{padding:7px 9px 9px}
-#attach{color:#C4D4EC;font-size:12px}
+#attach{color:var(--ink);font-size:12px}
 #send{width:35px;height:35px;border-radius:11px}
 #send svg{width:20px;height:20px;stroke-width:2}
 #chip{font-size:12px;color:var(--accent);background:var(--card);border:1px solid var(--card-edge);max-width:90%;margin:10px 13px 0}
@@ -108,17 +140,17 @@ dialog img{max-width:90vw;max-height:82vh;display:block}
 [data-view=chat] .qaOnly,[data-view=qa] .chatOnly{display:none!important}
 header{padding:15px 18px 13px}
 #app{min-height:490px;max-width:840px}
-.switch{display:flex;background:var(--base);border:1px solid #243454;border-radius:10px;padding:3px}
+.switch{display:flex;background:var(--base);border:1px solid var(--hub-line);border-radius:10px;padding:3px}
 .switch button{flex:1;color:var(--muted);font-size:12px;padding:6px 10px}
-.switch [aria-pressed=true]{background:var(--card);color:var(--accent);border:1px solid var(--card-edge);box-shadow:0 1px 4px #02060F66;border-radius:7px}
+.switch [aria-pressed=true]{background:var(--card);color:var(--accent);border:1px solid var(--card-edge);box-shadow:0 1px 4px #02060F18;border-radius:7px}
 .tabs{margin-top:14px}.tabs button{font-weight:550;font-size:13px}
 .tabs [aria-pressed=true] svg{color:var(--accent)}
 #language button{font-size:11px;padding:4px 8px;min-height:25px}
 #language [aria-pressed=true]{background:var(--card);color:var(--accent);border:1px solid var(--card-edge)}
-#new,#close,#reload{color:#C4D4EC;font-size:12px;padding:6px;min-height:32px}
+#new,#close,#reload{color:var(--ink);font-size:12px;padding:6px;min-height:32px}
 #reload{width:28px;height:36px}.bar{margin-top:11px;gap:9px}
 .bar label:first-child{flex:1}.bar #modelWrap{flex:1.15}
-#model,#mode{padding-left:10px}.modes{margin-top:10px;color:#C4D4EC;font-size:12px}
+#model,#mode{padding-left:10px}.modes{margin-top:10px;color:var(--ink);font-size:12px}
 .modes .control{height:32px;flex:1;max-width:200px}
 .modes label{flex:none}.modes input{height:30px}
 #welcome{padding-block:14px 24px}.samples{margin-top:20px}
@@ -127,12 +159,12 @@ header{padding:15px 18px 13px}
 #conversation:empty{display:none}
 #conversation .msg{justify-self:end;font-size:14px}
 .reply{font-size:14px;line-height:1.62;white-space:pre-wrap}
-.reply pre{color:var(--code);background:var(--deep);border:1px solid #243454;border-radius:10px;padding:12px;overflow:auto;white-space:pre}
+.reply pre{color:var(--code);background:var(--deep);border:1px solid var(--hub-line);border-radius:10px;padding:12px;overflow:auto;white-space:pre}
 .copy{font-size:12px;color:var(--muted);justify-self:start;padding:4px 6px}
 #tags{display:flex;gap:5px;flex-wrap:wrap;margin:9px 9px 0}#tags:empty{display:none}
 #tags button{font-size:12px;color:var(--accent);background:var(--card);border:1px solid var(--card-edge);word-break:break-word;min-height:28px;padding:4px 8px}
 #tools{gap:5px;justify-content:flex-start;flex-wrap:wrap}
-#tools button:not(.primary):not(#stop),#effortWrap{min-height:33px;padding:5px 8px;color:#C4D4EC;font-size:12px;background:var(--deep);border:1px solid var(--edge)}
+#tools button:not(.primary):not(#stop),#effortWrap{min-height:33px;padding:5px 8px;color:var(--ink);font-size:12px;background:var(--deep);border:1px solid var(--edge)}
 #tools button:not(.primary):not(#stop):hover{border-color:var(--card-edge)}
 #tools button#fast[aria-pressed=true]:not(.primary):not(#stop){background:var(--card);color:var(--accent);border-color:var(--accent)}
 #tools button#fast[aria-pressed=true]:not(.primary):not(#stop) svg{fill:currentColor}
@@ -145,7 +177,7 @@ header{padding:15px 18px 13px}
 #search{border-radius:8px;padding:10px;background:var(--base);border:1px solid var(--edge);margin-bottom:8px;width:100%}
 #search:focus-visible{outline:2px solid var(--accent)}
 #list{overflow:auto;flex:1}
-#list label{display:flex;align-items:center;gap:8px;padding:10px 3px;cursor:pointer;border-bottom:1px solid #243454}
+#list label{display:flex;align-items:center;gap:8px;padding:10px 3px;cursor:pointer;border-bottom:1px solid var(--hub-line)}
 #list small{display:block;color:var(--muted);font-size:11px;margin-top:3px;overflow-wrap:anywhere}
 #list input{accent-color:var(--accent);width:17px;height:17px;flex:none}
 #foot>span{text-align:right}
@@ -166,27 +198,24 @@ button[disabled]{cursor:default}
 #app[data-view=qa] #tools{gap:4px}
 @media(max-width:420px){#app[data-view=qa] #skills span{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.reply strong{color:var(--hub-ai)}
+pre,code{font-family:var(--hub-mono)}
 </style></head>
 <body>
-<svg style="display:none" aria-hidden="true"><defs>
-<symbol id="link" viewBox="0 0 24 24"><path d="m10 14 4-4m-7 1-2 2a4.3 4.3 0 0 0 6 6l3-3m-4-8 3-3a4.3 4.3 0 0 1 6 6l-2 2"/></symbol>
-<symbol id="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
-<symbol id="go" viewBox="0 0 24 24"><path d="M5 19 19 5M7 5h12v12"/></symbol>
-<symbol id="clip" viewBox="0 0 24 24"><path d="m20 11-8 8a6 6 0 0 1-8.5-8.5l8-8a4 4 0 1 1 5.7 5.7l-8 8a2 2 0 1 1-2.8-2.8l7-7"/></symbol>
-</defs></svg>
 <div id="app" data-view="chat"><header>
-<div class="row"><div class="brand"><svg class="logo" viewBox="0 0 28 28"><path d="M8 18a6 6 0 0 1 0-12h10l-4 4m6 0a6 6 0 0 1 0 12H10l4-4M6 18l12-12"/></svg>Synapse</div>
+<div class="row"><div class="brand"><!-- hub:logo --><img width="34" height="34" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3NiA3NiIgd2lkdGg9Ijc2IiBoZWlnaHQ9Ijc2IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlN5bmFwc2UgSHViIExvZ28iPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJzeW5hcHNlR3JhZCIgeDE9IjAlIiB5MT0iMCUiIHgyPSIxMDAlIiB5Mj0iMTAwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiM1MUYwQ0UiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI1MiUiIHN0b3AtY29sb3I9IiM1RDlFRkYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjQTg4QkZGIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJjb3JlU3BhcmsiIGN4PSI1MCUiIGN5PSI1MCUiIHI9IjUwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGRkZGRkYiIHN0b3Atb3BhY2l0eT0iMSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjQ1JSIgc3RvcC1jb2xvcj0iIzUxRjBDRSIgc3RvcC1vcGFjaXR5PSIwLjkiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjNUQ5RUZGIiBzdG9wLW9wYWNpdHk9IjAiLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjEiIHk9IjEiIHdpZHRoPSI3NCIgaGVpZ2h0PSI3NCIgcng9IjE4IiBmaWxsPSIjMDgwRDE3IiBzdHJva2U9InVybCgjc3luYXBzZUdyYWQpIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSIzOCIgY3k9IjM4IiByPSIyNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjQzNDU0IiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlLWRhc2hhcnJheT0iMyA0Ii8+CiAgPHBhdGggZD0iTSAyMCAyMyBDIDI5IDE3LCA0NSAxOCwgNTUgMjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzUxRjBDRSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC44NSIvPgogIDxwYXRoIGQ9Ik0gMjEgNTIgQyAzMSA1OCwgNDcgNTksIDU2IDUzIiBmaWxsPSJub25lIiBzdHJva2U9IiNBODhCRkYiIHN0cm9rZS13aWR0aD0iMi4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuODUiLz4KICA8cGF0aCBkPSJNIDIwIDIzIEMgMjIgMzYsIDMxIDM3LCAzOCAzOCBDIDQ1IDM5LCA1NCA0MCwgNTYgNTMiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNzeW5hcHNlR3JhZCkiIHN0cm9rZS13aWR0aD0iMi44IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8bGluZSB4MT0iNTUiIHkxPSIyNCIgeDI9IjQzIiB5Mj0iMzMiIHN0cm9rZT0iIzVEOUVGRiIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC44Ii8+CiAgPGxpbmUgeDE9IjIxIiB5MT0iNTIiIHgyPSIzMyIgeTI9IjQzIiBzdHJva2U9IiM2MkVBRkYiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuOCIvPgogIDxjaXJjbGUgY3g9IjIwIiBjeT0iMjMiIHI9IjQuOCIgZmlsbD0iIzBGMTcyRSIgc3Ryb2tlPSIjNTFGMENFIiBzdHJva2Utd2lkdGg9IjIuMiIvPgogIDxjaXJjbGUgY3g9IjU1IiBjeT0iMjQiIHI9IjQuMiIgZmlsbD0iIzBGMTcyRSIgc3Ryb2tlPSIjODRDNEZGIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSIyMSIgY3k9IjUyIiByPSI0LjIiIGZpbGw9IiMwRjE3MkUiIHN0cm9rZT0iIzYyRUFGRiIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPGNpcmNsZSBjeD0iNTYiIGN5PSI1MyIgcj0iNC44IiBmaWxsPSIjMEYxNzJFIiBzdHJva2U9IiNBODhCRkYiIHN0cm9rZS13aWR0aD0iMi4yIi8+CiAgPGNpcmNsZSBjeD0iMzgiIGN5PSIzOCIgcj0iMTEiIGZpbGw9InVybCgjY29yZVNwYXJrKSIvPgogIDxjaXJjbGUgY3g9IjM4IiBjeT0iMzgiIHI9IjQuOCIgZmlsbD0iI0VERjVGRiIgc3Ryb2tlPSIjNTFGMENFIiBzdHJva2Utd2lkdGg9IjEuOCIvPgo8L3N2Zz4K"><!-- /hub:logo -->Synapse</div>
 <div class="row">
 <div class="switch" id="language" role="group" aria-label="Language"><button id="en" lang="en" title="English" aria-label="English">EN</button><button id="vi" lang="vi" title="Ti&#7871;ng Vi&#7879;t" aria-label="Ti&#7871;ng Vi&#7879;t">VI</button></div>
-<button id="new" class="chatOnly"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span data-t="New chat"></span></button>
+<button id="new" class="chatOnly"><svg data-hub-icon="add" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v16M4 12h16"/></svg><span data-t="New chat"></span></button>
 <button id="close" class="qaOnly" data-t="Close browser"></button></div></div>
-<div class="switch tabs"><button id="chat"><svg viewBox="0 0 24 24"><path d="M19 16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3v4l5-5z"/></svg><span data-t="Chat"></span></button><button id="qa"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.1m3 0h.1"/></svg><span data-t="Browser QA"></span></button></div>
+<div class="switch tabs"><button id="chat"><svg data-hub-icon="chat" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5q0-2 2-2h14q2 0 2 2v11q0 2-2 2H9l-6 4z M8 9h8M8 13h5"/></svg><span data-t="Chat"></span></button><button id="qa"><svg data-hub-icon="computer" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 17H3V4h18v9M6 21h4M13 11l8 5-4 1-2 5z"/></svg><span data-t="Browser QA"></span></button></div>
 <div class="bar">
-<label><span class="caption" data-t="AI source"></span><span class="control"><i id="sourceDot" class="dot"></i><select id="backend"></select><svg class="chev"><use href="#chev"/></svg></span></label>
-<label id="modelWrap"><span class="caption" data-t="Model"></span><span class="control"><select id="model"></select><svg class="chev"><use href="#chev"/></svg></span></label>
-<button id="reload"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg></button>
+<label><span class="caption" data-t="AI source"></span><span class="control"><i id="sourceDot" class="dot"></i><select id="backend"></select><svg data-hub-icon="chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></span></label>
+<label id="modelWrap"><span class="caption" data-t="Model"></span><span class="control"><select id="model"></select><svg data-hub-icon="chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></span></label>
+<button id="reload"><svg data-hub-icon="refresh" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7"/></svg></button>
 </div>
-<div class="row qaOnly modes"><span data-t="Safety mode"></span><span class="control"><select id="mode"><option value="dry-run" data-t="Dry run"></option><option value="drive" data-t="Drive"></option><option value="read-only" data-t="Read only"></option></select><svg class="chev"><use href="#chev"/></svg></span>
+<div class="row qaOnly modes"><span data-t="Safety mode"></span><span class="control"><select id="mode"><option value="dry-run" data-t="Dry run"></option><option value="drive" data-t="Drive"></option><option value="read-only" data-t="Read only"></option></select><svg data-hub-icon="chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></span>
 <label class="row small"><span data-t="Turns"></span><input type="number" min="1" max="50" value="12" id="turns" form="composer"></label></div>
 </header>
 <main id="timeline">
@@ -204,24 +233,24 @@ button[disabled]{cursor:default}
 <h1 id="intro"></h1>
 <p class="sub" id="sub"></p>
 <div class="samples">
-<button class="sample" id="example"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M3 6h.1M3 12h.1M3 18h.1"/></svg><span></span><svg><use href="#go"/></svg></button>
-<button class="sample" id="example2"><svg viewBox="0 0 24 24"><path d="m5 4 15 7-7 2-2 7Z"/></svg><span></span><svg><use href="#go"/></svg></button>
+<button class="sample" id="example"><svg data-hub-icon="results" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1"/></svg><span></span><svg data-hub-icon="go" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 19 19 5M7 5h12v12"/></svg></button>
+<button class="sample" id="example2"><svg data-hub-icon="skills" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6"/></svg><span></span><svg data-hub-icon="go" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 19 19 5M7 5h12v12"/></svg></button>
 </div></div>
 <div id="conversation" role="log" class="chatOnly"></div><div id="feed" role="log" class="qaOnly"></div></main>
 <footer>
 <div id="notice" role="alert"></div>
 <form id="composer">
-<div class="url qaOnly"><svg><use href="#link"/></svg><input id="url" type="url" autocomplete="off"></div>
+<div class="url qaOnly"><svg data-hub-icon="link" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14l4-4m-7 1-2 2a4.3 4.3 0 0 0 6 6l3-3m-4-8 3-3a4.3 4.3 0 0 1 6 6l-2 2"/></svg><input id="url" type="url" autocomplete="off"></div>
 <div id="tags"></div>
 <button type="button" hidden id="chip" class="qaOnly"><span></span> &#215;</button>
 <textarea id="goal" maxlength="16000" spellcheck="false" rows="2"></textarea>
 <div id="tools" class="row">
-<button type="button" id="skills"><svg viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span data-t="Skills"></span></button>
-<input id="file" type="file" accept=".md,.xlsx" hidden><button type="button" id="attach" class="qaOnly"><svg><use href="#clip"/></svg></button>
-<label id="effortWrap" class="control"><svg viewBox="0 0 24 24"><path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4"/></svg><select id="effort"></select><svg class="chev"><use href="#chev"/></svg></label>
-<button type="button" id="fast" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg><span data-t="Fast"></span></button>
-<button class="primary" id="send" type="submit"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
-<button type="button" id="stop" hidden><svg viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="2"/></svg><span data-t="STOP"></span></button>
+<button type="button" id="skills"><svg data-hub-icon="skills" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6"/></svg><span data-t="Skills"></span></button>
+<input id="file" type="file" accept=".md,.xlsx" hidden><button type="button" id="attach" class="qaOnly"><svg data-hub-icon="clip" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11l-8 8a6 6 0 0 1-8.5-8.5l8-8a4 4 0 1 1 5.7 5.7l-8 8a2 2 0 1 1-2.8-2.8l7-7"/></svg></button>
+<label id="effortWrap" class="control"><svg data-hub-icon="idea" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4"/></svg><select id="effort"></select><svg data-hub-icon="chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg></label>
+<button type="button" id="fast" aria-pressed="false"><svg data-hub-icon="bolt" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg><span data-t="Fast"></span></button>
+<button class="primary" id="send" type="submit"><svg data-hub-icon="send" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button>
+<button type="button" id="stop" hidden><svg data-hub-icon="stop" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5h14v14H5z"/></svg><span data-t="STOP"></span></button>
 </div></form>
 <div id="foot" class="row small"><div class="row"><i class="dot" id="connected"></i><span id="state" role="status"></span></div><span id="shortcut"></span></div>
 </footer></div>
@@ -357,7 +386,8 @@ const vi={
   "Automatic reasoning": "T\u1ef1 ch\u1ecdn m\u1ee9c suy ngh\u0129",
   "Loading models…": "\u0110ang t\u1ea3i m\u00f4 h\u00ecnh…",
   "Choose a model to see its reasoning and speed options.": "Ch\u1ecdn m\u00f4 h\u00ecnh \u0111\u1ec3 xem c\u00e1c t\u00f9y ch\u1ecdn suy ngh\u0129 v\u00e0 t\u1ed1c \u0111\u1ed9."
-}, skillVi={
+};
+const skillVi={
   "auth-session-and-cookie-manager": "Phi\u00ean \u0111\u0103ng nh\u1eadp v\u00e0 cookie",
   "clean-pom-crafter": "T\u1ed5 ch\u1ee9c m\u00e3 ki\u1ec3m th\u1eed POM",
   "e2e-testing-patterns": "Ki\u1ec3m th\u1eed \u0111\u1ea7u cu\u1ed1i",
@@ -419,6 +449,130 @@ const vi={
   "super-plan": "L\u1eadp k\u1ebf ho\u1ea1ch chi ti\u1ebft",
   "teamwork": "L\u00e0m vi\u1ec7c nh\u00f3m"
 };
+const skillEn={
+  "auth-session-and-cookie-manager": "Sessions and cookies",
+  "clean-pom-crafter": "Page object design",
+  "e2e-testing-patterns": "End-to-end testing",
+  "katalon-cli-runner": "Katalon runner",
+  "mobile-appium-som": "Mobile testing with Appium",
+  "mobile-maestro-detox-patterns": "Maestro and Detox",
+  "playwright-live-interaction": "Live Playwright checks",
+  "web-agent-gym-benchmarking": "Web agent benchmarks",
+  "architecture-decision-records": "Architecture decisions",
+  "gherkin-to-suite": "Gherkin suites",
+  "manual-qa-and-rtm-bridge": "Manual testing and traceability",
+  "rbt-manual-testing": "Risk-based testing",
+  "review-spec": "Specification review",
+  "tot-exploratory-testing": "Exploratory testing",
+  "api-network-mocking-interception": "Network and API mocks",
+  "api-spec-to-e2e-matrix": "OpenAPI test coverage",
+  "concurrency-and-payment-interop-qa": "Concurrent payments",
+  "consumer-driven-contract-testing": "Service contracts",
+  "graphql-and-grpc-testing": "GraphQL and gRPC",
+  "backend-load-and-stress-patterns": "Load and stress tests",
+  "observability-and-chaos-qa": "Monitoring and recovery",
+  "web-vitals-and-performance-profiler": "Web performance",
+  "security-dast-sentinel": "Application security",
+  "skillspector-security-guard": "Skill security",
+  "wcag-audit-patterns": "WCAG accessibility",
+  "failure-autopsy-and-healing": "Failure analysis",
+  "flaky-test-sentinel-and-quarantine": "Flaky tests",
+  "systematic-debugging": "Systematic debugging",
+  "test-driven-development": "Test-driven development",
+  "verification-before-completion": "Completion checks",
+  "visual-regression-sentinel": "Visual regression",
+  "db-state-verifier-and-seeder": "Database state",
+  "file-and-report-validator": "Files and reports",
+  "localization-and-i18n-qa": "Localization",
+  "synthetic-test-data-generator": "Synthetic data",
+  "formal-contract-verification": "Formal verification",
+  "graphify-impact-analyzer": "Change impact",
+  "lean-code-ladder": "Code reuse",
+  "repo-quality-audit": "Repository quality",
+  "senior-code-review": "Code review",
+  "ci-cd-pipeline-templates": "CI/CD pipelines",
+  "actor-qa-swarm": "Parallel test coordination",
+  "agent-orchestration-multi-agent-optimize": "Agent orchestration",
+  "event-stream-qa-orchestrator": "Event streams",
+  "mcp-server-and-bridge-qa": "MCP servers",
+  "persistent-planning-files": "Persistent plans",
+  "qa-memory-os": "QA memory",
+  "ai-rag-and-llm-eval": "RAG and AI evaluation",
+  "meta-prompt-crafter": "Prompt design",
+  "mipro-prompt-compiler": "MIPRO optimization",
+  "qa-aci-interface": "Agent interface",
+  "token-and-context-optimizer": "Context optimization",
+  "cu-live": "Live interaction",
+  "debug": "Debugging",
+  "manual": "Manual QA",
+  "review": "Review",
+  "ship": "Release",
+  "solo": "Solo verification",
+  "super-plan": "Detailed planning",
+  "teamwork": "Teamwork"
+};
+const skillDetails={
+  "auth-session-and-cookie-manager": "Qu\u1ea3n l\u00fd phi\u00ean \u0111\u0103ng nh\u1eadp, cookie v\u00e0 quy\u1ec1n c\u1ee7a t\u1eebng vai tr\u00f2.",
+  "clean-pom-crafter": "T\u00e1ch b\u1ed9 \u0111\u1ecbnh v\u1ecb v\u00e0 thao t\u00e1c tr\u00ean trang kh\u1ecfi k\u1ecbch b\u1ea3n ki\u1ec3m th\u1eed.",
+  "e2e-testing-patterns": "Ki\u1ec3m tra c\u00f9ng m\u1ed9t lu\u1ed3ng tr\u00ean nhi\u1ec1u tr\u00ecnh duy\u1ec7t.",
+  "katalon-cli-runner": "Ch\u1ea1y Katalon b\u1eb1ng d\u00f2ng l\u1ec7nh v\u00e0 d\u1ecdn phi\u00ean sau khi ch\u1ea1y.",
+  "mobile-appium-som": "T\u1ed5 ch\u1ee9c thao t\u00e1c theo m\u00e0n h\u00ecnh tr\u00ean iOS v\u00e0 Android.",
+  "mobile-maestro-detox-patterns": "Ki\u1ec3m tra lu\u1ed3ng tr\u00ean thi\u1ebft b\u1ecb di \u0111\u1ed9ng v\u1edbi Maestro ho\u1eb7c Detox.",
+  "playwright-live-interaction": "Ki\u1ec3m tra thao t\u00e1c v\u00e0 b\u1ed9 \u0111\u1ecbnh v\u1ecb tr\u1ef1c ti\u1ebfp trong tr\u00ecnh duy\u1ec7t.",
+  "web-agent-gym-benchmarking": "\u0110o \u0111\u1ed9 ch\u00ednh x\u00e1c v\u00e0 \u0111\u1ed9 tr\u1ec5 khi AI thao t\u00e1c tr\u00ean web.",
+  "architecture-decision-records": "Ghi l\u1ea1i l\u1ef1a ch\u1ecdn k\u1ef9 thu\u1eadt, l\u00fd do v\u00e0 t\u00e1c \u0111\u1ed9ng.",
+  "gherkin-to-suite": "Chuy\u1ec3n k\u1ecbch b\u1ea3n Gherkin th\u00e0nh ca ki\u1ec3m th\u1eed v\u00e0 t\u00ecm ph\u1ea7n c\u00f2n thi\u1ebfu.",
+  "manual-qa-and-rtm-bridge": "Li\u00ean k\u1ebft y\u00eau c\u1ea7u, ca ki\u1ec3m th\u1eed, l\u1ed7i v\u00e0 \u0111i\u1ec1u ki\u1ec7n ph\u00e1t h\u00e0nh.",
+  "rbt-manual-testing": "\u01afu ti\u00ean k\u1ecbch b\u1ea3n theo m\u1ee9c \u1ea3nh h\u01b0\u1edfng v\u00e0 kh\u1ea3 n\u0103ng x\u1ea3y ra l\u1ed7i.",
+  "review-spec": "T\u00ecm \u0111i\u1ec3m m\u01a1 h\u1ed3 trong y\u00eau c\u1ea7u tr\u01b0\u1edbc khi thi\u1ebft k\u1ebf ca ki\u1ec3m th\u1eed.",
+  "tot-exploratory-testing": "Kh\u00e1m ph\u00e1 lu\u1ed3ng ch\u00ednh, t\u00ecnh hu\u1ed1ng bi\u00ean v\u00e0 c\u00e1ch h\u1ec7 th\u1ed1ng ph\u1ee5c h\u1ed3i.",
+  "api-network-mocking-interception": "M\u00f4 ph\u1ecfng ph\u1ea3n h\u1ed3i HTTP, \u0111\u1ed9 tr\u1ec5 v\u00e0 l\u1ed7i m\u1ea1ng.",
+  "api-spec-to-e2e-matrix": "T\u1ea1o ca h\u1ee3p l\u1ec7, ca l\u1ed7i v\u00e0 ca bi\u00ean t\u1eeb \u0111\u1eb7c t\u1ea3 OpenAPI.",
+  "concurrency-and-payment-interop-qa": "Ki\u1ec3m tra giao d\u1ecbch \u0111\u1ed3ng th\u1eddi, g\u1eedi l\u1ea1i y\u00eau c\u1ea7u v\u00e0 thanh to\u00e1n tr\u00f9ng.",
+  "consumer-driven-contract-testing": "\u0110\u1ed1i chi\u1ebfu d\u1eef li\u1ec7u gi\u1eefa d\u1ecbch v\u1ee5 cung c\u1ea5p v\u00e0 d\u1ecbch v\u1ee5 s\u1eed d\u1ee5ng.",
+  "graphql-and-grpc-testing": "Ki\u1ec3m tra l\u1ed7i GraphQL, th\u1eddi h\u1ea1n gRPC v\u00e0 kh\u1ea3 n\u0103ng t\u01b0\u01a1ng th\u00edch.",
+  "backend-load-and-stress-patterns": "\u0110o kh\u1ea3 n\u0103ng ch\u1ecbu t\u1ea3i v\u1edbi k6, Locust ho\u1eb7c JMeter.",
+  "observability-and-chaos-qa": "\u0110\u1ed1i chi\u1ebfu c\u1ea3nh b\u00e1o v\u00e0 th\u1eddi gian ph\u1ee5c h\u1ed3i khi d\u1ecbch v\u1ee5 gi\u00e1n \u0111o\u1ea1n.",
+  "web-vitals-and-performance-profiler": "\u0110o t\u1ed1c \u0111\u1ed9 hi\u1ec3n th\u1ecb, ph\u1ea3n h\u1ed3i v\u00e0 \u0111\u1ed9 \u1ed5n \u0111\u1ecbnh b\u1ed1 c\u1ee5c.",
+  "security-dast-sentinel": "R\u00e0 so\u00e1t quy\u1ec1n truy c\u1eadp v\u00e0 nguy c\u01a1 l\u1ed9 th\u00f4ng tin nh\u1ea1y c\u1ea3m.",
+  "skillspector-security-guard": "Ki\u1ec3m tra c\u1ea5u h\u00ecnh MCP v\u00e0 quy\u1ec1n c\u1ee7a c\u00e1c k\u1ef9 n\u0103ng AI.",
+  "wcag-audit-patterns": "Ki\u1ec3m tra b\u00e0n ph\u00edm, \u0111\u1ed9 t\u01b0\u01a1ng ph\u1ea3n v\u00e0 nh\u00e3n tr\u1ee3 n\u0103ng.",
+  "failure-autopsy-and-healing": "Ph\u00e2n t\u00edch b\u00e1o c\u00e1o JUnit v\u00e0 \u0111\u1ec1 xu\u1ea5t c\u00e1ch kh\u1eafc ph\u1ee5c.",
+  "flaky-test-sentinel-and-quarantine": "T\u00ecm ca c\u00f3 k\u1ebft qu\u1ea3 th\u1ea5t th\u01b0\u1eddng v\u00e0 theo d\u00f5i vi\u1ec7c c\u00e1ch ly.",
+  "systematic-debugging": "T\u00e1i hi\u1ec7n l\u1ed7i v\u00e0 khoanh v\u00f9ng nguy\u00ean nh\u00e2n tr\u01b0\u1edbc khi s\u1eeda.",
+  "test-driven-development": "Vi\u1ebft ki\u1ec3m th\u1eed tr\u01b0\u1edbc, x\u00e1c nh\u1eadn l\u1ed7i r\u1ed3i ho\u00e0n thi\u1ec7n m\u00e3.",
+  "verification-before-completion": "\u0110\u1ed1i chi\u1ebfu b\u1eb1ng ch\u1ee9ng m\u1edbi v\u1edbi t\u1eebng ti\u00eau ch\u00ed nghi\u1ec7m thu.",
+  "visual-regression-sentinel": "So s\u00e1nh \u1ea3nh ch\u1ee5p \u0111\u1ec3 t\u00ecm thay \u0111\u1ed5i ngo\u00e0i d\u1ef1 ki\u1ebfn.",
+  "db-state-verifier-and-seeder": "Chu\u1ea9n b\u1ecb d\u1eef li\u1ec7u ri\u00eang v\u00e0 ki\u1ec3m tra thay \u0111\u1ed5i sau m\u1ed7i thao t\u00e1c.",
+  "file-and-report-validator": "\u0110\u1ed1i chi\u1ebfu c\u1ea5u tr\u00fac v\u00e0 n\u1ed9i dung t\u1ec7p Excel, CSV ho\u1eb7c PDF.",
+  "localization-and-i18n-qa": "Ki\u1ec3m tra ng\u00e0y, ti\u1ec1n t\u1ec7 v\u00e0 b\u1ed1 c\u1ee5c theo t\u1eebng ng\u00f4n ng\u1eef.",
+  "synthetic-test-data-generator": "T\u1ea1o d\u1eef li\u1ec7u ri\u00eang cho ca h\u1ee3p l\u1ec7, ca l\u1ed7i v\u00e0 ca bi\u00ean.",
+  "formal-contract-verification": "\u0110\u1ed1i chi\u1ebfu h\u00e0nh vi v\u1edbi \u0111i\u1ec1u ki\u1ec7n v\u00e0 r\u00e0ng bu\u1ed9c \u0111\u00e3 \u0111\u1eb7c t\u1ea3.",
+  "graphify-impact-analyzer": "T\u00ecm th\u00e0nh ph\u1ea7n ph\u1ee5 thu\u1ed9c v\u00e0 ca ki\u1ec3m th\u1eed c\u1ea7n ch\u1ea1y l\u1ea1i.",
+  "lean-code-ladder": "T\u00ecm ph\u1ea7n c\u00f3 th\u1ec3 d\u00f9ng l\u1ea1i tr\u01b0\u1edbc khi vi\u1ebft th\u00eam m\u00e3.",
+  "repo-quality-audit": "R\u00e0 so\u00e1t l\u1ed7i, r\u1ee7i ro b\u1ea3o m\u1eadt v\u00e0 m\u00e3 d\u01b0 th\u1eeba trong d\u1ef1 \u00e1n.",
+  "senior-code-review": "\u0110\u00e1nh gi\u00e1 thay \u0111\u1ed5i v\u1ec1 logic, hi\u1ec7u n\u0103ng v\u00e0 \u0111\u1ed9 ph\u1ee7 ki\u1ec3m th\u1eed.",
+  "ci-cd-pipeline-templates": "Thi\u1ebft l\u1eadp ki\u1ec3m th\u1eed t\u1ef1 \u0111\u1ed9ng tr\u00ean GitHub, GitLab ho\u1eb7c Jenkins.",
+  "actor-qa-swarm": "Chia nh\u00f3m ca ki\u1ec3m th\u1eed v\u00e0 ph\u1ed1i h\u1ee3p c\u00e1c l\u01b0\u1ee3t ch\u1ea1y \u0111\u1ed9c l\u1eadp.",
+  "agent-orchestration-multi-agent-optimize": "Ph\u00e2n b\u1ed5 c\u00f4ng vi\u1ec7c v\u00e0 \u0111o hi\u1ec7u qu\u1ea3 c\u1ee7a t\u1eebng t\u00e1c nh\u00e2n AI.",
+  "event-stream-qa-orchestrator": "Theo d\u00f5i th\u1ee9 t\u1ef1 s\u1ef1 ki\u1ec7n v\u00e0 truy v\u1ebft t\u1eebng thao t\u00e1c.",
+  "mcp-server-and-bridge-qa": "X\u00e1c minh giao ti\u1ebfp, d\u1eef li\u1ec7u tr\u1ea3 v\u1ec1 v\u00e0 quy\u1ec1n truy c\u1eadp MCP.",
+  "persistent-planning-files": "L\u01b0u k\u1ebf ho\u1ea1ch v\u00e0 ti\u1ebfp t\u1ee5c t\u1eeb b\u01b0\u1edbc g\u1ea7n nh\u1ea5t gi\u1eefa c\u00e1c phi\u00ean.",
+  "qa-memory-os": "Tra c\u1ee9u l\u1ecbch s\u1eed ki\u1ec3m th\u1eed v\u00e0 b\u1eb1ng ch\u1ee9ng li\u00ean quan.",
+  "ai-rag-and-llm-eval": "\u0110\u00e1nh gi\u00e1 truy xu\u1ea5t v\u00e0 \u0111\u1ed9 trung th\u1ef1c c\u1ee7a c\u00e2u tr\u1ea3 l\u1eddi theo ngu\u1ed3n.",
+  "meta-prompt-crafter": "Chuy\u1ec3n y\u00eau c\u1ea7u th\u00e0nh ch\u1ec9 d\u1eabn r\u00f5 r\u00e0ng cho m\u00f4 h\u00ecnh AI.",
+  "mipro-prompt-compiler": "Th\u1eed v\u00e0 so s\u00e1nh ch\u1ec9 d\u1eabn theo k\u1ebft qu\u1ea3 ki\u1ec3m th\u1eed.",
+  "qa-aci-interface": "Xem m\u00e3 v\u00e0 ki\u1ec3m tra t\u00e1c \u0111\u1ed9ng c\u1ee7a t\u1eebng thay \u0111\u1ed5i nh\u1ecf.",
+  "token-and-context-optimizer": "R\u00fat g\u1ecdn nh\u1eadt k\u00fd d\u00e0i v\u00e0 gi\u1eef th\u00f4ng tin c\u1ea7n thi\u1ebft cho AI.",
+  "cu-live": "\u0110i\u1ec1u khi\u1ec3n tr\u00ecnh duy\u1ec7t ho\u1eb7c \u1ee9ng d\u1ee5ng theo t\u1eebng b\u01b0\u1edbc.",
+  "debug": "T\u00e1i hi\u1ec7n s\u1ef1 c\u1ed1, x\u00e1c \u0111\u1ecbnh nguy\u00ean nh\u00e2n v\u00e0 ki\u1ec3m tra b\u1ea3n s\u1eeda.",
+  "manual": "Thi\u1ebft k\u1ebf ca ki\u1ec3m th\u1eed th\u1ee7 c\u00f4ng d\u1ef1a tr\u00ean y\u00eau c\u1ea7u.",
+  "review": "R\u00e0 so\u00e1t thay \u0111\u1ed5i v\u00e0 ch\u1ec9 ra r\u1ee7i ro tr\u01b0\u1edbc khi b\u00e0n giao.",
+  "ship": "Ki\u1ec3m tra \u0111i\u1ec1u ki\u1ec7n v\u00e0 chu\u1ea9n b\u1ecb b\u1ea3n ph\u00e1t h\u00e0nh.",
+  "solo": "Ki\u1ec3m tra tu\u1ea7n t\u1ef1 t\u1eeb t\u00e1i hi\u1ec7n l\u1ed7i \u0111\u1ebfn x\u00e1c minh k\u1ebft qu\u1ea3.",
+  "super-plan": "Chia c\u00f4ng vi\u1ec7c th\u00e0nh c\u00e1c m\u1ed1c c\u00f3 ti\u00eau ch\u00ed nghi\u1ec7m thu.",
+  "teamwork": "Ph\u00e2n chia ph\u1ea1m vi v\u00e0 ph\u1ed1i h\u1ee3p c\u00e1c ph\u1ea7n vi\u1ec7c \u0111\u1ed9c l\u1eadp."
+};
 const names={auto:'Auto',agy_cli:'Antigravity',codex_cli:'ChatGPT / Codex',claude_cli:'Claude Code',ollama_local:'Ollama Local',deterministic_only:'0-Token Deterministic'};
 const views={chat:{draft:'',skills:[],source:'',model:'',effort:'',fast:false},qa:{draft:'',skills:[],source:'',model:'',effort:'',fast:false}};
 const modelCache=new Map();
@@ -460,6 +614,7 @@ function intro(){
   $('sub').textContent=t(chat?'Ask a question, draft a test plan, or choose a Hub skill for a more specific answer.':'Describe a task or attach test cases. Follow each step as it runs in Chrome.');
   $('example').querySelector('span').textContent=t(chat?'Plan a test strategy':'Verify text on a page');
   $('example2').querySelector('span').textContent=t(chat?'Explore Hub skills':'Test a checkout flow');
+  updateSamples();
   $('goal').placeholder=t(chat?'Ask Synapse anything…':'Describe your QA goal…');
   $('goal').setAttribute('aria-label',$('goal').placeholder);
   title($('send'),chat?'Send message':'Run goal');
@@ -476,6 +631,7 @@ function localize(){
   $('url').placeholder=$('url').title;$('search').placeholder=$('search').title;$('full').alt=t('View screenshot');
   $('guideHint').textContent=t('Select up to 4 guides. The AI receives their instructions with each request. This does not run Hub commands.');
   intro();state(statusKey);message(notice);renderSources();renderModels();renderTags();
+  if($('picker').open)renderSkills();
 }
 for(const code of ['en','vi'])$(code).onclick=async()=>{
   try{await post('language',{language:code});lang=code;localize()}catch(err){report(err)}
@@ -565,7 +721,8 @@ function switchView(key){
   if(key==='qa'&&$('mode').value==='drive')message('Drive performs real actions in Chrome.');
 }
 for(const id of ['qa','chat'])$(id).onclick=()=>switchView(id);
-function skillName(id){return lang==='vi'&&skillVi[id]?skillVi[id]:id.replaceAll('-',' ')}
+function skillName(id){return (lang==='vi'?skillVi:skillEn)[id]||id.replaceAll('-',' ')}
+function skillSummary(item){return (lang==='vi'&&skillDetails[item.id])||item.summary||item.id}
 function renderTags(){
   $('tags').replaceChildren();
   for(const name of current().skills){
@@ -578,11 +735,11 @@ function renderSkills(){
   $('guideTitle').textContent=t('Hub skills')+' · '+cfg.skills.length+'/4';
   list.replaceChildren();
   for(const item of workspace.skills){
-    if(![item.id,item.summary,item.domain,skillName(item.id)].join(' ').toLowerCase().includes(needle))continue;
+    if(![item.id,item.summary,item.domain,skillName(item.id),skillSummary(item)].join(' ').toLowerCase().includes(needle))continue;
     const label=node('label',list),box=node('input',label);
     box.type='checkbox';box.checked=cfg.skills.includes(item.id);box.disabled=!box.checked&&cfg.skills.length>=4;
     const content=node('span',label,skillName(item.id));
-    node('small',content,lang==='vi'?item.id:item.summary);
+    content.title=item.id;node('small',content,skillSummary(item));
     box.onchange=()=>{
       cfg.skills=box.checked?[...cfg.skills,item.id]:cfg.skills.filter(i=>i!==item.id);
       $('guideTitle').textContent=t('Hub skills')+' · '+cfg.skills.length+'/4';
@@ -596,7 +753,7 @@ $('skills').onclick=()=>{$('search').value='';renderSkills();$('picker').showMod
 $('apply').onclick=()=>$('picker').close();$('search').oninput=renderSkills;
 $('new').onclick=()=>{if($('conversation').childElementCount)$('reset').showModal();else clearDraft()};
 $('keep').onclick=()=>$('reset').close();
-function clearDraft(){views.chat.draft='';views.chat.skills=[];if(view==='chat'){$('goal').value='';renderTags()}}
+function clearDraft(){views.chat.draft='';views.chat.skills=[];if(view==='chat'){$('goal').value='';updateSamples();renderTags()}}
 $('clear').onclick=async()=>{try{await post('new-chat');$('reset').close()}catch(err){report(err)}};
 function busy(on){
   running=on;locks();intro();renderTags();state(on?(view==='chat'?'Working…':'Running in Chrome'):'Ready');
@@ -620,7 +777,17 @@ for(const type of ['dragover','dragleave','drop'])document.addEventListener(type
   e.preventDefault();$('composer').classList.toggle('drag',type==='dragover');
   if(type==='drop')upload(e.dataTransfer.files[0]).catch(report);
 });
-function sample(goal){$('goal').value=goal;$('goal').focus()}
+function updateSamples(){
+  const drafting=Boolean($('goal').value);
+  $('example').hidden=drafting;
+  $('example2').hidden=drafting&&view!=='chat';
+}
+$('goal').addEventListener('input',updateSamples);
+function sample(goal){
+  if(!$('goal').value)$('goal').value=goal;
+  updateSamples();
+  $('goal').focus();
+}
 $('example').onclick=()=>sample(view==='chat'?t('Build a test strategy for a mobile checkout flow. Prioritize the biggest risks.'):'Verify text "Welcome"');
 $('example2').onclick=()=>view==='chat'?$('skills').click():sample(t('Add an item to the cart and verify the order summary. Stop before payment.'));
 $('mode').onchange=()=>message($('mode').value==='drive'?'Drive performs real actions in Chrome.':'Browser actions will be simulated.');
@@ -635,7 +802,7 @@ $('composer').onsubmit=async e=>{
   busy(true);message();scrollEnd();
   try{
     await post(chat?'chat':'run',body);
-    if($('goal').value.trim()===goal)$('goal').value='';
+    if($('goal').value.trim()===goal){$('goal').value='';updateSamples()}
     if(msg){msg.textContent=label;testcase='';$('chip').hidden=true;$('file').value=''}
   }catch(err){msg?.remove();busy(false);report(err)}
 };

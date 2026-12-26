@@ -37,6 +37,8 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from tools.report import view_locale
+
 if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -458,6 +460,26 @@ def collect_hub_telemetry(repo_root: Optional[str] = None) -> Dict[str, Any]:
     return telemetry
 
 
+_HUB_CSS = """/* hub:start */
+/* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
+:root {
+  --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
+  --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
+  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
+  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
+  --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
+  --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
+  --hub-fail-bg: #351A29; --hub-warn-bg: #2E2415; --hub-pass-bg: #10352C;
+}
+svg[data-hub-icon] {
+  width: 1.125em; height: 1.125em; display: inline-block; flex: none;
+  vertical-align: -.18em; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}
+/* hub:end */"""
+
 _PAGE_HEAD = """<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -465,25 +487,35 @@ _PAGE_HEAD = """<!DOCTYPE html>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Synapse Hub - Enterprise QA Observability Dashboard (Unified Portal)</title>
     <style>
-        :root {
-            --bg-primary: #080D17;
-            --bg-secondary: #0F172E;
-            --bg-card: #14212E;
-            --bg-card-hover: #172433;
-            --text-primary: #EDF5FF;
-            --text-secondary: #8493A7;
-            --text-muted: #7E91B3;
-            --accent-success: #64E59A;
-            --accent-blue: #84C4FF;
-            --accent-cyan: #51F0CE;
-            --accent-indigo: #5D9EFF;
-            --accent-purple: #C8B9FF;
-            --accent-warning: #FFD16B;
-            --accent-danger: #FF91A0;
-            --border-color: rgba(145, 178, 218, 0.28);
-            --border-highlight: rgba(128, 185, 191, 0.55);
+""" + _HUB_CSS + """
+        :focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 3px; }
+        button, input, select { font-family: inherit; }
+        body { font-variant-numeric: tabular-nums; }
+        pre, code { font-family: var(--hub-mono); }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
         }
-        * { margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+
+        :root {
+            --bg-primary: var(--hub-bg);
+            --bg-secondary: var(--hub-panel);
+            --bg-card: var(--hub-card);
+            --bg-card-hover: var(--hub-panel);
+            --text-primary: var(--hub-text);
+            --text-secondary: var(--hub-muted);
+            --text-muted: var(--hub-muted);
+            --accent-success: var(--hub-pass);
+            --accent-blue: var(--hub-active);
+            --accent-cyan: var(--hub-brand);
+            --accent-indigo: var(--hub-active);
+            --accent-purple: var(--hub-ai);
+            --accent-warning: var(--hub-warn);
+            --accent-danger: var(--hub-fail);
+            --border-color: var(--hub-line);
+            --border-highlight: var(--hub-border);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: var(--hub-sans); }
         body {
             background-color: var(--bg-primary);
             background-image:
@@ -497,19 +529,19 @@ _PAGE_HEAD = """<!DOCTYPE html>
 
         .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 20px; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }
         .title-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-        .logo-box { font-size: 26px; background: rgba(81, 240, 206, 0.14); border: 1px solid var(--border-highlight); padding: 8px 12px; border-radius: 10px; }
-        .title-group h1 { font-size: 22px; font-weight: 700; color: #EDF5FF; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .title-group img { flex-shrink: 0; }
+        .title-group h1 { font-size: 22px; font-weight: 700; color: var(--hub-text); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .badge-live { background: rgba(100, 229, 154, 0.16); color: var(--accent-success); border: 1px solid var(--accent-success); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
         .badge-warning { background: rgba(255, 209, 107, 0.16); color: var(--accent-warning); border: 1px solid var(--accent-warning); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
         .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-success); box-shadow: 0 0 8px var(--accent-success); animation: pulse 2s infinite; }
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
         .meta { color: var(--text-secondary); font-size: 13px; margin-top: 2px; }
         .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-        .btn { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px; }
+        .btn { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--hub-control); font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px; }
         .btn:hover { background: var(--bg-card-hover); border-color: var(--accent-cyan); transform: translateY(-1px); }
         .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
-        .btn-primary { background: var(--accent-cyan); border-color: var(--accent-cyan); color: #04201C; }
-        .btn-primary:hover { background: #9EDFFF; border-color: #9EDFFF; }
+        .btn-primary { background: var(--accent-cyan); border-color: var(--accent-cyan); color: var(--hub-on-brand); }
+        .btn-primary:hover { background: var(--hub-code); border-color: var(--hub-code); }
         .btn-success { background: rgba(100, 229, 154, 0.16); border-color: var(--accent-success); color: var(--accent-success); }
 
         .tabs-nav { display: flex; gap: 6px; border-bottom: 1px solid var(--border-color); margin-bottom: 24px; overflow-x: auto; padding-bottom: 4px; }
@@ -521,59 +553,70 @@ _PAGE_HEAD = """<!DOCTYPE html>
         @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
         .grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px; }
-        .stat-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px; position: relative; overflow: hidden; }
+        .stat-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--hub-radius); padding: 18px; position: relative; overflow: hidden; }
         .stat-card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--accent-blue); }
         .stat-card.success::before { background: var(--accent-success); }
         .stat-card.purple::before { background: var(--accent-purple); }
         .stat-card.cyan::before { background: var(--accent-cyan); }
         .stat-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); margin-bottom: 6px; }
-        .stat-value { font-size: 30px; font-weight: 700; color: #EDF5FF; }
+        .stat-value { font-size: 30px; font-weight: 700; color: var(--hub-text); }
         .stat-desc { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
 
         .section-title { font-size: 18px; font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; }
-        .panel { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 22px; margin-bottom: 24px; }
-        .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 16px; }
+        .panel { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--hub-radius); padding: 22px; margin-bottom: 24px; }
+        .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 18px; margin-top: 16px; }
         .feature-card { background: var(--bg-card); border: 1px solid rgba(128, 185, 191, 0.34); border-radius: 10px; padding: 18px; }
+        .feature-card button { display:flex; align-items:center; gap:8px; color:inherit; font:inherit; text-align:left; background:none; border:none; cursor:pointer; padding:0; }
+        .feature-card button::after { content:"→"; }
+        .feature-card button:hover span { text-decoration:underline; text-underline-offset:3px; }
         .feature-card h4 { color: var(--accent-cyan); font-size: 15px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
         .feature-card p { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
 
-        .gates-container { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-bottom: 32px; }
+        .gates-container { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 14px; margin-bottom: 32px; }
         .gate-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; transition: transform 0.15s ease, border-color 0.15s ease; }
         .gate-card:hover { transform: translateY(-2px); border-color: var(--accent-cyan); }
         .gate-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
-        .gate-num { font-size: 11px; font-weight: 700; color: var(--accent-blue); letter-spacing: 0.5px; }
-        .gate-status { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(100, 229, 154, 0.16); color: var(--accent-success); border: 1px solid var(--accent-success); }
+        .gate-num { font-size: 12px; font-weight: 700; color: var(--accent-blue); letter-spacing: 0.5px; }
+        .gate-status { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(100, 229, 154, 0.16); color: var(--accent-success); border: 1px solid var(--accent-success); }
         .gate-status-unverified { background: rgba(255, 209, 107, 0.16); color: var(--accent-warning); border-color: var(--accent-warning); }
-        .gate-name { font-size: 15px; font-weight: 600; color: #EDF5FF; margin-bottom: 6px; }
+        .gate-name { font-size: 15px; font-weight: 600; color: var(--hub-text); margin-bottom: 6px; }
         .gate-detail { font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
-        .gate-cmd-box { background: #0A1125; border: 1px solid rgba(145, 178, 218, 0.22); border-radius: 6px; padding: 6px 10px; font-family: monospace; font-size: 11px; color: #9EDFFF; overflow-x: auto; }
+        .gate-cmd-box { background: var(--hub-rail); border: 1px solid rgba(145, 178, 218, 0.22); border-radius: 6px; padding: 6px 10px; font-family: monospace; font-size: 12px; color: var(--hub-code); overflow-x: auto; }
 
         .filter-bar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-        .search-input { background: var(--bg-secondary); border: 1px solid var(--border-color); color: #EDF5FF; padding: 8px 14px; border-radius: 8px; font-size: 13px; min-width: 280px; flex: 1; }
-        .select-filter { background: var(--bg-secondary); border: 1px solid var(--border-color); color: #EDF5FF; padding: 8px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; }
-        .items-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+        .search-input { background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--hub-text); padding: 8px 14px; border-radius: var(--hub-control); font-size: 13px; min-width: 280px; flex: 1; }
+        .select-filter { background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--hub-text); padding: 8px 14px; border-radius: var(--hub-control); font-size: 13px; cursor: pointer; }
+        .items-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 14px; }
         .item-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; }
         .item-card:hover { border-color: var(--accent-cyan); }
         .item-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; gap: 10px; }
-        .item-title { font-size: 15px; font-weight: 600; color: #EDF5FF; }
-        .item-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(132, 196, 255, 0.14); color: var(--accent-blue); border: 1px solid rgba(132, 196, 255, 0.55); white-space: nowrap; }
+        .item-title { font-size: 15px; font-weight: 600; color: var(--hub-text); }
+        .item-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(132, 196, 255, 0.14); color: var(--accent-blue); border: 1px solid rgba(132, 196, 255, 0.55); white-space: nowrap; }
         .item-desc { font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; flex: 1; }
-        .item-cmd { background: #0A1125; border: 1px solid rgba(145, 178, 218, 0.22); border-radius: 6px; padding: 6px 10px; font-family: monospace; font-size: 11px; color: #9EDFFF; display: flex; justify-content: space-between; align-items: center; }
+        .item-cmd { background: var(--hub-rail); border: 1px solid rgba(145, 178, 218, 0.22); border-radius: 6px; padding: 6px 10px; font-family: monospace; font-size: 12px; color: var(--hub-code); display: flex; justify-content: space-between; align-items: center; }
         .copy-btn { background: transparent; border: none; color: var(--text-secondary); cursor: pointer; font-size: 12px; }
-        .copy-btn:hover { color: #EDF5FF; }
+        .copy-btn:hover { color: var(--hub-text); }
 
-        .console-box { background: #0A1125; border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; font-family: monospace; font-size: 12px; color: #64E59A; min-height: 280px; max-height: 460px; overflow-y: auto; white-space: pre-wrap; }
+        .console-box { background: var(--hub-rail); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; font-family: monospace; font-size: 12px; color: var(--hub-pass); min-height: 280px; max-height: 460px; overflow-y: auto; white-space: pre-wrap; }
         .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
         button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
         }
         footer { margin-top: 40px; text-align: center; color: var(--text-muted); font-size: 13px; border-top: 1px solid var(--border-color); padding-top: 20px; }
+        .tab-btn {padding:12px 14px;gap:7px}
+        .tab-btn svg,.btn svg {width:16px;height:16px;flex:none}
+        .feature-card h4 svg {margin-right:4px}
+        .feature-card h4 {font-weight:600}
+        .items-grid .item-desc {line-height:1.55}
+        .section-title {letter-spacing:-.01em}
+        """ + view_locale.PAGE_STYLE + """
     </style>
 </head>
 """
 
-_PAGE_SCRIPT = """        const portalState = {
+_PAGE_SCRIPT = """        const isVi=()=>document.documentElement.lang==='vi';
+        const portalState = {
             connection: 'connecting',
             jobState: 'idle',
             activeJobId: null,
@@ -653,7 +696,7 @@ _PAGE_SCRIPT = """        const portalState = {
 
         function renderSkills(filtered) {
             skillsGrid.innerHTML = '';
-            document.getElementById('skills-filter-count').textContent = `Showing ${filtered.length} skills`;
+            document.getElementById('skills-filter-count').textContent = isVi()?`${filtered.length} kỹ năng`:`Showing ${filtered.length} skills`;
             filtered.forEach(s => {
                 const card = document.createElement('div');
                 card.className = 'item-card';
@@ -669,15 +712,16 @@ _PAGE_SCRIPT = """        const portalState = {
                 header.appendChild(badge);
                 const desc = document.createElement('div');
                 desc.className = 'item-desc';
-                desc.textContent = s.summary || 'Enterprise QA Skill';
+                desc.textContent = (isVi() && Object.hasOwn(skillDetails,s.id) && skillDetails[s.id]) || s.summary || (isVi()?'Kỹ năng QA':'Enterprise QA Skill');
                 const cmd = document.createElement('div');
                 cmd.className = 'item-cmd';
-                cmd.textContent = 'Trigger: ' + (s.stack_triggers ? s.stack_triggers.join(', ') : 'automation');
+                cmd.textContent = (isVi()?'Kích hoạt: ':'Trigger: ') + (s.stack_triggers ? s.stack_triggers.join(', ') : 'automation');
                 card.appendChild(header);
                 card.appendChild(desc);
                 card.appendChild(cmd);
                 skillsGrid.appendChild(card);
             });
+            reportPages(skillsGrid);
         }
 
         function filterSkills() {
@@ -685,7 +729,7 @@ _PAGE_SCRIPT = """        const portalState = {
             const dom = domainSelect.value;
             const res = skillsList.filter(s => {
                 const matchDomain = dom === 'ALL' || s.domain === dom;
-                const matchQuery = (s.id && s.id.toLowerCase().includes(q)) || (s.summary && s.summary.toLowerCase().includes(q));
+                const matchQuery = (Object.hasOwn(skillDetails,s.id)?skillDetails[s.id]:'').toLowerCase().includes(q) || (s.id && s.id.toLowerCase().includes(q)) || (s.summary && s.summary.toLowerCase().includes(q));
                 return matchDomain && matchQuery;
             });
             renderSkills(res);
@@ -705,7 +749,7 @@ _PAGE_SCRIPT = """        const portalState = {
 
         function renderTools(filtered) {
             toolsGrid.innerHTML = '';
-            document.getElementById('tools-filter-count').textContent = `Showing ${filtered.length} tools`;
+            document.getElementById('tools-filter-count').textContent = isVi()?`${filtered.length} công cụ`:`Showing ${filtered.length} tools`;
             filtered.forEach(t => {
                 const card = document.createElement('div');
                 card.className = 'item-card';
@@ -732,6 +776,7 @@ _PAGE_SCRIPT = """        const portalState = {
                 card.appendChild(cmd);
                 toolsGrid.appendChild(card);
             });
+            reportPages(toolsGrid);
         }
 
         function filterTools() {
@@ -796,11 +841,11 @@ _PAGE_SCRIPT = """        const portalState = {
                 .then(r => r.json())
                 .then(() => {
                     portalState.connection = 'online';
-                    pill.textContent = 'Live Server Connected';
+                    pill.textContent = isVi()?'Đã kết nối':'Live Server Connected';
                 })
                 .catch(() => {
                     portalState.connection = 'offline';
-                    pill.textContent = 'Standalone Mode (Offline)';
+                    pill.textContent = isVi()?'Ngoại tuyến':'Standalone Mode (Offline)';
                 });
         }
 
@@ -909,7 +954,14 @@ _PAGE_SCRIPT = """        const portalState = {
         }
 
         function exportStaticReport() { window.print(); }
-        function toggleLanguage() { checkServerStatus(); }
+        document.addEventListener('hub-language',()=>{
+            filterSkills();
+            filterTools();
+            const pill=document.getElementById('server-status-pill');
+            if(portalState.connection==='online')pill.textContent=isVi()?'Đã kết nối':'Live Server Connected';
+            if(portalState.connection==='offline')pill.textContent=isVi()?'Ngoại tuyến':'Standalone Mode (Offline)';
+        });
+        """ + view_locale.SCRIPT + """
         setTimeout(() => { checkServerStatus(); rehydrateLatestJob(); }, 300);
     </script>
 </body>
@@ -958,6 +1010,11 @@ class _DashboardPage:
     """Render all sections from a single telemetry snapshot."""
 
     def __init__(self, telemetry: Dict[str, Any]) -> None:
+        from tools.contrib.dashboard_html_renderer import SKILL_DESCRIPTIONS_VI
+        visible = {row.get("id") for row in telemetry.get("skills_summary", {}).get("list", [])
+                   if isinstance(row.get("id"), str)}
+        labels = {key: text for key, text in SKILL_DESCRIPTIONS_VI.items() if key in visible}
+        self.skill_details = json.dumps(labels).replace("<", r"\u003c")
         self.telemetry_json = json.dumps(telemetry, ensure_ascii=False).replace("<", r"\u003c")
         self.version = html_lib.escape(str(telemetry.get("version", "unknown")))
         gates = telemetry.get("quality_gates", [])
@@ -974,6 +1031,8 @@ class _DashboardPage:
         skipped_val = suite.get("total_skipped")
         failed_val = suite.get("total_failed")
         self.passed_display = f"{passed_val:,}" if isinstance(passed_val, int) else "UNVERIFIED"
+        self.suite_vi = (f"{failed_val or 0} lỗi · {skipped_val or 0} bỏ qua" if isinstance(passed_val,int)
+                         else "Chưa có kết quả pytest mới (UNVERIFIED)")
         self.suite_desc = (
             f"{failed_val or 0} Failures ({skipped_val or 0} Skipped)"
             if isinstance(passed_val, int)
@@ -982,6 +1041,8 @@ class _DashboardPage:
 
         mutation_val = telemetry.get("mutation_score")
         self.mutation_display = f"{mutation_val:.2f}%" if isinstance(mutation_val, (int, float)) else "UNVERIFIED"
+        self.mutation_vi = ("Tỷ lệ phát hiện thay đổi (ngưỡng 80%)" if isinstance(mutation_val, (int, float))
+                            else "Chạy micro_mutator.py để lấy số liệu")
         self.mutation_desc = (
             "Measured Kill Rate (DoD threshold >= 80%)"
             if isinstance(mutation_val, (int, float))
@@ -1005,11 +1066,13 @@ class _DashboardPage:
             self.header_badge_cls = "badge-live"
             self.header_badge_text = f'<span class="pulse-dot"></span> {self.gates_passed}/{self.gates_total} PASS'
             self.gates_stat_value = f"{self.gates_passed} / {self.gates_total}"
+            self.gates_vi = "Đã xác minh từ kết quả chạy"
             self.gates_stat_desc = "Verified from live artifact"
         else:
             self.header_badge_cls = "badge-warning"
             self.header_badge_text = f"UNVERIFIED ({self.gates_passed}/{self.gates_total} PASS)"
             self.gates_stat_value = f"{self.gates_passed} / {self.gates_total}"
+            self.gates_vi = f"Nguồn dữ liệu: {self.provenance_mode}"
             self.gates_stat_desc = f"Telemetry mode: {html_lib.escape(self.provenance_mode)}"
 
         gates_html_list: List[str] = []
@@ -1026,7 +1089,7 @@ class _DashboardPage:
                 </div>
                 <div class="gate-name">{html_lib.escape(str(g.get('name', '')))}</div>
                 <div class="gate-detail">{html_lib.escape(str(g.get('detail', '')))}</div>
-                <div class="gate-detail" style="font-size: 11px;">Provenance: <strong>{html_lib.escape(str(g_prov))}</strong></div>
+                <div class="gate-detail" style="font-size: 12px;">Provenance: <strong>{html_lib.escape(str(g_prov))}</strong></div>
                 <div class="gate-cmd-box">
                     <code>{html_lib.escape(str(g.get('cmd', '')))}</code>
                 </div>
@@ -1037,53 +1100,53 @@ class _DashboardPage:
         return f"""<body>
     <header class="header">
         <div class="title-group">
-            <div class="logo-box" aria-hidden="true">🛡️</div>
+            <!-- hub:logo --><img width="34" height="34" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3NiA3NiIgd2lkdGg9Ijc2IiBoZWlnaHQ9Ijc2IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlN5bmFwc2UgSHViIExvZ28iPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJzeW5hcHNlR3JhZCIgeDE9IjAlIiB5MT0iMCUiIHgyPSIxMDAlIiB5Mj0iMTAwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiM1MUYwQ0UiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI1MiUiIHN0b3AtY29sb3I9IiM1RDlFRkYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjQTg4QkZGIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJjb3JlU3BhcmsiIGN4PSI1MCUiIGN5PSI1MCUiIHI9IjUwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGRkZGRkYiIHN0b3Atb3BhY2l0eT0iMSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjQ1JSIgc3RvcC1jb2xvcj0iIzUxRjBDRSIgc3RvcC1vcGFjaXR5PSIwLjkiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjNUQ5RUZGIiBzdG9wLW9wYWNpdHk9IjAiLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjEiIHk9IjEiIHdpZHRoPSI3NCIgaGVpZ2h0PSI3NCIgcng9IjE4IiBmaWxsPSIjMDgwRDE3IiBzdHJva2U9InVybCgjc3luYXBzZUdyYWQpIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSIzOCIgY3k9IjM4IiByPSIyNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjQzNDU0IiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlLWRhc2hhcnJheT0iMyA0Ii8+CiAgPHBhdGggZD0iTSAyMCAyMyBDIDI5IDE3LCA0NSAxOCwgNTUgMjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzUxRjBDRSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC44NSIvPgogIDxwYXRoIGQ9Ik0gMjEgNTIgQyAzMSA1OCwgNDcgNTksIDU2IDUzIiBmaWxsPSJub25lIiBzdHJva2U9IiNBODhCRkYiIHN0cm9rZS13aWR0aD0iMi4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuODUiLz4KICA8cGF0aCBkPSJNIDIwIDIzIEMgMjIgMzYsIDMxIDM3LCAzOCAzOCBDIDQ1IDM5LCA1NCA0MCwgNTYgNTMiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNzeW5hcHNlR3JhZCkiIHN0cm9rZS13aWR0aD0iMi44IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8bGluZSB4MT0iNTUiIHkxPSIyNCIgeDI9IjQzIiB5Mj0iMzMiIHN0cm9rZT0iIzVEOUVGRiIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC44Ii8+CiAgPGxpbmUgeDE9IjIxIiB5MT0iNTIiIHgyPSIzMyIgeTI9IjQzIiBzdHJva2U9IiM2MkVBRkYiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuOCIvPgogIDxjaXJjbGUgY3g9IjIwIiBjeT0iMjMiIHI9IjQuOCIgZmlsbD0iIzBGMTcyRSIgc3Ryb2tlPSIjNTFGMENFIiBzdHJva2Utd2lkdGg9IjIuMiIvPgogIDxjaXJjbGUgY3g9IjU1IiBjeT0iMjQiIHI9IjQuMiIgZmlsbD0iIzBGMTcyRSIgc3Ryb2tlPSIjODRDNEZGIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSIyMSIgY3k9IjUyIiByPSI0LjIiIGZpbGw9IiMwRjE3MkUiIHN0cm9rZT0iIzYyRUFGRiIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPGNpcmNsZSBjeD0iNTYiIGN5PSI1MyIgcj0iNC44IiBmaWxsPSIjMEYxNzJFIiBzdHJva2U9IiNBODhCRkYiIHN0cm9rZS13aWR0aD0iMi4yIi8+CiAgPGNpcmNsZSBjeD0iMzgiIGN5PSIzOCIgcj0iMTEiIGZpbGw9InVybCgjY29yZVNwYXJrKSIvPgogIDxjaXJjbGUgY3g9IjM4IiBjeT0iMzgiIHI9IjQuOCIgZmlsbD0iI0VERjVGRiIgc3Ryb2tlPSIjNTFGMENFIiBzdHJva2Utd2lkdGg9IjEuOCIvPgo8L3N2Zz4K"><!-- /hub:logo -->
             <div>
-                <h1>Synapse Hub Observability &amp; Unified Portal <span class="{self.header_badge_cls}">{self.header_badge_text}</span></h1>
-                <div class="meta">Version: <strong>v{self.version}</strong> | Telemetry Mode: <strong>{html_lib.escape(self.provenance_mode)}</strong> | Author: <strong>Thế Vị (@TeeVee98)</strong> | MIT License</div>
+                <h1><span data-vi="Giám sát Synapse Hub">Synapse Hub Observability</span> <span class="{self.header_badge_cls}">{self.header_badge_text}</span></h1>
+                <div class="meta"><span data-vi="Phiên bản:">Version:</span> <strong>v{self.version}</strong> | <span data-vi="Nguồn dữ liệu:">Telemetry Mode:</span> <strong>{html_lib.escape(self.provenance_mode)}</strong> | <span data-vi="Tác giả:">Author:</span> <strong>Thế Vị (@TeeVee98)</strong> | MIT License</div>
             </div>
         </div>
         <div class="header-actions">
-            <button type="button" class="btn btn-primary" onclick="switchTab('tab-terminal')">⚡ Mission Control</button>
-            <button type="button" class="btn btn-success" onclick="exportStaticReport()">📥 Export HTML</button>
-            <button type="button" class="btn" onclick="toggleLanguage()" id="lang-btn">🌐 Bilingual</button>
+            <button type="button" class="btn btn-primary" onclick="switchTab('tab-terminal')"><svg data-hub-icon="bolt" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg> <span data-vi="Điều hành kiểm thử">Mission Control</span></button>
+            <button type="button" class="btn btn-success" onclick="exportStaticReport()"><svg data-hub-icon="download" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg> <span data-vi="Xuất HTML">Export HTML</span></button>
+            <button type="button" class="btn" id="lang-btn">VI / EN</button>
         </div>
     </header>
 
-    <nav class="tabs-nav" role="tablist" aria-label="Synapse Hub sections">
-        <button type="button" id="tab-btn-welcome" class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-welcome" tabindex="0" onclick="switchTab('tab-welcome')">🏠 Overview</button>
-        <button type="button" id="tab-btn-kpi" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-kpi" tabindex="-1" onclick="switchTab('tab-kpi')">📊 Executive KPI</button>
-        <button type="button" id="tab-btn-gates" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-gates" tabindex="-1" onclick="switchTab('tab-gates')">🚦 {self.gates_total} DoD Gates</button>
-        <button type="button" id="tab-btn-skills" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-skills" tabindex="-1" onclick="switchTab('tab-skills')">📦 {self.skills_total} Skills</button>
-        <button type="button" id="tab-btn-tools" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-tools" tabindex="-1" onclick="switchTab('tab-tools')">🛠️ {self.tools_total} Tools</button>
-        <button type="button" id="tab-btn-alm" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-alm" tabindex="-1" onclick="switchTab('tab-alm')">🌐 Enterprise ALM Sync</button>
-        <button type="button" id="tab-btn-terminal" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-terminal" tabindex="-1" onclick="switchTab('tab-terminal')">⚡ Mission Control</button>
-        <button type="button" id="tab-btn-chat" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-chat" tabindex="-1" onclick="switchTab('tab-chat')">💬 QA Agent WebChat</button>
+    <nav class="tabs-nav" role="tablist" aria-label="Synapse Hub sections" data-vi-label="Điều hướng Synapse Hub">
+        <button type="button" id="tab-btn-welcome" class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-welcome" tabindex="0" onclick="switchTab('tab-welcome')"><svg data-hub-icon="home" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11l9-8 9 8M5 10v11h5v-7h4v7h5V10"/></svg> <span data-vi="Tổng quan">Overview</span></button>
+        <button type="button" id="tab-btn-kpi" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-kpi" tabindex="-1" onclick="switchTab('tab-kpi')"><svg data-hub-icon="reports" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3v18h18M8 16v-5M13 16V6M18 16v-3"/></svg> KPI</button>
+        <button type="button" id="tab-btn-gates" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-gates" tabindex="-1" onclick="switchTab('tab-gates')"><svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg> {self.gates_total} <span data-vi="cổng kiểm tra">DoD Gates</span></button>
+        <button type="button" id="tab-btn-skills" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-skills" tabindex="-1" onclick="switchTab('tab-skills')"><svg data-hub-icon="skills" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6"/></svg> {self.skills_total} <span data-vi="kỹ năng">Skills</span></button>
+        <button type="button" id="tab-btn-tools" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-tools" tabindex="-1" onclick="switchTab('tab-tools')"><svg data-hub-icon="settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z"/></svg> {self.tools_total} <span data-vi="công cụ">Tools</span></button>
+        <button type="button" id="tab-btn-alm" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-alm" tabindex="-1" onclick="switchTab('tab-alm')"><svg data-hub-icon="globe" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18"/></svg> ALM</button>
+        <button type="button" id="tab-btn-terminal" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-terminal" tabindex="-1" onclick="switchTab('tab-terminal')"><svg data-hub-icon="bolt" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg> <span data-vi="Điều hành kiểm thử">Mission Control</span></button>
+        <button type="button" id="tab-btn-chat" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-chat" tabindex="-1" onclick="switchTab('tab-chat')"><svg data-hub-icon="chat" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5q0-2 2-2h14q2 0 2 2v11q0 2-2 2H9l-6 4z M8 9h8M8 13h5"/></svg> <span data-vi="Trò chuyện QA">QA Chat</span></button>
     </nav>
 
     <main>
         <section id="tab-welcome" class="tab-content active" role="tabpanel" aria-labelledby="tab-btn-welcome" tabindex="0">
             <div class="panel">
-                <h2 style="font-size: 20px; color: #fff; margin-bottom: 8px;">Synapse Hub Enterprise QA Platform (v{self.version})</h2>
+                <h2 style="font-size: 20px; color: #fff; margin-bottom: 8px;"><span data-vi="Nền tảng kiểm thử Synapse Hub">Synapse Hub Enterprise QA Platform</span> (v{self.version})</h2>
                 <p style="color: var(--text-secondary); font-size: 14px; max-width: 900px; line-height: 1.6;">
-                    Hub &amp; Spoke AI-Augmented QA Harness unifying {self.gates_total} DoD Quality Gates, {self.skills_total} Modular QA Skills, and {self.tools_total} deterministic CLI tools with explicit artifact provenance.
+                    <span data-vi="Mở cổng chất lượng để xem kết quả, hoặc tìm quy trình trong mục kỹ năng.">Open quality gates to review results, or find a workflow in Skills.</span>
                 </p>
                 <div class="feature-grid">
                     <div class="feature-card">
-                        <h4>🏛️ Clean POM Flat Architecture</h4>
-                        <p>Encapsulates selectors inside Page Classes extending <code>BasePage</code> with smart waits.</p>
+                        <h4><svg data-hub-icon="network" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4m-6 4v-4h12v4"/></svg> <span data-vi="Tổ chức mã theo POM">Clean POM Flat Architecture</span></h4>
+                        <p><span data-vi="Quản lý bộ định vị và điều kiện chờ theo từng trang.">Keep locators and waits in page objects.</span></p>
                     </div>
                     <div class="feature-card">
-                        <h4>🚦 {self.gates_total} DoD Quality Gates</h4>
-                        <p>Reports real gate status backed by verification artifacts or explicit <code>UNVERIFIED</code> provenance.</p>
+                        <h4><button type="button" onclick="switchTab('tab-gates', true)" class="open-view"><svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg> {self.gates_total} <span data-vi="cổng kiểm tra chất lượng">DoD Quality Gates</span></button></h4>
+                        <p><span data-vi="Phân biệt kết quả đã xác minh và chưa xác minh.">See verified results and unverified checks.</span></p>
                     </div>
                     <div class="feature-card">
-                        <h4>🧠 {self.skills_total} Modular Skills</h4>
-                        <p>Indexed from <code>skills_index.json</code> across {self.domains_total} QA engineering domains.</p>
+                        <h4><button type="button" onclick="switchTab('tab-skills', true)" class="open-view"><svg data-hub-icon="skills" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6"/></svg> {self.skills_total} <span data-vi="kỹ năng QA">Modular Skills</span></button></h4>
+                        <p><span data-vi="Tra cứu quy trình trong danh mục trên máy.">Find workflows in the local catalog.</span></p>
                     </div>
                     <div class="feature-card">
-                        <h4>⚡ {self.tools_total} CLI Tools</h4>
-                        <p>Deterministic zero-token tooling for log distillation, AST slicing, linting, and mutation testing.</p>
+                        <h4><button type="button" onclick="switchTab('tab-tools', true)" class="open-view"><svg data-hub-icon="bolt" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg> {self.tools_total} <span data-vi="công cụ CLI">CLI Tools</span></button></h4>
+                        <p><span data-vi="Phân tích nhật ký và mã kiểm thử trên máy.">Analyze logs and test code locally.</span></p>
                     </div>
                 </div>
             </div>
@@ -1095,64 +1158,67 @@ class _DashboardPage:
         return f"""        <section id="tab-kpi" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-kpi" tabindex="0" hidden>
             <div class="grid-stats">
                 <div class="stat-card success">
-                    <div class="stat-title">{self.gates_total} DoD Quality Gates</div>
+                    <div class="stat-title">{self.gates_total} <span data-vi="cổng kiểm tra chất lượng">DoD Quality Gates</span></div>
                     <div class="stat-value" id="gates-stat">{self.gates_stat_value}</div>
-                    <div class="stat-desc">{self.gates_stat_desc}</div>
+                    <div class="stat-desc" data-vi="{html_lib.escape(self.gates_vi)}">{self.gates_stat_desc}</div>
                 </div>
                 <div class="stat-card">
-                    <div class="stat-title">Regression Tests Passed</div>
+                    <div class="stat-title"><span data-vi="Ca hồi quy đạt">Regression Tests Passed</span></div>
                     <div class="stat-value" id="tests-passed">{html_lib.escape(self.passed_display)}</div>
-                    <div class="stat-desc">{html_lib.escape(self.suite_desc)}</div>
+                    <div class="stat-desc" data-vi="{html_lib.escape(self.suite_vi)}">{html_lib.escape(self.suite_desc)}</div>
                 </div>
                 <div class="stat-card purple">
-                    <div class="stat-title">Mutation Sensitivity</div>
+                    <div class="stat-title"><span data-vi="Độ nhạy kiểm thử đột biến">Mutation Sensitivity</span></div>
                     <div class="stat-value" id="mutation-score" style="color: var(--accent-purple);">{html_lib.escape(self.mutation_display)}</div>
-                    <div class="stat-desc">{html_lib.escape(self.mutation_desc)}</div>
+                    <div class="stat-desc" data-vi="{html_lib.escape(self.mutation_vi)}">{html_lib.escape(self.mutation_desc)}</div>
                 </div>
                 <div class="stat-card cyan">
-                    <div class="stat-title">Indexed Tools &amp; Skills</div>
+                    <div class="stat-title"><span data-vi="Công cụ và kỹ năng">Indexed Tools &amp; Skills</span></div>
                     <div class="stat-value" id="scale-stat">{self.tools_total} / {self.skills_total}</div>
-                    <div class="stat-desc">{self.tools_total} CLI Tools | {self.skills_total} Skills ({self.domains_total} Domains)</div>
+                    <div class="stat-desc"><span data-vi="{self.tools_total} công cụ CLI · {self.skills_total} kỹ năng ({self.domains_total} lĩnh vực)">{self.tools_total} CLI Tools | {self.skills_total} Skills ({self.domains_total} Domains)</span></div>
                 </div>
             </div>
 
             <div class="panel">
-                <h3 style="font-size: 16px; color: #fff; margin-bottom: 12px;">Telemetry Provenance (v{self.version})</h3>
+                <h3 style="font-size: 16px; color: #fff; margin-bottom: 12px;"><span data-vi="Nguồn dữ liệu">Telemetry Provenance</span> (v{self.version})</h3>
                 <div style="font-size: 13px; color: var(--text-secondary); line-height: 1.8;">
-                    <p><strong>Mode:</strong> {html_lib.escape(self.provenance_mode)}</p>
-                    <p><strong>Quality Gates Verified:</strong> {self.gates_passed} / {self.gates_total}</p>
+                    <p><strong><span data-vi="Chế độ:">Mode:</span></strong> {html_lib.escape(self.provenance_mode)}</p>
+                    <p><strong><span data-vi="Cổng đã xác minh:">Quality Gates Verified:</span></strong> {self.gates_passed} / {self.gates_total}</p>
                 </div>
             </div>
 
             <div class="panel" id="token-taxonomy-panel" aria-label="5-Bucket Token Efficiency Taxonomy">
-                <h3 style="font-size: 16px; color: #fff; margin-bottom: 8px;">5-Bucket Token Efficiency Taxonomy (Non-Summable)</h3>
+                <h3 style="font-size: 16px; color: #fff; margin-bottom: 8px;"><span data-vi="Năm nhóm chỉ số sử dụng token (không cộng gộp)">5-Bucket Token Efficiency Taxonomy (Non-Summable)</span></h3>
                 <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
-                    <strong>Status:</strong> <code>{self.tok_status}</code> |
-                    <strong>Paired Runs:</strong> {self.tok_paired_runs} (Provider-Observed: {self.tok_obs_runs}) |
-                    <strong>Quality Parity Pass Rate:</strong> {self.tok_q_pass}%
+                    <strong><span data-vi="Trạng thái:">Status:</span></strong> <code>{self.tok_status}</code> |
+                    <strong><span data-vi="Lượt chạy đối chiếu:">Paired Runs:</span></strong> {self.tok_paired_runs} (<span data-vi="Nhà cung cấp ghi nhận:">Provider-Observed:</span> {self.tok_obs_runs}) |
+                    <strong><span data-vi="Tỷ lệ đạt chất lượng tương đương:">Quality Parity Pass Rate:</span></strong> {self.tok_q_pass}%
                 </p>
+                <details class="report-extra">
+                <summary data-vi="Chi tiết sử dụng token">Token breakdown</summary>
                 <div class="grid-stats">
                     <div class="stat-card">
-                        <div class="stat-title">1. Input Tokens Avoided</div>
+                        <div class="stat-title"><span data-vi="1. Token đầu vào đã giảm">1. Input Tokens Avoided</span></div>
                         <div class="stat-value" id="tok-input-avoided">{self.tok_in_avoided:,}</div>
-                        <div class="stat-desc">Live provider input delta (not sent)</div>
+                        <div class="stat-desc"><span data-vi="Lượng đầu vào không gửi đi">Live provider input delta (not sent)</span></div>
                     </div>
                     <div class="stat-card cyan">
-                        <div class="stat-title">2. Provider Cache Economics</div>
+                        <div class="stat-title"><span data-vi="2. Bộ nhớ đệm của nhà cung cấp">2. Provider Cache Economics</span></div>
                         <div class="stat-value" id="tok-cache-read">{self.tok_cached:,}</div>
                         <div class="stat-desc">Cached read tokens (P50 Hit: {self.tok_cache_hit:.1f}% — never summed with input reduction)</div>
                     </div>
                     <div class="stat-card purple">
-                        <div class="stat-title">3. Output / Thinking Avoided</div>
+                        <div class="stat-title"><span data-vi="3. Token đầu ra và suy luận đã giảm">3. Output / Thinking Avoided</span></div>
                         <div class="stat-value" id="tok-output-avoided">{self.tok_out_avoided:,}</div>
-                        <div class="stat-desc">Live output/thinking tokens saved</div>
+                        <div class="stat-desc"><span data-vi="Số token tiết kiệm thực tế">Live output/thinking tokens saved</span></div>
                     </div>
                     <div class="stat-card">
-                        <div class="stat-title">4. Avoided Disk I/O &amp; 5. Offline Est.</div>
+                        <div class="stat-title"><span data-vi="4. Giảm đọc ghi đĩa và 5. Ước tính ngoại tuyến">4. Avoided Disk I/O &amp; 5. Offline Est.</span></div>
                         <div class="stat-value" id="tok-disk-offline">{self.tok_disk_bytes:,} B</div>
-                        <div class="stat-desc">Offline estimated tokens: {self.tok_offline_est:,} (provider_observed=false)</div>
+                        <div class="stat-desc"><span data-vi="Số token ước tính ngoại tuyến:">Offline estimated tokens:</span> {self.tok_offline_est:,} (provider_observed=false)</div>
                     </div>
                 </div>
+                </details>
             </div>
         </section>
 
@@ -1161,7 +1227,7 @@ class _DashboardPage:
     def catalog(self) -> str:
         return f"""        <section id="tab-gates" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-gates" tabindex="0" hidden>
             <div class="section-title">
-                <span>🚦 {self.gates_total} DoD Quality Gates</span>
+                <span><svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg> {self.gates_total} <span data-vi="cổng kiểm tra chất lượng">DoD Quality Gates</span></span>
             </div>
             <div class="gates-container">
 {self.static_gates_html}
@@ -1170,15 +1236,15 @@ class _DashboardPage:
 
         <section id="tab-skills" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-skills" tabindex="0" hidden>
             <div class="section-title">
-                <span>📦 {self.skills_total} Standardized Modular QA Skills</span>
+                <span><svg data-hub-icon="skills" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6"/></svg> {self.skills_total} <span data-vi="kỹ năng QA">Standardized Modular QA Skills</span></span>
                 <span class="meta" id="skills-filter-count" role="status" aria-live="polite">Showing {self.skills_total} skills</span>
             </div>
             <div class="filter-bar">
-                <label class="sr-only" for="skills-search">Search skills</label>
-                <input type="text" class="search-input" id="skills-search" aria-label="Search skills" placeholder="Search skills by name, domain, trigger..." oninput="filterSkills()">
-                <label class="sr-only" for="skills-domain-select">Filter skills by domain</label>
-                <select class="select-filter" id="skills-domain-select" aria-label="Filter skills by domain" onchange="filterSkills()">
-                    <option value="ALL">All {self.domains_total} Domains</option>
+                <label class="sr-only" for="skills-search"><span data-vi="Tìm kỹ năng">Search skills</span></label>
+                <input type="text" class="search-input" id="skills-search" aria-label="Search skills" data-vi-label="Tìm kỹ năng" placeholder="Search skills by name, domain, trigger..." oninput="filterSkills()">
+                <label class="sr-only" for="skills-domain-select"><span data-vi="Lọc theo lĩnh vực">Filter skills by domain</span></label>
+                <select class="select-filter" id="skills-domain-select" aria-label="Filter skills by domain" data-vi-label="Lọc theo lĩnh vực" onchange="filterSkills()">
+                    <option value="ALL" data-vi="Tất cả lĩnh vực">All {self.domains_total} Domains</option>
                 </select>
             </div>
             <div class="items-grid" id="skills-grid"></div>
@@ -1186,15 +1252,15 @@ class _DashboardPage:
 
         <section id="tab-tools" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-tools" tabindex="0" hidden>
             <div class="section-title">
-                <span>🛠️ {self.tools_total} Zero-Token Deterministic CLI Tools</span>
+                <span><svg data-hub-icon="settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z"/></svg> {self.tools_total} <span data-vi="công cụ dòng lệnh">Zero-Token Deterministic CLI Tools</span></span>
                 <span class="meta" id="tools-filter-count" role="status" aria-live="polite">Showing {self.tools_total} tools</span>
             </div>
             <div class="filter-bar">
-                <label class="sr-only" for="tools-search">Search tools</label>
-                <input type="text" class="search-input" id="tools-search" aria-label="Search tools" placeholder="Search tools by command, category, role..." oninput="filterTools()">
-                <label class="sr-only" for="tools-category-select">Filter tools by category</label>
-                <select class="select-filter" id="tools-category-select" aria-label="Filter tools by category" onchange="filterTools()">
-                    <option value="ALL">All Categories</option>
+                <label class="sr-only" for="tools-search"><span data-vi="Tìm công cụ">Search tools</span></label>
+                <input type="text" class="search-input" id="tools-search" aria-label="Search tools" data-vi-label="Tìm công cụ" placeholder="Search tools by command, category, role..." oninput="filterTools()">
+                <label class="sr-only" for="tools-category-select"><span data-vi="Lọc theo nhóm">Filter tools by category</span></label>
+                <select class="select-filter" id="tools-category-select" aria-label="Filter tools by category" data-vi-label="Lọc theo nhóm" onchange="filterTools()">
+                    <option value="ALL" data-vi="Tất cả nhóm">All Categories</option>
                 </select>
             </div>
             <div class="items-grid" id="tools-grid"></div>
@@ -1205,50 +1271,50 @@ class _DashboardPage:
     def operations(self) -> str:
         return f"""        <section id="tab-alm" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-alm" tabindex="0" hidden>
             <div class="section-title">
-                <span>🌐 Enterprise ALM &amp; TMS Synchronization (Jira / Xray / TestRail)</span>
+                <span><svg data-hub-icon="globe" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18"/></svg> Enterprise ALM &amp; TMS Synchronization (Jira / Xray / TestRail)</span>
             </div>
             <div class="grid-stats">
                 <div class="stat-card cyan">
                     <div class="stat-title">Atlassian Jira / Xray</div>
-                    <div class="stat-value" style="font-size: 20px;">Ready (Dry-Run)</div>
+                    <div class="stat-value" style="font-size: 20px;"><span data-vi="Sẵn sàng mô phỏng">Ready (Dry-Run)</span></div>
                     <div class="stat-desc">Project: AUTO | REST API v3 &amp; ADF Format</div>
                 </div>
                 <div class="stat-card purple">
                     <div class="stat-title">TestRail v2 Bridge</div>
-                    <div class="stat-value" style="font-size: 20px;">Ready (Dry-Run)</div>
+                    <div class="stat-value" style="font-size: 20px;"><span data-vi="Sẵn sàng mô phỏng">Ready (Dry-Run)</span></div>
                     <div class="stat-desc">API v2 Run Mapping &amp; Execution Sync</div>
                 </div>
             </div>
             <div class="panel">
-                <h3 style="font-size: 16px; margin-bottom: 12px; color: #fff;">Simulate Autonomous Bug Filing (Dry-Run)</h3>
-                <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">Test filing a defect report into Jira/Xray without affecting live instances.</p>
-                <button type="button" class="btn btn-primary" onclick="simulateBugFiling()">⚡ Run Simulated Bug Filing</button>
+                <h3 style="font-size: 16px; margin-bottom: 12px; color: #fff;"><span data-vi="Mô phỏng tạo phiếu lỗi">Simulate Autonomous Bug Filing (Dry-Run)</span></h3>
+                <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;"><span data-vi="Thử tạo phiếu lỗi Jira/Xray mà không ghi dữ liệu thật.">Test filing a defect report into Jira/Xray without affecting live instances.</span></p>
+                <button type="button" class="btn btn-primary" onclick="simulateBugFiling()"><svg data-hub-icon="bolt" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg> <span data-vi="Mô phỏng tạo phiếu">Run Simulated Bug Filing</span></button>
                 <div id="alm-sim-output" role="status" aria-live="polite" style="margin-top: 14px; font-family: monospace; font-size: 12px; background: rgba(0,0,0,0.5); padding: 12px; border-radius: 6px; display: none;"></div>
             </div>
         </section>
 
         <section id="tab-terminal" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-terminal" tabindex="0" hidden>
             <div class="section-title">
-                <span>⚡ Interactive QA Mission Control</span>
+                <span><svg data-hub-icon="bolt" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg> <span data-vi="Điều hành kiểm thử">Interactive QA Mission Control</span></span>
                 <span id="server-status-pill" role="status" aria-live="polite" class="badge-live" style="font-size: 12px; padding: 4px 10px;">Checking server...</span>
             </div>
             <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px; margin-bottom: 20px;">
-                <h4 style="font-size: 14px; color: var(--accent-blue); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">🚦 Quality Gates &amp; Linters</h4>
+                <h4 style="font-size: 14px; color: var(--accent-blue); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;"><svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg> <span data-vi="Kiểm tra chất lượng">Quality Gates &amp; Linters</span></h4>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px;">
-                    <button type="button" class="btn btn-primary action-btn" onclick="runServerCommand('verify')">▶ Run {self.gates_total} Quality Gates</button>
-                    <button type="button" class="btn action-btn" onclick="runServerCommand('lint')">🔍 Run Infer Linter</button>
-                    <button type="button" class="btn action-btn" onclick="runServerCommand('mutate')">🧬 Run Mutation Sentinel</button>
-                    <button type="button" class="btn action-btn" onclick="runServerCommand('clean-pom')">📐 Check Clean POM</button>
+                    <button type="button" class="btn btn-primary action-btn" onclick="runServerCommand('verify')"><span data-vi="Chạy {self.gates_total} cổng kiểm tra">Run {self.gates_total} Quality Gates</span></button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('lint')"><svg data-hub-icon="search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0M15 15l6 6"/></svg> <span data-vi="Rà soát mã kiểm thử">Run Infer Linter</span></button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('mutate')"><svg data-hub-icon="flask" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3h8M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8"/></svg> <span data-vi="Kiểm thử đột biến">Run Mutation Sentinel</span></button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('clean-pom')"><svg data-hub-icon="automation" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4 10 20"/></svg> <span data-vi="Kiểm tra POM">Check Clean POM</span></button>
                 </div>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                    <button type="button" class="btn action-btn" onclick="runServerCommand('doctor')">🩺 Run Environment Doctor</button>
-                    <button type="button" class="btn action-btn" onclick="runServerCommand('analyze')">📊 Full Health &amp; AST Audit</button>
-                    <button type="button" class="btn action-btn" onclick="runServerCommand('security')">🔒 Run Security Scanner</button>
-                    <button type="button" id="cancel-job-btn" class="btn" style="display: none; border-color: #ef4444; color: #fca5a5;" onclick="cancelActiveJob()">Cancel Active Job</button>
-                    <button type="button" class="btn" onclick="clearConsole()">🧹 Clear Console</button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('doctor')"><svg data-hub-icon="environment" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3h18v13H3z M8 21h8M12 16v5M6 10h3l2-4 3 7 2-3h2"/></svg> <span data-vi="Kiểm tra môi trường">Run Environment Doctor</span></button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('analyze')"><svg data-hub-icon="reports" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3v18h18M8 16v-5M13 16V6M18 16v-3"/></svg> <span data-vi="Đánh giá kho mã">Full Health &amp; AST Audit</span></button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('security')"><svg data-hub-icon="lock" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3"/></svg> <span data-vi="Kiểm tra bảo mật">Run Security Scanner</span></button>
+                    <button type="button" id="cancel-job-btn" class="btn" style="display: none; border-color: #ef4444; color: #fca5a5;" onclick="cancelActiveJob()"><span data-vi="Hủy tác vụ">Cancel Active Job</span></button>
+                    <button type="button" class="btn" onclick="clearConsole()"><svg data-hub-icon="clear" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h18M6 6l1 15h10l1-15M10 3h4M10 10v7m4-7v7"/></svg> <span data-vi="Xóa nhật ký">Clear Console</span></button>
                 </div>
             </div>
-            <div class="console-box" id="console-output" role="log" aria-live="polite" aria-atomic="false" aria-label="Mission Control output">// Synapse Hub Interactive Mission Control Console
+            <div class="console-box" id="console-output" role="log" aria-live="polite" aria-atomic="false" aria-label="Mission Control output">// Synapse Hub Interactive <span data-vi="Điều hành kiểm thử">Mission Control</span> Console
 $ ready.</div>
         </section>
 
@@ -1256,29 +1322,30 @@ $ ready.</div>
             <div class="panel">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                     <div>
-                        <h2 style="font-size: 18px; color: #fff;">💬 Interactive QA Agent WebChat</h2>
-                        <p style="color: var(--text-secondary); font-size: 13px;">Interactive QA command router for Mission Control tasks.</p>
+                        <h2 style="font-size: 18px; color: #fff;"><svg data-hub-icon="chat" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5q0-2 2-2h14q2 0 2 2v11q0 2-2 2H9l-6 4z M8 9h8M8 13h5"/></svg> <span data-vi="Trò chuyện QA">QA Chat</span></h2>
+                        <p style="color: var(--text-secondary); font-size: 13px;"><span data-vi="Chọn tác vụ kiểm thử bằng lệnh trò chuyện.">Interactive QA command router for Mission Control tasks.</span></p>
                     </div>
-                    <span class="badge-live" role="status"><span class="pulse-dot"></span> Agent Online</span>
+                    <span class="badge-live" role="status"><span class="pulse-dot"></span> <span data-vi="Trợ lý QA">Agent Online</span></span>
                 </div>
-                <div id="chat-messages" role="log" aria-live="polite" aria-atomic="false" aria-label="QA Agent chat transcript" style="height: 360px; overflow-y: auto; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; margin-bottom: 14px; font-family: monospace; font-size: 13px;">
-                    <div style="color: var(--accent-cyan); margin-bottom: 8px;">[Synapse-QA] Ready. Ask me to run fast gates, check Clean POM, or run doctor diagnostics.</div>
+                <div id="chat-messages" role="log" aria-live="polite" aria-atomic="false" aria-label="QA Agent chat transcript" data-vi-label="Lịch sử trò chuyện QA" style="height: 360px; overflow-y: auto; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--hub-control); padding: 16px; margin-bottom: 14px; font-family: monospace; font-size: 13px;">
+                    <div style="color: var(--accent-cyan); margin-bottom: 8px;"><span data-vi="[Synapse-QA] Hãy yêu cầu kiểm tra nhanh, rà soát POM hoặc kiểm tra môi trường.">[Synapse-QA] Ready. Ask me to run fast gates, check Clean POM, or run doctor diagnostics.</span></div>
                 </div>
                 <div style="display: flex; gap: 10px;">
-                    <label class="sr-only" for="chat-input">QA agent chat request</label>
-                    <input id="chat-input" type="text" aria-label="QA agent chat request" placeholder="Enter QA request (e.g., Run fast gates, check Clean POM)..." style="flex: 1; background: var(--bg-card); border: 1px solid var(--border-color); color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px;" onkeydown="if(event.key==='Enter') sendChatMessage()">
-                    <button type="button" class="btn btn-primary" onclick="sendChatMessage()">Send 🚀</button>
+                    <label class="sr-only" for="chat-input"><span data-vi="Nhập yêu cầu kiểm thử">QA agent chat request</span></label>
+                    <input id="chat-input" type="text" aria-label="QA agent chat request" data-vi-label="Nhập yêu cầu kiểm thử" placeholder="Enter QA request (e.g., Run fast gates, check Clean POM)..." style="flex: 1; background: var(--bg-card); border: 1px solid var(--border-color); color: #fff; padding: 10px 14px; border-radius: var(--hub-control); font-size: 13px;" onkeydown="if(event.key==='Enter') sendChatMessage()">
+                    <button type="button" class="btn btn-primary" onclick="sendChatMessage()"><svg data-hub-icon="send" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20V4M5 11l7-7 7 7"/></svg> <span data-vi="Gửi">Send</span></button>
                 </div>
             </div>
         </section>
     </main>
 
     <footer>
-        <p>Synapse Hub v{self.version} is open-source software created by <strong>Thế Vị (@TeeVee98)</strong> under the MIT License.</p>
+        <p>Synapse Hub v{self.version} <span data-vi="là phần mềm mã nguồn mở của">is open-source software created by</span> <strong>Thế Vị (@TeeVee98)</strong> <span data-vi="theo giấy phép MIT.">under the MIT License.</span></p>
     </footer>
 
     <script>
         const data = {self.telemetry_json};
+        const skillDetails = {self.skill_details};
 """
 
 
@@ -1391,29 +1458,35 @@ def _view_to_dict(view: Any) -> Dict[str, Any]:
 
 
 def _cc_css() -> str:
-    return (
+    return _HUB_CSS + (
         "*,*::before,*::after{box-sizing:border-box}"
-        "body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;overflow-x:hidden}"
+        "body{margin:0;font-family:var(--hub-sans);font-variant-numeric:tabular-nums;background:var(--hub-bg);color:var(--hub-text);overflow-x:hidden}"
         "header,nav,main,footer{max-width:1120px;margin:0 auto;padding:12px 16px}"
-        "header{border-bottom:1px solid #334155;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}"
-        "nav{display:flex;flex-wrap:wrap;gap:12px;border-bottom:1px solid #1e293b}"
-        "a{color:#38bdf8;text-decoration:none}a:hover{text-decoration:underline}"
-        ":focus-visible{outline:2px solid #38bdf8;outline-offset:2px}"
+        "header{border-bottom:1px solid var(--hub-line);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}"
+        "nav{display:flex;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--hub-panel)}"
+        "a{color:var(--hub-brand);text-decoration:none}a:hover{text-decoration:underline}"
+        ":focus-visible{outline:2px solid var(--hub-brand);outline-offset:2px}"
         ".banner{padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:14px}"
-        ".banner-stale{background:#451a03;border:1px solid #f59e0b;color:#fde68a}"
-        ".banner-fresh{background:#052e16;border:1px solid #22c55e;color:#bbf7d0}"
+        ".banner-stale{background:var(--hub-warn-bg);border:1px solid var(--hub-warn);color:var(--hub-warn)}"
+        ".banner-fresh{background:var(--hub-pass-bg);border:1px solid var(--hub-pass);color:var(--hub-pass)}"
         ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}"
-        ".card{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:12px;min-width:0}"
-        ".card h3{margin:0 0 6px;font-size:12px;color:#94a3b8;text-transform:uppercase}"
+        "@media(min-width:800px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.grid .card:last-child{grid-column:span 2}}"
+        ".val{overflow-wrap:anywhere}"
+        ".qc-pass{color:var(--hub-pass)}.qc-fail{color:var(--hub-fail)}.qc-warn{color:var(--hub-warn)}"
+        ".qc-muted{color:var(--hub-muted)}"
+        ".card{background:var(--hub-panel);border:1px solid var(--hub-line);border-radius:var(--hub-radius);padding:16px;min-width:0}"
+        ".card h3{margin:0 0 6px;font-size:12px;color:var(--hub-muted);text-transform:uppercase}"
         ".val{font-size:22px;font-weight:700;word-break:break-word}"
-        ".sub{font-size:12px;color:#cbd5e1;margin-top:4px}"
+        ".sub{font-size:12px;color:var(--hub-muted);margin-top:4px}"
         ".filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;align-items:end}"
-        ".filters label{display:flex;flex-direction:column;font-size:12px;color:#cbd5e1;gap:4px}"
-        ".filters input,.filters select,.filters button{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:6px 8px;font-size:13px}"
-        ".filters button{background:#0284c7;border-color:#0284c7;color:#fff;cursor:pointer}"
+        ".filters label{display:flex;flex-direction:column;font-size:12px;color:var(--hub-muted);gap:4px}"
+        ".filters input,.filters select,.filters button{background:var(--hub-bg);color:var(--hub-text);border:1px solid var(--hub-border);border-radius:6px;padding:6px 8px;font-size:13px}"
+        ".filters button{background:var(--hub-brand);border-color:var(--hub-brand);color:var(--hub-on-brand);cursor:pointer}"
         ".table-wrap{overflow-x:auto;max-width:100%}"
+        "@media screen{#runs-section .table-wrap{max-height:48vh}"
+        "#runs-section th{position:sticky;top:0;background:var(--hub-panel)}}"
         "table{width:100%;border-collapse:collapse;font-size:13px}"
-        "th,td{text-align:left;padding:8px;border-bottom:1px solid #334155;vertical-align:top;word-break:break-word}"
+        "th,td{text-align:left;padding:8px;border-bottom:1px solid var(--hub-line);vertical-align:top;word-break:break-word}"
         ".pager{display:flex;gap:12px;margin-top:12px;align-items:center;font-size:13px}"
         "@media (max-width:640px){header,nav,main,footer{padding:10px}.grid{grid-template-columns:1fr 1fr}.val{font-size:18px}}"
         "@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important;transition:none!important}}"
@@ -1445,10 +1518,22 @@ def _build_kpi_html(d: Dict[str, Any]) -> str:
         ("Flaky Rate", f"{flaky.get('flaky_count', 0)} / {flaky.get('eligible_cases', 0)}", f"Insufficient cases: {flaky.get('insufficient_cases', 0)}"),
         ("Risk Calibration", f"{risk.get('numerator', 0)} / {risk.get('denominator', 0)}", "Confirmed high-risk failures / scored"),
         ("Repairs", f"{rep.get('verified', 0)} / {rep.get('total', 0)}", f"Rejected: {rep.get('rejected', 0)} / Pending: {rep.get('pending', 0)}"),
-        ("Readiness", _escape(rel.get("state", "HOLD")), f"Watermark: {_escape(d.get('watermark', '0'))}"),
+        ("Readiness", rel.get("state", "HOLD"), f"Watermark: {d.get('watermark', '0')}"),
     ]
+    notes = {
+        "Total Cases": f"Đạt {sc.get('passed', 0)} / Lỗi {sc.get('failed', 0)} / Bỏ qua {sc.get('skipped', 0)} / Bị chặn {sc.get('blocked', 0)}",
+        "Duration": f"Thiếu thời gian: {d.get('missing_timing_samples', 0)}",
+        "Unknowns": f"Báo cáo chưa đủ: {d.get('incomplete', 0)}",
+        "Flaky Rate": f"Ca thiếu dữ liệu: {flaky.get('insufficient_cases', 0)}",
+        "Risk Calibration": "Lỗi rủi ro cao đã xác nhận / đã chấm",
+        "Repairs": f"Từ chối: {rep.get('rejected', 0)} / Đang chờ: {rep.get('pending', 0)}",
+        "Readiness": f"Mốc dữ liệu: {d.get('watermark', '0')}",
+    }
+    titles = {"Total Cases": "Ca kiểm thử", "Duration": "Thời gian", "Unknowns": "Chưa rõ",
+              "Flaky Rate": "Tỷ lệ thiếu ổn định", "Risk Calibration": "Đối chiếu rủi ro",
+              "Repairs": "Bản sửa", "Readiness": "Sẵn sàng phát hành"}
     return "".join(
-        f'<div class="card"><h3>{_escape(title)}</h3><div class="val">{_escape(val)}</div><div class="sub">{_escape(sub)}</div></div>'
+        f'<div class="card"><h3 data-vi="{titles[title]}">{_escape(title)}</h3><div class="val">{_qc_status(val) if title == "Readiness" else _escape(val)}</div><div class="sub" data-vi="{_escape(notes[title])}">{_escape(sub)}</div></div>'
         for title, val, sub in cards
     )
 
@@ -1456,7 +1541,7 @@ def _build_kpi_html(d: Dict[str, Any]) -> str:
 def _build_runs_rows(d: Dict[str, Any], project: str, auth_query: str) -> str:
     runs = d.get("runs") or ()
     if not runs:
-        return '<tr><td colspan="6">No runs match the current scope.</td></tr>'
+        return '<tr><td colspan="6"><span data-vi="Không có lượt chạy phù hợp. Thử bỏ bộ lọc hoặc chọn bản dựng khác.">No runs match the current scope. Clear filters or select another build.</span></td></tr>'
     parts: List[str] = []
     for run in runs:
         rid = str(run.get("run_id", ""))
@@ -1466,16 +1551,24 @@ def _build_runs_rows(d: Dict[str, Any], project: str, auth_query: str) -> str:
             f'<td>{_escape(run.get("build", ""))}</td>'
             f'<td>{_escape(run.get("branch", ""))}</td>'
             f'<td>{_escape(run.get("engine", ""))}</td>'
-            f'<td>{_escape(run.get("case_count", 0))} ({_escape(run.get("failed_count", 0))} failed)</td>'
+            f'<td>{_escape(run.get("case_count", 0))} ({_escape(run.get("failed_count", 0))} <span data-vi="lỗi">failed</span>)</td>'
             f'<td>{_escape(run.get("duration_ms", 0))} ms</td></tr>'
         )
     return "".join(parts)
 
 
+def _qc_status(value: Any) -> str:
+    """Preserve the original label even for unknown or custom outcomes."""
+    label = str(value or "unknown")
+    tone = {"passed": "pass", "pass": "pass", "failed": "fail", "fail": "fail",
+            "ready": "pass", "error": "fail", "blocked": "warn", "hold": "warn"}.get(label.lower(), "muted")
+    return f'<strong class="qc-{tone}">{_escape(label)}</strong>'
+
+
 def _build_case_rows(d: Dict[str, Any], project: str, auth_query: str) -> str:
     timelines = d.get("case_timelines") or ()
     if not timelines:
-        return '<tr><td colspan="3">No case timelines available.</td></tr>'
+        return '<tr><td colspan="3"><span data-vi="Chưa có lịch sử. Kiểm tra dự án và nguồn kết quả.">No case timelines available. Check the project and report source.</span></td></tr>'
     parts: List[str] = []
     for item in timelines:
         cid = str(item.get("case_id", ""))
@@ -1484,31 +1577,32 @@ def _build_case_rows(d: Dict[str, Any], project: str, auth_query: str) -> str:
         href = _escape(_append_token(f"/projects/{project}/cases/{cid}", auth_query))
         parts.append(
             f'<tr><td><a href="{href}">{_escape(cid)}</a></td>'
-            f'<td>{_escape(latest.get("status", "unknown"))}</td>'
-            f'<td>{len(hist)} run(s)</td></tr>'
+            f'<td>{_qc_status(latest.get("status", "unknown"))}</td>'
+            f'<td>{len(hist)} <span data-vi="lượt chạy">run(s)</span></td></tr>'
         )
     return "".join(parts)
 
 
 def _build_filter_form_html(base_url: str, filters: Dict[str, str], token_val: str) -> str:
     token_input = f'<input type="hidden" name="token" value="{_escape(token_val)}">' if token_val else ""
+    status_labels = {"passed": "Đạt", "failed": "Không đạt", "skipped": "Bỏ qua", "blocked": "Bị chặn"}
     cur_status = filters.get("status")
     opts = "".join(
-        f'<option value="{st}"{" selected" if cur_status == st else ""}>{st}</option>'
+        f'<option data-vi="{status_labels[st]}" value="{st}"{" selected" if cur_status == st else ""}>{st}</option>'
         for st in ("passed", "failed", "skipped", "blocked")
     )
     b_val = _escape(filters.get("build", ""))
     br_val = _escape(filters.get("branch", ""))
     e_val = _escape(filters.get("engine", ""))
     return (
-        f'<form class="filters" method="get" action="{_escape(base_url)}" aria-label="Filter quality runs">'
+        f'<form class="filters" method="get" action="{_escape(base_url)}" aria-label="Filter quality runs" data-vi-label="Lọc lượt chạy">'
         f'{token_input}'
-        f'<label for="filter-build">Build<input id="filter-build" name="build" value="{b_val}"></label>'
-        f'<label for="filter-branch">Branch<input id="filter-branch" name="branch" value="{br_val}"></label>'
-        f'<label for="filter-engine">Engine<input id="filter-engine" name="engine" value="{e_val}"></label>'
-        f'<label for="filter-status">Status<select id="filter-status" name="status">'
-        f'<option value="">All</option>{opts}</select></label>'
-        f'<button type="submit">Apply Filters</button></form>'
+        f'<label for="filter-build"><span data-vi="Bản dựng">Build</span><input id="filter-build" name="build" value="{b_val}"></label>'
+        f'<label for="filter-branch"><span data-vi="Nhánh">Branch</span><input id="filter-branch" name="branch" value="{br_val}"></label>'
+        f'<label for="filter-engine"><span data-vi="Bộ chạy">Engine</span><input id="filter-engine" name="engine" value="{e_val}"></label>'
+        f'<label for="filter-status"><span data-vi="Trạng thái">Status</span><select id="filter-status" name="status">'
+        f'<option value="" data-vi="Tất cả">All</option>{opts}</select></label>'
+        f'<button type="submit"><span data-vi="Áp dụng">Apply Filters</span></button></form>'
     )
 
 
@@ -1533,40 +1627,48 @@ def render_quality_command_center_html(
         if stale
         else f"FRESH — Last sync: {last_sync}. Watermark: {_escape(d.get('watermark', '0'))}."
     )
+    sync_vi = last_sync if d.get("last_sync_utc") else "chưa có"
+    banner_vi = (f"Dữ liệu cũ · Lần đồng bộ cuối: {sync_vi}. Cần đồng bộ trước khi xác nhận phát hành."
+                 if stale else f"Đã đồng bộ: {sync_vi}. Mốc dữ liệu: {_escape(d.get('watermark', '0'))}.")
     token_val = urllib.parse.parse_qs(auth_query).get("token", [""])[0] if auth_query else ""
     pg = d.get("pagination") or {"page": 1, "page_size": 50, "total_runs": 0}
     page, page_size, total_runs = int(pg.get("page", 1)), int(pg.get("page_size", 50)), int(pg.get("total_runs", 0))
     base_url = f"/projects/{urllib.parse.quote(project, safe='')}/overview"
-    prev_link = f'<a href="{_escape(_append_token(f"{base_url}?page={page - 1}&page_size={page_size}", auth_query))}">Previous</a>' if page > 1 else ""
-    next_link = f'<a href="{_escape(_append_token(f"{base_url}?page={page + 1}&page_size={page_size}", auth_query))}">Next</a>' if page * page_size < total_runs else ""
+    retained = urllib.parse.urlencode({
+        k: v for k, v in (active_filters or {}).items()
+        if k in {"build", "branch", "engine", "status"} and v
+    })
+    suffix = f"&{retained}" if retained else ""
+    prev_link = f'<a href="{_escape(_append_token(f"{base_url}?page={page - 1}&page_size={page_size}{suffix}", auth_query))}"><span data-vi="Trước">Previous</span></a>' if page > 1 else ""
+    next_link = f'<a href="{_escape(_append_token(f"{base_url}?page={page + 1}&page_size={page_size}{suffix}", auth_query))}"><span data-vi="Tiếp">Next</span></a>' if page * page_size < total_runs else ""
     issue_items = "".join(
         f'<li>{_escape(ref.get("issue_key", ""))} — {_escape(ref.get("decision") or "linked")}</li>'
         for ref in (d.get("issue_references") or ())
-    ) or "<li>None linked.</li>"
+    ) or '<li><span data-vi="Chưa có liên kết.">None linked.</span></li>'
     safe_json = json.dumps(d, ensure_ascii=True, default=str).replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
     form_html = _build_filter_form_html(base_url, active_filters or {}, token_val)
     return (
         f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f'<title>Quality Command Center — {_escape(project)}</title><style>{_cc_css()}</style></head><body>'
-        f'<header><div><h1 style="margin:0;font-size:20px">Quality Command Center</h1>'
-        f'<div class="sub">Project: <strong>{_escape(project)}</strong> | Read-Only View | Watermark: {_escape(d.get("watermark", "0"))}</div></div>'
-        f'<span class="sub">Synapse Hub · Thế Vị (@TeeVee98)</span></header>'
-        f'<nav aria-label="Command Center navigation"><a href="{_escape(_append_token(base_url, auth_query))}">Overview</a>'
-        f'<a href="#runs-section">Runs</a><a href="#cases-section">Cases</a><a href="#issues-section">Issues</a></nav>'
+        f'<title>Quality Command Center — {_escape(project)}</title><style>{_cc_css()}{view_locale.STYLE}</style></head><body>'
+        f'<header><div><h1 style="margin:0;font-size:20px"><svg data-hub-icon="dashboard" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg> <span data-vi="Tổng quan chất lượng">Quality Command Center</span></h1>'
+        f'<div class="sub"><span data-vi="Dự án:">Project:</span> <strong>{_escape(project)}</strong> | <span data-vi="Chỉ xem">Read-Only View</span> | <span data-vi="Mốc dữ liệu:">Watermark:</span> {_escape(d.get("watermark", "0"))}</div></div>'
+        f'<span class="sub">Synapse Hub · Thế Vị (@TeeVee98)</span>{view_locale.SWITCH}</header>'
+        f'<nav aria-label="Command Center navigation" data-vi-label="Điều hướng chất lượng"><a href="{_escape(_append_token(base_url, auth_query))}"><span data-vi="Tổng quan">Overview</span></a>'
+        f'<a href="#runs-section"><span data-vi="Lượt chạy">Runs</span></a><a href="#cases-section"><span data-vi="Ca kiểm thử">Cases</span></a><a href="#issues-section"><span data-vi="Lỗi">Issues</span></a></nav>'
         f'<main role="main" data-api-base="{_escape(api_base)}">'
-        f'<div class="{banner_cls}" role="status" aria-live="polite" data-stale="{stale_attr}">{banner_text}</div>'
+        f'<div data-vi="{banner_vi}" class="{banner_cls}" role="status" aria-live="polite" data-stale="{stale_attr}">{banner_text}</div>'
         f'<section class="grid" aria-label="Reconciled metrics">{_build_kpi_html(d)}</section>{form_html}'
-        f'<section id="runs-section"><h2>Runs ({total_runs})</h2><div class="table-wrap">'
-        f'<table><thead><tr><th>Run</th><th>Build</th><th>Branch</th><th>Engine</th><th>Cases</th><th>Duration</th></tr></thead>'
+        f'<section id="runs-section"><h2><span data-vi="Lượt chạy (">Runs (</span>{total_runs})</h2><div class="table-wrap">'
+        f'<table><thead><tr><th><span data-vi="Lượt chạy">Run</span></th><th><span data-vi="Bản dựng">Build</span></th><th><span data-vi="Nhánh">Branch</span></th><th><span data-vi="Bộ chạy">Engine</span></th><th><span data-vi="Ca kiểm thử">Cases</span></th><th><span data-vi="Thời gian">Duration</span></th></tr></thead>'
         f'<tbody>{_build_runs_rows(d, project, auth_query)}</tbody></table></div>'
-        f'<div class="pager">{prev_link}<span>Page {page}</span>{next_link}</div></section>'
-        f'<section id="cases-section"><h2>Cases</h2><div class="table-wrap">'
-        f'<table><thead><tr><th>Case</th><th>Latest Status</th><th>History</th></tr></thead>'
-        f'<tbody>{_build_case_rows(d, project, auth_query)}</tbody></table></div></section>'
-        f'<section id="issues-section"><h2>Issue References</h2><ul>{issue_items}</ul></section>'
+        f'<div class="pager">{prev_link}<span><span data-vi="Trang {page}">Page {page}</span></span>{next_link}</div></section>'
+        f'<section id="cases-section"><h2><span data-vi="Ca kiểm thử">Cases</span></h2><div class="table-wrap">'
+        f'<table><thead><tr><th><span data-vi="Ca kiểm thử">Case</span></th><th><span data-vi="Trạng thái gần nhất">Latest Status</span></th><th><span data-vi="Lịch sử">History</span></th></tr></thead>'
+        f'<tbody data-report-list="cases">{_build_case_rows(d, project, auth_query)}</tbody></table></div></section>'
+        f'<section id="issues-section"><h2><span data-vi="Liên kết lỗi">Issue References</span></h2><ul data-report-list="issues">{issue_items}</ul></section>'
         f'<script type="application/json" id="quality-view-data">{safe_json}</script>'
-        f'</main><footer><div class="sub">Read-only projection — no write actions permitted.</div></footer></body></html>'
+        f'</main><footer><div class="sub"><span data-vi="Chỉ xem, không được ghi dữ liệu.">Read-only projection — no write actions permitted.</span></div></footer><script>{view_locale.SCRIPT}</script></body></html>'
     )
 
 
@@ -1575,6 +1677,8 @@ def render_drilldown_html(kind: str, detail: Dict[str, Any], *, auth_query: str 
     import urllib.parse
 
     project = str(detail.get("project", ""))
+    title_vi = ("Lượt chạy " + str(detail.get("run_id", "")) if kind == "run"
+                else "Ca kiểm thử " + str(detail.get("case_id", "")))
     ov_href = _escape(_append_token(f"/projects/{urllib.parse.quote(project, safe='')}/overview", auth_query))
     if kind == "run":
         title = f"Run {detail.get('run_id', '')}"
@@ -1584,14 +1688,14 @@ def render_drilldown_html(kind: str, detail: Dict[str, Any], *, auth_query: str 
             case_href = _escape(_append_token(f"/projects/{project}/cases/{cid}", auth_query))
             row_parts.append(
                 f'<tr><td><a href="{case_href}">{_escape(cid)}</a></td><td>{_escape(c.get("name", ""))}</td>'
-                f'<td>{_escape(c.get("status", ""))}</td><td>{_escape(c.get("duration_ms"))}</td></tr>'
+                f'<td>{_qc_status(c.get("status", ""))}</td><td>{_escape(c.get("duration_ms"))}</td></tr>'
             )
         rows = "".join(row_parts)
         body = (
-            f'<h2>{_escape(title)}</h2>'
-            f'<div class="sub">Build: {_escape(detail.get("build"))} | Branch: {_escape(detail.get("branch"))} | Engine: {_escape(detail.get("engine"))}</div>'
-            f'<div class="table-wrap"><table><thead><tr><th>Case</th><th>Name</th><th>Status</th><th>Duration (ms)</th></tr></thead>'
-            f'<tbody>{rows}</tbody></table></div>'
+            f'<h2 data-vi="{_escape(title_vi)}">{_escape(title)}</h2>'
+            f'<div class="sub"><span data-vi="Bản dựng:">Build:</span> {_escape(detail.get("build"))} | <span data-vi="Nhánh:">Branch:</span> {_escape(detail.get("branch"))} | <span data-vi="Bộ chạy:">Engine:</span> {_escape(detail.get("engine"))}</div>'
+            f'<div class="table-wrap"><table><thead><tr><th><span data-vi="Ca kiểm thử">Case</span></th><th><span data-vi="Tên">Name</span></th><th><span data-vi="Trạng thái">Status</span></th><th><span data-vi="Thời gian (ms)">Duration (ms)</span></th></tr></thead>'
+            f'<tbody data-report-list="history">{rows}</tbody></table></div>'
         )
     else:
         title = f"Case {detail.get('case_id', '')}"
@@ -1602,25 +1706,25 @@ def render_drilldown_html(kind: str, detail: Dict[str, Any], *, auth_query: str 
             run_href = _escape(_append_token(f"/projects/{project}/runs/{rid}", auth_query))
             row_parts.append(
                 f'<tr><td><a href="{run_href}">{_escape(rid)}</a></td><td>{_escape(item.get("build", ""))}</td>'
-                f'<td>{_escape(item.get("status", ""))}</td><td>{_escape(item.get("duration_ms"))}</td></tr>'
+                f'<td>{_qc_status(item.get("status", ""))}</td><td>{_escape(item.get("duration_ms"))}</td></tr>'
             )
         rows = "".join(row_parts)
         body = (
-            f'<h2>{_escape(title)}</h2>'
-            f'<div class="sub">Triage: {_escape(triage.get("effective_label", "none"))} | '
+            f'<h2 data-vi="{_escape(title_vi)}">{_escape(title)}</h2>'
+            f'<div class="sub"><span data-vi="Phân loại:">Triage:</span> {_escape(triage.get("effective_label", "none"))} | '
             f'Issues: {_escape(", ".join(detail.get("issue_keys") or ()) or "none")} | '
             f'Decisions: {_escape(", ".join(detail.get("decisions") or ()) or "none")}</div>'
-            f'<div class="table-wrap"><table><thead><tr><th>Run</th><th>Build</th><th>Status</th><th>Duration (ms)</th></tr></thead>'
-            f'<tbody>{rows}</tbody></table></div>'
+            f'<div class="table-wrap"><table><thead><tr><th><span data-vi="Lượt chạy">Run</span></th><th><span data-vi="Bản dựng">Build</span></th><th><span data-vi="Trạng thái">Status</span></th><th><span data-vi="Thời gian (ms)">Duration (ms)</span></th></tr></thead>'
+            f'<tbody data-report-list="history">{rows}</tbody></table></div>'
         )
     return (
         f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f'<title>{_escape(title)} — {_escape(project)}</title><style>{_cc_css()}</style></head><body>'
-        f'<header><div><h1 style="margin:0;font-size:20px">{_escape(title)}</h1>'
-        f'<div class="sub">Project: {_escape(project)} | Watermark: {_escape(detail.get("watermark", "0"))}</div></div></header>'
-        f'<nav aria-label="Breadcrumb"><a href="{ov_href}">Back to Overview</a></nav>'
-        f'<main role="main">{body}</main></body></html>'
+        f'<title>{_escape(title)} — {_escape(project)}</title><style>{_cc_css()}{view_locale.STYLE}</style></head><body>'
+        f'<header><div><h1 style="margin:0;font-size:20px" data-vi="{_escape(title_vi)}">{_escape(title)}</h1>'
+        f'<div class="sub"><span data-vi="Dự án:">Project:</span> {_escape(project)} | <span data-vi="Mốc dữ liệu:">Watermark:</span> {_escape(detail.get("watermark", "0"))}</div></div>{view_locale.SWITCH}</header>'
+        f'<nav aria-label="Breadcrumb"><a href="{ov_href}"><svg data-hub-icon="left" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg> <span data-vi="Về tổng quan">Back to Overview</span></a></nav>'
+        f'<main role="main">{body}</main><script>{view_locale.SCRIPT}</script></body></html>'
     )
 
 

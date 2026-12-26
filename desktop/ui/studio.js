@@ -5,11 +5,15 @@
 function queueCard(titleKey,value,descKey,actionKey,action,supported=true,quietBtn=false){
   const card=el("div","queueCard");
   card.dataset.supported=String(supported);
-  const head=el("div","queueHead",el("span","",t(titleKey)),supported?chip(t("offlineReady")):chip(t("priorityP0"),"badgeMuted"));
+  const glyph=titleKey==="queuePendingReview"?"review":"runs";
+  const head=el("div","queueHead",el("span","line",icon(glyph),t(titleKey)));
   const btn=button(actionKey,action,supported?(quietBtn?"quiet":"primary"):"",supported?"right":"lock");
   btn.disabled=!supported;
   if(!supported)btn.title=t("phaseNotReady");
-  card.append(head,el("strong","",value),el("p","",t(descKey)),btn);
+  card.append(head);
+  if(supported)card.append(el("strong","",value));
+  if(supported&&descKey!=="reviewProgress")card.append(el("p","",t(descKey)));
+  card.append(btn);
   return card;
 }
 function resumeAttempt(project,item){
@@ -20,14 +24,43 @@ function resumeAttempt(project,item){
   selectQCBuild(attempt.build_id||undefined);
   switchTab("runs");
 }
-async function populateManualQueue(host){
+function startSteps(index){
+  const steps=el("ol","startSteps",...["stepProject","stepCases","stepRun"].map((key,i)=>
+    el("li","",el("span","",format(i+1)),t(key))));
+  steps.children[index].setAttribute("aria-current","step");
+  return steps;
+}
+function welcomeCard(ops,primary,access){
+  const canCreate=ops.includes("qc_project_save");
+  const canImport=canCreate&&ops.includes("qc_import_preview");
+  const connect=button("connectReports",addDialog,canCreate?"quiet":"primary","add");
+  const create=button("createLocalProject",()=>window.qcStartDesign(false),canCreate?"primary":"quiet","projects");
+  create.id="qcHomeCreate";
+  create.disabled=!canCreate;
+  const upload=button("importCases",()=>window.qcStartDesign(true),"quiet","sources");
+  upload.id="qcHomeImport";
+  upload.disabled=!canImport;
+  const card=el("div","card firstLaunch",
+    el("h2","",t("firstLaunchTitle")),
+    canCreate?startSteps(0):null,
+    hint(t(canCreate?"firstTask":"firstReports")),
+    el("div","actionsRow",primary||create,upload,connect),
+    access);
+  if(primary)card.id="qcGuide";
+  return card;
+}
+async function populateManualQueue(host,pendingReview=false){
   const epoch=qcScope.epoch;
   const current=()=>host.isConnected&&epoch===qcScope.epoch;
   const caps=window.qcCasesState?.caps||{};
   const ops=caps.enabled_ops||[];
   if(!window.qcRunsUI?.enabled&&!ops.length){
-    if(data.entries.length)for(const key of ["queueResumeRun","queueBlockedRetest"]){
-      host.append(queueCard(key,"—","phaseNotReady","noSupportedAction",()=>{},false));
+    if(data.entries.length){
+      const unavailable=el("details","queueUnavailable",el("summary","",t("manualTesting")+" · "+t("phaseNotReady")));
+      for(const key of ["queueResumeRun","queueBlockedRetest"]){
+        unavailable.append(queueCard(key,"—","phaseNotReady","noSupportedAction",()=>{},false));
+      }
+      host.append(unavailable);
     }
     return;
   }
@@ -70,56 +103,102 @@ async function populateManualQueue(host){
       actions[key]();
     },"primary","right");
     btn.id="qcNext";btn.dataset.action=key;btn.disabled=!eligible;
-    const setup=hint(t("optionalAccess"));setup.id="qcSetup";
-    const guide=el("div","queueCard",el("b","",t("nextAction")),hint(project?.name||t("setupManual")),btn,setup);
+    const setup=hint(t("firstLaunchHint"));setup.id="qcSetup";
+    const access=el("details","setupInfo",el("summary","",t("offlineHelp")),setup,hint(t("guideKeys")));
+    const first=!data.entries.length&&!pid;
+    const starting=pid&&!data.entries.length&&!runs.length;
+    const controls=el("div","actionsRow",btn);
+    const guide=el("div","queueCard",el("b","line",icon("right"),t("nextAction")),
+      hint(project?.name||t("setupManual")),controls,access);
+    if(starting){
+      guide.classList.add("startProject");
+      controls.before(startSteps(key==="startRunHint"?2:1),hint(t(key==="startRunHint"?"guideRuns":"guideCases")));
+    }
+    if(pid&&key==="importCases"&&ops.includes("qc_case_save")){
+      controls.append(button("manualEntry",()=>{if(current()&&selectQCProject(pid))switchTab("cases")},"quiet","cases"));
+    }
     guide.id="qcGuide";
     host.querySelectorAll("#qcGuide,[data-m6-queue]").forEach(node=>node.remove());
-    host.querySelectorAll(".queueCard button.primary").forEach(b=>b.classList.remove("primary"));
-    host.prepend(guide);
+    const reviewFirst=pendingReview&&(!eligible||!pid||(!open.length&&!retest.length));
+    if(reviewFirst){
+      btn.classList.replace("primary","quiet");
+      guide.querySelector("b").replaceChildren(icon("cases"),t("manualTesting"));
+    }else{
+      host.querySelectorAll(".queueCard button.primary").forEach(b=>b.classList.replace("primary","quiet"));
+    }
+    if(first){
+      // Older desktop engines have design tools but no guided intake.
+      const primary=eligible&&key==="createLocalProject"&&(caps.welcome||welcome)?btn:null;
+      host.replaceChildren(welcomeCard(ops,primary,access));
+    }else{
+      if(!data.entries.length){
+        host.replaceChildren();
+        host.parentElement?.querySelector(".title")?.append(button("connectReports",addDialog,"quiet","add"));
+      }
+      if(reviewFirst)host.append(guide);
+      else host.prepend(guide);
+    }
     const parent=host.parentElement;
     let adv=parent?.querySelector("#qcAdvancedGovernance");
     if(parent&&!adv){
       adv=el("details","advancedSection",el("summary","",t("advancedGovernance")));
       adv.id="qcAdvancedGovernance";
-      adv.open=true;
+      adv.open=!first;
       const advGrid=el("div","advancedGrid");
       advGrid.id="qcAdvancedGrid";
       adv.append(advGrid);
       parent.append(adv);
     }
     const advHost=adv?.querySelector("#qcAdvancedGrid")||host;
-    renderGuidedCycleCard(advHost,project,runs,current);
-    renderSyncControlCard(advHost,project,current);
-    renderNetworkDecisionCard(advHost,project,current);
-    renderOfflineHelpBar();
-    studio("catalog").then(({runtime})=>{
-      if(current()&&runtime?.missing_count)setup.textContent=t("reviewBindings")+" "+t("optionalAccess");
-    }).catch(()=>{if(current())setup.textContent=t("reviewBindings")});
+    // Reset the previous scope before mounting this project's approval controls.
+    if(governanceProject!==pid){
+      clearBusinessReview();
+      governanceProject=pid;
+    }
     if(pid&&(ops.includes("qc_business_review")||ops.includes("qc_business_explain"))){
       renderBusinessReviewPanel(advHost,pid,qcScope.build||"B1",project?.name||"");
     }
+    renderGuidedCycleCard(advHost,project,runs,current);
+    renderSyncControlCard(advHost,project,current);
+    renderNetworkDecisionCard(advHost,project,current);
     if(!pid||!window.qcRunsUI?.enabled)return;
     for(const [label,list] of [["queueResumeRun",open],["queueBlockedRetest",retest]]){
-      if(label===key)continue;
+      if(label===key||!list.length)continue;
       const card=el("div","queueCard",el("b","",t(label)),el("strong","",format(list.length)),hint(project.name));
       card.dataset.m6Queue="1";
-      if(list.length)card.append(button("open",()=>{if(current())resumeAttempt(project,list[0])},"quiet","right"));
+      card.append(button("open",()=>{if(current())resumeAttempt(project,list[0])},"quiet","right"));
       host.append(card);
     }
-  }catch(error){if(current())host.append(hint(t("unavailable")))}
+  }catch(error){
+    if(!current())return;
+    if(!data.entries.length&&!host.querySelector("#qcGuide,.firstLaunch"))host.replaceChildren(welcomeCard(ops));
+    host.append(hint(t("unavailable")));
+  }
 }
 
+// Keep live status nodes visible even when the corresponding form is folded.
+function governanceRow(card,glyph){
+  const head=card.firstElementChild;
+  const summary=el("summary","",icon(glyph),...head.childNodes);
+  head.replaceWith(summary);
+  const content=el("div","governanceBody",...Array.from(card.children).slice(1));
+  card.append(content);
+}
+
+let governanceProject="";
 const bizReviewState={projectId:"",buildId:"B1",seq:0};
-function clearBusinessReview(){
+function clearBusinessReview(resetControls=true){
   bizReviewState.seq++;
   bizReviewState.projectId="";
   const inp=$("qcExplainInput");if(inp)inp.value="";
   const res=$("qcExplainResult");if(res)res.replaceChildren();
+  const count=$("qcGapCount");if(count)count.hidden=true;
   const gaps=$("qcBusinessGaps");if(gaps)gaps.replaceChildren();
   const hist=$("qcDecisionHistory");if(hist)hist.replaceChildren();
   const badge=$("qcBusinessScopeChip");if(badge)badge.textContent="";
   const reqInp=$("qcResolveReqInput");if(reqInp)reqInp.value="";
   const decInp=$("qcResolveDecisionInput");if(decInp)decInp.value="";
+  if(!resetControls)return;
   const cycCard=$("qcGuidedCycleCard");if(cycCard)cycCard.remove();
   const syncCard=$("qcSyncControlCard");if(syncCard)syncCard.remove();
   syncControlState.status="offline_draft";
@@ -136,7 +215,7 @@ function clearBusinessReview(){
   networkDecisionState.candidateSha="";
   networkDecisionState.evidenceDigest="";
 }
-window.qcClearBusinessReview=clearBusinessReview;
+window.qcClearBusinessReview=()=>clearBusinessReview();
 
 const syncControlState={
   status:"offline_draft",
@@ -169,7 +248,7 @@ function renderSyncControlCard(host,project,current){
   host.querySelectorAll("#qcSyncControlCard").forEach(node=>node.remove());
   const pid=project?.project_id||"";
   const destMap={jira:"jira:DEMO",github:"github:acme/qa",gitlab:"gitlab:gl.local/team/app"};
-  const card=el("div","queueCard");
+  const card=el("details","governanceRow");
   card.id="qcSyncControlCard";
   card.dataset.projectId=pid;
   card.style.gridColumn="1 / -1";
@@ -303,6 +382,7 @@ function renderSyncControlCard(host,project,current){
   const controls=el("div","actionsRow",destSelect,previewBtn,approveBtn,declineBtn,resumeBtn,withdrawBtn);
   card.append(head,el("div","line",withheldChip),info,controls);
   syncUI();
+  governanceRow(card,"link");
   host.append(card);
 }
 
@@ -330,7 +410,7 @@ function networkStatusLabel(s){
 function renderNetworkDecisionCard(host,project,current){
   host.querySelectorAll("#qcNetworkDecisionCard").forEach(node=>node.remove());
   const pid=project?.project_id||"";
-  const card=el("div","queueCard");
+  const card=el("details","governanceRow");
   card.id="qcNetworkDecisionCard";
   card.dataset.projectId=pid;
   card.style.gridColumn="1 / -1";
@@ -393,6 +473,7 @@ function renderNetworkDecisionCard(host,project,current){
   const controls=el("div","actionsRow",previewBtn,withdrawBtn,disableBtn);
   card.append(head,el("div","line",provChip),info,controls);
   syncNetUI();
+  governanceRow(card,"shield");
   host.append(card);
 }
 
@@ -437,10 +518,13 @@ function renderOfflineHelpBar(){
   const btn=$("qcOfflineHelpBtn");
   const panel=$("qcOfflineHelpPanel");
   if(!btn||!panel)return;
-  panel.textContent=m33Text(
-    "Restore -> Retest path: Open backup -> Verify build -> Select failed case -> Retest on new build. Press Escape to close dialogs and return focus.",
-    "L\u1ed9 tr\u00ecnh kh\u00f4i ph\u1ee5c -> ki\u1ec3m th\u1eed l\u1ea1i: M\u1edf sao l\u01b0u -> X\u00e1c minh b\u1ea3n d\u1ef1ng -> Ch\u1ecdn ca l\u1ed7i -> Retest tr\u00ean b\u1ea3n m\u1edbi. Nh\u1ea5n Escape \u0111\u1ec3 \u0111\u00f3ng h\u1ed9p tho\u1ea1i v\u00e0 tr\u1ea3 ti\u00eau \u0111i\u1ec3m."
-  );
+  const topics={dashboard:"guideDashboard",projects:"guideProjects",results:"guideResults",
+    cases:"guideCases",runs:"guideRuns",chat:"guideChat",
+    skills:"guideSkills",reports:"guideReports",review:"guideReview"};
+  const title=({cases:"testManagement",projects:"projectsAndSources",runs:"manualTesting"})[active]||active;
+  panel.replaceChildren(el("strong","line",icon("help"),t(title)),hint(t(topics[active]||"guideDashboard")),
+    ...(["dashboard","runs","reports"].includes(active)?[hint(t("guideRecovery"))]:[]),
+    el("small","",t("guideKeys")));
   if(btn.dataset.qcHelpBound)return;
   btn.dataset.qcHelpBound="1";
   const setOpen=open=>{
@@ -449,6 +533,9 @@ function renderOfflineHelpBar(){
     window.qcAnnounceStatus(open?m33Text("Offline help opened","\u0110\u00e3 m\u1edf h\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn"):m33Text("Offline help closed","\u0110\u00e3 \u0111\u00f3ng h\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn"));
   };
   btn.onclick=()=>setOpen(panel.hidden);
+  document.addEventListener("pointerdown",event=>{
+    if(!panel.hidden&&!btn.contains(event.target)&&!panel.contains(event.target))setOpen(false);
+  });
   document.addEventListener("keydown",ev=>{
     if(ev.isComposing||ev.keyCode===229)return;
     if(ev.key==="Escape"&&!panel.hidden&&!$("modal")?.open){
@@ -472,11 +559,15 @@ function readGuidedCycleDraft(pid){
 }
 function writeGuidedCycleDraft(pid,patch){
   const key=guidedCycleStorageKey(pid);
-  if(!key)return;
+  if(!key)return false;
   try{
     const next={...readGuidedCycleDraft(pid),...patch};
     localStorage.setItem(key,JSON.stringify(next));
-  }catch(_){/* storage quota or private mode */}
+    return true;
+  }catch(error){
+    if(error.name!=="QuotaExceededError"&&error.name!=="SecurityError")throw error;
+    return false;
+  }
 }
 async function invokeProjectCycle(payload){
   const fn=window.__TAURI__?.core?.invoke;
@@ -495,7 +586,7 @@ function renderGuidedCycleCard(host,project,runs,current){
     cycleId:saved.cycleId||("cyc_"+(pid||"local")),
     preview:typeof saved.preview==="string"?saved.preview:"",
   };
-  const card=el("div","queueCard");
+  const card=el("details","governanceRow");
   card.id="qcGuidedCycleCard";
   card.dataset.projectId=pid;
   card.style.gridColumn="1 / -1";
@@ -520,12 +611,18 @@ function renderGuidedCycleCard(host,project,runs,current){
   });
   previewInput.style.width="100%";
   previewInput.style.boxSizing="border-box";
+  const saveError=hint(t("cycleSaveError"));
+  saveError.id="qcCycleSaveError";
+  saveError.setAttribute("role","status");
+  saveError.hidden=true;
+  const persist=patch=>{saveError.hidden=writeGuidedCycleDraft(pid,patch)};
   previewInput.oninput=()=>{
     state.preview=previewInput.value;
-    writeGuidedCycleDraft(pid,{preview:state.preview});
+    persist({preview:state.preview});
   };
   const statusLabel=s=>{
     if(s==="escalated_to_human")return m33Text("Escalated to human","Chuy\u1ec3n ng\u01b0\u1eddi x\u1eed l\u00fd");
+    if(s==="blocked")return t("markBlocked");
     if(s==="uncertain_effect")return m33Text("Uncertain effect","K\u1ebft qu\u1ea3 ch\u01b0a ch\u1eafc ch\u1eafn");
     if(s==="interrupted")return m33Text("Interrupted","B\u1ecb gi\u00e1n \u0111o\u1ea1n");
     if(s==="paused")return m33Text("Paused","T\u1ea1m d\u1eebng");
@@ -542,8 +639,12 @@ function renderGuidedCycleCard(host,project,runs,current){
   escalateBtn.id="qcCycleEscalateBtn";
   escalateBtn.type="button";
   const syncUI=()=>{
+    if(["uncertain_effect","blocked"].includes(state.status))card.open=true;
+    statusChip.dataset.state=state.status;
     statusChip.textContent=statusLabel(state.status);
-    nextChip.textContent=`${m33Text("Next step","B\u01b0\u1edbc ti\u1ebfp")}: ${state.stage}`;
+    const stages={plan:"cycleStagePlan",execute:"cycleStageExecute",review:"cycleStageReview",evaluate_gate:"cycleStageGate"};
+    const stage=Object.hasOwn(stages,state.stage)?t(stages[state.stage]):state.stage;
+    nextChip.textContent=`${m33Text("Next step","B\u01b0\u1edbc ti\u1ebfp")}: ${stage}`;
     const showRecovery=["interrupted","paused","uncertain_effect"].includes(state.status);
     recovery.style.display=showRecovery?"":"none";
     escalateBtn.style.display=["uncertain_effect","blocked","interrupted"].includes(state.status)?"":"none";
@@ -558,24 +659,25 @@ function renderGuidedCycleCard(host,project,runs,current){
     if(!current())return;
     state.status=res?.ok?String(res.status||"running"):"running";
     state.stage=res?.ok?String(res.stage||"review"):"review";
-    writeGuidedCycleDraft(pid,{status:state.status,stage:state.stage,preview:previewInput.value});
+    persist({status:state.status,stage:state.stage,preview:previewInput.value});
     syncUI();
   };
   declineBtn.onclick=()=>{
     if(!current())return;
     state.status="paused";
-    writeGuidedCycleDraft(pid,{status:state.status,stage:state.stage,preview:previewInput.value});
+    persist({status:state.status,stage:state.stage,preview:previewInput.value});
     syncUI();
   };
   escalateBtn.onclick=()=>{
     if(!current())return;
     state.status="escalated_to_human";
-    writeGuidedCycleDraft(pid,{status:state.status,stage:state.stage,preview:previewInput.value});
+    persist({status:state.status,stage:state.stage,preview:previewInput.value});
     syncUI();
   };
   const actions=el("div","actionsRow",approveBtn,declineBtn,escalateBtn);
-  card.append(head,goal,meta,recovery,previewInput,actions);
+  card.append(head,goal,meta,recovery,previewInput,saveError,actions);
   syncUI();
+  governanceRow(card,"runs");
   host.append(card);
   if(pid){
     invokeProjectCycle({op:"project-cycle-status",cycle_id:state.cycleId}).then(remote=>{
@@ -591,9 +693,8 @@ function renderGuidedCycleCard(host,project,runs,current){
 async function refreshBusinessReview(projectId,buildId="B1",fallbackName=""){
   const panel=$("qcBusinessReview");
   if(!panel)return;
-  const seq=++bizReviewState.seq;
-  clearBusinessReview();
-  bizReviewState.seq=seq;
+  clearBusinessReview(governanceProject!==projectId);
+  const seq=bizReviewState.seq;
   bizReviewState.projectId=projectId||"";
   bizReviewState.buildId=buildId||"B1";
   const bizScopeLabel=pid=>{
@@ -615,6 +716,8 @@ async function refreshBusinessReview(projectId,buildId="B1",fallbackName=""){
   }catch(_){
     if(seq===bizReviewState.seq&&panel.isConnected){
       $("qcBusinessGaps")?.replaceChildren(hint(t("unavailable")));
+      const count=$("qcGapCount");
+      if(count){count.hidden=false;count.textContent=t("unavailable");}
     }
   }
 }
@@ -640,6 +743,11 @@ function renderBusinessReviewData(data){
     }
     for(const c of data.contradictions||[]){
       items.push(el("div","line",chip(fmtKind(c.kind),"fail"),el("code","",c.requirement_id||c.role||""),el("span","",c.doc_version||c.stage||"")));
+    }
+    const count=$("qcGapCount");
+    if(count){
+      count.hidden=!items.length;
+      count.textContent=t("pending")+" · "+format(items.length);
     }
     gapsBox.replaceChildren(...(items.length?items:[hint(t("stateEmpty"))]));
   }
@@ -712,8 +820,10 @@ function renderBusinessReviewPanel(parent,projectId,buildId,fallbackName=""){
   explainBtn.id="qcExplainBtn";
   explainBtn.disabled=!ops.includes("qc_business_explain");
 
-  const panel=el("div","card panel",
-    el("div","between",el("h3","",t("businessReviewTitle")),scopeChip),
+  const count=el("span","chip fail");
+  count.id="qcGapCount";count.hidden=true;
+  const panel=el("details","governanceRow",
+    el("div","between",el("b","",t("businessReviewTitle")),count,scopeChip),
     gapsBox,
     el("div","line",reqInput,decInput,resolveBtn),
     histBox,
@@ -721,28 +831,19 @@ function renderBusinessReviewPanel(parent,projectId,buildId,fallbackName=""){
     explainResult
   );
   panel.id="qcBusinessReview";
+  governanceRow(panel,"review");
   parent.append(panel);
   refreshBusinessReview(projectId,buildId,fallbackName);
 }
 
 function renderDashboard(){
   if(!data.entries.length){
-    const connectBtn=button("connectReports",addDialog,"","add");
-    const caps=window.qcCasesState?.caps?.enabled_ops||[];
-    const createBtn=button("createLocalProject",()=>window.qcStartDesign(false),"","projects");
-    createBtn.id="qcHomeCreate";
-    createBtn.disabled=!caps.includes("qc_project_save");
-    const importBtn=button("importCases",()=>window.qcStartDesign(true),"","sources");
-    importBtn.id="qcHomeImport";
-    importBtn.disabled=!caps.includes("qc_import_preview");
-    const cta=el("div","card firstLaunch",
-      el("h2","",t("firstLaunchTitle")),
-      hint(t("firstLaunchHint")),
-      el("div","actionsRow",createBtn,importBtn,connectBtn),
-      createBtn.disabled?hint(t("phaseNotReady")):null,
-      el("div","line",...["chat","computer","skills"].map(tab=>button(tab,()=>switchTab(tab),"quiet",tab))));
+    const ops=window.qcCasesState?.caps?.enabled_ops||[];
     const local=el("div","queueGrid");
-    $("dashboard").replaceChildren(el("div","title",el("h1","",t("workQueue")),button("add",addDialog,"","add")),cta,local);
+    const title=el("div","title",el("h1","",t("workQueue")));
+    if(!ops.length&&!window.qcRunsUI?.enabled)local.append(welcomeCard(ops));
+    else local.append(hint(t("loading")));
+    $("dashboard").replaceChildren(title,local);
     populateManualQueue(local);
     return;
   }
@@ -760,22 +861,33 @@ function renderDashboard(){
   const scopeNote=el("div","scopeNote",
     resultScope?chip(t("selectedSubset")+": "+project(resultScope)+" · "+format(subsetPending)+" "+t("pending").toLowerCase()):null,
     chip(t("globalTotal")+": "+format(data.observations)+" · "+format(page.pending)+" "+t("pending").toLowerCase(),"badgeMuted"));
+  const openReview=()=>{
+    switchTab("review");
+    // Preserve unfinished classifications. Otherwise show the pending items for this scope.
+    if(!subsetPending||draft||busy)return;
+    if(filter!=="pending"||scope!==resultScope){
+      $("scope").value=String(resultScope);
+      $("filter").value="pending";
+      changePage();
+    }else if($("query").value){
+      $("query").value="";
+      renderQueue();
+    }
+  };
   const queueGrid=el("div","queueGrid",
-    queueCard("queuePendingReview",format(subsetPending),subsetPending?"reviewProgress":"noPendingReviews","startReview",()=>switchTab("review"),true,subsetPending===0),
-
-    queueCard("queueOpenStudio",t("automationStudio"),"browserHint","open",()=>switchTab("computer"),true,true));
-  populateManualQueue(queueGrid);
-  const recent=data.recent.slice(0,8);
+    queueCard("queuePendingReview",format(subsetPending),subsetPending?"reviewProgress":"noPendingReviews","startReview",openReview,true,subsetPending===0));
+  populateManualQueue(queueGrid,subsetPending>0);
+  const recent=data.recent.slice(0,5);
   const progress=Object.assign(el("progress"),{max:page.total||1,value:page.classified});
   progress.setAttribute("aria-label",t("reviewProgress"));
   const side=el("div","sidecards",
     el("div","card panel",el("h3","",t("reviewProgress")),
       el("strong","",format(page.classified)+" / "+format(page.total)),progress,
       hint(format(page.pending)+" "+t("pending").toLowerCase())),
-    el("div","card panel",el("h3","",t("toolsAssistant")),
-      ...["chat","computer","skills"].map(tab=>button(tab,()=>switchTab(tab),"shortcut",tab))));
+    el("details","card quickLinks",el("summary","",t("toolsAssistant")),
+      ...["chat","skills"].map(tab=>button(tab,()=>switchTab(tab),"shortcut",tab))));
   const latest=table(["project","code","status","duration"],recent.map(r=>[truncate(project(r.source)),
-    el("code","",r.token),chip(t(r.outcome),["fail","error"].includes(r.outcome)?"fail":""),ms(r.duration)]),"emptyResults");
+    el("code","",r.token),chip(t(r.outcome),["fail","error"].includes(r.outcome)?"fail":r.outcome==="pass"?"pass":"badgeMuted"),ms(r.duration)]),"emptyResults");
   const titleBar=el("div","between",el("h3","",t("latestTests")),button("view",()=>switchTab("results"),"quiet","right"));
   $("dashboard").replaceChildren(
     el("div","title",el("h1","",t("workQueue")),el("div","line",scopeBar,button("add",addDialog,"","add"))),
@@ -829,31 +941,18 @@ function previewDraft(row){
 }
 
 const chatState={draft:"",log:[],source:"",model:"",effort:"",fast:false};
-const runState={...chatState,source:"deterministic_only",url:"",mode:"drive",turns:12,log:[],linkedCase:null,recording:false,recordedSteps:[],recordPaused:"",recordAssertion:""};
-window.openCaseInStudio=function(caseRec){
-  if(!caseRec||caseRec.status!=="approved")return;
-  runState.linkedCase={case_id:caseRec.case_id,revision:caseRec.revision,title:caseRec.title||caseRec.case_id};
-  runState.draft=JSON.stringify({
-    case_id:caseRec.case_id,
-    revision:caseRec.revision,
-    title:caseRec.title||caseRec.case_id,
-    steps:(caseRec.steps||[]).map((s,i)=>({id:caseRec.case_id,step:i+1,action:s.action,data:s.input_ref||"",expected:s.expected}))
-  },null,2);
-  runState.mode="dry-run";
-  switchTab("computer");
-};
 let chosen=new Set();
 const providers=new Map();
-const skillName=s=>language==="vi"?VI["skill_"+s.id.replaceAll("-","_")]||s.id:s.id;
+const skillName=s=>skillTitle(s.id);
+const skillSummary=s=>(language==="vi"&&VI["skillBenefit_"+s.id.replaceAll("-","_")])||s.summary||s.id;
+function skillDomain(s){
+  const key="domain_"+(s.domain||"").replace(/^\d+-/,"").replaceAll("-","_");
+  return EN[key]?t(key):t("skillExtra");
+}
 chatState.skills=[];
-runState.skills=[];
-function applySkills(tab){
-  const state=tab==="chat"?chatState:runState;
-  state.skills=[...chosen];
-  if(state.skills.length&&tab==="computer"&&state.source==="deterministic_only"&&chatState.source){
-    state.source=chatState.source;resetModel(state);
-  }
-  switchTab(tab);
+function applySkills(){
+  chatState.skills=[...chosen];
+  switchTab("chat");
 }
 function refreshProviders(){
   if(running)return;
@@ -868,26 +967,7 @@ document.addEventListener("keydown",event=>{
   else{escapeTime=now;toast(t("stopHint"))}
 },true);
 let catalogReadAt=0;
-let catalog, loading, running="", cursor=0, pending, exportable=false, skillFilter="", attaching=false, emptyPolls=0;
-const computerUseKey="studio.computerUse.v1";
-let computerUseThisWindow=false;
-function computerUseAllowed(){
-  return computerUseThisWindow||localStorage.getItem(computerUseKey)==="allowed";
-}
-function rememberComputerUse(){
-  try{
-    localStorage.setItem(computerUseKey,"allowed");
-    computerUseThisWindow=false;
-  }catch(error){
-    if(!(error instanceof DOMException))throw error;
-    computerUseThisWindow=true;
-    toast(t("permissionSessionOnly"),true);
-  }
-}
-function forgetComputerUse(){
-  localStorage.removeItem(computerUseKey);
-  computerUseThisWindow=false;
-}
+let catalog, loading, running="", cursor=0, skillFilter="", emptyPolls=0;
 const names={agy_cli:"Antigravity",codex_cli:"Codex",claude_cli:"Claude Code",gemini_cli:"Gemini CLI",ollama_local:"Ollama"};
 let paused=false,lastRunError=false,activeRunSeq=0,stopInFlight=false;
 let lastRunMetrics={ttfa_ms:null,plan_ms:null,first_action_ms:null,verify_ms:null,ipc_ms:null,total_ms:null,step_ms:null,phase:"",provider_used:"",action_mode:"",waiting_reason:"",outcome:"",resume_available:false};
@@ -904,70 +984,14 @@ async function stopActiveRun(){
   finally{stopInFlight=false}
 }
 const providerName=id=>names[id]||t(id==="auto"?"automatic":"direct");
-const modeName=mode=>t({"dry-run":"dryRun","read-only":"inspect",drive:"drive"}[mode]);
 const reportError=err=>{
-  if(err?.detail==="no_browser_for_recording")return toast(t("recordNeedsBrowser"),true);
   return toast(t(["busy","denied","unavailable","stale","invalid"].includes(err?.code)?err.code:"failedRun"),true);
 };
-function localizeWorkerReason(reason){
-  if(!reason)return reason;
-  const raw=String(reason);
-  const missing=raw.match(/^Application '([^']+)' was not found on this machine\.?$/);
-  if(missing)return `${t("errAppNotFound")}: ${missing[1]}`;
-  if(raw==="accessibility_permission_required")return t("errAccessibilityNeeded");
-  if(raw.startsWith("Desktop action did not complete."))return t("errDesktopIncomplete");
-  if(raw.startsWith("Use a direct instruction or a JSON array of browser steps"))return t("errDirectOnly");
-  if(raw.startsWith("Navigation timed out or host unreachable."))return t("errNavigationTimeout");
-  if(raw.startsWith("Unable to open Chrome."))return t("errChromeOpen");
-  return raw;
-}
-function extractGoalUrl(text){
-  const m=String(text||"").match(/https?:\/\/[^\s"'<>]+/i);
-  return m?m[0].slice(0,96):"";
-}
-function openVoiceReview(state,draft){
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  const openModal=(initial,note)=>{
-    const editor=Object.assign(el("textarea"),{rows:4,maxLength:4000,value:initial,placeholder:t("goal")});
-    editor.id="cuVoiceTranscript";
-    dialog(t("voiceInput"),[hint(note),hint(t("voiceReviewHint")),editor],"apply",()=>{
-      const val=editor.value.trim();
-      $("modal").close();
-      if(val){
-        state.draft=val;
-        draft.value=val;
-        draft.dispatchEvent(new Event("input"));
-        draft.focus();
-      }
-    });
-  };
-  if(!SR)return openModal(state.draft,t("voiceUnsupported"));
-  try{
-    const rec=new SR();
-    rec.lang=language==="vi"?"vi-VN":"en-US";
-    rec.interimResults=false;
-    rec.maxAlternatives=1;
-    let settled=false;
-    toast(t("voiceListening"));
-    rec.onresult=e=>{
-      settled=true;
-      const text=e.results?.[0]?.[0]?.transcript||"";
-      openModal(text,t("voiceListening"));
-    };
-    rec.onerror=()=>{
-      if(!settled){settled=true;openModal(state.draft,t("voiceUnsupported"));}
-    };
-    rec.onend=()=>{
-      if(!settled){settled=true;openModal(state.draft,t("voiceUnsupported"));}
-    };
-    rec.start();
-  }catch(_err){
-    openModal(state.draft,t("voiceUnsupported"));
-  }
-}
-
 async function studio(op,body={},flags={}){
-  const result=await window.__TAURI__.core.invoke("studio",{input:{op,body,...flags}});
+  if(!["catalog","models","events","chat","stop","new-chat"].includes(op)){
+    throw Object.assign(Error(t("denied")),{code:"denied"});
+  }
+  const result=await window.__TAURI__.core.invoke("studio",{input:{...flags,op,body}});
   if(result.error)throw Object.assign(Error(t("failedRun")),{code:result.error,detail:result.message||""});
   return result;
 }
@@ -982,7 +1006,7 @@ async function showStudio(tab,force=false){
       loading??=studio("catalog",force?{force:true}:{});
       catalog=await loading;
       catalogReadAt=Date.now();
-      if(!catalog.sources.some(s=>s.installed&&s.id===runState.source))runState.source="deterministic_only";
+      catalog.skills=catalog.skills.filter(skill=>skill.id!=="cu-live");
       if(!catalog.sources.some(s=>s.installed&&s.id===chatState.source))chatState.source=catalog.sources.find(s=>s.installed&&s.id==="codex_cli")?.id||
         catalog.sources.find(s=>s.installed&&s.id!=="deterministic_only")?.id||"";
     }catch(err){
@@ -993,7 +1017,7 @@ async function showStudio(tab,force=false){
   }
   if(active!==tab)return;
   if(tab==="skills")renderSkills();
-  else renderComposer(tab);
+  else if(tab==="chat")renderComposer();
 }
 const CORE_SKILL_IDS=new Set(["manual","manual-qa-and-rtm-bridge","rbt-manual-testing","review-spec","e2e-testing-patterns","playwright-live-interaction","clean-pom-crafter","api-spec-to-e2e-matrix","failure-autopsy-and-healing","systematic-debugging","backend-load-and-stress-patterns","security-dast-sentinel"]);
 let skillCategory="all", skillScope="all";
@@ -1034,7 +1058,7 @@ function renderSkills(){
     const matches=catalog.skills.filter(s=>{
       if(skillScope==="core"&&!kw&&!CORE_SKILL_IDS.has(s.id))return false;
       if(!matchesCat(s,skillCategory))return false;
-      return !kw||[s.id,s.domain,s.summary,skillName(s)].join(" ").toLowerCase().includes(kw);
+      return !kw||[s.id,s.domain,s.summary,skillName(s),skillDomain(s),skillSummary(s)].join(" ").toLowerCase().includes(kw);
     });
     grid.replaceChildren(...matches.map(s=>{
       const title=skillName(s);
@@ -1045,11 +1069,14 @@ function renderSkills(){
       },"skill");
       b.dataset.skill=s.id;
       b.append(
-        el("small","line",icon("skills"),s.domain.replace(/^\d+-/,"").replaceAll("-"," ")),
+        el("small","line",icon("skills"),skillDomain(s)),
         el("strong","",title),
-        el("span","",s.summary||s.id)
+        el("span","",skillSummary(s))
       );
-      if(title!==s.id)b.append(el("code","skillId",s.id));
+      if(title!==s.id&&s.summary){
+        b.title=s.id;
+        if(kw&&s.id.toLowerCase().includes(kw))b.append(el("code","skillId",s.id));
+      }
       return b;
     }));
     update();
@@ -1068,9 +1095,9 @@ function renderSkills(){
   }
   field.oninput=populate;populate();
   $("skills").replaceChildren(el("div","title",el("div","",el("h1","",t("skills")+" · "+catalog.skills.length),hint(t("skillHint"))),
-    button("skillApply",()=>applySkills("chat"),"primary","chat")),
+    button("skillApply",applySkills,"primary","chat")),
     el("div","line skillSearch",el("label","search",icon("search"),field),count,
-      button("reset",()=>{chosen.clear();update()},"quiet"),el("span","spacer"),button("skillRun",()=>applySkills("computer"),"","computer")),
+      button("reset",()=>{chosen.clear();update()},"quiet")),
     filterRow,limitHint,grid);
 }
 function selector(key,pairs,value,change){
@@ -1084,7 +1111,7 @@ function resetModel(state){
 }
 function connect(state){
   const source=state.source;
-  dialog(providerName(source),[hint(t("aiNote")),hint(t("shareBrowser"))],"approve",async()=>{
+  dialog(providerName(source),[hint(t("aiNote")),hint(t("assistantPrivacyNote"))],"approve",async()=>{
     $("modal").close();
     const connection=$("connect");
     connection.disabled=true;connection.textContent=t("updating");
@@ -1096,12 +1123,12 @@ function connect(state){
   });
 }
 function redraw(){
-  if(catalog&&["chat","computer"].includes(active))renderComposer(active);
+  updateGlobalStopBar();
+  if(catalog&&active==="chat")renderComposer();
 }
-function renderComposer(tab){
-  const chat=tab==="chat", state=chat?chatState:runState;
-  const direct=state.source==="deterministic_only", provider=providers.get(state.source);
-  const available=catalog.sources.filter(s=>!chat||s.id!=="deterministic_only");
+function renderComposer(){
+  const tab="chat",state=chatState,provider=providers.get(state.source);
+  const available=catalog.sources.filter(s=>s.id!=="deterministic_only");
   const source=selector("backend",available.map(s=>[s.id,(s.installed?"● ":"○ ")+providerName(s.id)+(s.installed?"":" · "+t("missing"))]),state.source,id=>{
     state.source=id;resetModel(state);redraw();
   });
@@ -1109,7 +1136,7 @@ function renderComposer(tab){
   const bar=el("div","studioBar",source);
   let recoverHint=null;
   if(!state.source)bar.append(hint(t("noProvider")));
-  else if(!direct){
+  else{
     const meta=catalog.sources.find(s=>s.id===state.source);
     let stLabel=t("providerInstalled"), stWarn=false;
     if(!meta?.installed){stLabel=t("providerNotReady");stWarn=true;}
@@ -1142,246 +1169,60 @@ function renderComposer(tab){
     }
   }
   bar.append(el("span","spacer"));
-  if(chat){
+  {
     const clear=button("newChat",async()=>{
       try{await studio("new-chat");state.log=[];state.draft="";state.skills=[];redraw()}catch(err){reportError(err)}
     },"","add");
     clear.disabled=!!running;bar.append(clear);
-  }else{
-    const recBtn=button("recordReplay",async()=>{
-      try{
-        const res=await studio("record-start",{opt_in:true},{allow_browser:true});
-        state.recording=Boolean(res.recording);state.recordedSteps=[];state.recordPaused="";state.recordAssertion="";state.replayId="";exportable=false;redraw();
-      }catch(err){reportError(err)}
-    },"quiet","review");
-    recBtn.id="recordToggleBtn";recBtn.disabled=!!running||state.recording;
-    bar.append(recBtn);
-    const close=button("closeBrowser",async()=>{
-      try{await studio("close-browser");exportable=false;state.recording=false;state.recordedSteps=[];state.replayId="";redraw();toast(t("stopped"))}catch(err){reportError(err)}
-    },"quiet","close");
-    close.disabled=!!running;bar.append(close);
   }
   const feed=el("div","scroll thread");feed.id=tab+"Feed";feed.setAttribute("role","log");
-  if(!state.log.length&&!running)feed.append(el("div","welcome",icon(tab),el("h1","",t(chat?"chatTitle":"browserTitle")),hint(t(chat?"chatHint":"browserHint"))));
+  if(!state.log.length&&!running)feed.append(el("div","welcome",icon(tab),el("h1","",t("chatTitle")),hint(t("chatHint"))));
   for(const event of state.log)feed.append(message(event));
-  let progressCard=null;
-  if(!chat&&(running===tab||lastRunError)){
-    const elapsed=el("span","elapsed");elapsed.id="liveElapsed";
-    const started=state.startedAt||performance.now();
-    const update=()=>{elapsed.textContent=formatElapsedSec(started)};
-    if(running===tab){update();const clock=setInterval(()=>{if(elapsed.isConnected&&running===tab)update();else clearInterval(clock)},150);}
-    const phase=el("span","phasePill",paused?t("paused"):(lastRunMetrics.phase?t(lastRunMetrics.phase):t(running===tab?"phaseWorking":"phaseIdle")));phase.id="livePhase";
-    const metrics=el("span","metrics",formatLiveMetrics());metrics.id="liveMetrics";
-    progressCard=el("div","progressCard",running===tab&&!paused?el("span","spinner"):null,phase,metrics,running===tab?elapsed:null,el("span","spacer"));
-    progressCard.id="liveProgressCard";
-    if(running===tab){
-      const pBtn=button(paused?"resumeRun":"pauseRun",async()=>{
-        try{await studio(paused?"resume":"pause");paused=!paused;updateProgressIncremental()}catch(err){reportError(err)}
-      },"quiet",paused?"resume":"pause");pBtn.id="pauseResumeBtn";
-      const redirBtn=button("redirectRun",()=>{
-        const nextGoal=input("text",{value:"",placeholder:t("redirectPlaceholder"),maxLength:4000,required:false});
-        dialog(t("redirectRun"),[nextGoal],"apply",async()=>{
-          const val=nextGoal.value.trim();if(!val)return;
-          $("modal").close();
-          try{await studio("redirect",{goal:val})}catch(err){reportError(err)}
-        });
-      },"quiet","edit");redirBtn.id="redirectGoalBtn";
-      progressCard.append(pBtn,redirBtn);
-    }else if(lastRunError){
-      const rBtn=button("retryRun",async()=>{
-        try{running="computer";paused=false;lastRunError=false;emptyPolls=0;state.startedAt=performance.now();await studio("retry");redraw();await events()}catch(err){running="";reportError(err)}
-      },"quiet","refresh");rBtn.id="retryRunBtn";
-      progressCard.append(rBtn);
-    }
-  }
   const composer=el("div","composer card");
-  let studioBanner=recoverHint?el("div","scopeNote",recoverHint):null;
-  if(!chat){
-    const turns=input("number",{value:state.turns,min:1,max:50});
-    turns.oninput=()=>state.turns=turns.valueAsNumber;
-    const permAllowed=computerUseAllowed();
-    const managePermBtn=button("manageInSettings",()=>settings(),"quiet","settings");
-    managePermBtn.id="cuManagePermBtn";
-    const guideStrip=el("div","cuGuideStrip",
-      el("strong","",t("cuModeGuideTitle")),
-      el("span","",direct?t("cuModeDirect"):t("cuModeAI")),
-      chip(t("cuStageObserve"),"badgeMuted"),
-      el("span","muted","\u2192"),
-      chip(t("cuStageExecute"),"badgeMuted"),
-      el("span","muted","\u2192"),
-      chip(t("cuStageVerify"),"badgeMuted"),
-      chip(permAllowed?t("cuPermRemembered"):t("cuPermAsk"),permAllowed?"":"badgeMuted"),
-      managePermBtn
-    );
-    guideStrip.id="cuModeGuide";
-    studioBanner??=el("div","scopeNote");
-    studioBanner.append(guideStrip);
-    const chips=[];
-    if(state.mode==="dry-run")chips.push(chip(t("actionSimulate"),"badgeMuted"));
-    if(state.linkedCase)chips.push(chip(`${state.linkedCase.case_id} · v${state.linkedCase.revision}`));
-    if(chips.length)studioBanner.append(...chips);
-    if(state.recording){
-      const stopRec=button("stop",async()=>{
-        try{
-          const res=await studio("record-stop",{});
-          state.recording=false;state.recordedSteps=res.steps||[];state.replayId=res.replay_id||"";state.replayUrl=res.replay_url||"";state.recordPaused=res.paused_reason||"";exportable=false;redraw();
-          if(state.recordPaused||!state.recordedSteps.length)toast(state.recordPaused||t("stateEmpty"),true);
-        }catch(err){reportError(err)}
-      },"panic","stop");
-      stopRec.id="recordStopBtn";
-      const recBar=el("div","stateBanner warning",
-        chip(t("recordReplay"),"fail"),
-        state.recordPaused?chip(state.recordPaused,"badgeMuted"):null,
-        el("span","spacer"),
-        stopRec);
-      recBar.id="recordingBanner";
-      studioBanner??=el("div","scopeNote");
-      studioBanner.append(recBar);
-    }else if(state.recordedSteps.length){
-      const assertion=input("text",{value:state.recordAssertion,placeholder:t("independentAssertion"),maxLength:300,required:false});
-      assertion.id="recordAssertionInput";
-      const canReplay=!!state.replayId&&!state.linkedCase&&direct&&!state.recordPaused&&state.mode==="drive";
-      const replay=button("replayFresh",()=>{
-        const id=state.replayId, expected=assertion.value.trim();
-        if(!canReplay||!expected||running)return;
-        dialog(t("replayFresh"),[hint(t("browserNote")),el("code","",state.replayUrl),
-          ...state.recordedSteps.map(s=>el("code","",s.action+" "+s.target)),
-          label("independentAssertion",el("b","",expected))],"approve",async()=>{
-          $("modal").close();
-          if(state.replayId!==id||running||state.linkedCase||state.mode!=="drive")return;
-          running="computer";exportable=false;state.live=true;emptyPolls=0;redraw();
-          try{
-            await studio("run",{backend:"deterministic_only",mode:"drive",reviewed:true,
-              replay_id:id,assertion:expected},{allow_browser:true,allow_ai:false});
-            state.recordedSteps=[];state.recordAssertion="";state.replayId="";
-            await events();
-          }catch(err){running="";redraw();reportError(err)}
-        });
-      },"primary");
-      replay.id="reviewRecordingBtn";
-      replay.disabled=!canReplay||!!running||!assertion.value.trim();
-      assertion.disabled=!canReplay||!!running;
-      assertion.oninput=()=>{state.recordAssertion=assertion.value;replay.disabled=!assertion.value.trim()||!canReplay};
-      const discardBtn=button("discardChanges",async()=>{
-        try{
-          await studio("record-discard");
-          state.recordedSteps=[];state.recordAssertion="";state.recordPaused="";redraw();
-        }catch(err){reportError(err)}
-      },"quiet");
-      discardBtn.id="recordDiscardBtn";
-      const list=el("div","card recordCard",
-        el("div","line",chip(t("recordDraft")+" ("+state.recordedSteps.length+") · "+t("unverified"),"badgeMuted")),
-        ...state.recordedSteps.map((s,i)=>el("span","line",chip(String(i+1)),el("code","",`${s.action} ${s.target}${s.value?" "+s.value:""}`))),
-        el("label","blockField",el("span","",t("independentAssertion")),assertion),
-        el("div","actionsRow",canReplay?replay:hint(t("recordMappingHint")),discardBtn));
-      studioBanner??=el("div","scopeNote");
-      studioBanner.append(list);
-    }
-    if(!direct)composer.append(el("div","browserBar",label("turns",turns)));
-  }
-  const draft=Object.assign(el("textarea"),{value:state.draft,maxLength:16000,placeholder:t(chat?"typeHere":"goal"),rows:3});
+  const studioBanner=recoverHint?el("div","scopeNote",recoverHint):null;
+  const draft=Object.assign(el("textarea"),{value:state.draft,maxLength:16000,placeholder:t("typeHere"),rows:3});
   draft.setAttribute("aria-label",draft.placeholder);
-  const urlChip=!chat?chip("","badgeMuted"):null;
-  if(urlChip){
-    urlChip.id="cuDetectedUrlChip";
-    const syncUrlChip=()=>{
-      const found=extractGoalUrl(state.draft);
-      urlChip.hidden=!found;
-      if(found){urlChip.textContent=t("detectedUrl")+": "+found;urlChip.title=found;}
-    };
-    syncUrlChip();
-    draft.oninput=()=>{state.draft=draft.value;syncUrlChip()};
-  }else{
-    draft.oninput=()=>state.draft=draft.value;
+  draft.oninput=()=>state.draft=draft.value;
+  const welcome=feed.querySelector(".welcome");
+  if(welcome){
+    const examples=el("div","draftExamples",hint(t("draftLabel")));
+    for(const key of ["draftLogin","draftBug"]){
+      examples.append(button(key,()=>{
+        if(!draft.value&&!state.draft){
+          draft.value=t(key+"Text");
+          draft.dispatchEvent(new Event("input",{bubbles:true}));
+        }
+        draft.focus();
+      },"quiet"));
+    }
+    examples.hidden=!!draft.value;
+    draft.addEventListener("input",()=>{examples.hidden=!!draft.value});
+    welcome.append(examples);
   }
   draft.onkeydown=e=>{
     if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&!e.repeat){e.preventDefault();send.click()}
   };
   const buttons=el("div","line composeActions");
-  if(!chat){
-    const modeLabel=m=>t(m==="dry-run"?"dryRun":(m==="read-only"?"inspect":"standardMode"));
-    const modeOrder=["drive","read-only","dry-run"];
-    const modeBtn=button(state.mode==="dry-run"?"dryRun":(state.mode==="read-only"?"inspect":"standardMode"),()=>{
-      const idx=modeOrder.indexOf(state.mode);
-      state.mode=modeOrder[(idx+1)%modeOrder.length];
-      redraw();
-    },"quiet");
-    modeBtn.id="cuModeCycleBtn";
-    modeBtn.title=modeLabel(state.mode);
-    modeBtn.disabled=!!running;
-    const panelBtn=button(panelViewMode==="compact"?"fullPanel":"compactPanel",()=>{
-      const next=panelViewMode==="compact"?"full":"compact";
-      togglePanelViewMode(next);
-      studio("panel-visibility",{visible:next==="compact"}).catch(err=>reportError(err));
-      redraw();
-    },"quiet","expand");
-    panelBtn.id="cuPanelToggleBtn";
-    const voiceBtn=button("voiceInput",()=>openVoiceReview(state,draft),"quiet");
-    voiceBtn.id="cuVoiceBtn";
-    voiceBtn.disabled=!!running;
-    const file=input("file",{accept:".xlsx,.md",hidden:true});
-    const upload=async f=>{
-      if(attaching)return;
-      if(!f||!f.size||f.size>5*1024*1024)return toast(t("fileError"),true);
-      attaching=true;redraw();
-      try{
-        const reader=new FileReader();
-        const encoded=await new Promise((resolve,reject)=>{
-          reader.onload=()=>resolve(reader.result.split(",")[1]);reader.onerror=()=>reject(reader.error);
-          reader.readAsDataURL(f);
-        });
-        const result=await studio("upload",{name:f.name,data:encoded});
-        state.file={name:f.name,path:result.testcase_path};
-      }catch(err){reportError(err)}finally{attaching=false;redraw()}
-    };
-    file.onchange=()=>upload(file.files[0]);
-    composer.ondragover=e=>e.preventDefault();
-    composer.ondrop=e=>{e.preventDefault();upload(e.dataTransfer.files[0])};
-    const attach=button(attaching?"updating":"attach",()=>file.click(),"quiet","add");
-    attach.disabled=attaching;buttons.append(file,attach,modeBtn,voiceBtn,panelBtn);
-    if(urlChip)composer.append(urlChip);
-    if(state.file){
-      const remove=button("",()=>{state.file=null;redraw()},"quiet","close");
-      remove.title=t("fileRemove");remove.append(truncate(state.file.name));buttons.append(remove);
-    }
-  }
-  if(!direct){
+  {
     const skills=button("skills",()=>{chosen=new Set(state.skills);switchTab("skills")},"quiet","skills");
     skills.append(chip(state.skills.length));skills.title=state.skills.join(", ");buttons.append(skills);
-    if(state.skills.length)composer.insertBefore(el("div","guideNames",state.skills.join(" · ")),composer.firstChild);
+    if(state.skills.length)composer.insertBefore(el("div","guideNames",state.skills.map(skillTitle).join(" · ")),composer.firstChild);
   }
   buttons.append(el("span","spacer"));
-  if(!chat&&exportable&&!running)buttons.append(button("export",async()=>{
-    try{
-      const result=await studio("export");exportable=false;redraw();
-      dialog(t("export"),[el("pre","",result.files.join("\n"))]);
-    }catch(err){reportError(err)}
-  },"","save"));
   if(running){
     const stop=button("stop",()=>stopActiveRun(),"panic","stop");
     stop.title=t("stopHint");buttons.append(stop);
   }
-  const send=button(chat?"send":"run",()=>{
-    if(!state.draft.trim()&&!state.file)return draft.focus();
-    if(chat)return submitTurn(tab,state);
-    if(!Number.isInteger(state.turns)||state.turns<1||state.turns>50)return toast(t("invalid"),true);
-    if(computerUseAllowed())return submitTurn(tab,state);
-    const fields=[hint(t("browserNote")),el("b","",providerName(provider?.resolved||state.source))];
-    if(!direct)fields.push(hint(t("shareBrowser")));
-    fields.push(hint(t("rememberComputerUse")));
-    dialog(t("browserConsent"),fields,"approve",()=>{
-      rememberComputerUse();
-      $("modal").close();
-      submitTurn(tab,state);
-    });
+  const send=button("send",()=>{
+    if(!state.draft.trim())return draft.focus();
+    return submitTurn();
   },"primary","send");
-  send.disabled=state.recording||!!running||(!direct&&!provider)||attaching;
+  send.disabled=!!running||!provider;
   buttons.append(send);
   composer.append(draft,buttons);
-  const decision=pending&&!chat?approval():null;
   const focused=document.activeElement===$(tab).querySelector("textarea");
   const selection=focused?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
-  $(tab).replaceChildren(bar,...(studioBanner?[studioBanner]:[]),feed,...(progressCard?[progressCard]:[]),...(decision?[decision]:[]),composer);
+  $(tab).replaceChildren(bar,...(studioBanner?[studioBanner]:[]),feed,composer);
   if(focused){draft.focus();draft.setSelectionRange(...selection)}
   feed.scrollTop=feed.scrollHeight;
 }
@@ -1392,9 +1233,14 @@ function message(event){
   const isQuotaBlocked=event.quota_exhausted===true||event.error_code==="CU_E010_QUOTA_EXHAUSTED"||event.reason==="quota_exhausted";
   const title=chat?(mine?t("me"):"Synapse"):(isQuotaBlocked?t("providerQuota"):t(event.event==="done"?(event.live?"complete":"simulated"):event.event));
   const node=el("div","message"+(mine?" mine":""),el("strong","",title));
+  if(isQuotaBlocked)node.classList.add("blocked");
+  else if(event.ok===false||event.failed_steps>0||["error","chat_error"].includes(event.event))node.classList.add("failed");
+  else if(event.event==="chat_done")node.classList.add("ai");
+  else if(!mine&&event.live===false)node.classList.add("simulated");
+  else if(event.live&&event.ok&&event.evidence_chain_valid)node.classList.add("verified");
   if(event.event==="chat_error")node.append(hint(t("aiError")+" · "+event.reason));
   else if(userGoal)node.append(el("div","answer",event.text));
-  else if(mine)node.append(hint([providerName(event.backend),event.model,...event.skills].filter(Boolean).join(" · ")),el("div","answer",event.text));
+  else if(mine)node.append(hint([providerName(event.backend),event.model,...event.skills.map(skillTitle)].filter(Boolean).join(" · ")),el("div","answer",event.text));
   else if(chat){
     const content=el("div","answer");
     for(const [i,part] of event.text.split(String.fromCharCode(96).repeat(3)).entries()){
@@ -1407,56 +1253,25 @@ function message(event){
     node.append(content,copy);
   }
   else{
-    const info=[event.turn?t("turn")+" "+event.turn:null,event.action,event.target,event.stage?t(event.stage):null,localizeWorkerReason(event.reason),
-      event.mode?modeName(event.mode):null,event.resolved?providerName(event.resolved):null,event.step,
-      event.steps==null?null:t("steps")+" "+event.steps,
-      event.ok==null||isQuotaBlocked?null:t(event.ok?(event.live?"pass":"simulated"):"fail"),event.latency_ms==null?null:ms(event.latency_ms),
-      event.passed_steps==null||isQuotaBlocked?null:t(event.live?"pass":"simulated")+" "+event.passed_steps,
-      event.evidence_chain_valid==null||!event.live||event.ok===false||event.failed_steps>0||event.event==="error"||isQuotaBlocked?null:t(event.evidence_chain_valid?"verified":"unverified"),
-      event.console_errors==null?null:"Console "+event.console_errors,event.network_errors==null?null:"Network "+event.network_errors];
-    node.append(el("span","",info.filter(x=>x!=null).join(" · ")));
-    if(event.screenshot){
-      const thumbnail=button("shot",null,"thumbnail");
-      thumbnail.disabled=true;
-      node.append(thumbnail);
-      event.image??=studio("screenshot",{file:event.screenshot});
-      event.image.then(result=>{
-        const picture=()=>Object.assign(el("img"),{src:result.src,alt:t("shot")});
-        thumbnail.replaceChildren(picture());thumbnail.disabled=false;
-        thumbnail.onclick=()=>dialog(t("shot"),[picture()],null,null,true);
-      }).catch(()=>{thumbnail.textContent=t("unavailable")});
-    }
+    node.append(el("span","",event.reason||event.stage||""));
   }
   return node;
 }
-function approval(){
-  const confirm=async approved=>{
-    try{await studio("confirm",{approved,confirmation_id:pending.confirmation_id});pending=null;redraw()}
-    catch(err){reportError(err)}
-  };
-  return el("div","approval",el("b","",t("needs_human")),hint(pending.bug_draft||t("approvalHint")+" "+localizeWorkerReason(pending.reason)),
-    el("div","line",button("decline",()=>confirm(false)),button(pending.bug_draft?"approvePost":"continueRun",()=>confirm(true),"primary")));
-}
-async function submitTurn(tab,state){
+async function submitTurn(){
   if(running)return;
+  const state=chatState,provider=providers.get(state.source);
+  if(!provider)return;
   state.startedAt=performance.now();
-  const chat=tab==="chat", provider=providers.get(state.source);
   const body={goal:state.draft,backend:state.source,model:state.model,effort:state.effort,fast:state.fast,
     skills:provider?state.skills:[],resolved:provider?.resolved||"host_mcp",language};
-  if(!chat){
-    Object.assign(body,{mode:state.mode,max_turns:state.turns,testcase_path:state.file?.path});
-    if(state.url)body.url=state.url;
-    state.log=[{event:"user_goal",text:state.draft||state.file?.name||"",mode:state.mode}];
-    state.live=body.mode==="drive";state.replayId="";exportable=false;
-  }
   activeRunSeq++;
   lastRunSeq=activeRunSeq;
   emptyPolls=0;paused=false;lastRunError=false;
-  lastRunMetrics={ttfa_ms:null,plan_ms:null,first_action_ms:null,verify_ms:null,ipc_ms:null,total_ms:null,step_ms:null,phase:chat?"phaseWorking":"desktopPlanning",provider_used:body.backend||"",action_mode:"",waiting_reason:"",outcome:"",resume_available:false};
-  running=tab;redraw();
+  lastRunMetrics={ttfa_ms:null,plan_ms:null,first_action_ms:null,verify_ms:null,ipc_ms:null,total_ms:null,step_ms:null,phase:"phaseWorking",provider_used:body.backend||"",action_mode:"",waiting_reason:"",outcome:"",resume_available:false};
+  running="chat";redraw();
   try{
     const ipcT0=performance.now();
-    await studio(chat?"chat":"run",body,{allow_ai:!!provider,allow_browser:!chat});
+    await studio("chat",body,{allow_ai:true});
     lastRunMetrics.ipc_ms=Math.max(0,performance.now()-ipcT0);
     if(state.draft===body.goal)state.draft="";
     await events();
@@ -1478,31 +1293,10 @@ function formatLiveMetrics(){
   if(validMs(lastRunMetrics.total_ms))parts.push("Total "+ms(lastRunMetrics.total_ms));
   return parts.join(" · ");
 }
-function updateProgressIncremental(){
-  const phase=$("livePhase"),metrics=$("liveMetrics"),pBtn=$("pauseResumeBtn");
-  if(phase)phase.textContent=paused?t("paused"):(lastRunMetrics.phase?t(lastRunMetrics.phase):t("phaseWorking"));
-  if(metrics)metrics.textContent=formatLiveMetrics();
-  if(pBtn)pBtn.textContent=t(paused?"resumeRun":"pauseRun");
-}
-let pollTimer, pollActive=false;
-let panelViewMode="full";
-function togglePanelViewMode(nextMode){
-  const target=nextMode==="compact"?"compact":"full";
-  panelViewMode=target;
-  try{
-    if(typeof document!=="undefined"&&document.body){
-      document.body.dataset.panelMode=target;
-    }
-  }catch(_err){panelViewMode="full"}
-  return {panelViewMode,run_seq:lastRunSeq,pending_id:pending?.confirmation_id||null,fallback:panelViewMode==="full"};
-}
-window.addEventListener("focus",()=>{
-  if(running&&pollTimer&&!pollActive){clearTimeout(pollTimer);events()}
-});
+let pollActive=false;
 async function events(){
   if(pollActive)return;
   pollActive=true;
-  pollTimer=undefined;
   try{
     const result=await studio("events",{},{after:cursor});
     cursor=result.cursor;
@@ -1514,7 +1308,7 @@ async function events(){
       const evSeq=e.run_seq??activeRunSeq;
       if(evSeq<lastRunSeq||terminalRunSeqs.has(evSeq))continue;
       const isQuota=e.quota_exhausted===true||e.error_code==="CU_E010_QUOTA_EXHAUSTED"||e.reason==="quota_exhausted";
-      const state=e.chat?chatState:runState;
+      const state=chatState;
       e.live=state.live;state.log.push(e);
       if(state.log.length>512)state.log.shift();
       if(e.stage)lastRunMetrics.phase=e.stage;
@@ -1544,13 +1338,11 @@ async function events(){
         if(isQuota){
           lastRunMetrics.waiting_reason=e.waiting_reason||"quota_exhausted";
           if(typeof e.resume_available!=="boolean")lastRunMetrics.resume_available=true;
-          exportable=false;
         }
       }
-      if(e.event==="needs_human"){pending=e;needFullRedraw=true;if(active!=="computer")toast(t("needs_human"),true)}
-      if(e.event==="done"&&!isQuota){exportable=e.exportable;lastRunError=false;paused=false;terminalRunSeqs.add(evSeq)}
+      if(e.event==="done"&&!isQuota){lastRunError=false;paused=false;terminalRunSeqs.add(evSeq)}
       // Incremental append avoids rebuilding composer DOM on every event (<10ms update).
-      const feed=$(e.chat?"chatFeed":"computerFeed");
+      const feed=$("chatFeed");
       if(feed&&!needFullRedraw){
         const welcome=feed.querySelector(".welcome");if(welcome)welcome.remove();
         feed.append(message(e));
@@ -1560,13 +1352,12 @@ async function events(){
         needFullRedraw=true;
       }
     }
-    if(result.events.length)updateProgressIncremental();
     if(!result.running){
       if(active!==running&&result.events.length)toast(t(running)+" · "+t(result.events.at(-1).event==="done"?"complete":result.events.at(-1).event==="chat_done"?"chat":result.events.at(-1).event));
-      running="";pending=null;paused=false;emptyPolls=0;needFullRedraw=true;
+      running="";paused=false;emptyPolls=0;needFullRedraw=true;
     }
     if(needFullRedraw)redraw();
-    if(running)pollTimer=setTimeout(events,pending?250:(emptyPolls<5?20:50));
-  }catch(err){running="";pending=null;paused=false;lastRunError=true;emptyPolls=0;redraw();reportError(err)}
+    if(running)setTimeout(events,emptyPolls<5?20:50);
+  }catch(err){running="";paused=false;lastRunError=true;emptyPolls=0;redraw();reportError(err)}
   finally{pollActive=false}
 }

@@ -28,7 +28,7 @@ interface SiteStats {
 const defaultSiteStats: SiteStats = {
   version: '0.0.0',
   major_version: '0',
-  skills_count: 51,
+  skills_count: JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../skills_index.json'), 'utf-8')).skills.length,
   domains_count: 11,
   core_cli_count: 14,
   namespaces_count: 4,

@@ -48,10 +48,6 @@
     window.addEventListener("resize", syncSplitMode);
   }
 
-  if (typeof icons === "object" && icons) {
-    icons.cases = "M4 4h16v16H4z M8 8h8M8 12h8M8 16h5";
-  }
-
   function newEmptyEditor() {
     return {
       case_id: null,
@@ -663,21 +659,6 @@
         appBtn.id = "qcApproveCase";
         controls.append(appBtn);
       }
-      if (ed.case_id && ed.status === "approved") {
-        const studioBtn = button("automationStudio", () => {
-          if (typeof window.openCaseInStudio === "function") {
-            window.openCaseInStudio({
-              case_id: ed.case_id,
-              revision: ed.revision,
-              status: ed.status,
-              title: ed.title,
-              steps: ed.steps,
-            });
-          }
-        }, "", "computer");
-        studioBtn.id = "qcOpenInStudio";
-        controls.append(studioBtn);
-      }
       if (ed.case_id && ed.status !== "archived") {
         const archBtn = button("archiveCase", () => {
           confirmLeaveDirty(async () => {
@@ -921,6 +902,22 @@
     const host = $("cases");
     if (!host || !qcState.enabled) return;
 
+    if (!qcState.projects.length) {
+      const ops = qcState.caps?.enabled_ops || [];
+      const create = button("createLocalProject", () => openNewProjectModal(), "primary", "add");
+      create.id = "qcNewProject";
+      create.disabled = !ops.includes("qc_project_save");
+      const upload = button("importCases", () => openNewProjectModal(true), "quiet", "sources");
+      upload.id = "qcImportCases";
+      upload.disabled = create.disabled || !ops.includes("qc_import_preview");
+      host.replaceChildren(
+        el("div", "title", el("h1", "", t("testManagement"))),
+        el("div", "card firstLaunch", el("h2", "", t("firstLaunchTitle")),
+          startSteps(0), hint(t(create.disabled ? "phaseNotReady" : "firstTask")),
+          el("div", "actionsRow", create, upload))
+      );
+      return;
+    }
     const projSelect = el("select");
     projSelect.id = "qcProjectSelect";
     projSelect.setAttribute("aria-label", t("activeProject"));
@@ -1020,15 +1017,7 @@
 
     const toolbar = el("div", "title", el("div", "line", el("h1", "", t("testManagement")), projSelect), newCaseBtn);
     let content;
-    if (!qcState.projects.length) {
-      content = el(
-        "div",
-        "card firstLaunch",
-        el("h2", "", t("firstLaunchTitle")),
-        hint(t("firstLaunchHint")),
-        button("createLocalProject", openNewProjectModal, "primary", "add")
-      );
-    } else if (qcState.subview === "requirements") {
+    if (qcState.subview === "requirements") {
       content = renderRequirementsSubview();
     } else if (qcState.subview === "suites") {
       content = renderSuitesSubview();

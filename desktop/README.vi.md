@@ -8,8 +8,8 @@ Mở **Synapse Studio** bản Tauri. Chọn **VI** ở góc phải để đổi 
 
 - **Tổng quan** hiển thị số liệu trong kho và các kết quả gần nhất. **Dự án** nhóm các nguồn theo dự án. **Hiệu năng** chỉ hiện số liệu tải trong 100 báo cáo gần nhất của phạm vi đang chọn.
 - **Trò chuyện AI** dùng CLI đã cài và đăng nhập trên máy. Chọn nhà cung cấp, cho phép kết nối, rồi chọn mô hình. Các tùy chọn suy luận và tăng tốc phụ thuộc vào mô hình. Lịch sử ngắn nằm trong bộ nhớ từng nhà cung cấp đến khi đóng ứng dụng hoặc tạo chat mới.
-- **Kỹ năng** cho phép chọn tối đa bốn hướng dẫn của Hub cho mỗi lần dùng với Chat hoặc điều khiển web bằng AI. Việc chọn một quy trình chỉ thêm hướng dẫn cho AI. Quy trình không tự chạy lệnh trên máy.
-- **Điều khiển máy tính & web (không cần nhập URL)** tự quét các ứng dụng đã cài trên máy (macOS: `/Applications`, `/System/Applications`, `~/Applications`) và định tuyến linh hoạt giữa mở ứng dụng cục bộ, điều khiển ứng dụng desktop qua Accessibility/JXA (`native_desktop_driver.py`, yêu cầu quyền Accessibility của macOS nếu thao tác sâu bên trong cửa sổ) và trình duyệt web (Playwright). Các tác vụ mở đơn lẻ chạy tức thì 0-token; nếu ứng dụng không tồn tại trên máy, ứng dụng báo lỗi rõ ràng thay vì tự mở trình duyệt khác. Vẫn hỗ trợ đính kèm Markdown/Excel đến 5 MiB và xuất Playwright sau khi thao tác thật có xác minh.
+- **Kỹ năng** cho phép chọn tối đa bốn hướng dẫn cho cuộc trò chuyện AI. Việc chọn hướng dẫn không tự chạy lệnh.
+- **Lần đầu sử dụng** hãy tạo dự án, nhập hoặc viết một ca kiểm thử, duyệt ca rồi mở **Kiểm thử thủ công**. Nếu đã có kết quả, chọn **Kết nối báo cáo**. Nút **?** hiển thị hướng dẫn cho màn hình đang mở. Nhấn **Esc** để đóng.
 - **Đánh giá** hiển thị các lượt lỗi kèm tên test, dự án và tối đa 2.400 ký tự thông báo nếu còn quyền xem. Chọn nhóm bằng phím 1–4, sau đó bấm **Lưu và tiếp** hoặc Ctrl/⌘ + Enter. **Bỏ qua** giữ nguyên nhãn. Lọc **Đã đánh giá** để sửa hoặc đưa về hàng chờ. Mỗi thay đổi tạo thêm một phiên bản. Tìm kiếm áp dụng cho trang đang mở.
 - **Kết quả** và **Báo cáo** hiển thị tối đa 100 dòng mỗi bảng. Dùng ô chọn dự án để thu hẹp danh sách. Việc đổi tab giữ nguyên dữ liệu đã tải. Dùng nút Làm mới sau khi nhập thêm.
 - **Nguồn** cho phép chọn thư mục báo cáo, nhận diện dự án hoặc thêm một gói GitHub Actions cụ thể. Chọn đúng thư mục con rồi xác nhận. Bộ thu thập trên máy theo dõi báo cáo mới hoặc thay đổi sau thời điểm cho phép. Khi gỡ nguồn, lịch sử vẫn còn và quyền mở chi tiết phụ thuộc vào các nguồn còn được phép.
@@ -17,7 +17,7 @@ Mở **Synapse Studio** bản Tauri. Chọn **VI** ở góc phải để đổi 
 
 ## Dữ liệu trên máy
 
-Giao diện và bộ đọc báo cáo chạy tại máy, không dùng máy chủ web, không gửi nhãn, mã nguồn, báo cáo hay nội dung lỗi. Nút **Hỏi AI** cho xem trước số liệu của lỗi rồi thêm vào bản nháp. Chỉ bấm gửi khi đồng ý chia sẻ với nhà cung cấp đã chọn. Chat và điều khiển web chạy trong một tiến trình riêng có thể dùng mạng. Nội dung tin nhắn, kỹ năng, dữ liệu trang và bước kiểm thử có thể được gửi đến nhà cung cấp khi dùng AI. Tệp đính kèm, ảnh và bản ghi thao tác lưu riêng trong `~/.local/share/synapse-qa-workspace` hoặc `%LOCALAPPDATA%\SynapseQA-workspace`. Tránh nhập bí mật và dùng dữ liệu thử.
+Giao diện và bộ đọc báo cáo chạy tại máy, không dùng máy chủ web, không gửi nhãn, mã nguồn, báo cáo hay nội dung lỗi. Nút **Hỏi AI** cho xem trước số liệu của lỗi rồi thêm vào bản nháp. Chỉ bấm gửi khi đồng ý chia sẻ với nhà cung cấp đã chọn. Trò chuyện AI chạy trong tiến trình riêng có thể dùng mạng. Chỉ gửi nội dung và kỹ năng bạn muốn chia sẻ. Tránh nhập bí mật và dùng dữ liệu thử.
 
 Trong phần thu thập QA, bộ tải CI theo lịch cần mạng khi có nguồn GitHub được duyệt. Bộ này dùng quyền đọc Actions, kiểm tra mã kho và tên gói, sau đó chuyển dữ liệu sang tiến trình xử lý riêng. Trên Mac có thể dùng phiên GitHub CLI sẵn có. Tránh dùng token có quyền ghi.
 
@@ -65,7 +65,7 @@ Bản **Synapse Studio** mở rộng ứng dụng Tauri hiện có thành bàn l
 1. **Thu thập báo cáo (`Selected`)**: chỉ đọc báo cáo trong thư mục người dùng cấp quyền; không bao giờ cho phép chạy mã dự án.
 2. **Nhập / Xuất tệp (`QcGrants`)**: hộp thoại native `pick_qc_file` / `pick_qc_export` sao chép tệp vào thư mục staging riêng (`0700`/`0600`), gắn SHA-256, hạn dùng và nonce dùng một lần, chặn symlink và tệp > 5 MiB.
 3. **Trợ lý AI ngữ cảnh (`allow_ai`)**: tách riêng khỏi kho QA; dữ liệu lỗi được che bí mật/đường dẫn trước khi xem trước và luôn cần xác nhận trước khi gửi.
-4. **Tự động hóa trình duyệt & Ghi thao tác (`allow_browser` + `opt_in`)**: mặc định tắt ghi thao tác; chặn sự kiện giả mạo (`!isTrusted`), thay giá trị nhập bằng `{{INPUT_N}}`, tạm dừng ở trường mật khẩu/OTP/chuyển domain và chỉ cho phép xuất Playwright sau khi replay có kiểm chứng thật.
+4. **Giới hạn của Studio**. Kênh trò chuyện chỉ nhận lệnh quản lý phiên, danh mục, mô hình và tin nhắn. Các quyền điều khiển cũ không còn hiệu lực. Bản ghi cũ vẫn được giữ trên máy.
 5. **Chạy hồi quy dự án (`ProjectGrants`)**: dùng trình thông dịch Python ngoài gói PyInstaller và ngoài thư mục dự án, đối chiếu SHA-256 của tập tệp kiểm thử trước khi thực thi và cần xác nhận riêng.
 
 ### Vị trí dữ liệu & Khôi phục
@@ -87,7 +87,7 @@ Bản **Synapse Studio** mở rộng ứng dụng Tauri hiện có thành bàn l
 
 - **Minh chứng** được lưu mã hóa với khóa của kho QA cho các tệp đính kèm mới. Hãy giữ bản sao lưu riêng tư của cả thư mục và khóa trước khi nâng cấp. Bản sao lưu cũ và tệp đính kèm cũ có thể còn ở dạng đọc được. Phiên bản này không tự ghi đè các tệp đó. Thử khôi phục vào thư mục trống riêng trước khi chuyển dữ liệu thật.
 - **Hồi quy** cần môi trường Python của Hub do quản trị viên tin cậy. Trước khi mở Studio, cấu hình `SYNAPSE_HUB_PYTHON` trỏ đến tệp thực thi Python và `SYNAPSE_HUB_ROOT` trỏ đến thư mục mã nguồn Hub đã kiểm tra. Cả hai phải là đường dẫn tuyệt đối nằm ngoài dự án được chọn. Môi trường cần pytest và các thư viện của Hub. Chỉ chạy mã từ dự án tin cậy. Chọn thư mục, nhập từng đường dẫn tệp kiểm thử trên một dòng, xem trước và xác nhận trong 5 phút. Thay đổi tệp cần xem trước lại. Khi chưa cấu hình, chức năng thực thi bị khóa.
-- **Ghi thao tác** cần một phiên trình duyệt đang mở. Với 1–7 lần nhấp trong phiên độc lập, hãy nhập nội dung cần kiểm tra rồi duyệt địa chỉ và các thao tác trước khi phát lại trong phiên sạch. Phiên có dữ liệu nhập, bước chưa ánh xạ hoặc liên kết với ca kiểm thử phải được đối chiếu thủ công. Studio chỉ cho xuất sau khi điều kiện kiểm tra và chuỗi minh chứng đều hợp lệ.
+- **Mẫu trò chuyện** chỉ điền vào ô trống. Bạn có thể chỉnh sửa trước khi gửi. Dùng Shift + Enter để xuống dòng.
 - **Lưu báo cáo** yêu cầu tên tệp mới. Nếu hủy hộp thoại, Studio giữ nguyên báo cáo để bạn chọn lại. Đổi dự án hoặc build sẽ làm bản xem trước cũ hết hiệu lực.
 
 ### Trạng thái đa nền tảng

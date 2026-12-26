@@ -303,7 +303,7 @@ try {
  assert.ok(await page.locator("#save").evaluate(b=>b.getBoundingClientRect().bottom<innerHeight));
  await page.locator("#tab-review").focus();
  await page.keyboard.press("ArrowRight");
- assert.equal(await page.locator("#tab-computer").getAttribute("aria-selected"),"true");
+ assert.equal(await page.locator("#tab-reports").getAttribute("aria-selected"),"true");
  const layout=await pixels();
  assert.ok(layout.width<=840 && layout.height<=610,JSON.stringify(layout));
  for(const tab of ["results","reports","projects"]){
@@ -350,57 +350,36 @@ try {
  assert.equal(sent.body.goal,preview);
  assert.equal(sent.body.effort,"high");
  assert.deepEqual(sent.body.skills,["manual"]);
- await click("#tab-computer");
- await page.locator("#computer textarea").fill("Check title");
- assert.equal(await page.locator("#computer input[type=url]").count(),0);
- assert.equal(await page.locator("#computer select[aria-label='Mode']").count(),0);
- assert.doesNotMatch(await page.locator("#computer").innerText(),/youtube|live control|thao tác thật/i);
- await capture("computer");
- await page.getByRole("button",{name:"Run",exact:true}).click();
- await page.getByRole("button",{name:"Cancel",exact:true}).click();
- assert.equal(await page.evaluate(()=>window.commands.some(c=>c.op==="run")),false);
- // Computer Use consent is opt-in, persistent within this profile and revocable.
- const sendComputer=()=>page.locator("#computer").getByRole("button",{name:"Run",exact:true}).click();
- const runsSent=()=>page.evaluate(()=>window.commands.filter(c=>c.op==="run"));
- await sendComputer();
- assert.doesNotMatch(await page.locator("#modal").innerText(),/\bnull\b/);
- await page.keyboard.press("Escape");
- assert.equal((await runsSent()).length,0);
- await sendComputer();
- await page.locator("#modal .primary").click();
- await page.waitForFunction(()=>window.commands.filter(c=>c.op==="run").length===1);
- await page.locator("#computer textarea").fill("Second command");
- await sendComputer();
- await page.waitForFunction(()=>window.commands.filter(c=>c.op==="run").length===2);
- assert.equal(await page.locator("#modal").isVisible(),false);
- assert.ok((await runsSent()).every(c=>c.allow_browser===true&&!c.allow_ai));
+ // Computer control was retired. Even a previously granted profile cannot start a run.
+ const assertChatOnly=async()=>{
+   assert.equal(await page.locator("#computer,#tab-computer,#cuModeGuide,#cuManagePermBtn").count(),0);
+   assert.equal(await page.locator("#recordToggleBtn,#recordingBanner,#recordStopBtn,#recordAssertionInput,#reviewRecordingBtn,#recordDiscardBtn").count(),0);
+   assert.equal(await page.getByRole("button",{name:"Use in browser"}).count(),0);
+   assert.equal(await page.evaluate(()=>typeof window.openCaseInStudio),"undefined");
+   const before=await page.evaluate(()=>active);
+   await page.evaluate(()=>switchTab("computer"));
+   assert.equal(await page.evaluate(()=>active),before);
+   const rejected=await page.evaluate(async()=>{
+     const denied=[];
+     for(const op of ["run","record-start","record-stop","record-discard","panel-intent","upload","export","screenshot","confirm","retry","redirect","close-browser"]){
+       try{await studio(op,{},{allow_browser:true})}
+       catch(err){if(err.code==="denied")denied.push(op);else throw err}
+     }
+     return denied;
+   });
+   assert.equal(rejected.length,12);
+   assert.equal(await page.evaluate(()=>(window.commands||[]).some(c=>c.allow_browser||c.op==="run")),false);
+   await click("#settings");
+   assert.equal(await page.locator("#forgetComputerUse").count(),0);
+   assert.doesNotMatch(await page.locator("#modal").innerText(),/Computer Use/i);
+   await page.keyboard.press("Escape");
+ };
+ await assertChatOnly();
+ await page.evaluate(()=>localStorage.setItem("studio.computerUse.v1","allowed"));
  await page.reload();
  await page.locator("#dashboard").waitFor();
- await click("#tab-computer");
- await page.locator("#computer textarea").fill("After restart");
- await sendComputer();
- await page.waitForFunction(()=>window.commands.some(c=>c.op==="run"));
- assert.equal((await runsSent())[0].body.goal,"After restart");
- assert.equal(await page.locator("#modal").isVisible(),false);
- await click("#settings");
- await click("#forgetComputerUse");
- await page.keyboard.press("Escape");
- await page.locator("#computer textarea").fill("After revocation");
- await sendComputer();
- await page.locator("#modal").waitFor();
- await page.locator("#modal .icon").click();
- assert.equal((await runsSent()).length,1);
- // M22: Opt-in Record & Replay controls (placeholder-only, export blocked until verified replay).
- await click("#recordToggleBtn");
- await page.locator("#recordingBanner").waitFor({state:"visible"});
- assert.equal(await page.locator("#computer").getByRole("button",{name:"Export Playwright"}).count(),0);
- await click("#recordStopBtn");
- await page.locator("#recordAssertionInput").waitFor({state:"visible"});
- assert.match(await page.locator("#computer").innerText(),/\{\{INPUT_1\}\}/);
- assert.equal(await page.locator("#recordAssertionInput").isDisabled(),true);
- assert.equal(await page.locator("#reviewRecordingBtn").count(),0);
- await click("#recordDiscardBtn");
- assert.equal(await page.locator("#recordAssertionInput").count(),0);
+ await assertChatOnly();
+ await page.evaluate(()=>localStorage.removeItem("studio.computerUse.v1"));
  await click("#tab-reports");
  await click("#qcReportsSubPerf");
  assert.match(await page.locator("#performanceContent").innerText(),/k6/);
@@ -415,7 +394,7 @@ try {
  await click("#qcReportsSubSummary");
  await page.setViewportSize({width:840,height:610});
  await click("#vi");
- for(const tab of ["dashboard","projects","skills","chat","computer","reports","review"]){
+ for(const tab of ["dashboard","projects","skills","chat","reports","review"]){
    await click("#tab-"+tab);
    const size=await pixels();
    assert.ok(size.width<=840&&size.height<=610,tab);
@@ -427,7 +406,7 @@ try {
  const groups=await page.locator("nav .group").allInnerTexts();
  assert.ok(groups.length>=7,"Expected grouped QA workflow sections, got: "+JSON.stringify(groups));
  const tabIds=await page.locator("nav [role=tab]").evaluateAll(nodes=>nodes.map(n=>n.id));
- for(const id of ["tab-dashboard","tab-review","tab-results","tab-computer","tab-reports","tab-projects","tab-chat","tab-skills"]){
+ for(const id of ["tab-dashboard","tab-review","tab-results","tab-reports","tab-projects","tab-chat","tab-skills"]){
    assert.ok(tabIds.includes(id),"Missing legacy tab "+id);
  }
  await page.setViewportSize({width:1150,height:776});
@@ -458,15 +437,15 @@ try {
  await click("#tab-dashboard");
  assert.equal(await page.locator("#globalStopBar").isHidden(),true);
  await page.evaluate(()=>{
-   const stopBtn=document.createElement("button");
-   stopBtn.className="panic";
-   stopBtn.textContent="Stop";
-   stopBtn.onclick=()=>{window.globalStopTriggered=true;};
-   document.getElementById("computer").appendChild(stopBtn);
+   running="chat";
+   updateGlobalStopBar();
  });
  await page.locator("#globalStopBar").waitFor({state:"visible"});
  await click("#globalStopBtn");
- assert.equal(await page.evaluate(()=>window.globalStopTriggered===true),true);
+ await page.waitForFunction(()=>window.commands.some(c=>c.op==="stop"));
+ assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.op==="stop").length),1);
+ await page.evaluate(()=>{running="";updateGlobalStopBar()});
+ assert.equal(await page.locator("#globalStopBar").isHidden(),true);
  // M5: Actionable work-queue dashboard checks (empty sources, same-name disambiguation, shared filter, busy retry).
  const emptyPage=await browser.newPage({viewport:{width:1150,height:776}});
  emptyPage.setDefaultTimeout(3000);
@@ -484,6 +463,11 @@ try {
  assert.equal(await emptyPage.getByRole("button",{name:"Create local project"}).isDisabled(),true);
  assert.equal(await emptyPage.getByRole("button",{name:"Import cases"}).isDisabled(),true);
  assert.equal(await emptyPage.getByRole("button",{name:"Connect reports"}).isEnabled(),true);
+ assert.equal(await emptyPage.locator("#dashboard button.primary:enabled").innerText(),"Connect reports");
+ await emptyPage.locator("#qcOfflineHelpBtn").click();
+ assert.equal(await emptyPage.locator("#qcOfflineHelpPanel").isVisible(),true);
+ await emptyPage.keyboard.press("Escape");
+ assert.equal(await emptyPage.evaluate(()=>document.activeElement.id),"qcOfflineHelpBtn");
  await emptyPage.close();
 
  const dupPage=await browser.newPage({viewport:{width:1150,height:776}});
@@ -617,12 +601,10 @@ try {
  await qcPage.locator("#qcApproveCase").waitFor({state:"visible"});
  await qcPage.locator("#qcApproveCase").click();
  await qcPage.waitForFunction(()=>document.querySelector("#cases")?.innerText.includes("Approved"));
- // M19: Open approved case in Automation Studio with explicit dry-run simulation warning.
- await qcPage.locator("#qcOpenInStudio").waitFor({state:"visible"});
- await qcPage.locator("#qcOpenInStudio").click();
- await qcPage.locator("#computer textarea").waitFor({state:"visible"});
- assert.match(await qcPage.locator("#computer textarea").inputValue(),/Verify login/);
- assert.match(await qcPage.locator("#computer").innerText(),/never marked passed/i);
+ // M19: Approval cannot open a browser or transfer a case into an automation draft.
+ assert.equal(await qcPage.locator("#qcOpenInStudio,#computer").count(),0);
+ assert.equal(await qcPage.evaluate(()=>typeof window.openCaseInStudio),"undefined");
+ assert.match(await qcPage.locator("#cases").innerText(),/Approved/);
  await qcPage.locator("#tab-cases").click();
  await qcPage.locator("#qcSubCoverage").click();
  assert.match(await qcPage.locator("#cases").innerText(),/Coverage/i);
@@ -898,7 +880,7 @@ try {
    window.__TAURI__={core:{invoke:async(action,{input}={})=>{
      if(action==="studio"){
        if(input.op==="catalog")return {skills:[],sources:[],runtime:{hub:"missing",python:"missing",playwright:"missing",node:"detected",browser:"detected",helper:"detected",missing_count:3,manual:"offline",hint:"reviewBindings"}};
-       if(input.op==="run")return {error:"busy",message:"raw sqlite internal trace"};
+       if(input.op==="chat")return {error:"busy",message:"raw sqlite internal trace"};
        return {ok:true};
      }
      const op=input?.op;
@@ -921,18 +903,65 @@ try {
  await m6Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
  await m6Page.locator("#qcGuide").waitFor({state:"visible"});
  assert.equal(await m6Page.locator("#qcNext").getAttribute("data-action"),"createLocalProject");
+ assert.equal(await m6Page.locator("#dashboard button.primary:visible").count(),1);
+ assert.equal(await m6Page.locator("#dashboard .firstLaunch [aria-current=step]").count(),1);
+ assert.equal(await m6Page.locator("#qcAdvancedGovernance").evaluate(n=>n.open),false);
+ await m6Page.locator("#tab-chat").click();
+ const composer=m6Page.locator("#chat textarea");
+ const starter=m6Page.locator("#chat .draftExamples button").first();
+ await starter.click();
+ assert.match(await composer.inputValue(),/login/i);
+ assert.equal(await composer.evaluate(n=>document.activeElement===n),true);
+ assert.equal(await starter.isVisible(),false);
+ await composer.fill("Keep my draft");
+ await m6Page.locator("#qcOfflineHelpBtn").click();
+ assert.match(await m6Page.locator("#qcOfflineHelpPanel").innerText(),/Shift/);
+ assert.doesNotMatch(await m6Page.locator("#qcOfflineHelpPanel").innerText(),/restore your backup|null|undefined/i);
+ await m6Page.keyboard.press("Escape");
+ await m6Page.locator("#tab-dashboard").click();
+ await m6Page.locator("#tab-chat").click();
+ assert.equal(await composer.inputValue(),"Keep my draft");
+ assert.equal(await starter.isVisible(),false);
+ await m6Page.locator("#tab-dashboard").click();
  assert.equal(await m6Page.locator("#qcNext").isDisabled(),false);
- await m6Page.waitForFunction(()=>document.querySelector("#qcSetup")?.textContent?.includes("runtime bindings"));
+ await m6Page.waitForFunction(()=>document.querySelector("#qcSetup")?.textContent===EN.firstLaunchHint);
  const m6Err=await m6Page.evaluate(async()=>{
-   try{await studio("run",{});return {code:"none",msg:""};}
+   try{await studio("chat",{});return {code:"none",msg:""};}
    catch(err){return {code:err.code||"",msg:err.message||""};}
  });
  assert.equal(m6Err.code,"busy");
  assert.doesNotMatch(m6Err.msg,/raw sqlite internal trace/i);
  // Language switch updates #qcGuide and keeps action enabled
  await m6Page.locator("#vi").click();
- await m6Page.waitForFunction(()=>document.querySelector("#qcSetup")?.textContent?.includes("runtime"));
+ await m6Page.waitForFunction(()=>document.querySelector("#qcSetup")?.textContent===VI.firstLaunchHint);
  assert.equal(await m6Page.locator("#qcNext").isDisabled(),false);
+ await m6Page.locator("#tab-projects").click();
+ assert.equal(await m6Page.locator("#projects button").filter({hasText:await m6Page.evaluate(()=>t("createLocalProject"))}).count(),1);
+ await m6Page.locator("#tab-dashboard").click();
+ await m6Page.locator("#tab-cases").click();
+ await m6Page.locator("#cases .firstLaunch").waitFor();
+ assert.equal(await m6Page.locator("#cases button.primary:visible").count(),1);
+ assert.equal(await m6Page.locator("#cases button").filter({hasText:await m6Page.evaluate(()=>t("createLocalProject"))}).count(),1);
+ assert.equal(await m6Page.locator("#qcNewCase:visible,#qcProjectSelect:visible").count(),0);
+ await m6Page.locator("#tab-runs").click();
+ await m6Page.locator("#qcManualPrereqs").waitFor();
+ assert.equal(await m6Page.locator("#runs button.primary:visible").count(),1);
+ assert.equal(await m6Page.locator("#qcStartRun:visible,#qcCycleBar:visible").count(),0);
+ await m6Page.locator("#qcManualPrereqs button.primary").click();
+ await m6Page.locator("#cases .firstLaunch").waitFor();
+ await m6Page.locator("#tab-dashboard").click();
+ // Existing incoming evidence takes priority over creating a new manual project.
+ await m6Page.evaluate(()=>{
+   data.entries=[{id:"sample",scope:1}];
+   page.pending=3;
+   renderDashboard();
+ });
+ await m6Page.locator("#qcNext").waitFor();
+ assert.equal(await m6Page.locator("#dashboard .queueGrid button.primary").count(),1);
+ assert.equal(await m6Page.locator("#dashboard .queueGrid button.primary").innerText(),await m6Page.evaluate(()=>t("startReview")));
+ assert.equal(await m6Page.locator("#dashboard .queueGrid > :first-child button.primary").count(),1);
+ await m6Page.evaluate(()=>{data.entries=[];page.pending=0;renderDashboard()});
+ await m6Page.locator("#qcNext").waitFor();
  // Project switch with stale async queue response must not leak old project name
  const m6EpochOk=await m6Page.evaluate(async()=>{
    window.m6Projects=[{project_id:"p1",name:"AlphaProj"},{project_id:"p2",name:"BetaProj"}];
@@ -961,13 +990,19 @@ try {
  });
  assert.doesNotMatch(m6EpochOk,/AlphaProj/);
  assert.match(m6EpochOk,/BetaProj/);
+ await m6Page.locator("#tab-dashboard").click();
+ await m6Page.locator('#qcNext[data-action="importCases"]').waitFor({state:"visible"});
+ assert.equal(await m6Page.locator("#dashboard .firstLaunch").count(),0);
+ assert.match(await m6Page.locator("#qcGuide").innerText(),/BetaProj/);
+ assert.equal(await m6Page.locator("#qcGuide li:nth-child(2)").getAttribute("aria-current"),"step");
+ assert.equal(await m6Page.locator("[data-m6-queue]").count(),0);
  // Advanced panels remain reachable from first-launch dashboard
  await m6Page.locator("#en").click();
- await m6Page.locator("#tab-computer").click();
- await m6Page.locator("#computer textarea").fill("Keep M6 draft");
+ await m6Page.locator("#tab-chat").click();
+ await m6Page.locator("#chat textarea").fill("Keep M6 draft");
  await m6Page.locator("#tab-dashboard").click();
- await m6Page.locator("#tab-computer").click();
- assert.equal(await m6Page.locator("#computer textarea").inputValue(),"Keep M6 draft");
+ await m6Page.locator("#tab-chat").click();
+ assert.equal(await m6Page.locator("#chat textarea").inputValue(),"Keep M6 draft");
  await m6Page.close();
  // M14: Release UI replay (provider_used, action_mode, waiting_reason, resume_available, quota/stale guards, idempotent stop).
  const m14Page=await browser.newPage({viewport:{width:1150,height:776}});
@@ -997,7 +1032,7 @@ try {
    }}};
  });
  await m14Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
- await m14Page.locator("#tab-computer").waitFor({state:"visible"});
+ await m14Page.locator("#tab-chat").waitFor({state:"visible"});
  const m14Res=await m14Page.evaluate(async()=>{
    const hasStopFn=typeof stopActiveRun==="function";
    lastRunMetrics={
@@ -1011,18 +1046,18 @@ try {
    const quotaStepText=message({event:"step_done",ok:true,live:true,evidence_chain_valid:true,error_code:"CU_E010_QUOTA_EXHAUSTED"}).textContent;
    // Stale run_seq event must be ignored completely
    activeRunSeq=2;
-   running="computer";
+   running="chat";
    lastRunError=true;
-   exportable=false;
-   runState.log=[];
+   if(typeof window.openCaseInStudio!=="undefined")throw Error("Control route remains");
+   chatState.log=[];
    window.m14EventsQueue=[
      {event:"done",run_seq:1,ok:true,live:true,evidence_chain_valid:true,exportable:true},
      {event:"step_done",run_seq:2,ok:false,live:true,quota_exhausted:true,provider_used:"agy_cli",action_mode:"rendered_file",waiting_reason:"quota_exhausted",resume_available:true},
    ];
    await events();
    const afterEvents={
-     logLen:runState.log.length,
-     exportable,
+     logLen:chatState.log.length,
+     exportable:!!document.querySelector("#computer button,#recordToggleBtn"),
      lastRunError,
      waiting_reason:lastRunMetrics.waiting_reason,
      resume_available:lastRunMetrics.resume_available,
@@ -1776,8 +1811,19 @@ try {
      throw Error("Unexpected M20 op "+op);
    }}};
  });
+ async function openGovernance(page,id){
+   const row=page.locator("#"+id);
+   const summary=row.locator(":scope > summary");
+   await summary.waitFor({state:"visible"});
+   assert.equal(await row.locator(".governanceBody").isVisible(),false);
+   await summary.press("Enter");
+   await row.locator(".governanceBody").waitFor({state:"visible"});
+ }
  await m20Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
  await m20Page.locator("#qcBusinessReview").waitFor({state:"visible"});
+ await openGovernance(m20Page,"qcBusinessReview");
+ assert.equal(await m20Page.locator("#qcAdvancedGrid .governanceRow:visible").count(),4);
+ assert.equal(await m20Page.locator("#qcAdvancedGrid .governanceBody:visible").count(),1);
  const m20Init=await m20Page.locator("#qcBusinessReview").innerText();
  assert.match(m20Init,/AC-21/);
  assert.match(m20Init,/AC-20/);
@@ -1919,14 +1965,27 @@ try {
  });
  await m33Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
  await m33Page.locator("#qcGuidedCycleCard").waitFor({state:"visible"});
+ await openGovernance(m33Page,"qcGuidedCycleCard");
  assert.match(await m33Page.locator("#qcCycleEvidenceCount").innerText(),/1/);
  await m33Page.locator("#qcCycleRecoveryBanner").waitFor({state:"visible"});
  // Edit preview and force page reload to verify recovery
  await m33Page.locator("#qcCyclePreviewInput").fill("Review B1 login regression before B2");
  await m33Page.reload();
  await m33Page.locator("#qcGuidedCycleCard").waitFor({state:"visible"});
+ await openGovernance(m33Page,"qcGuidedCycleCard");
  assert.equal(await m33Page.locator("#qcCyclePreviewInput").inputValue(),"Review B1 login regression before B2");
  await m33Page.locator("#qcCycleRecoveryBanner").waitFor({state:"visible"});
+ // A failed write must leave a visible warning and the edited text in place.
+ await m33Page.evaluate(()=>{
+   window.saveItem=Storage.prototype.setItem;
+   Storage.prototype.setItem=()=>{throw new DOMException("full","QuotaExceededError")};
+ });
+ await m33Page.locator("#qcCyclePreviewInput").fill("Local changes");
+ assert.match(await m33Page.locator("#qcCycleSaveError").innerText(),/not saved/i);
+ assert.equal(await m33Page.locator("#qcCyclePreviewInput").inputValue(),"Local changes");
+ await m33Page.evaluate(()=>{Storage.prototype.setItem=window.saveItem});
+ await m33Page.locator("#qcCyclePreviewInput").fill("Review B1 login regression before B2");
+ assert.equal(await m33Page.locator("#qcCycleSaveError").isVisible(),false);
  // Decline next step keeps preview AND retained evidence intact
  await m33Page.locator("#qcCycleDeclineBtn").click();
  assert.equal(await m33Page.locator("#qcCyclePreviewInput").inputValue(),"Review B1 login regression before B2");
@@ -1947,11 +2006,14 @@ try {
  await m33Page.locator("#qcRunProjectSelect").selectOption("p_m33_b");
  await m33Page.locator("#tab-dashboard").click();
  await m33Page.locator("#qcGuidedCycleCard").waitFor({state:"visible"});
+ await m33Page.locator("#qcCycleEscalateBtn").waitFor({state:"visible"});
+ assert.equal(await m33Page.locator("#qcGuidedCycleCard").evaluate(row=>row.open),true);
  assert.doesNotMatch(await m33Page.locator("#qcCyclePreviewInput").inputValue(),/Review B1 login regression/);
  // Offline manual-only journey (project_run throws, zero AI providers) still works cleanly
  await m33Page.evaluate(()=>{localStorage.setItem("m33.mock.offline","1");localStorage.removeItem("m33.mock.status");});
  await m33Page.reload();
  await m33Page.locator("#qcGuidedCycleCard").waitFor({state:"visible"});
+ await openGovernance(m33Page,"qcGuidedCycleCard");
  assert.match(await m33Page.locator("#qcCycleEvidenceCount").innerText(),/1/);
  await m33Page.locator("#qcCyclePreviewInput").fill("Offline manual note");
  assert.equal(await m33Page.locator("#qcCyclePreviewInput").inputValue(),"Offline manual note");
@@ -2001,6 +2063,7 @@ try {
  });
  await m42Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
  await m42Page.locator("#qcSyncControlCard").waitFor({state:"visible"});
+ await openGovernance(m42Page,"qcSyncControlCard");
  // Starts as offline_draft with zero dispatches
  assert.equal((await m42Page.evaluate(()=>window.qcSyncReceiptView())).status,"offline_draft");
  // Same fixture across Jira, GitHub, GitLab
@@ -2055,6 +2118,7 @@ try {
  assert.equal(await m42Page.locator("#qcSyncControlCard").count(),0);
  await m42Page.locator("#tab-dashboard").click();
  await m42Page.locator("#qcSyncControlCard").waitFor({state:"visible"});
+ await openGovernance(m42Page,"qcSyncControlCard");
  const m42Overflow=await m42Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  assert.equal(m42Overflow,false);
  await m42Page.close();
@@ -2100,6 +2164,7 @@ try {
  });
  await m49Page.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
  await m49Page.locator("#qcNetworkDecisionCard").waitFor({state:"visible"});
+ await openGovernance(m49Page,"qcNetworkDecisionCard");
  // Starts disabled with HOLD verdict and zero hidden background uploads
  const initView=await m49Page.evaluate(()=>window.qcNetworkDecisionView());
  assert.equal(initView.status,"disabled");
@@ -2132,6 +2197,7 @@ try {
  assert.equal(await m49Page.locator("#qcNetworkDecisionCard").count(),0);
  await m49Page.locator("#tab-dashboard").click();
  await m49Page.locator("#qcNetworkDecisionCard").waitFor({state:"visible"});
+ await openGovernance(m49Page,"qcNetworkDecisionCard");
  const m49Overflow=await m49Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  assert.equal(m49Overflow,false);
  await m49Page.close();
@@ -2257,9 +2323,9 @@ try {
  await pbPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
  await pbPage.addScriptTag({content:LAYOUT_SENSOR_JS});
  await pbPage.locator("#tab-runs").waitFor({state:"visible"});
- // M13: User-goal 10-tab navigation order + Home/End + collapsed rail indicator + zero clipping at 1280x800
+ // M13: User-goal 9-tab navigation order + Home/End + collapsed rail indicator + zero clipping at 1280x800
  const pbTabOrder=await pbPage.locator("nav [role=tab]").evaluateAll(ns=>ns.map(n=>n.id.replace("tab-","")));
- assert.deepEqual(pbTabOrder,["dashboard","cases","runs","results","review","computer","reports","projects","chat","skills"],"M13 tab order mismatch");
+ assert.deepEqual(pbTabOrder,["dashboard","cases","runs","results","review","reports","projects","chat","skills"],"M13 tab order mismatch");
  await pbPage.setViewportSize({width:1280,height:800});
  const navClipped=await pbPage.evaluate(()=>{const n=document.querySelector("nav");return n?n.scrollHeight>n.clientHeight+2:true;});
  assert.equal(navClipped,false,"Phase C sidebar nav must not clip at 1280x800");
@@ -2415,10 +2481,9 @@ try {
  await pbPage.locator("#vi").click();
  assert.equal(await pbPage.locator("#chat textarea").inputValue(),"Draft stays across provider and locale switch","M32 draft lost on locale switch");
  await pbPage.locator("#en").click();
- await pbPage.locator("#tab-computer").click();
- await pbPage.locator("#cuModeGuide").waitFor({state:"visible"});
- assert.match(await pbPage.locator("#cuModeGuide").innerText(),/Observe.*Execute.*Verify/is,"M27 CU stages missing");
- assert.equal(await pbPage.locator("#cuManagePermBtn").count(),1,"M27 missing settings shortcut");
+ // M27: No control view, consent or recording controls remain.
+ assert.equal(await pbPage.locator("#tab-computer,#computer,#cuModeGuide,#cuManagePermBtn,#recordToggleBtn").count(),0);
+ assert.equal(await pbPage.evaluate(()=>typeof window.openCaseInStudio),"undefined");
  // M28: Assistant drawer skills + benefit hints on cases and runs tabs
  await pbPage.locator("#tab-cases").click();
  await pbPage.locator("#openAssistant").click();
@@ -2451,11 +2516,13 @@ try {
  // M32: VI localization in business review panel (zero hardcoded English strings) + zero literal null/undefined nodes
  await pbPage.locator("#tab-dashboard").click();
  await pbPage.locator("#qcBusinessReview").waitFor({state:"visible"});
+ await openGovernance(pbPage,"qcBusinessReview");
  await pbPage.locator("#qcExplainInput").fill("AC-1");
  await pbPage.locator("#qcExplainBtn").click();
  await pbPage.locator("#qcExplainResult").waitFor({state:"visible"});
  await pbPage.locator("#vi").click();
  await pbPage.waitForFunction(()=>document.getElementById("qcBusinessReview")?.innerText.includes("Rà soát nghiệp vụ"));
+ await openGovernance(pbPage,"qcBusinessReview");
  await pbPage.locator("#qcExplainInput").fill("AC-1");
  await pbPage.locator("#qcExplainBtn").click();
  await pbPage.waitForFunction(()=>document.getElementById("qcExplainResult")?.innerText.toLowerCase().includes("từ chối"));
@@ -2473,6 +2540,8 @@ try {
  await pbPage.locator("#tab-runs").click();
  await pbPage.locator("#qcSubManual").click();
  await pbPage.locator("#qcManualPrereqs").waitFor({state:"visible"});
+ const prereqActions=await pbPage.locator("#qcManualPrereqs button").allInnerTexts();
+ assert.equal(new Set(prereqActions).size,prereqActions.length);
  assert.doesNotMatch(await pbPage.locator("#qcCycleBar").innerText(),/offline_ready/,"M32 raw offline_ready leaked in #qcCycleBar");
  assert.deepEqual(pbErrors,[],"Phase B page errors: "+JSON.stringify(pbErrors));
  await pbPage.close();
@@ -2506,7 +2575,7 @@ try {
  });
  await pbStressPage.goto(pathToFileURL(path.join(stageDir,"index.html")).href);
  await pbStressPage.locator("#tab-cases").waitFor({state:"visible"});
- for(const tab of ["dashboard","cases","runs","review","reports","computer","skills","cases"]){
+ for(const tab of ["dashboard","cases","runs","review","reports","skills","cases"]){
    await pbStressPage.locator("#tab-"+tab).click();
  }
  const largeRes=await pbStressPage.evaluate(()=>{
@@ -2540,11 +2609,19 @@ try {
  assert.ok(studioSrc.includes("lastRunSeq")||studioSrc.includes("terminalRunSeqs"),"M8: studio.js must guard out-of-order terminal events per run_seq");
  assert.ok(studioSrc.includes("ipc_ms"),"M8: studio.js must measure IPC duration");
  const chatUiPy=fs.readFileSync(path.join(here,"..","tools","computer_use","chat_ui.py"),"utf8");
- assert.ok(chatUiPy.includes("class RunView")&&chatUiPy.includes("turn_clocks"),"M8: chat_ui.py must define RunView and forward turn_clocks");
- // M32 unified compact/full panel contract (positive, negative, boundary, resilience)
- assert.ok(studioSrc.includes("panelViewMode")&&studioSrc.includes("togglePanelViewMode"),"M32 positive: studio.js must support compact/full toggle preserving active run");
- assert.ok(chatUiPy.includes("class PanelRoundTrip")&&chatUiPy.includes("def panel_round_trip"),"M32 boundary: chat_ui.py must define PanelRoundTrip");
+ // Test the actual exported shared models, including when defined outside chat_ui.
+ execFileSync(resolvePython(),["-c",[
+   "from tools.computer_use import chat_ui as ui, _chat_ui_models as models",
+   "assert ui.RunView is models.RunView and ui.PanelRoundTrip is models.PanelRoundTrip",
+   "view = ui.RunView(7, 'verified', 23, 31, 'pass')",
+   "assert (view.run_seq, view.first_action_ms, view.verify_ms) == (7, 23, 31)",
+   "assert callable(ui.ChatState.panel_round_trip)",
+ ].join("\n")],{cwd:path.join(here,"..")});
+ assert.ok(chatUiPy.includes('"turn_clocks"')&&chatUiPy.includes("self._run_view = RunView("),"M8: shared chat must retain turn clocks and run views");
+ // The Hub still provides panel round trips, but Studio must not expose a control panel.
+ assert.doesNotMatch(studioSrc,/panelViewMode|togglePanelViewMode|panel-visibility|panel-intent|record-start|allow_browser/);
+ assert.match(chatUiPy,/def panel_round_trip\(.*-> PanelRoundTrip:/);
  assert.ok(!/eval\s*\(\s*e\.(?:text|summary)/.test(studioSrc),"M32 negative: studio.js must never parse/eval raw model text as commands");
- assert.ok(studioSrc.includes("fallback")||studioSrc.includes("lastRunSeq"),"M32 resilience: studio.js must preserve run_seq across compact/full fallback");
+ assert.ok(studioSrc.includes("fallback")||studioSrc.includes("lastRunSeq"),"M32 resilience: studio.js must preserve run_seq across delayed responses");
  console.log(JSON.stringify({tabSwitchStyleAndLayoutMs:perf,layout,externalRequests:requests.length}));
 }finally{if(browser)await browser.close();fs.rmSync(stageDir,{recursive:true,force:true});}

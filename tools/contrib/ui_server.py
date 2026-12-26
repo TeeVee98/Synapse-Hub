@@ -24,6 +24,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 import tools
 
 import json
+from functools import lru_cache
 import logging
 import time
 import socket
@@ -226,6 +227,18 @@ def _is_allowed_origin(origin: str) -> bool:
         return False
 
 
+@lru_cache(maxsize=1)
+def _catalog_size() -> Optional[int]:
+    """Only advertise the local catalog when it is available."""
+    try:
+        with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as stream:
+            catalog = json.load(stream)
+    except (OSError, ValueError):
+        return None
+    skills = catalog.get("skills") if isinstance(catalog, dict) else None
+    return len(skills) if isinstance(skills, list) else None
+
+
 class SynapseUiHandler(BaseHTTPRequestHandler):
     """HTTP Request Handler serving SPA interface and REST APIs."""
 
@@ -280,7 +293,8 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
         if path == "/api/status":
             active_target = JOB_MANAGER.target_dir or REPO_ROOT
             self.send_json(200, {
-                "version": "10.2.0",
+                "version": tools.__version__,
+                "skills_count": _catalog_size(),
                 "status": "ONLINE",
                 "os": sys.platform,
                 "workspace": active_target,

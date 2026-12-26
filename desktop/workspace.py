@@ -330,13 +330,22 @@ def dispatch(state, request):
     raise ValueError("Invalid operation")
 
 
+def _studio_request(state, request):
+    """Keep the native Studio pipe chat-only, including for previously approved profiles."""
+    if not isinstance(request, dict) or not isinstance(request.get("op"), str):
+        raise ValueError("Invalid request")
+    if request["op"] not in {"catalog", "models", "chat", "new-chat", "events", "stop"} or request.get("allow_browser") is True:
+        raise PermissionError("Unsupported Studio operation")
+    return dispatch(state, request)
+
+
 def serve(state, reader, writer):
     try:
         while line := reader.readline(LIMIT + 1):
             if len(line) > LIMIT:
                 return 2
             try:
-                response = dispatch(state, json.loads(line))
+                response = _studio_request(state, json.loads(line))
             except PermissionError:
                 response = {"error": "denied"}
             except Rejected as exc:

@@ -73,3 +73,18 @@ test('cached totals are scoped by folder and hidden until trusted',async()=>{
   assert.doesNotMatch(render(panel.root,panel.data),/6\.5/);
   panel.dispose();
 });
+
+test('overview follows editor locale while retaining raw workspace names and evidence',()=>{
+  const {project,render}=dashboard();
+  const values={health:project('health',report),roi:project('roi',history)};
+  const vi=render('/qa/Warnings',values,false,'vi-VN');
+  assert.match(vi,/<html lang="vi">/);
+  assert.match(vi,/>Warnings /);
+  assert.doesNotMatch(vi,/>Warnings<|<script/);
+  assert.ok(vi.includes('24 commit')&&vi.includes('90 ng\u00e0y'));
+  const fallback=render('/qa/Demo',values,false,'unknown');
+  assert.match(fallback,/<html lang="en">/);
+  assert.ok(fallback.includes('24 commits')&&fallback.includes('90 days'));
+  const empty=render('',{roi:{state:'unavailable'},health:{state:'empty'}},true,'vi');
+  assert.ok(!empty.includes('Unavailable')&&!empty.includes('No data'));
+});

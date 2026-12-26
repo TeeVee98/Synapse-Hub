@@ -25,7 +25,6 @@ APP_JS = REPO_ROOT / "desktop" / "ui" / "app.js"
 REQUIRED_LEGACY_TABS = (
     "dashboard",
     "chat",
-    "computer",
     "skills",
     "review",
     "results",
@@ -130,6 +129,8 @@ def test_qc_baseline_boundary_empty_vault_and_all_legacy_tabs_present(tmp_path: 
     for tab in REQUIRED_LEGACY_TABS:
         assert f'id="{tab}"' in html, f"Missing section #{tab}"
         assert f'"{tab}"' in js, f"Missing tab route '{tab}' in app.js"
+    assert 'id="computer"' not in html
+    assert 'computer:"navAutomation"' not in js
     assert 'id="settings"' in html
 
 

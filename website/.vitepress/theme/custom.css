@@ -8,25 +8,53 @@
    Synapse Neural QA Brand Palette — Dual-Mode Mint / Sky / Violet System
    ========================================================================== */
 
+/* hub:start */
+/* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
+:root {
+  --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
+  --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
+  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
+  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
+  --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
+  --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
+  --hub-fail-bg: #351A29; --hub-warn-bg: #2E2415; --hub-pass-bg: #10352C;
+}
+svg[data-hub-icon] {
+  width: 1.125em; height: 1.125em; display: inline-block; flex: none;
+  vertical-align: -.18em; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}
+:root:not(.dark) {
+    --hub-bg: #F6F9FD; --hub-panel: #FFFFFF; --hub-rail: #E4EBF9; --hub-card: #E3EBF1;
+    --hub-text: #0E2139; --hub-muted: #465D75; --hub-line: #CEDAEA; --hub-border: #667C94;
+    --hub-brand: #006C6A; --hub-on-brand: #FFFFFF; --hub-code: #075878;
+    --hub-pass: #00633A; --hub-fail: #AF173B; --hub-warn: #874B00;
+    --hub-active: #2058BD; --hub-ai: #6035A2; --hub-sim: #465D75;
+    --hub-fail-bg: #FFF0F3; --hub-warn-bg: #FFF4D8; --hub-pass-bg: #E0F6EA;
+  }
+/* hub:end */
+
 :root {
   /* Light mode — cool slate-blue navigation with deep neural teal accents */
-  --vp-c-brand-1: #006C6A;
+  --vp-c-brand-1: var(--hub-brand);
   --vp-c-brand-2: #005B69;
   --vp-c-brand-3: #006C6A;
   --vp-c-brand-soft: rgba(0, 108, 106, 0.12);
 
-  --vp-c-bg: #F6F9FD;
-  --vp-c-bg-alt: #E4EBF9;
-  --vp-c-bg-elv: #FFFFFF;
-  --vp-c-bg-soft: #E3EBF1;
+  --vp-c-bg: var(--hub-bg);
+  --vp-c-bg-alt: var(--hub-rail);
+  --vp-c-bg-elv: var(--hub-panel);
+  --vp-c-bg-soft: var(--hub-card);
 
   --vp-c-border: rgba(52, 84, 120, 0.42);
   --vp-c-divider: rgba(52, 84, 120, 0.24);
   --vp-c-gutter: #D7E5F8;
 
-  --vp-c-text-1: #0E2139;
-  --vp-c-text-2: #526479;
-  --vp-c-text-3: #5A708C;
+  --vp-c-text-1: var(--hub-text);
+  --vp-c-text-2: var(--hub-muted);
+  --vp-c-text-3: var(--hub-muted);
 
   /* Hero name gradient & glowing emblem backdrop */
   --vp-home-hero-name-color: transparent;
@@ -42,8 +70,8 @@
 
   /* Buttons */
   --vp-button-brand-border: transparent;
-  --vp-button-brand-text: #FFFFFF;
-  --vp-button-brand-bg: #006C6A;
+  --vp-button-brand-text: var(--hub-on-brand);
+  --vp-button-brand-bg: var(--hub-brand);
   --vp-button-brand-hover-border: transparent;
   --vp-button-brand-hover-text: #FFFFFF;
   --vp-button-brand-hover-bg: #005B69;
@@ -56,7 +84,7 @@
   --vp-button-alt-hover-text: #006C6A;
   --vp-button-alt-hover-bg: #E3EBF1;
 
-  --synapse-brand-btn-fg: #FFFFFF;
+  --synapse-brand-btn-fg: var(--hub-on-brand);
   --synapse-spotlight-color: rgba(0, 108, 106, 0.11);
   --synapse-dot-color: rgba(14, 33, 57, 0.11);
   --synapse-stat-bg: rgba(255, 255, 255, 0.86);
@@ -68,23 +96,23 @@
 
 .dark {
   /* Dark mode — deep midnight navy with luminous neural mint accents */
-  --vp-c-brand-1: #51F0CE;
+  --vp-c-brand-1: var(--hub-brand);
   --vp-c-brand-2: #9EDFFF;
   --vp-c-brand-3: #006C6A;
   --vp-c-brand-soft: rgba(81, 240, 206, 0.14);
 
-  --vp-c-bg: #080D17;
-  --vp-c-bg-alt: #0F172E;
-  --vp-c-bg-elv: #0F172E;
-  --vp-c-bg-soft: #14212E;
+  --vp-c-bg: var(--hub-bg);
+  --vp-c-bg-alt: var(--hub-rail);
+  --vp-c-bg-elv: var(--hub-panel);
+  --vp-c-bg-soft: var(--hub-card);
 
   --vp-c-border: rgba(145, 178, 218, 0.38);
   --vp-c-divider: rgba(145, 178, 218, 0.22);
   --vp-c-gutter: #0A1125;
 
-  --vp-c-text-1: #EDF5FF;
-  --vp-c-text-2: #C4D4EC;
-  --vp-c-text-3: #8493A7;
+  --vp-c-text-1: var(--hub-text);
+  --vp-c-text-2: var(--hub-muted);
+  --vp-c-text-3: var(--hub-muted);
 
   --vp-home-hero-name-background: linear-gradient(120deg, #51F0CE 10%, #84C4FF 55%, #C8B9FF 100%);
   --vp-home-hero-image-background-image: radial-gradient(
@@ -96,8 +124,8 @@
   );
   --vp-home-hero-image-filter: blur(56px);
 
-  --vp-button-brand-text: #04201C;
-  --vp-button-brand-bg: #51F0CE;
+  --vp-button-brand-text: var(--hub-on-brand);
+  --vp-button-brand-bg: var(--hub-brand);
   --vp-button-brand-hover-text: #04201C;
   --vp-button-brand-hover-bg: #9EDFFF;
   --vp-button-brand-active-bg: #38D9E6;
@@ -109,7 +137,7 @@
   --vp-button-alt-hover-text: #51F0CE;
   --vp-button-alt-hover-bg: #172433;
 
-  --synapse-brand-btn-fg: #04201C;
+  --synapse-brand-btn-fg: var(--hub-on-brand);
   --synapse-spotlight-color: rgba(81, 240, 206, 0.14);
   --synapse-dot-color: rgba(145, 178, 218, 0.14);
   --synapse-stat-bg: rgba(15, 23, 46, 0.82);
@@ -145,7 +173,6 @@
   transform-origin: left center;
   background: linear-gradient(90deg, #006C6A 0%, #2058BD 52%, #6D28D9 100%);
   box-shadow: 0 0 10px rgba(0, 108, 106, 0.45);
-  will-change: transform;
 }
 
 .dark .synapse-reading-bar-fill {
@@ -215,7 +242,6 @@
   position: absolute;
   border-radius: 9999px;
   filter: blur(78px);
-  will-change: transform;
 }
 
 .synapse-aurora-cyan {
@@ -224,7 +250,6 @@
   top: -80px;
   left: -6%;
   background: radial-gradient(circle, rgba(0, 108, 106, 0.16) 0%, transparent 70%);
-  animation: synapseDriftA 19s ease-in-out infinite alternate;
 }
 
 .synapse-aurora-indigo {
@@ -233,7 +258,6 @@
   top: 40px;
   left: 36%;
   background: radial-gradient(circle, rgba(49, 143, 223, 0.16) 0%, transparent 72%);
-  animation: synapseDriftB 24s ease-in-out infinite alternate;
 }
 
 .synapse-aurora-violet {
@@ -242,7 +266,6 @@
   top: -40px;
   right: -6%;
   background: radial-gradient(circle, rgba(109, 40, 217, 0.14) 0%, transparent 72%);
-  animation: synapseDriftC 21s ease-in-out infinite alternate;
 }
 
 .dark .synapse-aurora-cyan {
@@ -307,7 +330,7 @@
 
 .VPHero .name .clip {
   background-size: 200% auto;
-  animation: synapseTitleShimmer 8s ease-in-out infinite;
+  animation: synapseTitleShimmer 3s ease-in-out 1;
 }
 
 .VPHero .text {
@@ -385,7 +408,11 @@
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.24);
   transform: translate(-50%, -50%) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
-  will-change: transform;
+}
+
+@media (max-width: 959px) {
+  .VPHome .VPHero .image { margin-bottom: 0; }
+  .VPHome .VPHero .image-src { max-height: 215px; max-width: 88%; }
 }
 
 .VPHero .image-container.is-tilting .image-src {
@@ -660,7 +687,8 @@
 .VPFeature .icon {
   background: var(--vp-c-brand-soft) !important;
   border: 1px solid var(--vp-c-divider);
-  font-size: 24px !important;
+  font-size: 21px !important;
+  color: var(--hub-brand);
 }
 
 .VPFeature .title {
@@ -793,3 +821,12 @@
     transform: translate(-50%, -50%) !important;
   }
 }
+
+.vp-doc :focus-visible, .VPHome :focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 3px; }
+
+.VPHome .VPFeature .icon {width:40px;height:40px;border-radius:var(--hub-radius);color:var(--hub-brand);margin-bottom:16px}
+.VPHome .VPFeature .details {line-height:1.55}
+.synapse-guide-card-title svg[data-hub-icon] {color:var(--hub-brand);margin-right:5px}
+.VPHome .VPHero .tagline {font-size:clamp(16px,1.55vw,20px);line-height:1.55;max-width:48ch;text-wrap:balance}
+.VPHome .VPHero .text {text-wrap:balance}
+@media(max-width:959px){.VPHome .VPHero .tagline{margin-inline:auto}}

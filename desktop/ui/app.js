@@ -1,37 +1,76 @@
 // Synapse Hub by Thế Vị (@TeeVee98) | MIT
 "use strict";
 const $ = id => document.getElementById(id);
-let language=localStorage.getItem("language")==="vi"?"vi":"en";
+function preference(key,value){
+  try{
+    if(value===undefined)return localStorage.getItem(key);
+    localStorage.setItem(key,value);
+  }catch(error){
+    console.debug("Preference is session-only",key,error.name);
+  }
+}
+let language=preference("language")==="vi"?"vi":"en";
 const t=key=>(language==="vi"?VI:EN)[key] || EN[key] || key;
 const locale=()=>language==="vi"?"vi-VN":"en-US";
 const icons = {
-  dashboard:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
-  chat:"M3 5q0-2 2-2h14q2 0 2 2v11q0 2-2 2H9l-6 4z M8 9h8M8 13h5",
-  computer:"M10 17H3V4h18v9M6 21h4M13 11l8 5-4 1-2 5z",
-  skills:"M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6",
-  projects:"M3 6h18v14H3z M8 6V3h8v3M3 11h18M10 11v3h4v-3",
-  performance:"M2 13h5l3-9 4 16 3-10 2 3h3",
-  send:"M12 20V4M5 11l7-7 7 7",
-  stop:"M5 5h14v14H5z",
-  logo:"M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M7.8 11.6l3 3 5.8-6",
-  review:"M8 4H5a2 2 0 0 0-2 2v14h16v-7M8 10l4 4L22 3",
-  sources:"M3 5h7l2 3h9v12H3z M3 11h18",
-  results:"M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1",
-  reports:"M3 3v18h18M8 16v-5M13 16V6M18 16v-3",
-  shield:"M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5",
-  refresh:"M20 11a8 8 0 1 0-2 7M20 4v7h-7",
-  settings:"M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z",
-  search:"M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0M15 15l6 6",
-  product:"M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5M12 12v10M8 4l9 5",
-  automation:"M7 7l-5 5 5 5M17 7l5 5-5 5M14 4 10 20",
-  environment:"M3 3h18v13H3z M8 21h8M12 16v5M6 10h3l2-4 3 7 2-3h2",
-  data:"M3 6c0-5 18-5 18 0S3 11 3 6v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0",
-  right:"M9 5l7 7-7 7",left:"M15 5l-7 7 7 7",up:"M12 19V5M5 12l7-7 7 7",down:"M12 5v14M19 12l-7 7-7-7",lock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3",
-  expand:"M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6",
-  close:"M6 6l12 12M18 6 6 18",add:"M12 4v16M4 12h16",
-  error:"M12 3a9 9 0 1 0 .01 0M12 8v5M12 16v.1",save:"M4 12l5 5L20 6",
-  skip:"M5 5l10 7-10 7zM19 5v14",github:"M6 17a5 5 0 0 1 0-10 7 7 0 0 1 13 3 4 4 0 0 1-1 8H6z",
-  help:"M12 17h.01M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20"
+  "dashboard": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  "chat": "M3 5q0-2 2-2h14q2 0 2 2v11q0 2-2 2H9l-6 4z M8 9h8M8 13h5",
+  "computer": "M10 17H3V4h18v9M6 21h4M13 11l8 5-4 1-2 5z",
+  "skills": "M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6",
+  "projects": "M3 6h18v14H3z M8 6V3h8v3M3 11h18M10 11v3h4v-3",
+  "performance": "M2 13h5l3-9 4 16 3-10 2 3h3",
+  "send": "M12 20V4M5 11l7-7 7 7",
+  "stop": "M5 5h14v14H5z",
+  "logo": "M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M7.8 11.6l3 3 5.8-6",
+  "review": "M8 4H5a2 2 0 0 0-2 2v14h16v-7M8 10l4 4L22 3",
+  "sources": "M3 5h7l2 3h9v12H3z M3 11h18",
+  "results": "M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1",
+  "reports": "M3 3v18h18M8 16v-5M13 16V6M18 16v-3",
+  "shield": "M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5",
+  "refresh": "M20 11a8 8 0 1 0-2 7M20 4v7h-7",
+  "settings": "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z",
+  "search": "M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0M15 15l6 6",
+  "product": "M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5M12 12v10M8 4l9 5",
+  "automation": "M7 7l-5 5 5 5M17 7l5 5-5 5M14 4 10 20",
+  "environment": "M3 3h18v13H3z M8 21h8M12 16v5M6 10h3l2-4 3 7 2-3h2",
+  "data": "M3 6c0-5 18-5 18 0S3 11 3 6v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0",
+  "right": "M9 5l7 7-7 7",
+  "left": "M15 5l-7 7 7 7",
+  "up": "M12 19V5M5 12l7-7 7 7",
+  "down": "M12 5v14M19 12l-7 7-7-7",
+  "lock": "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3",
+  "expand": "M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6",
+  "close": "M6 6l12 12M18 6 6 18",
+  "add": "M12 4v16M4 12h16",
+  "error": "M12 3a9 9 0 1 0 .01 0M12 8v5M12 16v.1",
+  "save": "M4 12l5 5L20 6",
+  "skip": "M5 5l10 7-10 7zM19 5v14",
+  "github": "M6 17a5 5 0 0 1 0-10 7 7 0 0 1 13 3 4 4 0 0 1-1 8H6z",
+  "help": "M12 17h.01M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20",
+  "cases": "M4 4h16v16H4z M8 8h8M8 12h8M8 16h5",
+  "runs": "M6 4l14 8-14 8z",
+  "book": "M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14",
+  "home": "M3 11l9-8 9 8M5 10v11h5v-7h4v7h5V10",
+  "activity": "M4 18V8m6 10V3m6 15v-5M2 21h20",
+  "bolt": "M14 2 4 14h7l-1 8 10-13h-7z",
+  "globe": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18",
+  "download": "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+  "terminal": "M3 5h18v14H3zM7 9l3 3-3 3m6 0h4",
+  "agent": "M12 3v4M6 7h12q2 0 2 2v9q0 2-2 2H6q-2 0-2-2V9q0-2 2-2M2 12v3m20-3v3M9 12v1m6-1v1m-5 4h4",
+  "network": "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4m-6 4v-4h12v4",
+  "flask": "M8 3h8M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8",
+  "file": "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4",
+  "plug": "M9 3v5m6-5v5M5 8h14M7 8v4a5 5 0 0 0 10 0V8m-5 9v4",
+  "pin": "M19 10q0 5-7 12-7-7-7-12a7 7 0 1 1 14 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  "calendar": "M4 5h16v16H4zM8 3v5m8-5v5M4 10h16M8 14h.1M12 14h.1M16 14h.1",
+  "idea": "M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4",
+  "clear": "M3 6h18M6 6l1 15h10l1-15M10 3h4M10 10v7m4-7v7",
+  "target": "M21 12a9 9 0 1 1-9-9M17 12a5 5 0 1 1-5-5M12 12l9-9m-1 1-3 0v3h3z",
+  "team": "M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2q0-4 7-4t7 4v2M17 5q5 3 0 6M18 15q4 1 4 5",
+  "chev": "M6 9l6 6 6-6",
+  "go": "M5 19 19 5M7 5h12v12",
+  "clip": "M20 11l-8 8a6 6 0 0 1-8.5-8.5l8-8a4 4 0 1 1 5.7 5.7l-8 8a2 2 0 1 1-2.8-2.8l7-7",
+  "link": "M10 14l4-4m-7 1-2 2a4.3 4.3 0 0 0 6 6l3-3m-4-8 3-3a4.3 4.3 0 0 1 6 6l-2 2"
 };
 function el(tag, cls="", ...children){
   const e=document.createElement(tag);
@@ -66,8 +105,10 @@ const ms=n=>n==null?"—":format(n)+" ms";
 const origin=row=>row.origin==="ci"?"CI":t("local");
 const invoke=(cmd)=>window.__TAURI__.core.invoke("request",{input:cmd});
 const kinds=["product","automation","environment","data"];
-const tabs=["dashboard","results","review","computer","reports","projects","chat","skills"];
-const navGroups={dashboard:"navOverview",results:"navExecution",review:"navAnalysis",computer:"navAutomation",reports:"navReports",projects:"navProjects",chat:"navTools"};
+const tabs=["dashboard","results","review","reports","projects","chat","skills"];
+const navSections={dashboard:"navTesting",reports:"navOperations",chat:"navAssistance"};
+const skillTitle=id=>(language==="vi"?VI:EN)["skill_"+id.replaceAll("-","_")]||id;
+const navGroups={dashboard:"navOverview",results:"navExecution",review:"navAnalysis",reports:"navReports",projects:"navProjects",chat:"navTools",skills:"settingsSkills"};
 let reportsSubview="summary", projectsSubview="local", resultsQuery="", resultsFailOnly=false;
 const assistantSkillsByTab={
   dashboard:["manual-qa-and-rtm-bridge","rbt-manual-testing"],
@@ -75,7 +116,6 @@ const assistantSkillsByTab={
   runs:["manual-qa-and-rtm-bridge","verification-before-completion"],
   review:["failure-autopsy-and-healing","systematic-debugging"],
   results:["file-and-report-validator","verification-before-completion"],
-  computer:["cu-live","playwright-live-interaction"],
   reports:["file-and-report-validator","manual-qa-and-rtm-bridge"],
   performance:["web-vitals-and-performance-profiler","backend-load-and-stress-patterns"],
   projects:["manual-qa-and-rtm-bridge","graphify-impact-analyzer"],
@@ -83,7 +123,7 @@ const assistantSkillsByTab={
   chat:["manual","rbt-manual-testing","e2e-testing-patterns"],
   skills:["manual-qa-and-rtm-bridge","solo","e2e-testing-patterns"]
 };
-let railCollapsed=localStorage.getItem("railCollapsed")==="1";
+let railCollapsed=preference("railCollapsed")==="1";
 let lastAssistantTrigger=null;
 let data, page, active, selected, draft, busy=false, toastTimer, resultScope=0, scope=0, filter="pending";
 function projectIds(){
@@ -290,7 +330,7 @@ function switchTab(tab){
   if(tab==="sources"){projectsSubview="sources";tab="projects";}
   if(!tabs.includes(tab))return;
   if(!data){
-    if(!["skills","chat","computer"].includes(tab))return refresh();
+    if(!["skills","chat"].includes(tab))return refresh();
     $("boot").hidden=true;document.querySelector("main").hidden=false;
   }
   if(active!==tab){$("notice").hidden=true;clearVaultRetryBanner();}
@@ -300,9 +340,10 @@ function switchTab(tab){
     $("tab-"+name).tabIndex=name===tab?0:-1;
   }
   active=tab;
+  renderOfflineHelpBar();
   updateContextStrip();
   $("heading").textContent=t(tab==="projects"?"projectsAndSources":tab);
-  const ai=["skills","chat","computer"].includes(tab);
+  const ai=["skills","chat"].includes(tab);
   $("refresh").title=t(ai?"refreshAI":"refresh");
   $("refresh").setAttribute("aria-label",$("refresh").title);
   $("refresh").onclick=ai?refreshProviders:refresh;
@@ -310,7 +351,7 @@ function switchTab(tab){
   if(tab==="projects")renderSources();
   if(tab==="review")renderReviewOriginStrip();
   if(tab==="reports"){renderTables();if(reportsSubview==="summary")renderReportsEvidencePanel();}
-  if(["skills","chat","computer"].includes(tab))showStudio(tab);
+  if(["skills","chat"].includes(tab))showStudio(tab);
   if(!$("assistantDrawer").hidden)renderAssistantDrawer();
   updateGlobalStopBar();
 }
@@ -515,11 +556,35 @@ function saveRow(row,value){
     toast(t(value==="pending"?"returned":"saved"));
   });
 }
-function table(headers,rows,emptyKey){
+function table(headers,rows,emptyKey,size=rows.length){
   const head=el("tr","",...headers.map(key=>el("th","",t(key))));
-  const body=el("tbody","",...rows.map(cells=>el("tr","",...cells.map(cell=>el("td","",cell)))));
-  return rows.length?el("div","card scroll",el("table","",el("thead","",head),body)):
-    el("div","card empty",icon("reports"),t(emptyKey));
+  if(!rows.length)return el("div","card empty",icon("reports"),t(emptyKey));
+  const body=el("tbody");
+  const grid=el("div","card scroll",el("table","",el("thead","",head),body));
+  const draw=start=>body.replaceChildren(...rows.slice(start,start+size).map(cells=>
+    el("tr","",...cells.map(cell=>el("td","",cell)))));
+  draw(0);
+  if(rows.length<=size)return grid;
+  let start=0;
+  const range=el("span");
+  range.setAttribute("role","status");
+  const prev=button("prev",()=>move(-size),"quiet");
+  const next=button("next",()=>move(size),"quiet");
+  function update(){
+    range.textContent=format(start+1)+"–"+format(Math.min(start+size,rows.length))+" / "+format(rows.length);
+    prev.disabled=!start;
+    next.disabled=start+size>=rows.length;
+  }
+  function move(delta){
+    start+=delta;
+    draw(start);
+    grid.scrollTop=0;
+    update();
+    if(prev.disabled)next.focus();
+    if(next.disabled)prev.focus();
+  }
+  update();
+  return el("div","pagedGrid",el("div","line tablePager",range,prev,next),grid);
 }
 function selectScope(source,tab){
   if(busy)return;
@@ -569,7 +634,7 @@ function renderTables(){
   const resContent=resRows.length
     ? table(["project","code","status","origin","duration","attempt","date"],
       resRows.map(row=>[truncate(project(row.source)),el("code","",row.token),
-        chip(t(row.outcome),["fail","error"].includes(row.outcome)?"fail":""),origin(row),ms(row.duration),row.attempt||"—",date(row.day)]),"emptyResults")
+        chip(t(row.outcome),["fail","error"].includes(row.outcome)?"fail":""),origin(row),ms(row.duration),row.attempt||"—",date(row.day)]),"emptyResults",12)
     : el("div","card empty",icon("results"),el("h3","",t("emptyResults")),hint(t("emptyHintAddSource")),emptyActions);
   $("results").replaceChildren(resTitle,resKpis,resContent);
 
@@ -590,7 +655,7 @@ function renderTables(){
     const content=perfRows.length
       ? table(["project","format","origin","requests","failed","average","P95","date"],
         perfRows.map(row=>[truncate(project(row.source)),el("div","",row.framework,el("small","",row.format)),origin(row),
-          row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),"noPerf")
+          row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),"noPerf",12)
       : el("div","card empty",icon("performance"),el("h3","",t("noPerf")),hint(t("emptyHintAddSource")),emptyActions);
     const perfWrap=el("div","sectionBlock",titleBar,kpis,content);
     perfWrap.id="performanceContent";
@@ -602,7 +667,7 @@ function renderTables(){
     const content=data.reports.length
       ? table(["project","format","origin","requests","failed","average","P95","date"],
         data.reports.map(row=>[truncate(project(row.source)),el("div","",row.framework,el("small","",row.format)),origin(row),
-          row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),"emptyReports")
+          row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),"emptyReports",12)
       : el("div","card empty",icon("reports"),el("h3","",t("emptyReports")),hint(t("emptyHintAddSource")),button("add",addDialog,"primary","add"));
     collector.replaceChildren(titleBar,content);
     const existingBar=$("qcReportsBar");
@@ -662,8 +727,7 @@ function renderSources(){
           window.qcRunsUI?.enabled?button("openRuns",()=>{if(selectQCProject(p.project_id))switchTab("runs")},"quiet"):null,
           window.qcReportSummaryEnabled?button("openReports",()=>{if(selectQCProject(p.project_id))switchTab("reports")},"quiet"):null)];
       }),"stateEmpty")
-    : el("div","card empty",icon("projects"),hint(t("setupManual")),
-        window.qcCasesState?.caps?.enabled_ops?.includes("qc_project_save")?button("createLocalProject",()=>window.qcStartDesign(false),"primary","add"):null);
+    : el("div","card empty",icon("projects"),hint(t("setupManual")));
   localBlock.append(localHead,localBody);
   const collectorBlock=el("div","sectionBlock");
   collectorBlock.id="collectorProjectsSection";
@@ -717,19 +781,8 @@ function settings(){
   const collectSec=el("div","settingsSection",
     el("h3","",t("settingsCollectionSection")),
     el("div","line",chip(t(data.enabled?"running":"paused"),data.enabled?"":"badgeMuted"),button(data.enabled?"pause":"resume",()=>edit({op:data.enabled?"pause":"resume"}))));
-  const permSec=el("div","settingsSection",el("h3","",t("settingsPermissionsSection")));
-  if(computerUseAllowed()){
-    const forget=button("forgetComputerUse",()=>{
-      forgetComputerUse();
-      forget.disabled=true;
-      forget.textContent=t("permissionRemoved");
-    },"quiet");
-    forget.id="forgetComputerUse";
-    permSec.append(forget);
-  }else{
-    permSec.append(hint(t("cuPermAsk")));
-  }
-  const fields=[storageSec,collectSec,permSec];
+  const privacySec=el("div","settingsSection",el("h3","",t("navAssistance")),hint(t("assistantPrivacyNote")));
+  const fields=[storageSec,collectSec,privacySec];
   dialog(t("settings"),fields,"saveStorageLimit",()=>edit({op:"limit",mib:field.valueAsNumber}));
 }
 function addDialog(){
@@ -789,12 +842,11 @@ function applyRailState(){
 function updateGlobalStopBar(){
   const bar=$("globalStopBar");
   if(!bar)return;
-  const activePanic=$("computer")?.querySelector(".panic");
-  bar.hidden=!activePanic;
-  if(!activePanic){bar.replaceChildren();return}
-  const stopBtn=button("stopBrowser",()=>activePanic.click(),"panic","stop");
+  bar.hidden=running!=="chat"||active==="chat";
+  if(bar.hidden){bar.replaceChildren();return}
+  const stopBtn=button("stop",stopActiveRun,"panic","stop");
   stopBtn.id="globalStopBtn";
-  bar.replaceChildren(icon("stop"),el("span","",t("browserRunning")),el("span","hint",t("stopHint")),stopBtn);
+  bar.replaceChildren(icon("chat"),el("span","",t("chat")),el("span","hint",t("stopHint")),stopBtn);
 }
 function renderAssistantDrawer(){
   const drawer=$("assistantDrawer");
@@ -823,7 +875,7 @@ function renderAssistantDrawer(){
   const skillIds=assistantSkillsByTab[currentTab]||["manual-qa-and-rtm-bridge"];
   const recSection=el("div","drawerSection",el("h3","",t("assistantRecommended")));
   for(const sid of skillIds){
-    const labelText=(language==="vi"&&typeof VI!=="undefined"&&VI["skill_"+sid.replaceAll("-","_")])||sid;
+    const labelText=skillTitle(sid);
     const benefitKey="skillBenefit_"+sid.replaceAll("-","_");
     const benefitText=(typeof EN!=="undefined"&&EN[benefitKey])?t(benefitKey):"";
     const item=el("button","quiet skillSuggestBtn",el("span","line",icon("skills"),labelText),benefitText?el("small","benefitHint",benefitText):null);
@@ -838,10 +890,6 @@ function renderAssistantDrawer(){
   const actions=el("div","actionsRow",
     button("sendToChat",()=>{closeAssistantDrawer();switchTab("chat")},"primary","chat"),
     button("skills",()=>{closeAssistantDrawer();switchTab("skills")},"","skills"));
-  const activePanic=$("computer")?.querySelector(".panic");
-  if(activePanic){
-    actions.append(button("stopBrowser",()=>activePanic.click(),"panic","stop"));
-  }
   drawer.replaceChildren(head,ctxSection,recSection,privacySection,actions);
 }
 function openAssistantDrawer(trigger){
@@ -870,12 +918,18 @@ function translate(){
   document.querySelectorAll("[data-tip]").forEach(e=>{e.title=t(e.dataset.tip);e.setAttribute("aria-label",e.title)});
   tabs.forEach(tab=>{
     const group=navGroups[tab];
-    if(group)document.querySelector("nav").append(el("span","group",t(group)));
     const b=button("",()=>switchTab(tab),"",tab);
+    if(group){
+      const section=navSections[tab];
+      const heading=el("span",section?"group section":"group workflow",t(section||group));
+      heading.id="workflow-"+tab;
+      document.querySelector("nav").append(heading);
+      b.setAttribute("aria-describedby",heading.id);
+    }
     b.append(el("span","",t(tab==="projects"?"projectsAndSources":tab)));b.title=t(tab==="projects"?"projectsAndSources":tab);b.setAttribute("aria-label",b.title);
     b.id="tab-"+tab;b.setAttribute("role","tab");b.setAttribute("aria-controls",tab);
     $(tab).setAttribute("role","tabpanel");$(tab).setAttribute("aria-labelledby",b.id);
-    if(tab==="review"){const count=el("small");count.id="pendingCount";b.append(count)}
+    if(tab==="review"){const count=el("small","",page?format(page.pending):"");count.id="pendingCount";b.append(count)}
     document.querySelector("nav").append(b);
   });
   options($("filter"),["pending","reviewed","all",...kinds].map(key=>[key,t(key)]),filter);
@@ -889,7 +943,7 @@ function init(){
   translate();
   $("toggleRail").onclick=()=>{
     railCollapsed=!railCollapsed;
-    localStorage.setItem("railCollapsed",railCollapsed?"1":"0");
+    preference("railCollapsed",railCollapsed?"1":"0");
     applyRailState();
   };
   $("openAssistant").setAttribute("aria-expanded","false");
@@ -897,13 +951,10 @@ function init(){
     if($("assistantDrawer").hidden)openAssistantDrawer($("openAssistant"));
     else closeAssistantDrawer();
   };
-  if(typeof MutationObserver!=="undefined"&&$("computer")){
-    new MutationObserver(updateGlobalStopBar).observe($("computer"),{childList:true,subtree:true});
-  }
   for(const code of ["en","vi"])$(code).onclick=()=>{
     if(language===code || busy)return;
     const choice=draft;
-    language=code;localStorage.setItem("language",code);translate();
+    language=code;preference("language",code);translate();
     if(data)apply(data,page);
     else if(active)switchTab(active);
     if(choice && draft!==choice)document.querySelector('.options [data-key="'+choice+'"]')?.click();

@@ -58,6 +58,8 @@ onMounted(() => {
   let nodes: NeuralNode[] = []
   let pulses: SignalPulse[] = []
   let lastFrame = 0
+  // Let the first scene settle. Only direct interaction wakes the canvas again.
+  let animateUntil = performance.now() + 3400
 
   const hues: Array<'cyan' | 'indigo' | 'violet'> = ['cyan', 'indigo', 'violet']
 
@@ -85,7 +87,7 @@ onMounted(() => {
     const rect = host.getBoundingClientRect()
     width = Math.max(1, Math.floor(rect.width))
     height = Math.max(1, Math.floor(rect.height))
-    dpr = Math.min(window.devicePixelRatio || 1, 2)
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5)
     canvas.width = Math.floor(width * dpr)
     canvas.height = Math.floor(height * dpr)
     canvas.style.width = `${width}px`
@@ -136,8 +138,13 @@ onMounted(() => {
       rafId = null
       return
     }
-    rafId = window.requestAnimationFrame(step)
+    rafId = timestamp < animateUntil ? window.requestAnimationFrame(step) : null
+    if (rafId === null) {
+      pointerActive = false
+      pulses.length = 0
+    }
 
+    if (rafId !== null && lastFrame && timestamp - lastFrame < 1000 / 30 - 1) return
     const delta = lastFrame ? Math.min((timestamp - lastFrame) / 16.667, 2.2) : 1
     lastFrame = timestamp
 
@@ -218,7 +225,7 @@ onMounted(() => {
     }
 
     // Spawn occasional synapse signal pulses along active edges
-    if (pulses.length < 6 && activeEdges.length > 0 && Math.random() < 0.045) {
+    if (rafId !== null && pulses.length < 6 && activeEdges.length > 0 && Math.random() < 0.045) {
       const [from, to] = activeEdges[Math.floor(Math.random() * activeEdges.length)]
       pulses.push({
         from,
@@ -280,7 +287,7 @@ onMounted(() => {
   }
 
   function onPointerMove(e: PointerEvent) {
-    if (!host) return
+    if (!host || reduceMotionQuery.matches || !isVisible || !isTabActive) return
     const rect = host.getBoundingClientRect()
     const x = e.clientX - rect.left
     const y = e.clientY - rect.top
@@ -288,6 +295,8 @@ onMounted(() => {
       pointerX = x
       pointerY = y
       pointerActive = true
+      animateUntil = Math.max(animateUntil, performance.now() + 480)
+      startLoop()
     } else {
       pointerActive = false
     }
@@ -315,7 +324,7 @@ onMounted(() => {
   resize()
 
   if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => resize())
+    resizeObserver = new ResizeObserver(() => { resize(); startLoop() })
     resizeObserver.observe(host)
   }
 
@@ -331,6 +340,8 @@ onMounted(() => {
     intersectionObserver.observe(host)
   }
 
+  const paletteObserver = new MutationObserver(startLoop)
+  paletteObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
   window.addEventListener('pointermove', onPointerMove, { passive: true })
   window.addEventListener('pointerleave', onPointerLeave, { passive: true })
   document.addEventListener('visibilitychange', onVisibilityChange)
@@ -342,6 +353,7 @@ onMounted(() => {
     window.removeEventListener('pointerleave', onPointerLeave)
     document.removeEventListener('visibilitychange', onVisibilityChange)
     reduceMotionQuery.removeEventListener('change', onMotionChange)
+    paletteObserver.disconnect()
     resizeObserver?.disconnect()
     intersectionObserver?.disconnect()
   }

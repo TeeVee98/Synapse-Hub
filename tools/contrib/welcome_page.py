@@ -104,13 +104,13 @@ def generate_welcome_html(target_repo: Optional[str] = None, stack_info: Optiona
         raw_framework = (stack_info.get("framework") if stack_info else "") or "Automated QA"
         target_name = html_lib.escape(str(raw_target_name))
         framework_name = html_lib.escape(str(raw_framework))
-        hero_pill_content = f"""<span data-i18n="hero_pill_tag">🛡️ Trung Tâm Trí Tuệ Chất Lượng AI Doanh Nghiệp</span>
+        hero_pill_content = f"""<span data-i18n="hero_pill_tag">Synapse Hub</span>
                 <span>&bull;</span>
                 <span><span data-i18n="hero_target_label">Dự án mục tiêu</span>: <strong>{target_name}</strong> ({framework_name})</span>"""
     else:
-        hero_pill_content = """<span data-i18n="hero_pill_tag">🛡️ Trung Tâm Trí Tuệ Chất Lượng AI Doanh Nghiệp</span>
+        hero_pill_content = """<span data-i18n="hero_pill_tag">Synapse Hub</span>
                 <span>&bull;</span>
-                <span data-i18n="hero_pill_status">Sẵn Sàng 100% Offline</span>"""
+                <span data-i18n="hero_pill_status">Offline ready</span>"""
 
     tmpl_candidates = [
         os.path.join(HUB_ROOT, "templates", "welcome.html.tmpl"),
@@ -131,7 +131,7 @@ def generate_welcome_html(target_repo: Optional[str] = None, stack_info: Optiona
         return f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><title>Synapse Hub</title></head>
 <body style="font-family:sans-serif;background:#080D17;color:#EDF5FF;padding:40px;text-align:center;">
-<h1>🛡️ Synapse Hub Enterprise QA v{meta.get('version', '2.4.0')}</h1>
+<h1>Synapse Hub Enterprise QA v{meta.get('version', '2.4.0')}</h1>
 <p>{hero_pill_content}</p>
 <p>Total Standardized Skills: {meta.get('totalSkills', 57)}</p>
 <p>Author: {meta.get('author', 'Thế Vị (@TeeVee98)')}</p>

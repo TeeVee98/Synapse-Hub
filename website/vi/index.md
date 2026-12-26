@@ -3,44 +3,38 @@ layout: home
 
 hero:
   name: "Synapse Hub"
-  text: "Biến yêu cầu thành bộ kiểm thử có bằng chứng thực thi"
-  tagline: "v{version} · {skills_count} kỹ năng QA · {gates_count} cổng kiểm định DoD · 7 quy trình AI · Chạy độc lập không cần AI"
+  text: "Từ yêu cầu đến kết quả kiểm thử"
+  tagline: "Thiết kế ca kiểm thử, chạy trên máy và xem bằng chứng cho từng lỗi."
   image:
     src: /hero-emblem.vi.svg
     alt: Synapse Hub — {skills_count} kỹ năng QA, {gates_count} cổng DoD, {cli_count} lệnh CLI & SARIF v2.1.0
   actions:
     - theme: brand
-      text: Tra cứu nhanh
-      link: /vi/#interactive-playground
-    - theme: alt
       text: Bắt đầu nhanh
       link: /vi/guide/quickstart
     - theme: alt
-      text: "{skills_count} kỹ năng QA"
-      link: /vi/skills/
-    - theme: alt
-      text: "{cli_count} lệnh CLI"
-      link: /vi/cli/
+      text: Tra cứu nhanh
+      link: /vi/#interactive-playground
 
 features:
-  - icon: 🎯
-    title: "{gates_count} cổng kiểm định DoD trung thực"
-    details: Bắt lỗi test xanh giả (0 assert), sleep cứng, vi phạm Clean POM, lộ bí mật và đột biến mã nguồn. Phân biệt rõ PASS, SKIPPED và PARTIAL_VERIFICATION.
+  - icon: '<svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg>'
+    title: "Cổng chất lượng"
+    details: "Phát hiện test xanh giả, lỗi bị bỏ qua và thông tin nhạy cảm."
     link: /vi/guide/quality-gates
     linkText: Xem chi tiết {gates_count} cổng DoD
-  - icon: 🧠
-    title: "{skills_count} kỹ năng QA & 7 quy trình đầu–cuối"
-    details: Bao phủ Playwright Clean POM, API, Mobile, Security DAST, WCAG 2.2, Load Test, Manual QA Excel (ISO 29119-3) cùng 7 quy trình từ /manual, /super-plan đến /ship.
+  - icon: '<svg data-hub-icon="skills" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v6m-3-3h6"/></svg>'
+    title: "Kỹ năng QA"
+    details: "Chọn quy trình cho web, API, di động và kiểm thử thủ công."
     link: /vi/skills/
     linkText: Xem danh mục {skills_count} kỹ năng
-  - icon: 🤖
-    title: Tích hợp 6 Trợ lý AI & MCP Server
-    details: Triển khai cấu hình cục bộ cho OpenAI Codex, Claude Code, Cursor, Windsurf, GitHub Copilot và Antigravity kèm MCP Server (stdio) hỗ trợ gọi công cụ trực tiếp.
+  - icon: '<svg data-hub-icon="agent" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v4M6 7h12q2 0 2 2v9q0 2-2 2H6q-2 0-2-2V9q0-2 2-2M2 12v3m20-3v3M9 12v1m6-1v1m-5 4h4"/></svg>'
+    title: "Trợ lý AI và MCP"
+    details: "Kết nối trợ lý trong IDE với các công cụ kiểm thử."
     link: /vi/guide/mcp-setup
     linkText: Xem hướng dẫn AI & MCP
-  - icon: 🛡️
-    title: Chạy độc lập trên Terminal, VS Code & CI/CD
-    details: Dùng ngay qua npx, npm, CLI Python (agent-qa) hoặc GitHub Action TeeVee98/Synapse-Hub để cảnh báo trên PR và xuất SARIF — không cần API key hay tài khoản AI.
+  - icon: '<svg data-hub-icon="terminal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h18v14H3zM7 9l3 3-3 3m6 0h4"/></svg>'
+    title: "CLI và CI/CD"
+    details: "Kiểm tra dự án tại máy hoặc ngay trong pull request."
     link: /vi/guide/ci-cd-integration
     linkText: Xem hướng dẫn CI/CD & SARIF
 ---
@@ -63,35 +57,35 @@ Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, {{ siteStats.qual
 
 <div class="synapse-guide-grid">
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/quickstart">
-    <div class="synapse-guide-card-title">⚡ Bắt đầu nhanh cho đội QC</div>
+    <div class="synapse-guide-card-title"><svg data-hub-icon="bolt" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg> Bắt đầu nhanh cho đội QC</div>
     <p class="synapse-guide-card-desc">3 lộ trình trọng tâm cho Automation CI, Trợ lý AI và Manual QA Excel — dùng được ngay.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/architecture">
-    <div class="synapse-guide-card-title">🏗️ Tổng quan kiến trúc</div>
+    <div class="synapse-guide-card-title"><svg data-hub-icon="network" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4m-6 4v-4h12v4"/></svg> Tổng quan kiến trúc</div>
     <p class="synapse-guide-card-desc">Kiến trúc lõi của Synapse Hub, luồng điều phối /solo và cách thiết kế các chốt chặn kiểm định.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/quality-gates">
-    <div class="synapse-guide-card-title">🛡️ {{ siteStats.quality_gates_count }} cổng kiểm định DoD</div>
+    <div class="synapse-guide-card-title"><svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg> {{ siteStats.quality_gates_count }} cổng kiểm định DoD</div>
     <p class="synapse-guide-card-desc">Tiêu chuẩn chặn test xanh giả, sleep cứng, vi phạm Clean POM, lỗi UTF-8 BOM và lộ secret.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/cli-reference">
-    <div class="synapse-guide-card-title">💻 Cẩm nang lệnh CLI</div>
+    <div class="synapse-guide-card-title"><svg data-hub-icon="terminal" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h18v14H3zM7 9l3 3-3 3m6 0h4"/></svg> Cẩm nang lệnh CLI</div>
     <p class="synapse-guide-card-desc">Chi tiết {{ siteStats.core_cli_count }} lệnh cốt lõi, {{ siteStats.namespaces_count }} nhóm lệnh mở rộng (namespace) và các ví dụ chạy thực tế.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/ci-cd-integration">
-    <div class="synapse-guide-card-title">🚀 Tích hợp CI/CD &amp; SARIF</div>
+    <div class="synapse-guide-card-title"><svg data-hub-icon="runs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8z"/></svg> Tích hợp CI/CD &amp; SARIF</div>
     <p class="synapse-guide-card-desc">Cấu hình mẫu cho GitHub Actions, GitLab CI, Jenkins, gắn cảnh báo PR và xuất báo cáo SARIF.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/mcp-setup">
-    <div class="synapse-guide-card-title">🔌 Kết nối 6 AI IDE &amp; MCP Server</div>
+    <div class="synapse-guide-card-title"><svg data-hub-icon="plug" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3v5m6-5v5M5 8h14M7 8v4a5 5 0 0 0 10 0V8m-5 9v4"/></svg> Kết nối 6 AI IDE &amp; MCP Server</div>
     <p class="synapse-guide-card-desc">Cấu hình cho OpenAI Codex, Claude Code, Cursor, Windsurf, GitHub Copilot và Antigravity qua MCP.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/contributing">
-    <div class="synapse-guide-card-title">🤝 Hướng dẫn đóng góp &amp; Góp ý</div>
+    <div class="synapse-guide-card-title"><svg data-hub-icon="team" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2q0-4 7-4t7 4v2M17 5q5 3 0 6M18 15q4 1 4 5"/></svg> Hướng dẫn đóng góp &amp; Góp ý</div>
     <p class="synapse-guide-card-desc">Báo bug, góp ý tưởng không cần viết code, hỏi đáp trên Discussions hoặc gửi Pull Request vào dự án.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/skills/">
-    <div class="synapse-guide-card-title">📚 {{ siteStats.skills_count }} kỹ năng QA &amp; {{ siteStats.adr_count }} ADRs</div>
+    <div class="synapse-guide-card-title"><svg data-hub-icon="book" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg> {{ siteStats.skills_count }} kỹ năng QA &amp; {{ siteStats.adr_count }} ADRs</div>
     <p class="synapse-guide-card-desc">Tra cứu toàn bộ {{ siteStats.skills_count }} kỹ năng chia theo {{ siteStats.domains_count }} nhóm QA cùng {{ siteStats.adr_count }} bản ghi quyết định kiến trúc.</p>
   </a>
 </div>

@@ -71,34 +71,13 @@ impl Drop for Worker {
 }
 
 fn encode(input: &Value) -> Result<Vec<u8>, String> {
-    match input["op"].as_str() {
-        Some(
-            "catalog" | "events" | "models" | "chat" | "run" | "upload" | "screenshot" | "confirm"
-            | "stop" | "pause" | "resume" | "retry" | "redirect"
-            | "new-chat" | "export" | "close-browser" | "record-start" | "record-stop"
-            | "record-discard" | "panel-state" | "panel-visibility" | "panel-intent",
-        ) => (),
-        _ => return Err("denied".into()),
-    }
-    if input["op"].as_str() == Some("panel-intent") {
-        let body = input["body"].as_object().ok_or("invalid")?;
-        for k in body.keys() {
-            if !matches!(k.as_str(), "run_seq" | "epoch" | "intent" | "approved_nonce") {
-                return Err("denied".into());
-            }
-        }
-        let intent = body.get("intent").and_then(|v| v.as_str()).ok_or("invalid")?;
-        if !matches!(
-            intent,
-            "stop" | "pause" | "resume" | "show_target" | "expand" | "collapse"
-        ) {
-            return Err("denied".into());
-        }
-        if !body.get("run_seq").map(|v| v.is_u64()).unwrap_or(false)
-            || !body.get("epoch").map(|v| v.is_u64()).unwrap_or(false)
-        {
-            return Err("invalid".into());
-        }
+    // Only the conversation workspace is exposed to the Studio webview.
+    if !matches!(
+        input["op"].as_str(),
+        Some("catalog" | "events" | "models" | "chat" | "stop" | "new-chat")
+    ) || input["allow_browser"] == true
+    {
+        return Err("denied".into());
     }
     let mut bytes = serde_json::to_vec(input).map_err(|_| "invalid")?;
     bytes.push(b'\n');
@@ -156,14 +135,21 @@ mod tests {
         for op in ["view", "set", "project", "shell", "add", "record-eval"] {
             assert!(encode(&json!({"op":op})).is_err());
         }
-        for op in ["record-start", "record-stop", "record-discard", "pause", "resume", "retry", "redirect", "panel-state", "panel-visibility"] {
+        for op in ["catalog", "events", "models", "chat", "stop", "new-chat"] {
             assert!(encode(&json!({"op": op})).is_ok());
         }
-        assert!(encode(&json!({"op":"panel-intent","body":{"run_seq":1,"epoch":0,"intent":"pause","approved_nonce":null}})).is_ok());
+        for op in ["run", "upload", "screenshot", "confirm", "export", "close-browser",
+                   "record-start", "record-stop", "record-discard", "pause", "resume",
+                   "retry", "redirect", "panel-state", "panel-visibility", "panel-intent"] {
+            assert_eq!(encode(&json!({"op": op})).unwrap_err(), "denied");
+            assert_eq!(encode(&json!({"op": op,"allow_browser":true})).unwrap_err(), "denied");
+        }
+        assert!(encode(&json!({"op":"chat","allow_browser":true})).is_err());
+        assert!(encode(&json!({"op":"panel-intent","body":{"run_seq":1,"epoch":0,"intent":"pause","approved_nonce":null}})).is_err());
         assert!(encode(&json!({"op":"panel-intent","body":{"run_seq":1,"epoch":0,"intent":"exec_script"}})).is_err());
         assert!(encode(&json!({"op":"panel-intent","body":{"run_seq":1,"epoch":0,"intent":"pause","extra":1}})).is_err());
         let line = encode(&json!({"op":"chat","body":{"goal":"one\ntwo"}})).unwrap();
         assert_eq!(line.iter().filter(|b| **b == b'\n').count(), 1);
-        assert!(encode(&json!({"op":"upload","data":"x".repeat(8*1024*1024)})).is_err());
+        assert_eq!(encode(&json!({"op":"chat","data":"x".repeat(8*1024*1024)})).unwrap_err(), "invalid");
     }
 }

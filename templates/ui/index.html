@@ -3,23 +3,51 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Synapse Hub — Interactive QA Mission Control & Analytics</title>
+  <title>SYNAPSE HUB · MISSION CONTROL</title>
   <style>
+/* hub:start */
+/* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
+:root {
+  --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
+  --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
+  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
+  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
+  --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
+  --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
+  --hub-fail-bg: #351A29; --hub-warn-bg: #2E2415; --hub-pass-bg: #10352C;
+}
+svg[data-hub-icon] {
+  width: 1.125em; height: 1.125em; display: inline-block; flex: none;
+  vertical-align: -.18em; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}
+/* hub:end */
+        :focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 3px; }
+        button, input, select { font-family: inherit; }
+        body { font-variant-numeric: tabular-nums; }
+        pre, code { font-family: var(--hub-mono); }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+        }
+
+
     :root {
-      --bg: #080D17;
-      --card-bg: rgba(15, 23, 46, 0.82);
-      --card-border: rgba(145, 178, 218, 0.26);
-      --card-hover-border: rgba(128, 185, 191, 0.55);
-      --primary: #51F0CE;
-      --primary-fg: #04201C;
+      --bg: var(--hub-bg);
+      --card-bg: var(--hub-panel);
+      --card-border: var(--hub-line);
+      --card-hover-border: var(--hub-border);
+      --primary: var(--hub-brand);
+      --primary-fg: var(--hub-on-brand);
       --primary-glow: rgba(67, 218, 217, 0.28);
-      --indigo: #5D9EFF;
-      --success: #64E59A;
-      --error: #FF91A0;
-      --warning: #FFD16B;
-      --text: #EDF5FF;
-      --text-muted: #8493A7;
-      --console-bg: #0A1125;
+      --indigo: var(--hub-active);
+      --success: var(--hub-pass);
+      --error: var(--hub-fail);
+      --warning: var(--hub-warn);
+      --text: var(--hub-text);
+      --text-muted: var(--hub-muted);
+      --console-bg: var(--hub-rail);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -29,7 +57,7 @@
         radial-gradient(circle at 15% 15%, rgba(67, 218, 217, 0.12) 0%, transparent 42%),
         radial-gradient(circle at 85% 85%, rgba(93, 158, 255, 0.10) 0%, transparent 42%);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: var(--hub-sans);
       min-height: 100vh;
       display: flex;
       flex-direction: column;
@@ -42,8 +70,8 @@
       align-items: center;
       padding: 1rem 2rem;
       border-bottom: 1px solid var(--card-border);
-      background: rgba(10, 17, 37, 0.88);
-      backdrop-filter: blur(12px);
+      background: var(--hub-rail);
+      backdrop-filter: none;
       position: sticky;
       top: 0;
       z-index: 100;
@@ -59,7 +87,7 @@
       letter-spacing: -0.5px;
       color: #fff;
     }
-    .logo-badge svg { fill: var(--primary); }
+    #hub-version[data-offline] { color:var(--hub-muted); border-color:var(--hub-line); background:var(--hub-card); }
     .version-tag {
       background: rgba(81, 240, 206, 0.14);
       color: var(--primary);
@@ -98,7 +126,7 @@
       border-radius: 50%;
       background: currentColor;
       box-shadow: 0 0 8px currentColor;
-      animation: pulse 2s infinite;
+      animation: pulse 1.2s ease-out 1;
     }
     @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
 
@@ -108,7 +136,7 @@
       color: var(--text-muted);
       border: 1px solid var(--card-border);
       padding: 0.4rem 0.85rem;
-      border-radius: 8px;
+      border-radius: var(--hub-control);
       font-size: 0.85rem;
       font-weight: 600;
       text-decoration: none;
@@ -128,7 +156,7 @@
       display: flex;
       background: rgba(0, 0, 0, 0.35);
       border: 1px solid var(--card-border);
-      border-radius: 8px;
+      border-radius: var(--hub-control);
       overflow: hidden;
     }
     .lang-btn {
@@ -165,7 +193,7 @@
     .metric-card {
       background: var(--card-bg);
       border: 1px solid var(--card-border);
-      border-radius: 12px;
+      border-radius: var(--hub-radius);
       padding: 1.25rem;
       display: flex;
       flex-direction: column;
@@ -229,7 +257,7 @@
     }
     .action-card:hover {
       border-color: var(--card-hover-border);
-      transform: translateY(-3px);
+      transform: translateY(-1px);
       box-shadow: 0 12px 28px rgba(6, 182, 212, 0.12);
     }
     .action-card::before {
@@ -275,7 +303,7 @@
       color: var(--text);
       border: 1px solid rgba(128, 185, 191, 0.45);
       padding: 0.65rem 1rem;
-      border-radius: 8px;
+      border-radius: var(--hub-control);
       font-size: 0.85rem;
       font-weight: 600;
       cursor: pointer;
@@ -321,12 +349,12 @@
     }
     .terminal-dots { display: flex; gap: 0.35rem; }
     .dot { width: 10px; height: 10px; border-radius: 50%; }
-    .dot-red { background: #FF91A0; }
-    .dot-yellow { background: #FFD16B; }
-    .dot-green { background: #64E59A; }
+    .dot-red { background: var(--hub-fail); }
+    .dot-yellow { background: var(--hub-warn); }
+    .dot-green { background: var(--hub-pass); }
 
     .console-cmd-name {
-      font-family: "Fira Code", Consolas, monospace;
+      font-family: var(--hub-mono);
       font-size: 0.85rem;
       color: #fff;
       font-weight: 600;
@@ -339,8 +367,10 @@
       text-transform: uppercase;
       letter-spacing: 0.5px;
     }
-    .status-idle { background: rgba(255, 255, 255, 0.1); color: var(--text-muted); }
-    .status-running { background: rgba(6, 182, 212, 0.2); color: var(--primary); border: 1px solid var(--primary); }
+    .status-unknown{color:var(--hub-warn);background:var(--hub-warn-bg)}
+    .status-idle,.status-simulated,.status-simulating,.status-cancelled,.status-sim { color:var(--hub-sim);background:var(--hub-card);border:1px solid var(--hub-line) }
+    .line-sim {color:var(--hub-sim)}
+    .status-running {color:var(--hub-active);background:var(--hub-card);border:1px solid currentColor}
     .status-passed { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
     .status-failed { background: rgba(239, 68, 68, 0.2); color: var(--error); border: 1px solid var(--error); }
 
@@ -359,7 +389,7 @@
 
     .console-body {
       padding: 1.25rem;
-      font-family: "Fira Code", Consolas, monospace;
+      font-family: var(--hub-mono);
       font-size: 0.85rem;
       line-height: 1.6;
       color: #cbd5e1;
@@ -369,10 +399,10 @@
       word-break: break-all;
     }
     .console-line { margin-bottom: 2px; }
-    .line-pass { color: #64E59A; font-weight: 600; }
-    .line-fail { color: #FF91A0; font-weight: 600; }
-    .line-warn { color: #FFD16B; }
-    .line-info { color: #84C4FF; }
+    .line-pass { color: var(--hub-pass); font-weight: 600; }
+    .line-fail { color: var(--hub-fail); font-weight: 600; }
+    .line-warn { color: var(--hub-warn); }
+    .line-info { color: var(--hub-active); }
 
     /* Historical Trends Section */
     .trends-grid {
@@ -400,6 +430,33 @@
       color: var(--text-muted);
     }
     footer a { color: var(--primary); text-decoration: none; }
+    .mission-head,.nav-left,.nav-right,.console-header,.navbar{flex-wrap:wrap;gap:var(--hub-gap)}
+    .mission-head{display:flex;justify-content:space-between;align-items:center}
+    h1{font-size:clamp(22px,3vw,29px);letter-spacing:-.8px}
+    .mission-head p,.catalog{color:var(--hub-muted);font-size:14px;margin-top:6px}
+    .catalog b{font-size:18px;color:var(--hub-brand);font-variant-numeric:tabular-nums}
+    .action-card{border-radius:var(--hub-radius);background:var(--hub-panel);box-shadow:none}
+    .action-icon svg,.section-title svg,.nav-btn svg{display:block;width:20px;height:20px;color:var(--hub-active);flex:none}
+    .section-title svg,.nav-btn svg{width:16px;height:16px}
+    .console-title-group{flex-wrap:wrap;overflow-wrap:anywhere}
+    .chart-card{min-width:0;overflow-x:auto}
+    .chart-card svg{min-width:560px}
+    @media(min-width:1100px){.action-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.action-card{padding:16px;min-width:0}}
+    @media(max-width:900px){.navbar{position:static;padding:14px}.container{padding:16px}.trends-grid{grid-template-columns:1fr}}
+    @media(max-width:480px){.action-grid{grid-template-columns:1fr}.action-card{min-width:0}.console-header{padding:12px}.nav-right{gap:6px}}
+    .action-info h3{line-height:1.35;font-weight:600}
+    .action-icon{background:none;border:0;padding:0;width:22px;height:22px}
+    .action-header{gap:12px}
+    .action-info p{font-size:13px;line-height:1.5}
+    .action-card .btn-run{width:auto;align-self:flex-start;background:transparent;color:var(--hub-brand);border-color:transparent;padding:6px 8px;margin-left:24px;min-height:32px}
+    .action-card .btn-run:hover:not(:disabled){background:var(--hub-card);color:var(--hub-brand);border-color:var(--hub-line);box-shadow:none}
+    .action-card.start-here{border-color:var(--hub-brand)}
+    .action-card:hover{transform:none;box-shadow:none}
+    .action-card::before{content:none}
+    .console-section{box-shadow:none}
+    .trendDetails{margin-top:22px}
+    .trendDetails summary{cursor:pointer;color:var(--hub-muted);padding:12px 0;font-weight:600}
+    .trendDetails summary svg{color:var(--hub-active);margin-inline:6px}
   </style>
 </head>
 <body>
@@ -408,25 +465,25 @@
   <header class="navbar">
     <div class="nav-left">
       <div class="logo-badge">
-        <svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z"/></svg>
+        <!-- hub:logo --><img width="34" height="34" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3NiA3NiIgd2lkdGg9Ijc2IiBoZWlnaHQ9Ijc2IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlN5bmFwc2UgSHViIExvZ28iPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJzeW5hcHNlR3JhZCIgeDE9IjAlIiB5MT0iMCUiIHgyPSIxMDAlIiB5Mj0iMTAwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiM1MUYwQ0UiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI1MiUiIHN0b3AtY29sb3I9IiM1RDlFRkYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjQTg4QkZGIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJjb3JlU3BhcmsiIGN4PSI1MCUiIGN5PSI1MCUiIHI9IjUwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGRkZGRkYiIHN0b3Atb3BhY2l0eT0iMSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjQ1JSIgc3RvcC1jb2xvcj0iIzUxRjBDRSIgc3RvcC1vcGFjaXR5PSIwLjkiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjNUQ5RUZGIiBzdG9wLW9wYWNpdHk9IjAiLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjEiIHk9IjEiIHdpZHRoPSI3NCIgaGVpZ2h0PSI3NCIgcng9IjE4IiBmaWxsPSIjMDgwRDE3IiBzdHJva2U9InVybCgjc3luYXBzZUdyYWQpIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSIzOCIgY3k9IjM4IiByPSIyNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjQzNDU0IiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlLWRhc2hhcnJheT0iMyA0Ii8+CiAgPHBhdGggZD0iTSAyMCAyMyBDIDI5IDE3LCA0NSAxOCwgNTUgMjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzUxRjBDRSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC44NSIvPgogIDxwYXRoIGQ9Ik0gMjEgNTIgQyAzMSA1OCwgNDcgNTksIDU2IDUzIiBmaWxsPSJub25lIiBzdHJva2U9IiNBODhCRkYiIHN0cm9rZS13aWR0aD0iMi4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuODUiLz4KICA8cGF0aCBkPSJNIDIwIDIzIEMgMjIgMzYsIDMxIDM3LCAzOCAzOCBDIDQ1IDM5LCA1NCA0MCwgNTYgNTMiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNzeW5hcHNlR3JhZCkiIHN0cm9rZS13aWR0aD0iMi44IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8bGluZSB4MT0iNTUiIHkxPSIyNCIgeDI9IjQzIiB5Mj0iMzMiIHN0cm9rZT0iIzVEOUVGRiIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC44Ii8+CiAgPGxpbmUgeDE9IjIxIiB5MT0iNTIiIHgyPSIzMyIgeTI9IjQzIiBzdHJva2U9IiM2MkVBRkYiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuOCIvPgogIDxjaXJjbGUgY3g9IjIwIiBjeT0iMjMiIHI9IjQuOCIgZmlsbD0iIzBGMTcyRSIgc3Ryb2tlPSIjNTFGMENFIiBzdHJva2Utd2lkdGg9IjIuMiIvPgogIDxjaXJjbGUgY3g9IjU1IiBjeT0iMjQiIHI9IjQuMiIgZmlsbD0iIzBGMTcyRSIgc3Ryb2tlPSIjODRDNEZGIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSIyMSIgY3k9IjUyIiByPSI0LjIiIGZpbGw9IiMwRjE3MkUiIHN0cm9rZT0iIzYyRUFGRiIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPGNpcmNsZSBjeD0iNTYiIGN5PSI1MyIgcj0iNC44IiBmaWxsPSIjMEYxNzJFIiBzdHJva2U9IiNBODhCRkYiIHN0cm9rZS13aWR0aD0iMi4yIi8+CiAgPGNpcmNsZSBjeD0iMzgiIGN5PSIzOCIgcj0iMTEiIGZpbGw9InVybCgjY29yZVNwYXJrKSIvPgogIDxjaXJjbGUgY3g9IjM4IiBjeT0iMzgiIHI9IjQuOCIgZmlsbD0iI0VERjVGRiIgc3Ryb2tlPSIjNTFGMENFIiBzdHJva2Utd2lkdGg9IjEuOCIvPgo8L3N2Zz4K"><!-- /hub:logo -->
         <span>SYNAPSE HUB</span>
       </div>
-      <span class="version-tag" id="hub-version">v3.2.2</span>
-      <div class="live-status status-sim" id="server-status-pill" onclick="showServerHelp()">
-        <div class="pulse-dot"></div>
+      <span class="version-tag" id="hub-version" data-offline>Offline</span>
+      <button type="button" class="live-status status-sim" id="server-status-pill" onclick="showServerHelp()">
+        <span class="pulse-dot" aria-hidden="true"></span>
         <span id="server-status-text">KIỂM TRA KẾT NỐI...</span>
-      </div>
+      </button>
     </div>
 
     <div class="nav-right">
       <a class="nav-btn" href="/reports/PROJECT_DASHBOARD.html" target="_blank">
-        <span>📊</span> <span data-i18n="nav_dashboard">Bảng Điều Hành</span>
+        <svg data-hub-icon="dashboard" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg> <span data-i18n="nav_dashboard">Tổng quan</span>
       </a>
       <a class="nav-btn" href="/reports/WELCOME.html" target="_blank">
-        <span>📖</span> <span data-i18n="nav_welcome">Giới Thiệu</span>
+        <svg data-hub-icon="book" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg> <span data-i18n="nav_welcome">Giới thiệu</span>
       </a>
       <div class="lang-switcher">
-        <button class="lang-btn active" id="btn-lang-vi" onclick="setLanguage('vi')">VN</button>
+        <button class="lang-btn active" id="btn-lang-vi" onclick="setLanguage('vi')">VI</button>
         <button class="lang-btn" id="btn-lang-en" onclick="setLanguage('en')">EN</button>
       </div>
     </div>
@@ -435,142 +492,127 @@
   <!-- Main Container -->
   <main class="container">
 
-    <!-- Top Metrics -->
-    <section class="metric-grid">
-      <div class="metric-card">
-        <div class="metric-label" data-i18n="metric_gates_label">10 Quality Gates DoD</div>
-        <div class="metric-val">10 / 10 <span class="metric-sub" data-i18n="metric_gates_sub">100% TUÂN THỦ</span></div>
-      </div>
-      <div class="metric-card">
-        <div class="metric-label" data-i18n="metric_mutation_label">Micro-Mutation Sensitivity</div>
-        <div class="metric-val">90.88% <span class="metric-sub">≥ 80% (ĐẠT)</span></div>
-      </div>
-      <div class="metric-card">
-        <div class="metric-label" data-i18n="metric_skills_label">Danh Mục Kỹ Năng QA</div>
-        <div class="metric-val">53 <span class="metric-sub" data-i18n="metric_skills_sub">Chuyên Biệt</span></div>
-      </div>
-      <div class="metric-card">
-        <div class="metric-label" data-i18n="metric_ecosystem_label">Hệ Sinh Thái Tích Hợp</div>
-        <div class="metric-val">Jira & Docker <span class="metric-sub">SẴN SÀNG</span></div>
-      </div>
+    <section class="mission-head">
+      <div><h1 data-i18n="mission">Điều hành kiểm thử</h1><p data-i18n="mission_hint">Chọn tác vụ để xem kết quả trong bảng nhật ký.</p></div>
+      <div class="catalog"><b id="skill-count">—</b> <span data-i18n="metric_skills_label">QA skills</span></div>
     </section>
 
     <!-- 1-Click Action Deck -->
     <section>
       <div class="section-title">
-        <span>⚡</span> <span data-i18n="section_actions">Bảng Điều Khiển Tác Vụ 1-Click (Mission Actions)</span>
+        <svg data-hub-icon="cases" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v16H4z M8 8h8M8 12h8M8 16h5"/></svg> <span data-i18n="section_actions">Tác vụ kiểm thử</span>
       </div>
       <div class="action-grid">
 
-        <!-- Action 1: Verify 10 Gates -->
-        <div class="action-card">
+        <!-- Start with environment diagnostics -->
+        <div class="action-card start-here">
           <div class="action-header">
-            <div class="action-icon">🛡️</div>
+            <div class="action-icon"><svg data-hub-icon="environment" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3h18v13H3z M8 21h8M12 16v5M6 10h3l2-4 3 7 2-3h2"/></svg></div>
             <div class="action-info">
-              <h3 data-i18n="act_verify_title">Verify 10 Quality Gates</h3>
-              <p data-i18n="act_verify_desc">Thẩm định toàn diện 10 cổng chất lượng Definition-of-Done trước khi bàn giao.</p>
+              <h3 data-i18n="act_doctor_title" id="task-doctor">Kiểm tra môi trường</h3>
+              <p data-i18n="act_doctor_desc">Lần đầu sử dụng? Kiểm tra công cụ còn thiếu trước khi chạy kiểm thử.</p>
             </div>
           </div>
-          <button class="btn-run" onclick="triggerJob('verify')" id="btn-verify">
-            <span>▶</span> <span data-i18n="btn_run">Thực Thi</span>
+          <button class="btn-run" aria-labelledby="run-doctor task-doctor" onclick="triggerJob('doctor')" id="btn-doctor">
+            <svg data-hub-icon="runs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8z"/></svg> <span id="run-doctor" data-i18n="btn_run">Chạy</span>
           </button>
         </div>
 
-        <!-- Action 2: Meta Infer Linter -->
+        <!-- Verify 10 Gates -->
         <div class="action-card">
           <div class="action-header">
-            <div class="action-icon">🔍</div>
+            <div class="action-icon"><svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg></div>
             <div class="action-info">
-              <h3 data-i18n="act_lint_title">Meta Infer AST Linter</h3>
-              <p data-i18n="act_lint_desc">Quét tĩnh AST 0.02s phát hiện test pass ảo, tautology và ngoại lệ bị nuốt.</p>
+              <h3 data-i18n="act_verify_title" id="task-verify">Kiểm tra chất lượng</h3>
+              <p data-i18n="act_verify_desc">Kiểm tra trước khi bàn giao.</p>
             </div>
           </div>
-          <button class="btn-run" onclick="triggerJob('lint')" id="btn-lint">
-            <span>▶</span> <span data-i18n="btn_run">Thực Thi</span>
+          <button class="btn-run" aria-labelledby="run-verify task-verify" onclick="triggerJob('verify')" id="btn-verify">
+            <svg data-hub-icon="runs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8z"/></svg> <span id="run-verify" data-i18n="btn_run">Chạy</span>
           </button>
         </div>
 
-        <!-- Action 3: Micro-Mutation -->
+        <!-- Meta Infer Linter -->
         <div class="action-card">
           <div class="action-header">
-            <div class="action-icon">🧬</div>
+            <div class="action-icon"><svg data-hub-icon="automation" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4 10 20"/></svg></div>
             <div class="action-info">
-              <h3 data-i18n="act_mutate_title">Micro-Mutation Sentinel</h3>
-              <p data-i18n="act_mutate_desc">Bơm lỗi đột biến giả lập để kiểm tra độ nhạy của các câu lệnh assert (Kill Score ≥ 80%).</p>
+              <h3 data-i18n="act_lint_title" id="task-lint">Rà soát mã kiểm thử</h3>
+              <p data-i18n="act_lint_desc">Tìm ca đạt giả và lỗi bị bỏ qua.</p>
             </div>
           </div>
-          <button class="btn-run" onclick="triggerJob('mutate')" id="btn-mutate">
-            <span>▶</span> <span data-i18n="btn_run">Thực Thi</span>
+          <button class="btn-run" aria-labelledby="run-lint task-lint" onclick="triggerJob('lint')" id="btn-lint">
+            <svg data-hub-icon="runs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8z"/></svg> <span id="run-lint" data-i18n="btn_run">Chạy</span>
           </button>
         </div>
 
-        <!-- Action 4: Doctor -->
+        <!-- Micro-Mutation -->
         <div class="action-card">
           <div class="action-header">
-            <div class="action-icon">🩺</div>
+            <div class="action-icon"><svg data-hub-icon="flask" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3h8M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8"/></svg></div>
             <div class="action-info">
-              <h3 data-i18n="act_doctor_title">Environment Doctor</h3>
-              <p data-i18n="act_doctor_desc">Chẩn đoán 1-click toàn bộ môi trường: Python, Node.js, Java JRE, Chrome, Katalon.</p>
+              <h3 data-i18n="act_mutate_title" id="task-mutate">Kiểm thử đột biến</h3>
+              <p data-i18n="act_mutate_desc">Đo khả năng phát hiện lỗi.</p>
             </div>
           </div>
-          <button class="btn-run" onclick="triggerJob('doctor')" id="btn-doctor">
-            <span>▶</span> <span data-i18n="btn_run">Thực Thi</span>
+          <button class="btn-run" aria-labelledby="run-mutate task-mutate" onclick="triggerJob('mutate')" id="btn-mutate">
+            <svg data-hub-icon="runs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8z"/></svg> <span id="run-mutate" data-i18n="btn_run">Chạy</span>
           </button>
         </div>
 
-        <!-- Action 5: 5-in-1 Health Audit -->
+        <!-- 5-in-1 Health Audit -->
         <div class="action-card">
           <div class="action-header">
-            <div class="action-icon">📈</div>
+            <div class="action-icon"><svg data-hub-icon="reports" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3v18h18M8 16v-5M13 16V6M18 16v-3"/></svg></div>
             <div class="action-info">
-              <h3 data-i18n="act_analyze_title">5-in-1 Repository Health</h3>
-              <p data-i18n="act_analyze_desc">Kiểm toán tổng hợp chất lượng mã nguồn, bảo mật bí mật, và xuất báo cáo sức khỏe.</p>
+              <h3 data-i18n="act_analyze_title" id="task-analyze">Đánh giá kho mã</h3>
+              <p data-i18n="act_analyze_desc">Đánh giá mã nguồn và bảo mật.</p>
             </div>
           </div>
-          <button class="btn-run" onclick="triggerJob('analyze')" id="btn-analyze">
-            <span>▶</span> <span data-i18n="btn_run">Thực Thi</span>
+          <button class="btn-run" aria-labelledby="run-analyze task-analyze" onclick="triggerJob('analyze')" id="btn-analyze">
+            <svg data-hub-icon="runs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8z"/></svg> <span id="run-analyze" data-i18n="btn_run">Chạy</span>
           </button>
         </div>
 
-        <!-- Action 6: Export Excel -->
+        <!-- Export Excel -->
         <div class="action-card">
           <div class="action-header">
-            <div class="action-icon">📑</div>
+            <div class="action-icon"><svg data-hub-icon="download" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></div>
             <div class="action-info">
-              <h3 data-i18n="act_excel_title">Export Excel Test Cases</h3>
-              <p data-i18n="act_excel_desc">Xuất bộ test case mẫu 12 cột chuẩn doanh nghiệp (bilingual) sang file .xlsx.</p>
+              <h3 data-i18n="act_excel_title" id="task-excel">Xuất Excel</h3>
+              <p data-i18n="act_excel_desc">Tạo mẫu ca kiểm thử song ngữ.</p>
             </div>
           </div>
-          <button class="btn-run" onclick="triggerJob('export-excel')" id="btn-export-excel">
-            <span>▶</span> <span data-i18n="btn_run">Thực Thi</span>
+          <button class="btn-run" aria-labelledby="run-excel task-excel" onclick="triggerJob('export-excel')" id="btn-export-excel">
+            <svg data-hub-icon="runs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8z"/></svg> <span id="run-excel" data-i18n="btn_run">Chạy</span>
           </button>
         </div>
 
-        <!-- Action 7: Init Config -->
+        <!-- Init Config -->
         <div class="action-card">
           <div class="action-header">
-            <div class="action-icon">⚙️</div>
+            <div class="action-icon"><svg data-hub-icon="settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z"/></svg></div>
             <div class="action-info">
-              <h3 data-i18n="act_init_title">Initialize .synapse.json</h3>
-              <p data-i18n="act_init_desc">Khởi tạo file cấu hình chuẩn hóa cho dự án mục tiêu (Clean POM, Playwright, Katalon).</p>
+              <h3 data-i18n="act_init_title" id="task-init">Khởi tạo cấu hình</h3>
+              <p data-i18n="act_init_desc">Tạo cấu hình cho dự án.</p>
             </div>
           </div>
-          <button class="btn-run" onclick="triggerJob('init-config')" id="btn-init-config">
-            <span>▶</span> <span data-i18n="btn_run">Thực Thi</span>
+          <button class="btn-run" aria-labelledby="run-init task-init" onclick="triggerJob('init-config')" id="btn-init-config">
+            <svg data-hub-icon="runs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8z"/></svg> <span id="run-init" data-i18n="btn_run">Chạy</span>
           </button>
         </div>
 
-        <!-- Action 8: Update Dashboard -->
+        <!-- Update Dashboard -->
         <div class="action-card">
           <div class="action-header">
-            <div class="action-icon">📊</div>
+            <div class="action-icon"><svg data-hub-icon="refresh" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7"/></svg></div>
             <div class="action-info">
-              <h3 data-i18n="act_dash_title">Regenerate Dashboard</h3>
-              <p data-i18n="act_dash_desc">Quét lại toàn bộ kho mã nguồn và sinh trang PROJECT_DASHBOARD.html mới nhất.</p>
+              <h3 data-i18n="act_dash_title" id="task-dash">Cập nhật báo cáo</h3>
+              <p data-i18n="act_dash_desc">Cập nhật báo cáo dự án.</p>
             </div>
           </div>
-          <button class="btn-run" onclick="triggerJob('dashboard')" id="btn-dashboard">
-            <span>▶</span> <span data-i18n="btn_run">Thực Thi</span>
+          <button class="btn-run" aria-labelledby="run-dash task-dash" onclick="triggerJob('dashboard')" id="btn-dashboard">
+            <svg data-hub-icon="runs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l14 8-14 8z"/></svg> <span id="run-dash" data-i18n="btn_run">Chạy</span>
           </button>
         </div>
 
@@ -587,24 +629,24 @@
             <div class="dot dot-green"></div>
           </div>
           <span class="console-cmd-name" id="current-cmd">synapse-hub >_</span>
-          <span class="job-status-badge status-idle" id="job-status">IDLE</span>
+          <span role="status" class="job-status-badge status-idle" id="job-status">IDLE</span>
           <span id="elapsed-time" style="font-size:0.75rem; color:var(--text-muted); font-family:monospace;"></span>
         </div>
         <div class="console-actions">
-          <button class="console-btn" onclick="clearConsole()" data-i18n="btn_clear">Xóa Màn Hình</button>
-          <button class="console-btn" onclick="copyConsoleLogs()" data-i18n="btn_copy">Sao Chép Logs</button>
+          <button class="console-btn" onclick="clearConsole()" data-i18n="btn_clear">Xóa nhật ký</button>
+          <button class="console-btn" onclick="copyConsoleLogs()" data-i18n="btn_copy">Sao chép nhật ký</button>
         </div>
       </div>
       <div class="console-body" id="console-output">
-[SYNAPSE HUB MISSION CONTROL] Sẵn sàng thực thi. Nhấn 'Thực Thi' ở các tác vụ trên để chạy và theo dõi luồng log thời gian thực...
+<span data-i18n="ready">Chọn Chạy để xem nhật ký của tác vụ.</span>
       </div>
     </section>
 
-    <!-- Historical Quality Trends Section -->
-    <section>
-      <div class="section-title">
-        <span>📈</span> <span data-i18n="section_trends">Biểu Đồ Xu Hướng Chất Lượng (Historical Quality Trends)</span>
-      </div>
+    <!-- Quality trends · Sample data Section -->
+    <details class="trendDetails">
+      <summary>
+        <svg data-hub-icon="performance" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg> <span data-i18n="section_trends">Xu hướng chất lượng · Dữ liệu minh họa</span>
+      </summary>
       <div class="trends-grid">
         <div class="chart-card">
           <div id="chart-mutation-container">
@@ -612,29 +654,29 @@
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 220" width="100%" height="220">
               <defs>
                 <linearGradient id="trendGradStatic" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.35"/>
-                  <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.0"/>
+                  <stop offset="0%" stop-color="var(--hub-brand)" stop-opacity="0.35"/>
+                  <stop offset="100%" stop-color="var(--hub-brand)" stop-opacity="0.0"/>
                 </linearGradient>
               </defs>
               <line x1="50" y1="180" x2="670" y2="180" stroke="rgba(255,255,255,0.06)"/>
               <line x1="50" y1="110" x2="670" y2="110" stroke="rgba(255,255,255,0.06)" stroke-dasharray="4"/>
               <line x1="50" y1="40" x2="670" y2="40" stroke="rgba(255,255,255,0.06)" stroke-dasharray="4"/>
-              <text x="42" y="44" fill="#64748b" font-size="10" text-anchor="end" font-family="monospace">100%</text>
-              <text x="42" y="114" fill="#64748b" font-size="10" text-anchor="end" font-family="monospace">90%</text>
-              <text x="42" y="184" fill="#64748b" font-size="10" text-anchor="end" font-family="monospace">80%</text>
-              <text x="50" y="22" fill="#f8fafc" font-size="12" font-weight="700" font-family="sans-serif">Mutation Sensitivity &amp; Pass Rate Trend (Last 5 Runs)</text>
+              <text x="42" y="44" fill="var(--hub-muted)" font-size="13" text-anchor="end" font-family="monospace">100%</text>
+              <text x="42" y="114" fill="var(--hub-muted)" font-size="13" text-anchor="end" font-family="monospace">90%</text>
+              <text x="42" y="184" fill="var(--hub-muted)" font-size="13" text-anchor="end" font-family="monospace">80%</text>
+              <text x="50" y="22" fill="#f8fafc" font-size="15" font-weight="700" font-family="sans-serif">Mutation Sensitivity &amp; Pass Rate Trend (Last 5 Runs)</text>
               <polygon points="50,180 50,140 205,120 360,95 515,65 670,55 670,180" fill="url(#trendGradStatic)"/>
-              <polyline points="50,140 205,120 360,95 515,65 670,55" fill="none" stroke="#06b6d4" stroke-width="2.5" stroke-linecap="round"/>
-              <circle cx="50" cy="140" r="4" fill="#06b6d4" stroke="#0f172a" stroke-width="2"/>
-              <text x="50" y="132" fill="#38bdf8" font-size="10" font-weight="600" text-anchor="middle" font-family="monospace">84.5%</text>
-              <circle cx="205" cy="120" r="4" fill="#06b6d4" stroke="#0f172a" stroke-width="2"/>
-              <text x="205" y="112" fill="#38bdf8" font-size="10" font-weight="600" text-anchor="middle" font-family="monospace">86.2%</text>
-              <circle cx="360" cy="95" r="4" fill="#06b6d4" stroke="#0f172a" stroke-width="2"/>
-              <text x="360" y="87" fill="#38bdf8" font-size="10" font-weight="600" text-anchor="middle" font-family="monospace">88.0%</text>
-              <circle cx="515" cy="65" r="4" fill="#06b6d4" stroke="#0f172a" stroke-width="2"/>
-              <text x="515" y="57" fill="#38bdf8" font-size="10" font-weight="600" text-anchor="middle" font-family="monospace">90.1%</text>
-              <circle cx="670" cy="55" r="4" fill="#06b6d4" stroke="#0f172a" stroke-width="2"/>
-              <text x="670" y="47" fill="#38bdf8" font-size="10" font-weight="600" text-anchor="middle" font-family="monospace">90.9%</text>
+              <polyline points="50,140 205,120 360,95 515,65 670,55" fill="none" stroke="var(--hub-brand)" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="50" cy="140" r="4" fill="var(--hub-brand)" stroke="#0f172a" stroke-width="2"/>
+              <text x="50" y="132" fill="var(--hub-active)" font-size="13" font-weight="600" text-anchor="middle" font-family="monospace">84.5%</text>
+              <circle cx="205" cy="120" r="4" fill="var(--hub-brand)" stroke="#0f172a" stroke-width="2"/>
+              <text x="205" y="112" fill="var(--hub-active)" font-size="13" font-weight="600" text-anchor="middle" font-family="monospace">86.2%</text>
+              <circle cx="360" cy="95" r="4" fill="var(--hub-brand)" stroke="#0f172a" stroke-width="2"/>
+              <text x="360" y="87" fill="var(--hub-active)" font-size="13" font-weight="600" text-anchor="middle" font-family="monospace">88.0%</text>
+              <circle cx="515" cy="65" r="4" fill="var(--hub-brand)" stroke="#0f172a" stroke-width="2"/>
+              <text x="515" y="57" fill="var(--hub-active)" font-size="13" font-weight="600" text-anchor="middle" font-family="monospace">90.1%</text>
+              <circle cx="670" cy="55" r="4" fill="var(--hub-brand)" stroke="#0f172a" stroke-width="2"/>
+              <text x="670" y="47" fill="var(--hub-active)" font-size="13" font-weight="600" text-anchor="middle" font-family="monospace">90.9%</text>
             </svg>
           </div>
         </div>
@@ -643,31 +685,31 @@
           <div id="chart-duration-container">
             <!-- Inline Latency Chart -->
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 220" width="100%" height="220">
-              <text x="50" y="22" fill="#f8fafc" font-size="12" font-weight="700" font-family="sans-serif">Execution Duration &amp; Latency (Seconds)</text>
-              <rect x="75" y="65" width="45" height="115" rx="4" fill="#10b981" opacity="0.85"/>
-              <text x="97" y="58" fill="#cbd5e1" font-size="10" font-family="monospace" text-anchor="middle">7.8s</text>
-              <text x="97" y="195" fill="#64748b" font-size="9" font-family="monospace" text-anchor="middle">Sprint 41</text>
+              <text x="50" y="22" fill="#f8fafc" font-size="15" font-weight="700" font-family="sans-serif">Execution Duration &amp; Latency (Seconds)</text>
+              <rect x="75" y="65" width="45" height="115" rx="4" fill="var(--hub-pass)" opacity="0.85"/>
+              <text x="97" y="58" fill="#cbd5e1" font-size="13" font-family="monospace" text-anchor="middle">7.8s</text>
+              <text x="97" y="195" fill="var(--hub-muted)" font-size="13" font-family="monospace" text-anchor="middle" data-i18n="run1">Lượt 1</text>
 
-              <rect x="200" y="85" width="45" height="95" rx="4" fill="#10b981" opacity="0.85"/>
-              <text x="222" y="78" fill="#cbd5e1" font-size="10" font-family="monospace" text-anchor="middle">6.9s</text>
-              <text x="222" y="195" fill="#64748b" font-size="9" font-family="monospace" text-anchor="middle">Sprint 42</text>
+              <rect x="200" y="85" width="45" height="95" rx="4" fill="var(--hub-pass)" opacity="0.85"/>
+              <text x="222" y="78" fill="#cbd5e1" font-size="13" font-family="monospace" text-anchor="middle">6.9s</text>
+              <text x="222" y="195" fill="var(--hub-muted)" font-size="13" font-family="monospace" text-anchor="middle" data-i18n="run2">Lượt 2</text>
 
-              <rect x="325" y="95" width="45" height="85" rx="4" fill="#10b981" opacity="0.85"/>
-              <text x="347" y="88" fill="#cbd5e1" font-size="10" font-family="monospace" text-anchor="middle">6.4s</text>
-              <text x="347" y="195" fill="#64748b" font-size="9" font-family="monospace" text-anchor="middle">v3.2.0</text>
+              <rect x="325" y="95" width="45" height="85" rx="4" fill="var(--hub-pass)" opacity="0.85"/>
+              <text x="347" y="88" fill="#cbd5e1" font-size="13" font-family="monospace" text-anchor="middle">6.4s</text>
+              <text x="347" y="195" fill="var(--hub-muted)" font-size="13" font-family="monospace" text-anchor="middle" data-i18n="run3">Lượt 3</text>
 
-              <rect x="450" y="105" width="45" height="75" rx="4" fill="#10b981" opacity="0.85"/>
-              <text x="472" y="98" fill="#cbd5e1" font-size="10" font-family="monospace" text-anchor="middle">5.8s</text>
-              <text x="472" y="195" fill="#64748b" font-size="9" font-family="monospace" text-anchor="middle">Sprint 43</text>
+              <rect x="450" y="105" width="45" height="75" rx="4" fill="var(--hub-pass)" opacity="0.85"/>
+              <text x="472" y="98" fill="#cbd5e1" font-size="13" font-family="monospace" text-anchor="middle">5.8s</text>
+              <text x="472" y="195" fill="var(--hub-muted)" font-size="13" font-family="monospace" text-anchor="middle" data-i18n="run4">Lượt 4</text>
 
-              <rect x="575" y="115" width="45" height="65" rx="4" fill="#10b981" opacity="0.95"/>
-              <text x="597" y="108" fill="#34d399" font-size="10" font-weight="700" font-family="monospace" text-anchor="middle">5.2s</text>
-              <text x="597" y="195" fill="#38bdf8" font-size="9" font-weight="600" font-family="monospace" text-anchor="middle">v3.2.2 (Now)</text>
+              <rect x="575" y="115" width="45" height="65" rx="4" fill="var(--hub-pass)" opacity="0.95"/>
+              <text x="597" y="108" fill="var(--hub-pass)" font-size="13" font-weight="700" font-family="monospace" text-anchor="middle">5.2s</text>
+              <text x="597" y="195" fill="var(--hub-active)" font-size="13" font-weight="600" font-family="monospace" text-anchor="middle" data-i18n="run5">Lượt 5</text>
             </svg>
           </div>
         </div>
       </div>
-    </section>
+    </details>
 
   </main>
 
@@ -680,63 +722,67 @@
     // Bilingual Dictionary
     const I18N = {
       vi: {
-        nav_dashboard: "Bảng Điều Hành",
-        nav_welcome: "Giới Thiệu",
-        metric_gates_label: "10 Quality Gates DoD",
-        metric_gates_sub: "100% TUÂN THỦ",
-        metric_mutation_label: "Độ Nhạy Kiểm Thử Đột Biến",
-        metric_skills_label: "Danh Mục Kỹ Năng QA",
-        metric_skills_sub: "Chuyên Biệt",
-        metric_ecosystem_label: "Hệ Sinh Thái Tích Hợp",
-        section_actions: "Bảng Điều Khiển Tác Vụ 1-Click (Mission Actions)",
-        section_trends: "Biểu Đồ Xu Hướng Chất Lượng (Historical Quality Trends)",
-        act_verify_title: "Verify 10 Quality Gates",
-        act_verify_desc: "Thẩm định toàn diện 10 cổng chất lượng Definition-of-Done trước khi bàn giao.",
-        act_lint_title: "Meta Infer AST Linter",
-        act_lint_desc: "Quét tĩnh AST 0.02s phát hiện test pass ảo, tautology và ngoại lệ bị nuốt.",
-        act_mutate_title: "Micro-Mutation Sentinel",
-        act_mutate_desc: "Bơm lỗi đột biến giả lập để kiểm tra độ nhạy của các câu lệnh assert (Kill Score ≥ 80%).",
-        act_doctor_title: "Environment Doctor",
-        act_doctor_desc: "Chẩn đoán 1-click toàn bộ môi trường: Python, Node.js, Java JRE, Chrome, Katalon.",
-        act_analyze_title: "5-in-1 Repository Health",
-        act_analyze_desc: "Kiểm toán tổng hợp chất lượng mã nguồn, bảo mật bí mật, và xuất báo cáo sức khỏe.",
-        act_excel_title: "Export Excel Test Cases",
-        act_excel_desc: "Xuất bộ test case mẫu 12 cột chuẩn doanh nghiệp (bilingual) sang file .xlsx.",
-        act_init_title: "Initialize .synapse.json",
-        act_init_desc: "Khởi tạo file cấu hình chuẩn hóa cho dự án mục tiêu (Clean POM, Playwright, Katalon).",
-        act_dash_title: "Regenerate Dashboard",
-        act_dash_desc: "Quét lại toàn bộ kho mã nguồn và sinh trang PROJECT_DASHBOARD.html mới nhất.",
-        btn_run: "Thực Thi",
-        btn_clear: "Xóa Màn Hình",
-        btn_copy: "Sao Chép Logs"
+        run5: "Lượt 5",
+        run4: "Lượt 4",
+        run3: "Lượt 3",
+        run2: "Lượt 2",
+        run1: "Lượt 1",
+        mission: "Điều hành kiểm thử", ready: "Chọn Chạy để xem nhật ký của tác vụ.",
+        nav_dashboard: "Tổng quan",
+        nav_welcome: "Giới thiệu",
+        metric_skills_label: "kỹ năng QA",
+        mission_hint: "Chọn tác vụ để xem kết quả trong bảng nhật ký.",
+        section_actions: "Tác vụ kiểm thử",
+        section_trends: "Xu hướng chất lượng · Dữ liệu minh họa",
+        act_verify_title: "Kiểm tra chất lượng",
+        act_verify_desc: "Kiểm tra trước khi bàn giao.",
+        act_lint_title: "Rà soát mã kiểm thử",
+        act_lint_desc: "Tìm ca đạt giả và lỗi bị bỏ qua.",
+        act_mutate_title: "Kiểm thử đột biến",
+        act_mutate_desc: "Đo khả năng phát hiện lỗi.",
+        act_doctor_title: "Kiểm tra môi trường",
+        act_doctor_desc: "Lần đầu sử dụng? Kiểm tra công cụ còn thiếu trước khi chạy kiểm thử.",
+        act_analyze_title: "Đánh giá kho mã",
+        act_analyze_desc: "Đánh giá mã nguồn và bảo mật.",
+        act_excel_title: "Xuất Excel",
+        act_excel_desc: "Tạo mẫu ca kiểm thử song ngữ.",
+        act_init_title: "Khởi tạo cấu hình",
+        act_init_desc: "Tạo cấu hình cho dự án.",
+        act_dash_title: "Cập nhật báo cáo",
+        act_dash_desc: "Cập nhật báo cáo dự án.",
+        btn_run: "Chạy",
+        btn_clear: "Xóa nhật ký",
+        btn_copy: "Sao chép nhật ký"
       },
       en: {
+        run5: "Run 5",
+        run4: "Run 4",
+        run3: "Run 3",
+        run2: "Run 2",
+        run1: "Run 1",
+        mission: "Mission Control", ready: "Select Run to view the task log.",
         nav_dashboard: "Executive Dashboard",
         nav_welcome: "Welcome Guide",
-        metric_gates_label: "10 Quality Gates DoD",
-        metric_gates_sub: "100% COMPLIANT",
-        metric_mutation_label: "Mutation Kill Score",
         metric_skills_label: "QA Skill Catalog",
-        metric_skills_sub: "Specialized",
-        metric_ecosystem_label: "Ecosystem Extensions",
-        section_actions: "1-Click Mission Action Deck",
-        section_trends: "Historical Quality Trends",
-        act_verify_title: "Verify 10 Quality Gates",
-        act_verify_desc: "Comprehensive 10 Quality Gates DoD verification before commit/release.",
+        mission_hint: "Choose a check to view its output in the console.",
+        section_actions: "Quality checks",
+        section_trends: "Quality trends · Sample data",
+        act_verify_title: "Verify Quality Gates",
+        act_verify_desc: "Check quality before delivery.",
         act_lint_title: "Meta Infer AST Linter",
-        act_lint_desc: "0.02s static AST scanner detecting fake-passes, tautologies, and swallowed errors.",
+        act_lint_desc: "Find false passes and hidden errors.",
         act_mutate_title: "Micro-Mutation Sentinel",
-        act_mutate_desc: "Syntactic mutation engine verifying assertion sensitivity (Kill Score ≥ 80%).",
+        act_mutate_desc: "Measure assertion sensitivity.",
         act_doctor_title: "Environment Doctor",
-        act_doctor_desc: "1-click health check for Python, Node.js, Java JRE, Chrome, Katalon.",
+        act_doctor_desc: "New here? Check for missing tools before running tests.",
         act_analyze_title: "5-in-1 Repository Health",
-        act_analyze_desc: "Comprehensive architecture, code quality, and security audit report.",
+        act_analyze_desc: "Review code quality and security.",
         act_excel_title: "Export Excel Test Cases",
-        act_excel_desc: "Export 12-column enterprise bilingual test case template to .xlsx.",
+        act_excel_desc: "Export a bilingual case template.",
         act_init_title: "Initialize .synapse.json",
-        act_init_desc: "Bootstrap standardized .synapse.json config for target test project.",
+        act_init_desc: "Create project settings.",
         act_dash_title: "Regenerate Dashboard",
-        act_dash_desc: "Re-index repo and synthesize standalone PROJECT_DASHBOARD.html.",
+        act_dash_desc: "Refresh the project report.",
         btn_run: "Run Now",
         btn_clear: "Clear Console",
         btn_copy: "Copy Logs"
@@ -783,14 +829,14 @@
         "======================================================================",
         "        META INFER-STYLE AST DEFECT & FAKE-PASS SENTINEL             ",
         "======================================================================",
-        "📁 Target: D:\\agent-skills\\tools",
-        "🔍 Parsing AST for undefined variables (F821), empty tests, and swallowed exceptions...\n",
+        "Target: D:\\agent-skills\\tools",
+        "Parsing AST for undefined variables (F821), empty tests, and swallowed exceptions...\n",
         "  [SCAN] Parsing 58 internal tool modules via Python ast.parse()...",
         "  [PASS] ast_integrity : 0 syntax errors across 58 Python files (0.02s scan).",
         "  [PASS] zero_tautology : Zero tautological assertions (expect(true).toBe(true)).",
         "  [PASS] exception_guard: Zero swallowed unlogged exceptions (except: pass).",
         "\n======================================================================",
-        "🎉 VERDICT: PASS (Zero critical defects detected)",
+        "VERDICT: PASS (Zero critical defects detected)",
         "======================================================================"
       ],
       mutate: [
@@ -804,7 +850,7 @@
         "  [SURVIVED] 60 mutants survived non-critical logging branches.",
         "  [SCORE] Mutation Kill Score: 90.88% (Threshold >= 80.0%)\n",
         "======================================================================",
-        "✅ MUTATION THRESHOLD MET: 90.88% >= 80% (Robust Assertion Sensitivity)",
+        "MUTATION THRESHOLD MET: 90.88% >= 80% (Robust Assertion Sensitivity)",
         "======================================================================"
       ],
       doctor: [
@@ -817,9 +863,9 @@
         " [PASS] Google Chrome / Chromium : Found at C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
         " [PASS] Docker Compose & Runtimes: Dockerfile & docker-compose.yml verified",
         " [PASS] Katalon Runtime Engine   : Found katalonc at C:\\Katalon_Studio_Engine\\katalonc.exe",
-        " [PASS] VS Code Extension (.vsix): Package verified at dist/synapse-hub-vscode-3.2.2.vsix\n",
+        " [PASS] VS Code Extension (.vsix): Package verified at dist/synapse-hub-vscode.vsix\n",
         "======================================================================",
-        "🎉 SUMMARY: ENVIRONMENT IS 100% READY FOR AUTOMATION!",
+        "SUMMARY: ENVIRONMENT IS 100% READY FOR AUTOMATION!",
         "======================================================================"
       ],
       analyze: [
@@ -833,7 +879,7 @@
         "  [5/5] Verifying 10 Quality Gates DoD (100% COMPLIANT)\n",
         "  Report Path: reports/PROJECT_HEALTH_REPORT.md",
         "======================================================================",
-        "✅ HEALTH VERDICT: GRADE A+ (Production Ready)",
+        "HEALTH VERDICT: GRADE A+ (Production Ready)",
         "======================================================================"
       ],
       "export-excel": [
@@ -845,7 +891,7 @@
         "  [INFO] Applied bilingual styling, cyber-neon header formatting, and column auto-fit...",
         "  [SUCCESS] Generated: reports/excel/KAN-1_testcases.xlsx\n",
         "======================================================================",
-        "✅ EXPORT COMPLETE: 3 Test Cases saved with 12 enterprise columns.",
+        "EXPORT COMPLETE: 3 Test Cases saved with 12 enterprise columns.",
         "======================================================================"
       ],
       "init-config": [
@@ -857,7 +903,7 @@
         "  [GENERATED] .synapse.json created with project keys, Jira sync, and Quality Gates settings.",
         "  [VALIDATED] JSON schema compliance verified intact.",
         "======================================================================",
-        "✅ CONFIG INITIALIZATION COMPLETE: .synapse.json is ready.",
+        "CONFIG INITIALIZATION COMPLETE: .synapse.json is ready.",
         "======================================================================"
       ],
       dashboard: [
@@ -865,11 +911,11 @@
         "       SYNAPSE HUB — EXECUTIVE HTML DASHBOARD SYNTHESIS               ",
         "======================================================================",
         "Scanning skills catalog, 10 Quality Gates status, and AST repository maps...",
-        "  [INDEXED] 53 Specialized Skills indexed with Vietnamese descriptions.",
+        "  [INDEXED] Specialized skills indexed with Vietnamese descriptions.",
         "  [RENDERED] Inline SVGs and bilingual toggles generated (zero CDN dependencies).",
         "  [SAVED] Standalone dashboard: reports/PROJECT_DASHBOARD.html\n",
         "======================================================================",
-        "✅ DASHBOARD REGENERATED SUCCESSFULLY.",
+        "DASHBOARD REGENERATED SUCCESSFULLY.",
         "======================================================================"
       ]
     };
@@ -880,7 +926,7 @@
     let logOffset = 0;
     let jobStartTime = null;
     let timerInterval = null;
-    let isServerLive = false;
+    let isServerLive = null;
 
     function getApiBaseUrl() {
       if (window.location.protocol === 'file:' || window.location.hostname === '') {
@@ -891,42 +937,56 @@
 
     async function checkServerConnectivity() {
       const pill = document.getElementById('server-status-pill');
-      const txt = document.getElementById('server-status-text');
       try {
         const res = await fetch(getApiBaseUrl() + '/api/status', { mode: 'cors' });
         if (res.ok) {
           const data = await res.json();
           isServerLive = true;
+          pill.removeAttribute("title");
           pill.className = 'live-status status-live';
-          txt.textContent = '● LIVE SERVER (PORT ' + (window.location.port || '8080') + ')';
-          if (data.version) {
-            document.getElementById('hub-version').textContent = 'v' + data.version;
-          }
+          updateConnection();
+          document.getElementById('skill-count').textContent = Number.isInteger(data.skills_count) ? data.skills_count : '—';
+          const version = document.getElementById('hub-version');
+          version.removeAttribute('data-offline');
+          version.textContent = data.version ? 'v' + data.version : '—';
           return;
         }
-      } catch (_) {}
+      } catch (error) {
+        pill.title = error.message;
+      }
 
       isServerLive = false;
       pill.className = 'live-status status-sim';
-      txt.textContent = '⚡ CHẾ ĐỘ MÔ PHỎNG (SẴN SÀNG)';
+      document.getElementById('hub-version').setAttribute('data-offline','');
+      document.getElementById('skill-count').textContent = '—';
+      updateConnection();
     }
 
-    function showServerHelp() {
-      if (isServerLive) {
-        alert('Máy chủ cục bộ Synapse Hub đang hoạt động hoàn hảo và sẵn sàng nhận lệnh thật!');
-      } else {
-        alert(
-          '💡 Để kết nối với máy chủ cục bộ và chạy lệnh thật trên máy tính của bạn:\n\n' +
-          '1. Mở cửa sổ Terminal trong thư mục agent-skills\n' +
-          '2. Gõ lệnh: npx @teevee98/synapse-hub ui  (hoặc: python tools/cli.py ui)\n' +
-          '3. Máy chủ sẽ khởi chạy tại http://127.0.0.1:8080 và tự động kết nối!'
-        );
+    function updateConnection(){
+      const vi=currentLang==='vi';
+      const txt=document.getElementById('server-status-text');
+      if(isServerLive){
+        txt.textContent=(vi?'Đã kết nối · ':'Connected · ')+(location.port||'8080');
+      }else{
+        document.getElementById('hub-version').textContent=vi?'Ngoại tuyến':'Offline';
+        txt.textContent=vi?'MÔ PHỎNG · NGOẠI TUYẾN':'OFFLINE · SIMULATION';
       }
     }
 
-    function setLanguage(lang) {
+    function showServerHelp(){
+      const vi=currentLang==='vi';
+      if(isServerLive)return alert(vi?'Máy chủ cục bộ đã kết nối.':'The local server is connected.');
+      alert((vi?'Mở cửa sổ dòng lệnh trong dự án và chạy ':'Open a terminal in the project and run ')+'npx @teevee98/synapse-hub ui');
+    }
+
+    function setLanguage(lang, remember=true) {
+      if(lang!=='vi'&&lang!=='en')return;
       currentLang = lang;
-      localStorage.setItem('synapse_ui_lang', lang);
+      document.documentElement.lang = lang;
+      if(remember)try{localStorage.setItem('synapse_ui_lang',lang)}catch(error){console.debug(error.name)}
+      for(const code of ['vi','en'])document.getElementById('btn-lang-'+code).setAttribute('aria-pressed',String(code===lang));
+      setStatus(document.getElementById('job-status').dataset.status||'IDLE');
+      if(document.getElementById('hub-version').hasAttribute('data-offline')||isServerLive)updateConnection();
       document.getElementById('btn-lang-vi').classList.toggle('active', lang === 'vi');
       document.getElementById('btn-lang-en').classList.toggle('active', lang === 'en');
 
@@ -945,18 +1005,20 @@
     function copyConsoleLogs() {
       const text = document.getElementById('console-output').textContent;
       navigator.clipboard.writeText(text).then(() => {
-        alert(currentLang === 'vi' ? 'Đã sao chép toàn bộ logs vào clipboard!' : 'Logs copied to clipboard!');
+        alert(currentLang === 'vi' ? 'Đã sao chép nhật ký.' : 'Logs copied to clipboard!');
       });
     }
 
     function setStatus(status) {
       const badge = document.getElementById('job-status');
       badge.className = 'job-status-badge status-' + status.toLowerCase();
-      badge.textContent = status;
+      badge.dataset.status = status;
+      const labels={IDLE:'Sẵn sàng',RUNNING:'Đang chạy',PASSED:'Đạt',FAILED:'Không đạt',CANCELLED:'Đã hủy',UNKNOWN:'Chưa rõ',SIMULATING:'Đang mô phỏng',SIMULATED:'Đã mô phỏng'};
+      badge.textContent = currentLang==='vi'&&Object.hasOwn(labels,status)?labels[status]:status;
     }
 
     async function triggerJob(cmdName) {
-      if (activeJobId) {
+      if (activeJobId || timerInterval !== null) {
         alert(currentLang === 'vi' ? 'Đang có một tác vụ đang chạy. Vui lòng chờ hoàn tất!' : 'A task is already running. Please wait!');
         return;
       }
@@ -972,26 +1034,34 @@
         document.getElementById('elapsed-time').textContent = `[${sec}s]`;
       }, 100);
 
-      // Attempt live server trigger first
+      if (isServerLive === null) await checkServerConnectivity();
+      if (!isServerLive) {
+        runSimulation(cmdName);
+        return;
+      }
       try {
         const res = await fetch(getApiBaseUrl() + '/api/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ command: cmdName })
         });
-        const data = await res.json();
-        if (data.job_id) {
-          activeJobId = data.job_id;
-          logOffset = 0;
-          pollInterval = setInterval(pollJobLogs, 250);
+        if (!res.ok) {
+          appendConsoleLine('[ERROR] HTTP ' + res.status, 'line-fail');
+          finishJob('FAILED');
           return;
         }
+        const data = await res.json();
+        if (!data.job_id) {
+          appendConsoleLine('[ERROR] Missing job ID', 'line-fail');
+          finishJob('FAILED');
+          return;
+        }
+        activeJobId = data.job_id;
+        logOffset = 0;
+        pollInterval = setInterval(pollJobLogs, 400);
       } catch (err) {
-        // Fallback to high-fidelity interactive simulation
-        appendConsoleLine(`ℹ️ [SYNAPSE HUB] Máy chủ cục bộ chưa kích hoạt tại ${getApiBaseUrl() || 'http://127.0.0.1:8080'}.`, 'line-warn');
-        appendConsoleLine(`👉 Để chạy thật: Gõ 'npx @teevee98/synapse-hub ui' trong terminal.`, 'line-info');
-        appendConsoleLine(`⚡ [CHẾ ĐỘ MÔ PHỎNG TƯƠNG TÁC ACTIVE] Đang phát luồng log trực tiếp...\n`, 'line-pass');
-        runSimulation(cmdName);
+        appendConsoleLine('[WARN] Could not confirm job status. Check the server before retrying.', 'line-warn');
+        finishJob('UNKNOWN');
       }
     }
 
@@ -1006,7 +1076,7 @@
           logOffset = data.next_offset;
         }
 
-        if (data.status === 'PASSED' || data.status === 'FAILED') {
+        if (['PASSED','FAILED','CANCELLED'].includes(data.status)) {
           finishJob(data.status);
         }
       } catch (err) {
@@ -1015,6 +1085,7 @@
     }
 
     function runSimulation(cmdName) {
+      setStatus('SIMULATING');
       const lines = SIMULATIONS[cmdName] || [
         `[SYNAPSE HUB] Running '${cmdName}'...`,
         `[PASS] Command execution completed successfully.`
@@ -1027,7 +1098,7 @@
           idx++;
         } else {
           clearInterval(simTimer);
-          finishJob('PASSED');
+          finishJob('SIMULATED');
         }
       }, 85);
     }
@@ -1035,17 +1106,19 @@
     function appendConsoleLine(text, customClass) {
       const consoleEl = document.getElementById('console-output');
       const span = document.createElement('div');
-      span.className = 'console-line ' + (customClass || detectLineClass(text));
-      span.textContent = text.replace(/\r/g, '');
+      const demo = document.getElementById('job-status').dataset.status === 'SIMULATING';
+      span.className = 'console-line ' + (demo ? 'line-sim' : customClass || detectLineClass(text));
+      span.textContent = (demo ? '[DEMO] ' : '') + text.replace(/\r/g, '');
       consoleEl.appendChild(span);
       consoleEl.scrollTop = consoleEl.scrollHeight;
     }
 
     function detectLineClass(line) {
-      if (/\[PASS\]|100%|PASSED|OK|COMPLIANT/i.test(line)) return 'line-pass';
-      if (/\[FAIL\]|FAILED|ERROR|Traceback/i.test(line)) return 'line-fail';
-      if (/\[WARN\]|WARNING|ℹ️/i.test(line)) return 'line-warn';
-      if (/\[GATE|\=\=\=|\[STEP|\[SCAN|\[MUTATE/i.test(line)) return 'line-info';
+      const text = String(line ?? '').replace(/\b0\s+(?:failed|failures?|errors?)\b/gi, '');
+      if (/\b(?:not\s+ok|fail(?:ed|ures?)?|errors?|traceback|fatal)\b/i.test(text)) return 'line-fail';
+      if (/\b(?:warn(?:ing)?|skipped|blocked)\b|ℹ/i.test(text)) return 'line-warn';
+      if (/\b(?:pass(?:ed)?|ok|compliant)\b/i.test(text)) return 'line-pass';
+      if (/\[GATE|===|\[STEP|\[SCAN|\[MUTATE/i.test(text)) return 'line-info';
       return '';
     }
 
@@ -1061,10 +1134,12 @@
 
     // Initialize Language & Check Server
     window.addEventListener('DOMContentLoaded', () => {
-      const saved = localStorage.getItem('synapse_ui_lang') || 'vi';
-      setLanguage(saved);
+      let saved = new URLSearchParams(location.search).get('lang');
+      if(!['vi','en'].includes(saved))try{saved=localStorage.getItem('synapse_ui_lang')}catch(error){console.debug(error.name)}
+      setLanguage(saved==='en'?'en':'vi',false);
       checkServerConnectivity();
-      setInterval(checkServerConnectivity, 3000);
+      setInterval(() => { if (!document.hidden) checkServerConnectivity(); }, 15000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) checkServerConnectivity(); });
     });
   </script>
 </body>

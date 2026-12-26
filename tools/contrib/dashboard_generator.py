@@ -220,7 +220,7 @@ def load_manifest(hub_root: str) -> Dict[str, Any]:
         except (OSError, json.JSONDecodeError) as err:
             import logging
             logging.getLogger("dashboard_generator").debug("Failed to load skills_manifest: %s", err)
-    return {"totalSkills": 50, "skills": [], "categories": {}, "profiles": {}}
+    return {"totalSkills": 0, "skills": [], "categories": {}, "profiles": {}}
 
 
 def load_benchmark_report(hub_root: str) -> Dict[str, Any]:
@@ -234,24 +234,41 @@ def load_benchmark_report(hub_root: str) -> Dict[str, Any]:
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     content = f.read()
-                res_match = re.search(r'\*\*Autonomous Resolution Rate\*\*\s*\|\s*\*\*([0-9.]+)%\*\*', content)
-                mttr_match = re.search(r'\*\*Mean Time to Resolution \(MTTR\)\*\*\s*\|\s*\*\*([0-9.]+s)\*\*', content)
-                token_match = re.search(r'\*\*Average Token Cost\*\*\s*\|\s*\*\*([0-9.]+\s*tokens)\*\*', content)
-                mut_match = re.search(r'\*\*AST Mutation Score\*\*\s*\|\s*\*\*([0-9.]+)%\*\*', content)
+                column = 1
+                metrics = {}
+                for row in content.splitlines():
+                    cells = [c.strip().strip("*") for c in row.strip().strip("|").split("|")]
+                    if len(cells) < 2:
+                        continue
+                    if cells[0] == "Core Benchmark Metric":
+                        column = next((i for i, cell in enumerate(cells) if cell.startswith("Synapse Hub")), -1)
+                    elif 0 < column < len(cells):
+                        metrics[cells[0]] = cells[column]
+
+                def measured(label: str, unit: str) -> str:
+                    value = metrics.get(label, "").split(" (P90:", 1)[0]
+                    if not re.fullmatch(r"[0-9]{1,9}(?:[.][0-9]+)?" + re.escape(unit), value):
+                        return "—"
+                    if unit == "%" and float(value[:-1]) > 100:
+                        return "—"
+                    return value
+
                 return {
-                    "resolution_rate": res_match.group(1) + "%" if res_match else "100.0%",
-                    "mttr": mttr_match.group(1) if mttr_match else "0.0s",
-                    "avg_tokens": token_match.group(1) if token_match else "76.2 tokens",
-                    "mutation_score": mut_match.group(1) + "%" if mut_match else "100.0%",
-                    "available": True
+                    "resolution_rate": measured("Autonomous Resolution Rate", "%"),
+                    "mttr": measured("Mean Time to Resolution (MTTR)", "s"),
+                    "avg_tokens": measured("Average Token Cost", " tokens"),
+                    "mutation_score": measured("AST Mutation Score", "%"),
+                    "firewall": measured("Action Safety Firewall Clearance", "%"),
+                    "available": True,
                 }
             except (OSError, UnicodeDecodeError):
                 continue
     return {
-        "resolution_rate": "100.0%",
-        "mttr": "0.0s",
-        "avg_tokens": "76.2 tokens",
-        "mutation_score": "100.0%",
+        "resolution_rate": "—",
+        "mttr": "—",
+        "avg_tokens": "—",
+        "mutation_score": "—",
+        "firewall": "—",
         "available": False
     }
 

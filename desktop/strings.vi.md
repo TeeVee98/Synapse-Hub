@@ -34,8 +34,8 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | prev | Trang trước |
 | failure | Chi tiết lỗi |
 | details | Xem chi tiết |
-| search | Tìm test hoặc lỗi trong trang… |
-| untitled | Chưa có tên test |
+| search | Tìm ca kiểm thử hoặc lỗi… |
+| untitled | Ca chưa có tên |
 | noMessage | Báo cáo không có thông báo lỗi hoặc quyền xem nguồn đã hết. |
 | empty | Không có lượt lỗi phù hợp |
 | done | Không còn lỗi chờ đánh giá |
@@ -47,7 +47,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | unknown | Chưa rõ |
 | retry | Chạy lại |
 | noRetry | Chưa ghi nhận chạy lại |
-| occurrences | Lượt lỗi cùng test |
+| occurrences | Lượt lỗi cùng ca |
 | once | lần |
 | progress | Tiến độ tổng |
 | saved | Đã lưu trên máy |
@@ -106,7 +106,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | emptyReports | Chưa có báo cáo tự nhận diện. |
 | emptyResults | Chưa có kết quả. |
 | emptySources | Chọn dự án hoặc thư mục để bắt đầu. |
-| code | Mã test |
+| code | Mã ca |
 | attempt | Lần chạy |
 | duration | Thời lượng |
 | date | Ngày |
@@ -133,7 +133,6 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | updating | Đang cập nhật… |
 | dashboard | Tổng quan |
 | chat | Trò chuyện AI |
-| computer | Điều khiển máy tính |
 | skills | Kỹ năng |
 | performance | Hiệu năng |
 | projects | Dự án |
@@ -143,12 +142,12 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | summary | Tổng quan chất lượng |
 | latestTests | Kết quả mới nhất |
 | startReview | Đánh giá lỗi |
-| newChat | Chat mới |
+| newChat | Cuộc trò chuyện mới |
 | openChat | Mở trò chuyện |
 | browse | Chọn kỹ năng |
 | findSkill | Tìm kỹ năng hoặc quy trình… |
 | selected | Đã chọn |
-| skillHint | Chọn tối đa bốn hướng dẫn cho Chat hoặc điều khiển web bằng AI. |
+| skillHint | Chọn tối đa bốn kỹ năng để hướng dẫn trợ lý AI trong cuộc trò chuyện. |
 | askAI | Hỏi AI |
 | shareTitle | Xem trước nội dung |
 | shareHint | Chỉ các số liệu này được thêm vào bản nháp. Bạn có thể sửa trước khi gửi. |
@@ -156,8 +155,6 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | diagnose | Gợi ý cách điều tra lỗi kiểm thử này. |
 | chatTitle | Mình có thể giúp gì? |
 | chatHint | Đặt câu hỏi, lập kế hoạch kiểm thử hoặc dùng kỹ năng của Hub. |
-| browserTitle | Điều khiển máy tính |
-| browserHint | Nhập yêu cầu để thao tác trên ứng dụng máy tính hoặc trình duyệt, hoặc đính kèm ca kiểm thử. |
 | typeHere | Nhắn cho Synapse… |
 | goal | Nhập lệnh để Synapse thực hiện… |
 | backend | Nhà cung cấp |
@@ -177,15 +174,10 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | send | Gửi |
 | stop | Dừng |
 | export | Xuất Playwright |
-| closeBrowser | Đóng trình duyệt |
 | allowAI | Kết nối nhà cung cấp |
-| aiNote | Cho phép lấy danh sách mô hình trong cửa sổ này. Chỉ khi bạn gửi, tin nhắn và kỹ năng đã chọn mới được chuyển đi. Khi điều khiển web bằng AI, nội dung trang và bước kiểm thử cũng có thể được gửi. |
-| rememberComputerUse | Studio sẽ ghi nhớ quyền này trong hồ sơ hiện tại. Bạn có thể thu hồi trong Cài đặt. |
-| forgetComputerUse | Thu hồi quyền điều khiển máy tính |
+| aiNote | Cho phép lấy danh sách mô hình trong cửa sổ này. Chỉ khi bạn gửi, tin nhắn và kỹ năng đã chọn mới được chuyển đi. |
 | permissionRemoved | Đã thu hồi quyền. Studio sẽ hỏi lại vào lần sau. |
 | permissionSessionOnly | Không thể lưu quyền. Quyền chỉ có hiệu lực trong cửa sổ này. |
-| browserConsent | Cho phép điều khiển máy tính? |
-| browserNote | Synapse có thể mở và thao tác với ứng dụng hoặc trình duyệt trên máy này. Ảnh chụp và nhật ký lưu cục bộ. |
 | noProvider | Chưa tìm thấy CLI phù hợp. Hãy cài và đăng nhập nhà cung cấp để trò chuyện. |
 | aiError | Kiểm tra đăng nhập, mô hình hoặc kết nối. |
 | working | Đang xử lý… |
@@ -214,7 +206,6 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | noPerf | Chưa có dữ liệu tải trong 100 báo cáo gần nhất. |
 | localQA | Kho QA ngoại tuyến |
 | reviewProgress | Tiến độ đánh giá |
-| shareBrowser | Nhà cung cấp AI có thể nhận tên ứng dụng, nhãn điều khiển đang hiển thị, nội dung trang, chỉ dẫn và bước kiểm thử. |
 | failedRun | Chạy thất bại. Kiểm tra đầu vào và nhà cung cấp. |
 | unverified | Chưa xác minh |
 | fileRemove | Gỡ tệp |
@@ -230,8 +221,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | steps | Bước |
 | stopHint | Nhấn Esc hai lần để dừng |
 | approvalHint | Hoàn tất thao tác trong Chrome rồi bấm Tiếp tục. |
-| skillApply | Dùng trong Chat |
-| skillRun | Dùng cho web |
+| skillApply | Dùng trong trò chuyện |
 | refreshAI | Làm mới danh sách nhà cung cấp và mô hình |
 | skill_auth_session_and_cookie_manager | Phiên đăng nhập và cookie |
 | skill_clean_pom_crafter | Tổ chức mã kiểm thử POM |
@@ -296,11 +286,10 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | navOverview | Tổng quan |
 | navManagement | Quản lý kiểm thử |
 | navExecution | Thực thi kiểm thử |
-| navAutomation | Studio tự động hóa |
 | navAnalysis | Phân tích lỗi |
-| navReports | Báo cáo & Thống kê |
+| navReports | Báo cáo và thống kê |
 | navProjects | Dự án |
-| navTools | Công cụ & Trợ lý |
+| navTools | Công cụ và trợ lý |
 | navSettings | Cài đặt |
 | testManagement | Quản lý kiểm thử |
 | requirements | Yêu cầu |
@@ -340,7 +329,6 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | globalTotal | Tổng mọi dự án |
 | collapseRail | Thu gọn điều hướng |
 | expandRail | Mở rộng điều hướng |
-| browserRunning | Tự động hóa trình duyệt đang chạy |
 | stopBrowser | Dừng trình duyệt |
 | phaseNotReady | Tính năng đã lên kế hoạch chưa được bật trong bản này. |
 | resizePane | Đổi kích thước khung |
@@ -556,15 +544,15 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | localDraftOnly | Chỉ bản nháp trên máy |
 | buildTrail | Lịch sử bản dựng |
 | evidenceCount | Tệp bằng chứng: {count} |
-| regFullSuite | Toàn bộ bộ test |
+| regFullSuite | Tất cả ca kiểm thử |
 | regMandatoryFloor | Nhóm bắt buộc |
 | regShadowOnly | Chỉ chạy đối chiếu |
-| regFullEnforced | Bắt buộc chạy toàn bộ bộ test |
+| regFullEnforced | Bắt buộc chạy tất cả ca kiểm thử |
 | regFilesCount | {count} tệp |
 | regExcludedCount | Loại trừ: {count} |
 | regEstimate | Ước tính: {ms} ms |
 | regConfirmTitle | Xác nhận thực thi hồi quy |
-| regConfirmHint | Kiểm tra phạm vi, thư mục dự án và mã bản dựng trước khi chạy test. |
+| regConfirmHint | Kiểm tra phạm vi, thư mục dự án và mã bản dựng trước khi kiểm thử. |
 | clearQuery | Xóa tìm kiếm |
 | activeFilterLabel | Bộ lọc |
 | queueNavHint | Dùng phím Lên/Xuống để chuyển, 1–4 để phân loại, Ctrl/⌘+Enter để lưu. |
@@ -590,21 +578,21 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | cuPermRemembered | Đã ghi nhớ quyền trong hồ sơ này |
 | cuPermAsk | Sẽ hỏi quyền trước khi chạy |
 | manageInSettings | Quản lý trong Cài đặt |
-| skillBenefit_manual_qa_and_rtm_bridge | Liên kết đồng bộ yêu cầu, ca test, lỗi và cổng phát hành. |
-| skillBenefit_rbt_manual_testing | Sinh kịch bản thủ công theo rủi ro và kiểm tra 25 trường. |
-| skillBenefit_failure_autopsy_and_healing | Phân tích lỗi JUnit và đề xuất sửa chữa gọn. |
-| skillBenefit_systematic_debugging | Khoanh vùng nguyên nhân gốc trước khi sửa test hoặc code. |
-| skillBenefit_file_and_report_validator | Kiểm tra cấu trúc tệp báo cáo Excel, CSV và PDF đã xuất. |
-| skillBenefit_verification_before_completion | Thu bằng chứng chạy lệnh mới trước khi chốt hoàn thành. |
-| skillBenefit_cu_live | Điều khiển trực tiếp trình duyệt hoặc ứng dụng từng bước. |
-| skillBenefit_playwright_live_interaction | Kiểm tra nhanh bộ định vị DOM và trợ năng. |
-| skillBenefit_web_vitals_and_performance_profiler | Đo LCP, CLS, INP và nút thắt mạng. |
-| skillBenefit_backend_load_and_stress_patterns | Lập kịch bản tải và SLA bằng k6, Locust hoặc JMeter. |
-| skillBenefit_graphify_impact_analyzer | Xác định ca test bị ảnh hưởng từ thay đổi phụ thuộc. |
-| skillBenefit_review_spec | Phát hiện điểm mơ hồ trong đặc tả trước khi viết ca test. |
-| skillBenefit_manual | Rà soát yêu cầu và thiết kế bộ ca ISO 29119-3. |
-| skillBenefit_solo | Kiểm chứng tuần tự qua Red/Green/Mutation. |
-| skillBenefit_e2e_testing_patterns | Thiết kế E2E đa trình duyệt và ma trận tương thích. |
+| skillBenefit_manual_qa_and_rtm_bridge | Liên kết yêu cầu, ca kiểm thử, lỗi và điều kiện phát hành. |
+| skillBenefit_rbt_manual_testing | Ưu tiên kịch bản theo mức ảnh hưởng và khả năng xảy ra lỗi. |
+| skillBenefit_failure_autopsy_and_healing | Phân tích báo cáo JUnit và đề xuất cách khắc phục. |
+| skillBenefit_systematic_debugging | Tái hiện lỗi và khoanh vùng nguyên nhân trước khi sửa. |
+| skillBenefit_file_and_report_validator | Đối chiếu cấu trúc và nội dung tệp Excel, CSV hoặc PDF. |
+| skillBenefit_verification_before_completion | Đối chiếu bằng chứng mới với từng tiêu chí nghiệm thu. |
+| skillBenefit_cu_live | Điều khiển trình duyệt hoặc ứng dụng theo từng bước. |
+| skillBenefit_playwright_live_interaction | Kiểm tra thao tác và bộ định vị trực tiếp trong trình duyệt. |
+| skillBenefit_web_vitals_and_performance_profiler | Đo tốc độ hiển thị, phản hồi và độ ổn định bố cục. |
+| skillBenefit_backend_load_and_stress_patterns | Đo khả năng chịu tải với k6, Locust hoặc JMeter. |
+| skillBenefit_graphify_impact_analyzer | Tìm thành phần phụ thuộc và ca kiểm thử cần chạy lại. |
+| skillBenefit_review_spec | Tìm điểm mơ hồ trong yêu cầu trước khi thiết kế ca kiểm thử. |
+| skillBenefit_manual | Thiết kế ca kiểm thử thủ công dựa trên yêu cầu. |
+| skillBenefit_solo | Kiểm tra tuần tự từ tái hiện lỗi đến xác minh kết quả. |
+| skillBenefit_e2e_testing_patterns | Kiểm tra cùng một luồng trên nhiều trình duyệt. |
 | settingsStorageSection | Tùy chọn lưu trữ (áp dụng khi bấm Áp dụng) |
 | settingsCollectionSection | Điều khiển thu thập (áp dụng ngay) |
 | settingsPermissionsSection | Quyền truy cập (áp dụng ngay) |
@@ -613,12 +601,13 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | businessQuestionPlaceholder | Đặt câu hỏi về yêu cầu (VD: AC-20)… |
 | refusedDirective | Đã từ chối chỉ thị nhúng |
 | copySuffix |  (bản sao) |
-| openCases | Ca test |
+| openCases | Ca kiểm thử |
 | openRuns | Lượt chạy |
 | openReports | Báo cáo |
 | noPendingReviews | Không còn mục nào chờ đánh giá |
 | emptyHintAddSource | Thêm thư mục báo cáo, nguồn GitHub hoặc bắt đầu kiểm thử thủ công. |
 | suiteNamePlaceholder | Bộ kiểm thử Smoke |
+| cycleSaveError | Chưa lưu được bản nháp. Hãy sao chép ghi chú trước khi chuyển mục. |
 | cycleStagePlan | Lập kế hoạch |
 | cycleStageExecute | Thực thi |
 | cycleStageReview | Rà soát |
@@ -649,7 +638,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | reasonFullDefault | Mặc định toàn bộ |
 | digestLabel | Mã băm |
 | advancedGovernance | Điều phối & đồng bộ nâng cao |
-| projectsAndSources | Dự án & Nguồn |
+| projectsAndSources | Dự án và nguồn |
 | reportsSummaryTab | Báo cáo & Xuất tệp |
 | reportsPerfTab | Hiệu năng & Tải |
 | projectsLocalTab | Dự án |
@@ -662,9 +651,9 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | skillsCoreTab | Cốt lõi |
 | skillsAllTab | Tất cả |
 | skillsCatManual | Thủ công |
-| skillsCatWeb | Web E2E |
+| skillsCatWeb | Web và E2E |
 | skillsCatApi | API |
-| skillsCatPerfSec | Hiệu năng & Bảo mật |
+| skillsCatPerfSec | Hiệu năng và bảo mật |
 | offlineHelp | Hướng dẫn ngoại tuyến & phím tắt |
 | panelPermAccessibility | Bật Trợ năng trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Trợ năng. |
 | panelPermScreenCapture | Bật Ghi màn hình trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Ghi màn hình. |
@@ -698,3 +687,86 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | errDirectOnly | Chế độ Lệnh trực tiếp chỉ chạy lệnh đơn hoặc chuỗi JSON trình duyệt. Hãy chọn nhà cung cấp (Codex/Antigravity) cho yêu cầu tự nhiên nhiều bước. |
 | errNavigationTimeout | Tải trang quá thời gian hoặc không kết nối được máy chủ. Hãy kiểm tra lại địa chỉ web và mạng. |
 | errChromeOpen | Không mở được Chrome. Hãy kiểm tra địa chỉ web và cài đặt Playwright trên máy. |
+| skillBenefit_auth_session_and_cookie_manager | Quản lý phiên đăng nhập, cookie và quyền của từng vai trò. |
+| skillBenefit_clean_pom_crafter | Tách bộ định vị và thao tác trên trang khỏi kịch bản kiểm thử. |
+| skillBenefit_katalon_cli_runner | Chạy Katalon bằng dòng lệnh và dọn phiên sau khi chạy. |
+| skillBenefit_mobile_appium_som | Tổ chức thao tác theo màn hình trên iOS và Android. |
+| skillBenefit_mobile_maestro_detox_patterns | Kiểm tra luồng trên thiết bị di động với Maestro hoặc Detox. |
+| skillBenefit_web_agent_gym_benchmarking | Đo độ chính xác và độ trễ khi AI thao tác trên web. |
+| skillBenefit_architecture_decision_records | Ghi lại lựa chọn kỹ thuật, lý do và tác động. |
+| skillBenefit_gherkin_to_suite | Chuyển kịch bản Gherkin thành ca kiểm thử và tìm phần còn thiếu. |
+| skillBenefit_tot_exploratory_testing | Khám phá luồng chính, tình huống biên và cách hệ thống phục hồi. |
+| skillBenefit_api_network_mocking_interception | Mô phỏng phản hồi HTTP, độ trễ và lỗi mạng. |
+| skillBenefit_api_spec_to_e2e_matrix | Tạo ca hợp lệ, ca lỗi và ca biên từ đặc tả OpenAPI. |
+| skillBenefit_concurrency_and_payment_interop_qa | Kiểm tra giao dịch đồng thời, gửi lại yêu cầu và thanh toán trùng. |
+| skillBenefit_consumer_driven_contract_testing | Đối chiếu dữ liệu giữa dịch vụ cung cấp và dịch vụ sử dụng. |
+| skillBenefit_graphql_and_grpc_testing | Kiểm tra lỗi GraphQL, thời hạn gRPC và khả năng tương thích. |
+| skillBenefit_observability_and_chaos_qa | Đối chiếu cảnh báo và thời gian phục hồi khi dịch vụ gián đoạn. |
+| skillBenefit_security_dast_sentinel | Rà soát quyền truy cập và nguy cơ lộ thông tin nhạy cảm. |
+| skillBenefit_skillspector_security_guard | Kiểm tra cấu hình MCP và quyền của các kỹ năng AI. |
+| skillBenefit_wcag_audit_patterns | Kiểm tra bàn phím, độ tương phản và nhãn trợ năng. |
+| skillBenefit_flaky_test_sentinel_and_quarantine | Tìm ca có kết quả thất thường và theo dõi việc cách ly. |
+| skillBenefit_test_driven_development | Viết kiểm thử trước, xác nhận lỗi rồi hoàn thiện mã. |
+| skillBenefit_visual_regression_sentinel | So sánh ảnh chụp để tìm thay đổi ngoài dự kiến. |
+| skillBenefit_db_state_verifier_and_seeder | Chuẩn bị dữ liệu riêng và kiểm tra thay đổi sau mỗi thao tác. |
+| skillBenefit_localization_and_i18n_qa | Kiểm tra ngày, tiền tệ và bố cục theo từng ngôn ngữ. |
+| skillBenefit_synthetic_test_data_generator | Tạo dữ liệu riêng cho ca hợp lệ, ca lỗi và ca biên. |
+| skillBenefit_formal_contract_verification | Đối chiếu hành vi với điều kiện và ràng buộc đã đặc tả. |
+| skillBenefit_lean_code_ladder | Tìm phần có thể dùng lại trước khi viết thêm mã. |
+| skillBenefit_repo_quality_audit | Rà soát lỗi, rủi ro bảo mật và mã dư thừa trong dự án. |
+| skillBenefit_senior_code_review | Đánh giá thay đổi về logic, hiệu năng và độ phủ kiểm thử. |
+| skillBenefit_ci_cd_pipeline_templates | Thiết lập kiểm thử tự động trên GitHub, GitLab hoặc Jenkins. |
+| skillBenefit_actor_qa_swarm | Chia nhóm ca kiểm thử và phối hợp các lượt chạy độc lập. |
+| skillBenefit_agent_orchestration_multi_agent_optimize | Phân bổ công việc và đo hiệu quả của từng tác nhân AI. |
+| skillBenefit_event_stream_qa_orchestrator | Theo dõi thứ tự sự kiện và truy vết từng thao tác. |
+| skillBenefit_mcp_server_and_bridge_qa | Xác minh giao tiếp, dữ liệu trả về và quyền truy cập MCP. |
+| skillBenefit_persistent_planning_files | Lưu kế hoạch và tiếp tục từ bước gần nhất giữa các phiên. |
+| skillBenefit_qa_memory_os | Tra cứu lịch sử kiểm thử và bằng chứng liên quan. |
+| skillBenefit_ai_rag_and_llm_eval | Đánh giá truy xuất và độ trung thực của câu trả lời theo nguồn. |
+| skillBenefit_meta_prompt_crafter | Chuyển yêu cầu thành chỉ dẫn rõ ràng cho mô hình AI. |
+| skillBenefit_mipro_prompt_compiler | Thử và so sánh chỉ dẫn theo kết quả kiểm thử. |
+| skillBenefit_qa_aci_interface | Xem mã và kiểm tra tác động của từng thay đổi nhỏ. |
+| skillBenefit_token_and_context_optimizer | Rút gọn nhật ký dài và giữ thông tin cần thiết cho AI. |
+| skillBenefit_debug | Tái hiện sự cố, xác định nguyên nhân và kiểm tra bản sửa. |
+| skillBenefit_review | Rà soát thay đổi và chỉ ra rủi ro trước khi bàn giao. |
+| skillBenefit_ship | Kiểm tra điều kiện và chuẩn bị bản phát hành. |
+| skillBenefit_super_plan | Chia công việc thành các mốc có tiêu chí nghiệm thu. |
+| skillBenefit_teamwork | Phân chia phạm vi và phối hợp các phần việc độc lập. |
+| domain_web_automation | Tự động hóa web |
+| domain_test_design | Thiết kế kiểm thử |
+| domain_api_and_contracts | API và hợp đồng |
+| domain_performance_and_load | Hiệu năng và tải |
+| domain_security_and_compliance | Bảo mật và tuân thủ |
+| domain_healing_and_resilience | Xử lý sự cố |
+| domain_data_and_state | Dữ liệu và trạng thái |
+| domain_code_quality | Chất lượng mã |
+| domain_ci_and_devops | CI và DevOps |
+| domain_agent_orchestration | Điều phối tác nhân |
+| domain_ai_and_prompting | AI và chỉ dẫn |
+| domain_workflow | Quy trình |
+| navTesting | Kiểm thử |
+| navOperations | Vận hành |
+| navAssistance | Trợ lý AI |
+| skillExtra | Kỹ năng khác |
+| stepProject | Dự án |
+| stepCases | Chuẩn bị ca |
+| stepRun | Chạy và ghi kết quả |
+| firstTask | Đặt tên dự án. Sau đó, bạn có thể tự viết ca kiểm thử hoặc nhập từ tệp. |
+| firstReports | Kết nối báo cáo để xem kết quả có sẵn. Phiên này chưa hỗ trợ soạn ca trên máy. |
+| manualEntry | Viết ca kiểm thử |
+| guideDashboard | Tạo dự án hoặc kết nối báo cáo có sẵn. Quay về đây để tiếp tục việc đang làm. |
+| guideCases | Ghi một thao tác và kết quả mong đợi. Lưu ca kiểm thử, rà soát rồi phê duyệt trước khi chạy. |
+| guideRuns | Chọn ca đã duyệt, bản dựng và môi trường. So sánh thực tế với mong đợi rồi ghi kết quả. |
+| guideResults | Chọn dự án rồi lọc theo kết quả. Mở ca lỗi để xem bằng chứng. |
+| guideReview | Chọn một mục. Dùng phím 1–4 để chọn nhãn, sau đó nhấn Ctrl hoặc Cmd + Enter để lưu. |
+| guideReports | Kiểm tra dự án và bản dựng trước khi so sánh kết quả. Chú ý các ca bị bỏ qua hoặc bị chặn. |
+| guideProjects | Kết nối báo cáo có sẵn rồi mở Kết quả để kiểm tra các ca vừa nhập. |
+| guideChat | Mô tả tính năng và kết quả mong đợi. Shift + Enter để xuống dòng. Enter để gửi. |
+| guideSkills | Tìm theo công việc rồi mở kỹ năng để xem dữ liệu cần chuẩn bị. |
+| guideRecovery | Để kiểm thử lại, khôi phục bản sao lưu, kiểm tra bản dựng và chọn ca lỗi trên bản dựng mới. |
+| guideKeys | Phím mũi tên trong thanh bên để đổi mục. Esc để đóng hướng dẫn. |
+| draftLogin | Ca đăng nhập |
+| draftLoginText | Soạn ba ca kiểm thử đăng nhập với thông tin hợp lệ, không hợp lệ và để trống. Ghi rõ các bước và kết quả mong đợi. |
+| draftBug | Báo cáo lỗi |
+| draftBugText | Tạo mẫu báo cáo lỗi gồm các bước tái hiện, kết quả mong đợi, kết quả thực tế và bằng chứng. |
+| draftLabel | Chọn mẫu để soạn nháp. Bạn có thể sửa trước khi gửi. |

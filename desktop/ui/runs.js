@@ -30,10 +30,6 @@
   };
   window.qcRunsUI = runUI;
 
-  if (typeof icons === "object" && icons) {
-    icons.runs = "M6 4l14 8-14 8z";
-  }
-
   function currentRun() {
     return runUI.runs.find((r) => r.run_id === runUI.selectedRunId) || runUI.runs[0] || null;
   }
@@ -638,6 +634,7 @@
     if (runUI.subview === "regression") regSub.setAttribute("aria-current", "page");
     subnav.append(manualSub, regSub);
 
+    projSelect.hidden = !runUI.projects.length;
     const startBtn = button("actionRun", openStartRunModal, "primary", "add");
     startBtn.id = "qcStartRun";
     const toolbar = el(
@@ -649,6 +646,7 @@
 
     const cycleBar = el("div", "scopeNote");
     cycleBar.id = "qcCycleBar";
+    cycleBar.hidden = !runUI.projectId;
     const evTotal = runUI.runs.reduce(
       (sum, r) => sum + (r.attempts || []).reduce((a, it) => a + (it.evidence?.length || 0), 0),
       0
@@ -705,7 +703,8 @@
       const prereqs = el("div", "card firstLaunch");
       prereqs.id = "qcManualPrereqs";
       const hasProj = Boolean(runUI.projectId);
-      const hasApproved = runUI.approvedCases.length > 0;
+      const hasApproved = hasProj && runUI.approvedCases.length > 0;
+      startBtn.remove();
       const mkItem = (done, key) => el("div", "line", chip(done ? "✓" : "○", done ? "" : "badgeMuted"), el("span", "", t(key)));
       prereqs.append(
         el("h2", "", t("prereqTitle")),
@@ -713,8 +712,8 @@
         mkItem(hasApproved, "prereqApproved"),
         mkItem(false, "prereqStart"),
         el("div", "actionsRow",
-          !hasApproved ? button("openTestManagement", () => switchTab("cases"), "primary", "cases") : button("actionRun", openStartRunModal, "primary", "add"),
-          button("openTestManagement", () => switchTab("cases"), "quiet", "right")
+          hasApproved ? startBtn : null,
+          button("openTestManagement", () => switchTab("cases"), hasApproved ? "quiet" : "primary", "cases")
         )
       );
       host.replaceChildren(toolbar, subnav, cycleBar, prereqs);
