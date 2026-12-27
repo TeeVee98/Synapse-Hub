@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [10.3.0] - 2026-12-27
+
+### Added
+- Bring the QA overview, quality gates, KPI and ROI reports, tool catalog and task controls into one local Portal.
+- Preview commands before starting them and restore up to 12 recent run summaries without storing chat messages or logs.
+- Use the Synapse Hub emblem in the light and dark Portal themes, including offline installations.
+
+### Fixed
+- Keep cancelled tasks out of failure counts and record each cancellation once.
+- Restore Vietnamese and English keyboard navigation and accessible labels on narrow screens.
+- Keep npm packaging within the existing size limits and prevent schema staging from changing comparisons between verification modes.
+
 ## [10.2.0] - 2026-12-26
 
 ### Added
