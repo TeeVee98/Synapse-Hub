@@ -121,6 +121,79 @@ test.describe('Synapse Hub Dashboard — Real Browser Accessibility & WAI-ARIA',
     });
   }
 
+  test('global search handles empty matches, Escape and keyboard navigation', async ({ page }) => {
+    const portal = new DashboardPortalPage(page, 'en');
+    await portal.openPortal(dashboardUrl);
+    await portal.searchHub('no-such-hub-command-000');
+    await expect(portal.hubQuery).toBeFocused();
+    await expect(portal.searchResults).toHaveCount(0);
+    await portal.pressKey('Escape');
+    await expect(portal.searchDialog).toBeHidden();
+    await portal.searchHub('KPI');
+    await portal.pressKey('ArrowDown');
+    await expect(portal.searchResults.first()).toBeFocused();
+    await portal.pressKey('Enter');
+    await expect(portal.searchDialog).toBeHidden();
+    await expect(portal.kpiPanel).toBeVisible();
+  });
+
+  for (const language of ['vi', 'en'] as const) {
+    test(`quick QA hint fits narrow screens (${language})`, async ({ page }) => {
+      const portal = new DashboardPortalPage(page, language);
+      await page.setViewportSize({ width: 320, height: 844 });
+      await portal.openPortal(dashboardUrl);
+      expect(await portal.quickHintFits()).toBe(true);
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(await portal.quickHintFits()).toBe(true);
+    });
+  }
+
+  test('analysis is opt-in, quota checks never submit a draft, and context stays with the selected CLI', async ({ page }) => {
+    const portal = new DashboardPortalPage(page, 'en');
+    const calls: Array<{op: string; provider: string; context?: string[]; message?: string}> = [];
+    await page.route('**/api/portal', async route => {
+      const data = route.request().postDataJSON();
+      calls.push(data);
+      const json = data.op === 'status'
+        ? {state: 'ready', limits: [{group: 'Test', window: '5h', remaining: 65}]}
+        : {state: 'ready', status: 'SUCCESS', model: data.provider, reply: 'OK', reply_vi: 'OK', reply_en: 'OK'};
+      await route.fulfill({json});
+    });
+    await portal.openPortal(dashboardUrl);
+    await portal.enableAnalysis();
+    await expect(portal.providerSelect).toHaveValue('apple');
+    expect(calls).toHaveLength(0);
+    await portal.chatInput.fill('first question');
+    for (const provider of ['agy_cli', 'codex_cli']) {
+      await portal.providerSelect.selectOption(provider);
+      await expect(portal.providerStatus).toContainText('65%');
+      await portal.refreshQuota();
+      await expect(portal.providerStatus).toContainText('65%');
+      expect(calls.slice(-2)).toEqual([{provider, op: 'status'}, {provider, op: 'status'}]);
+      await portal.chatInput.press('Enter');
+      await expect(portal.chatInput).toHaveValue('');
+      expect(calls.at(-1)).toMatchObject({provider, op: 'ask', context: []});
+      await portal.chatInput.fill('second question');
+    }
+    expect(calls).toHaveLength(6);
+    await expect(portal.chatLog).toContainText('OK');
+  });
+
+  test('reordered metrics and daily range survive reload and reset', async ({ page }) => {
+    const portal = new DashboardPortalPage(page, 'en');
+    await portal.openPortal(dashboardUrl);
+    await portal.trendWindow.selectOption('90');
+    await portal.configureOverview(false);
+    await expect(portal.metricCards).toHaveCount(3);
+    await page.reload();
+    await expect(portal.metricCards.nth(1)).toContainText('Failed tests');
+    await expect(portal.trendWindow).toHaveValue('90');
+    await portal.configureOverview(true);
+    await expect(portal.metricCards).toHaveCount(4);
+    await expect(portal.metricCards.nth(1)).toContainText('Tests passed');
+    await expect(portal.trendWindow).toHaveValue('0');
+  });
+
   test('theme persistence, narrow navigation and offline report boundaries', async ({ page }) => {
     const portal = new DashboardPortalPage(page, 'en');
     await page.setViewportSize({width: 320, height: 844});

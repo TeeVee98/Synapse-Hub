@@ -804,3 +804,17 @@ def test_windows_scaffold_positive_negative_boundary_cli(monkeypatch, tmp_path):
     assert split(planner._scaffold_pass_gate(["tests/test_example.py"], root))[0] == "python"
     monkeypatch.setattr(planner, "os", SimpleNamespace(name="posix", path=os.path))
     assert split(planner._scaffold_pass_gate(["tests/test_example.py"], root))[0] == "python3"
+
+
+def test_fast_plan_retains_explicit_decisions_independent_of_call_graph(tmp_path):
+    from tools.design.super_plan_scaffold import PlanningTier, scaffold_super_plan
+
+    def render(decisions):
+        return scaffold_super_plan("Add a cache layer for call graph", target_files=["cache.py"],
+                                   tier=PlanningTier.TIER_0_FAST, repo_root=str(tmp_path), decisions=decisions)
+
+    chosen = render({"storage": "in_memory"})
+    assert "Fast-Track Micro-Plan" in chosen and "storage=in_memory" in chosen
+    assert "Ambiguity Gate Status:** Resolved" in chosen
+    plain = render({})
+    assert "Ambiguity Gate Status:** Exempt" in plain and "storage=in_memory" not in plain

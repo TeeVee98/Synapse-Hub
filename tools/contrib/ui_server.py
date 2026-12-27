@@ -330,7 +330,7 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
         if path == "/api/status":
             active_target = JOB_MANAGER.target_dir or REPO_ROOT
             self.send_json(200, {
-                "version": "10.3.1",
+                "version": "10.4.0",
                 "skills_count": _catalog_size(),
                 "status": "ONLINE",
                 "os": sys.platform,
@@ -427,7 +427,7 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
             return
 
         if (
-            parsed.path == "/api/chat"
+            parsed.path in ("/api/chat", "/api/portal")
             or parsed.path.startswith("/api/run/")
             or (parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/cancel"))
         ):
@@ -903,6 +903,9 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
+        if path == "/api/portal":
+            from tools.dashboard._portal_providers import handle
+            return handle(self, JOB_MANAGER.target_dir or REPO_ROOT)
         if path == "/api/chat":
             content_length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
@@ -915,6 +918,14 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
                 return
             msg = data["message"].strip()
             lang = "en" if data.get("lang") == "en" else "vi"
+            if data.get("local_ai") is True:
+                from tools.dashboard._portal_answers import analyze
+                origin = self.headers.get("Origin", "")
+                if data.get("preview") is not True or (origin and not _is_allowed_origin(origin)):
+                    self._send_portal_json(403, {"error": "Local preview only"})
+                    return
+                self._send_portal_json(200, analyze(msg, data.get("context"), JOB_MANAGER.target_dir or REPO_ROOT, lang))
+                return
             action = None
             try:
                 from tools.reasoning.qa_model_router import QAModelRouter
@@ -925,37 +936,27 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
             except (ImportError, Exception) as e:
                 decision = {"recommended_model": "gemini-2.5-flash", "tier": "flash", "error": str(e)}
 
+            if data.get("preview") is True:
+                from tools.dashboard._portal_answers import preview
+
+                payload = preview(msg, data.get("topic"), JOB_MANAGER.target_dir or REPO_ROOT, lang, action, decision)
+                self._send_portal_json(200, payload)
+                return
             job_payload: Dict[str, Any] = {}
             ok = False
             j_data: Dict[str, Any] = {}
-            if action and data.get("preview") is True:
-                self._send_portal_json(200, {
-                    "status": "SUCCESS", "action": action,
-                    "job": {"action": action, "job_status": "PREVIEW"},
-                    "reply_en": f"Review task before running in Mission Control: {action}",
-                    "reply_vi": f"Xem lại tác vụ trước khi chạy trong Điều hành: {action}",
-                })
-                return
             if action:
                 ok, j_status, j_data = DASHBOARD_JOB_MANAGER.start_job(action)
                 job_payload = {"action": action, "job_status": j_status, **j_data}
 
             reply_vi = self._generate_chat_reply(msg=msg, decision=decision, action=action, job_data=j_data, ok=ok, lang="vi")
             reply_en = self._generate_chat_reply(msg=msg, decision=decision, action=action, job_data=j_data, ok=ok, lang="en")
-            reply = reply_en if lang == "en" else reply_vi
-            self._send_portal_json(
-                200,
-                {
-                    "status": "SUCCESS",
-                    "received_message": msg,
-                    "action": action,
-                    "job": job_payload,
-                    "route_decision": decision,
-                    "reply": reply,
-                    "reply_vi": reply_vi,
-                    "reply_en": reply_en,
-                },
-            )
+            self._send_portal_json(200, {
+                "status": "SUCCESS", "received_message": msg, "action": action,
+                "job": job_payload, "route_decision": decision,
+                "reply": reply_en if lang == "en" else reply_vi,
+                "reply_vi": reply_vi, "reply_en": reply_en,
+            })
         elif path.startswith("/api/jobs/") and path.endswith("/cancel"):
             job_id = path[len("/api/jobs/"):-len("/cancel")].strip("/")
             ok, status, payload = DASHBOARD_JOB_MANAGER.cancel_job(job_id)

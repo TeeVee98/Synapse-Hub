@@ -80,10 +80,38 @@ const viI18n = fs.existsSync(viI18nPath)
   ? JSON.parse(fs.readFileSync(viI18nPath, 'utf-8'))
   : { site: {}, nav: {}, ui: {} }
 
-const versionNavItem = {
-  text: `v${siteStats.version}`,
-  link: `https://github.com/TeeVee98/Synapse-Hub/releases/tag/v${siteStats.version}`,
+// Keep the overview tied to the same release as the generated CLI examples.
+const changelogPath = path.resolve(__dirname, '../../CHANGELOG.md')
+const release = fs.existsSync(changelogPath)
+  ? fs.readFileSync(changelogPath, 'utf8').split(/^## /m).find(section => section.startsWith(`[${siteStats.version}]`))
+  : undefined
+const highlights = release?.split('\n').filter(line => line.startsWith('- ')).slice(0, 3).map(line => line.slice(2)) || []
+interface SidebarGroup {
+  collapsed?: boolean
+  items: Array<{ link: string; summary?: string }>
 }
+for (const groups of Object.values(loadedSidebar) as SidebarGroup[][]) {
+  for (const group of groups) {
+    group.collapsed ??= false
+    for (const item of group.items) {
+      if (!item.link.includes('/guide/')) continue
+      const guide = path.join(__dirname, '../generated', item.link + '.md')
+      if (fs.existsSync(guide)) {
+        item.summary = fs.readFileSync(guide, 'utf8').split('\n')
+          .filter(line => line.startsWith('## ')).slice(0, 3)
+          .map(line => line.slice(3).replace(/[*`#]|\p{Extended_Pictographic}|\uFE0F/gu, '').trim().replace(/^\d+\.\s*/, '')).join(' · ')
+      }
+    }
+  }
+}
+
+const versionNavItem = (vi = false) => ({
+  text: `v${siteStats.version}`,
+  items: [
+    { text: vi ? 'Ghi chú phát hành' : 'Release notes', link: `https://github.com/TeeVee98/Synapse-Hub/releases/tag/v${siteStats.version}` },
+    { text: vi ? 'Góp ý trên GitHub' : 'GitHub Discussions', link: 'https://github.com/TeeVee98/Synapse-Hub/discussions' },
+  ],
+})
 
 const skillsCatalogPath = path.resolve(__dirname, '../generated/skills-catalog.json')
 const skillsPathById: Record<string, string> = {}
@@ -96,6 +124,9 @@ if (fs.existsSync(skillsCatalogPath)) {
 
 const GUIDE_SOURCE_MAP: Record<string, { en: string; vi: string }> = {
   quickstart: { en: 'docs/guides/QC_QUICKSTART.en.md', vi: 'docs/guides/QC_QUICKSTART.md' },
+  'qa-workflow': { en: 'docs/guides/QA_WORKFLOW.en.md', vi: 'docs/guides/QA_WORKFLOW.vi.md' },
+  'harness-evolution': { en: 'docs/guides/HARNESS_EVOLUTION.en.md', vi: 'docs/guides/HARNESS_EVOLUTION.vi.md' },
+  'knowledge-network': { en: 'docs/guides/GLOBAL_KNOWLEDGE_NETWORK.en.md', vi: 'docs/guides/GLOBAL_KNOWLEDGE_NETWORK.vi.md' },
   architecture: { en: 'docs/ARCHITECTURE.en.md', vi: 'docs/ARCHITECTURE.md' },
   'quality-gates': { en: 'docs/reference/QUALITY_GATES.en.md', vi: 'docs/reference/QUALITY_GATES.md' },
   'ci-cd-integration': { en: 'docs/guides/CI_CD_INTEGRATION.en.md', vi: 'docs/guides/CI_CD_INTEGRATION.md' },
@@ -150,24 +181,43 @@ function computeRepoSourcePath(filePath: string): string {
 export default defineConfig({
   title: 'Synapse Hub',
   description: interpolateStats(
-    'Enterprise AI QA Intelligence Hub — {skills_count} Skills, {gates_count} DoD Quality Gates, {cli_count} Core CLI & SARIF Code Scanning (v{version})'
+    'Synapse Hub documentation for {skills_count} QA skills, {gates_count} quality gates and {cli_count} CLI commands (v{version})'
   ),
   base: '/Synapse-Hub/',
   cleanUrls: true,
   lastUpdated: true,
   ignoreDeadLinks: true,
   srcExclude: ['i18n/**'],
+  transformHead({ head }) {
+    // VitePress reads the theme before Vue mounts. Restricted storage can throw here.
+    const index = head.findIndex(([tag, attrs]) => tag === 'script' && attrs.id === 'check-dark-mode')
+    if (index === -1) return
+    const [tag, attrs, script] = head[index]
+    head[index] = [tag, attrs, `try { ${script} } catch {
+      document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches)
+    }`]
+  },
   transformPageData(pageData) {
     if (pageData.frontmatter) {
       pageData.frontmatter = interpolateStats(pageData.frontmatter)
     } else {
       pageData.frontmatter = {}
     }
+    if (pageData.frontmatter.layout === 'home') {
+      pageData.frontmatter.highlights = highlights
+    } else {
+      const file = path.join(__dirname, '..', pageData.filePath)
+      if (fs.existsSync(file)) {
+        const text = fs.readFileSync(file, 'utf8').replace(/\]\([^)]*\)/g, ']').trim()
+        pageData.frontmatter.readMinutes = Math.max(1, Math.ceil(text.split(/\s+/).length / 220))
+      }
+    }
     pageData.frontmatter._editPath = computeRepoSourcePath(pageData.filePath)
   },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/Synapse-Hub/logo.svg' }],
-    ['meta', { name: 'theme-color', content: '#006C6A' }],
+    ['meta', { name: 'theme-color', content: '#080D17', media: '(prefers-color-scheme: dark)' }],
+    ['meta', { name: 'theme-color', content: '#F6F9FD', media: '(prefers-color-scheme: light)' }],
   ],
   rewrites: {
     'generated/(.*)': '(.*)',
@@ -179,12 +229,11 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: 'Quick Lookup', link: '/#interactive-playground' },
-          { text: 'Skills', link: '/skills/' },
-          { text: 'CLI', link: '/cli/' },
-          { text: 'Guides', link: '/guide/quickstart' },
-          { text: 'ADRs', link: '/adr/' },
-          { text: 'Feedback', link: 'https://github.com/TeeVee98/Synapse-Hub/discussions' },
-          versionNavItem,
+          { text: 'Skills', link: '/skills/', activeMatch: '^/skills/' },
+          { text: 'CLI', link: '/cli/', activeMatch: '^/cli/' },
+          { text: 'Guides', link: '/guide/quickstart', activeMatch: '^/guide/' },
+          { text: 'ADRs', link: '/adr/', activeMatch: '^/adr/' },
+          versionNavItem(),
         ],
         sidebar: {
           '/guide/': loadedSidebar['/guide/'] || [],
@@ -212,12 +261,11 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: viI18n.nav?.playground || 'Tra cứu nhanh', link: '/vi/#interactive-playground' },
-          { text: viI18n.nav?.skills || 'Skills', link: '/vi/skills/' },
-          { text: viI18n.nav?.cli || 'CLI', link: '/vi/cli/' },
-          { text: viI18n.nav?.guides || 'Guides', link: '/vi/guide/quickstart' },
-          { text: viI18n.nav?.adrs || 'ADRs', link: '/vi/adr/' },
-          { text: viI18n.nav?.feedback || 'Feedback', link: 'https://github.com/TeeVee98/Synapse-Hub/discussions' },
-          versionNavItem,
+          { text: viI18n.nav?.skills || 'Skills', link: '/vi/skills/', activeMatch: '^/vi/skills/' },
+          { text: viI18n.nav?.cli || 'CLI', link: '/vi/cli/', activeMatch: '^/vi/cli/' },
+          { text: viI18n.nav?.guides || 'Guides', link: '/vi/guide/quickstart', activeMatch: '^/vi/guide/' },
+          { text: viI18n.nav?.adrs || 'ADRs', link: '/vi/adr/', activeMatch: '^/vi/adr/' },
+          versionNavItem(true),
         ],
         sidebar: {
           '/vi/guide/': loadedSidebar['/vi/guide/'] || [],
@@ -225,6 +273,7 @@ export default defineConfig({
           '/vi/cli/': loadedSidebar['/vi/cli/'] || [],
           '/vi/adr/': loadedSidebar['/vi/adr/'] || [],
         },
+        skipToContentLabel: 'Đến nội dung chính',
         outline: {
           label: viI18n.ui?.outline_label || 'On this page',
         },

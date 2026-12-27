@@ -26,6 +26,9 @@ export class DashboardPortalPage extends BasePage {
   readonly consoleLog: Locator;
   readonly chatInput: Locator;
   readonly chatLog: Locator;
+  readonly searchDialog: Locator;
+  readonly hubQuery: Locator;
+  readonly searchResults: Locator;
 
   constructor(page: Page, private readonly language: 'vi' | 'en' = 'vi') {
     super(page);
@@ -45,6 +48,9 @@ export class DashboardPortalPage extends BasePage {
     this.toolsCategorySelect = page.getByLabel(vi ? 'Lọc theo nhóm' : 'Filter tools by category');
     this.consoleLog = page.getByRole('log', { name: vi ? 'Nhật ký điều hành kiểm thử' : 'Mission Control output' });
     this.chatInput = page.getByLabel(vi ? 'Nhập yêu cầu kiểm thử' : 'QA agent chat request');
+    this.searchDialog = page.getByRole('dialog', { name: vi ? 'Tìm trong Hub' : 'Search Hub' });
+    this.hubQuery = this.searchDialog.getByRole('searchbox');
+    this.searchResults = this.searchDialog.locator('#hub-results').getByRole('button');
     this.chatLog = page.getByRole('log', { name: vi ? 'Lịch sử trò chuyện QA' : 'QA Agent chat transcript' });
   }
 
@@ -52,6 +58,24 @@ export class DashboardPortalPage extends BasePage {
     const target = new URL(url);
     if (this.language === 'en') target.searchParams.set('lang', 'en');
     await this.page.goto(target.href, { waitUntil: 'domcontentloaded' });
+  }
+
+  async quickHintFits(): Promise<boolean> {
+    return this.page.locator('#quick-request').evaluate(async (input: HTMLInputElement) => {
+      await document.fonts.ready;
+      const text = getComputedStyle(input, '::placeholder');
+      const box = getComputedStyle(input);
+      const context = document.createElement('canvas').getContext('2d');
+      if (!context || !input.placeholder) throw new Error('Cannot measure the QA prompt');
+      context.font = [text.fontWeight, text.fontSize, text.fontFamily].join(' ');
+      const width = input.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight);
+      return context.measureText(input.placeholder).width <= width;
+    });
+  }
+
+  async searchHub(text: string): Promise<void> {
+    await this.pressKey('Control+k');
+    await this.hubQuery.fill(text);
   }
 
   async focusOverviewTab(): Promise<void> {
@@ -86,6 +110,43 @@ export class DashboardPortalPage extends BasePage {
   async openChatTab(): Promise<void> {
     await this.revealNavigation();
     await this.chatTab.click();
+  }
+
+  get providerSelect(): Locator {
+    return this.chatPanel.getByRole('combobox', {name: 'AI provider'});
+  }
+
+  get providerStatus(): Locator {
+    return this.chatPanel.locator('#ai-status');
+  }
+
+  async enableAnalysis(): Promise<void> {
+    await this.openChatTab();
+    await this.chatPanel.getByRole('checkbox', {name: /AI analysis/}).check();
+  }
+
+  async refreshQuota(): Promise<void> {
+    await this.chatPanel.getByRole('button', {name: 'Check quota'}).click();
+  }
+
+  get metricCards(): Locator {
+    return this.page.locator('#metrics-grid button:visible');
+  }
+
+  get trendWindow(): Locator {
+    return this.page.getByRole('combobox', {name: 'Time range'});
+  }
+
+  async configureOverview(reset: boolean): Promise<void> {
+    await this.page.getByRole('button', {name: 'Customize'}).click();
+    const dialog = this.page.getByRole('dialog', {name: 'Customize overview'});
+    if (reset) {
+      await dialog.getByRole('button', {name: 'Reset'}).click();
+    } else {
+      await dialog.getByRole('button', {name: 'Failed tests up'}).click();
+      await dialog.getByRole('checkbox', {name: 'Hours saved'}).uncheck();
+    }
+    await dialog.getByRole('button', {name: 'Save layout'}).click();
   }
 
   async chooseTheme(mode: 'light' | 'dark' | 'system'): Promise<void> {

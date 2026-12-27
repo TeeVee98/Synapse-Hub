@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [10.4.0] - 2026-12-27
+
+### Added
+- Ask the QA assistant about test results using Apple Intelligence or a selected Antigravity, Codex or Claude Code CLI session on the Hub host. Check supported account limits without submitting a draft. Changing providers clears the conversation context sent to the model.
+- Explore daily test trends, pass rates and missing dates. Import full verification reports for the same project and inspect failure signals from JUnit without storing raw failure text.
+- Customize overview cards, export a layout or link a layout file in supported browsers.
+
+### Changed
+- Refresh the Synapse Hub dark and light dashboards, keyboard navigation, search and offline reporting.
+- Update the bilingual documentation site with product previews, quick lookup and an interactive playground.
+- Package the dashboard script for offline clients and preserve test evidence during verification and distribution.
+
 ## [10.3.1] - 2026-12-27
 
 ### Fixed

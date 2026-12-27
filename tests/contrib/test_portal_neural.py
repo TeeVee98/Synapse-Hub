@@ -148,9 +148,23 @@ def test_positive_new_chat_offline_art_and_preview():
         assert art.find('.//*[@id="synapse-mark"]').get("transform") == "scale(2.24) translate(-38 -38)"
         assert art.find('.//*[@id="hub-emblem"]').get("transform") == "translate(0 0)"
         assert art.find('.//*[@id="orbit"]') is not None
+        flow = art.find('.//*[@id="flow"]')
+        assert flow.get("viewBox") == "-800 -165 1600 330"
+        assert flow.get("height") == "100%"
+        assert art.find('.//*[@id="horizon"]') is None
+        assert ":root > g, #dock-edge { display:none }" in rendered
+        assert "url(#orbit-ink)" in rendered and 'id="orbit-ink"' in rendered
         assert original.split('<g id="synapse-mark"', 1)[1].replace(" infinite", " 1") == rendered.split('<g id="synapse-mark"', 1)[1]
     assert 'id="quick-request"' in page and 'for="quick-request"' in page
     assert 'id="chat-input"' in page and "preview:true" in page
+
+
+def test_portal_art_rejects_missing_or_incomplete_layers():
+    source = (Path(portal.__file__).parents[2] / "assets/theme/verify-dark.svg").read_text(encoding="utf-8")
+    for malformed in ("", "<svg/>", source.replace('id="orbit-ink"', 'id="missing"'),
+                      source.replace('id="synapse-mark"', 'id="missing"')):
+        with pytest.raises(ValueError, match="Unrecognized home artwork"):
+            portal._hub_wallpaper(malformed, "dark")
 
 
 def test_history_time_limits_and_non_numeric_values():
@@ -161,3 +175,78 @@ def test_history_time_limits_and_non_numeric_values():
     for bad in (False, True, None, "0", -1, [], float("nan"), float("inf"), 253402300800):
         assert _portal_history.summary(dict(entry, start_time=bad)) is None
         assert _portal_history.summary(dict(entry, end_time=bad)) is None
+
+
+def test_positive_quality_series_keeps_only_public_counts(tmp_path):
+    from tools.dashboard import _portal_history as history
+
+    for i in range(15):
+        report = dict(timestamp=f"2026-12-27T10:00:{i:02d}", target="/private",
+                      pytest_metrics=dict(passed=80 + i, failed=1, errors=2, skipped=3, logs="private"))
+        history.record_quality(tmp_path, report)
+        history.record_quality(tmp_path, report)
+    rows = history.quality_series(tmp_path)
+    assert len(rows) == 12
+    assert rows[0]["passed"] == 83
+    assert rows[-1] == dict(timestamp=report["timestamp"], passed=94, failed=3, skipped=3)
+    assert "private" not in json.dumps(rows)
+
+
+@pytest.mark.parametrize("value", [-1, True, None, 0.5, "2", [], {}])
+def test_negative_quality_series_rejects_malformed_counts(tmp_path, value):
+    from tools.dashboard import _portal_history as history
+
+    for key in ("passed", "failed", "errors", "skipped"):
+        counts = dict(passed=1, failed=0, errors=0, skipped=0)
+        counts[key] = value
+        history.record_quality(tmp_path, dict(timestamp="2026-12-27T10:00:00", pytest_metrics=counts))
+    assert history.quality_series(tmp_path) == []
+
+
+def test_boundary_quality_series_excludes_empty_reports(tmp_path):
+    from tools.dashboard import _portal_history as history
+
+    counts = dict(passed=0, failed=0, skipped=0, errors=0)
+    for report in (None, {}, {"pytest_metrics": counts}, {"timestamp": "bad", "pytest_metrics": counts},
+                   dict(timestamp="2026-12-27T10:00:00", pytest_metrics=counts)):
+        history.record_quality(tmp_path, report)
+    assert history.quality_series(tmp_path) == []
+    stamp = "2026-12-27T10:00:00"
+    history.record_quality(tmp_path, dict(timestamp=stamp, pytest_metrics=dict(counts, failed=1)))
+    assert history.quality_series(tmp_path) == [dict(timestamp=stamp, passed=0, failed=1, skipped=0)]
+
+
+def test_resilience_portal_overview_and_search():
+    page = portal.generate_dashboard_html({})
+    assert 'id="project-trend"' in page and 'id="attention"' in page
+    assert 'id="recent-runs"' in page and 'id="global-search"' in page
+    assert 'aria-keyshortcuts="Meta+K Control+K"' in page
+    assert 'class="feature-grid"' not in page
+    assert 'id="refresh-report"' in page
+    assert 'id="overview-roi-hours"' in page
+
+
+@pytest.mark.parametrize(("message", "expected", "tab"), [
+    ("What are the 11 gates?", "11.", "gates"),
+    ("What does gate 3 check?", "selectors", "gates"),
+    ("What is P95?", "95%", "kpi"),
+    ("How many tests failed?", "failed", "kpi"),
+    ("How is ROI estimated?", "90", "roi"),
+    ("Explain Clean POM", "selectors", "gates"),
+])
+def test_positive_portal_answers_are_read_only(monkeypatch, message, expected, tab):
+    start = Mock()
+    monkeypatch.setattr(ui_server.DASHBOARD_JOB_MANAGER, "start_job", start)
+    monkeypatch.setattr(portal, "collect_hub_telemetry", lambda *a, **kw: {
+        "test_suite_summary": {"total_passed": 91, "total_failed": 4, "total_skipped": 3},
+        "quality_gates": [{"gate": 3, "status": "FAIL"}],
+    })
+    handler = create_mock_handler(body=json.dumps({"message": message, "preview": True}).encode())
+    handler.do_POST()
+    result = json.loads(handler.wfile.getvalue())
+    assert result["action"] is None and result["tab"] == tab
+    assert expected in result["reply_en"]
+    assert result["reply_vi"] and result["reply_vi"] != result["reply_en"]
+    if "tests failed" in message:
+        assert "4 failed" in result["reply_en"]
+    start.assert_not_called()

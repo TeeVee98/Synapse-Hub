@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
 > **Phạm vi:** Enterprise Multi-Agent QA Hub  
-> **Version:** `10.3.1` | **Trạng thái:** Hoạt động / Tiêu chuẩn Sản xuất
+> **Version:** `10.4.0` | **Trạng thái:** Hoạt động / Tiêu chuẩn Sản xuất
 > **Tác giả:** Thế Vị (@TeeVee98) | **Giấy phép:** MIT License
 
 ---
@@ -25,7 +25,7 @@ Kho lưu trữ `Synapse Hub` hoạt động theo mô hình **Hub & Spoke**: tron
 
 ## 2. 4 Phân Tầng Kỹ Năng Trong Hub (4-Tier Skill Stratification)
 
-51 kỹ năng QA trong Hub được phân chia thành 4 tầng rõ rệt:
+Hub chia các kỹ năng QA thành bốn tầng.
 
 
 ![4-Tier QA Skill Stratification](diagrams/skill_tiers.svg)
@@ -101,7 +101,7 @@ Hệ thống điều phối 9 subagent FSM cốt lõi (cùng 6 specialist agents
 ### 5.1 Các Tiện Ích Dùng Trực Tiếp (Không Cần Phân Quyền Subagent)
 
 7 công cụ hạ tầng dưới đây có thể gọi trực tiếp từ dòng lệnh:
-- `cli.py`: Điểm điều phối lệnh trung tâm (`synapse` / `synapse-hub` / `agent-qa`, phân tầng 14 lệnh Core + 4 nhóm mở rộng).
+- `cli.py`: Điểm điều phối lệnh trung tâm (`synapse` / `synapse-hub` / `agent-qa`, gồm các lệnh cốt lõi và bốn nhóm mở rộng).
 - `qa_lsp_server.py`: Universal QA Language Server (LSP 3.17 qua stdio JSON-RPC 2.0, hỗ trợ JetBrains, Neovim, Cursor, VS Code).
 - `pom_assertion_indexer.py`: Bộ lập chỉ mục hàm assertion xuyên tệp Page Object (độ sâu gọi <= 3, hỗ trợ tùy chọn `tree-sitter-language-pack`).
 - `alm_bridge.py` & `synapse_grid.py`: Bộ kết nối Enterprise TMS (`Jira`/`Xray`/`TestRail`/`Zephyr Scale`/`Qase.io`/`ReportPortal`) và cấu hình Cloud Grid (`BrowserStack`/`Sauce Labs`/`LambdaTest`).

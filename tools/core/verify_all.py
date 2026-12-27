@@ -738,11 +738,21 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         for k, outk in (("gate_7", "pytest_metrics"), ("gate_8", "assertion_and_mutation_metrics"), ("gate_10", "performance_metrics"), ("gate_11", "token_reduction_metrics")):
             if k in LAST_GATE_METRICS:
                 res_doc[outk] = LAST_GATE_METRICS[k]
+        active_tier = os.environ.get("SYNAPSE_VERIFY_TIER", "").lower()
+        full_suite = not (effective_changed or scoped_test_cmd or active_tier in ("impact", "fast"))
+        res_doc["verification_scope"] = "full" if full_suite else "scoped"
         target_report_path = report_path or os.path.join(repo_root, "reports", "verify_all_report.json")
         try:
             os.makedirs(os.path.dirname(os.path.abspath(target_report_path)), exist_ok=True)
             with open(target_report_path, "w", encoding="utf-8") as vf:
                 json.dump(res_doc, vf, indent=2)
+            if effective_mode == "HUB" and full_suite and not report_path and "PYTEST_CURRENT_TEST" not in os.environ:
+                from tools.dashboard._portal_history import record_quality
+
+                try:
+                    record_quality(Path(repo_root), res_doc)
+                except OSError as error:
+                    logger.warning("Quality history unavailable (%s)", type(error).__name__)
         except (OSError, TypeError) as err:
             logger.debug("Could not persist %s: %s", target_report_path, err)
 

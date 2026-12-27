@@ -407,7 +407,7 @@ def _tool_bundles() -> dict[str, set[str]]:
         raise ValueError(f"Review untracked Python sources before packaging: {sorted(untracked)}")
     assets = {p for p in files if p.startswith(("editors/vscode/", "synapse/", "tools/catalogs/"))}
     core = set(audit.core_tool_modules) | (npm - modules) | assets | {
-        "action.yml", "tools/TOOL_INDEX.json", "tools/tools_schema.min.json", "skills-lock.json",
+        "action.yml", "tools/portal.js", "tools/TOOL_INDEX.json", "tools/tools_schema.min.json", "skills-lock.json",
     }
     extras = modules - core
     optional = extras - _EXPERIMENTAL

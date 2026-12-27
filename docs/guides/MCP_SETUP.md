@@ -180,7 +180,7 @@ IDE và AI Agent có thể đọc trực tiếp tri thức Synapse Hub và báo 
 
 | URI / Template | MIME Type | Nội dung cung cấp |
 |---|---|---|
-| `synapse://skills/index` | `application/json` | Danh mục 51 kỹ năng QA và bộ định tuyến (`skills_index.json`). |
+| `synapse://skills/index` | `application/json` | Danh mục kỹ năng QA và từ khóa kích hoạt (`skills_index.json`). |
 | `synapse://skills/{skill_id}` | `text/markdown` | Nội dung đầy đủ `SKILL.md` của từng kỹ năng (VD: `synapse://skills/mcp-server-and-bridge-qa`). |
 | `synapse://personas/index` | `application/json` | Danh mục 15 persona/specialist và các chặng FSM (`agents_manifest.json`). |
 | `synapse://personas/{persona_id}` | `text/markdown` | Hướng dẫn giao thức của từng persona/specialist (VD: `synapse://personas/orchestrator`). |

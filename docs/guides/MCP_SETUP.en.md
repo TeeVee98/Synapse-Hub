@@ -180,7 +180,7 @@ AI IDEs and agents can read Synapse Hub knowledge assets and live workspace tele
 
 | Resource URI / Template | MIME Type | Description |
 |---|---|---|
-| `synapse://skills/index` | `application/json` | Catalog of all 51 QA skills and routing triggers (`skills_index.json`). |
+| `synapse://skills/index` | `application/json` | Catalog of QA skills and routing triggers (`skills_index.json`). |
 | `synapse://skills/{skill_id}` | `text/markdown` | Full `SKILL.md` guide for any indexed skill (e.g. `synapse://skills/mcp-server-and-bridge-qa`). |
 | `synapse://personas/index` | `application/json` | Catalog of all 15 personas/specialists and FSM stages (`agents_manifest.json`). |
 | `synapse://personas/{persona_id}` | `text/markdown` | Full protocol markdown for any persona or specialist (e.g. `synapse://personas/orchestrator`). |

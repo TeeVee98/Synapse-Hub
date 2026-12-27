@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run Synapse Hub Quality Sentinel
-        uses: TeeVee98/Synapse-Hub@v5
+        uses: TeeVee98/Synapse-Hub@v10.3.1
         with:
           mode: target
           pr-annotations: both
@@ -153,7 +153,7 @@ synapse verify --sarif-out reports/synapse_quality.sarif
 
 ### Interactive Documentation Portal
 
-Browse all **51 Skills**, **14 Core CLI commands**, bilingual guides, and the **Zero-Backend Interactive Playground** on GitHub Pages (`https://teevee98.github.io/Synapse-Hub/`), automatically compiled and deployed by `.github/workflows/deploy_docs.yml`.
+[Synapse Hub documentation](https://teevee98.github.io/Synapse-Hub/) includes the skills catalog, CLI reference, bilingual guides and interactive examples. The workflow in `.github/workflows/deploy_docs.yml` builds and deploys the site.
 
 ### Verify SLSA v1 Provenance Locally
 

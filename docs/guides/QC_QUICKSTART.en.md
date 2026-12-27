@@ -1,13 +1,11 @@
-# ⚡ Synapse Hub — 1-Page QC Team Quickstart
+# Get started with Synapse Hub
 
-[🇻🇳 Tiếng Việt](QC_QUICKSTART.md) | [🇬🇧 English Edition](QC_QUICKSTART.en.md) • [🏠 Home](../README.en.md)
+[Tiếng Việt](QC_QUICKSTART.md) | [English](QC_QUICKSTART.en.md) • [Home](../README.en.md)
 
 > **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** MIT  
-> **Goal:** Get your QC team productive in **3 minutes** across 3 focused tracks — without memorizing 51 skills or 14 core CLI commands.
+> Choose a task to get started. Run automated checks, connect an AI assistant or prepare manual test cases.
 
----
-
-## 📦 Installation (Pick One Channel)
+## Installation (Pick One Channel)
 
 - **Option A — Recommended (Node.js ≥ 18 + Python ≥ 3.10):** Run directly with `npx @teevee98/synapse-hub <command>`, or install into your project:
   ```bash
@@ -18,9 +16,7 @@
   python -m pip install git+https://github.com/TeeVee98/Synapse-Hub.git
   ```
 
----
-
-## 🤖 Track 1: Test Automation & CI (4 Core Commands)
+## Track 1: Test Automation & CI (4 Core Commands)
 
 > Use across Playwright, Cypress, Pytest, or Katalon suites to catch fake-pass tests (0 assertions), static sleeps, Clean POM breaks, and secret leaks before pushing:
 
@@ -29,15 +25,13 @@
 | **1** | `npx @teevee98/synapse-hub doctor` | Confirm Python, Node.js, Git, and runtime prerequisites |
 | **2** | `npx @teevee98/synapse-hub init --profile standard --ci none --yes` | Initialize `.synapse.json` policy at the `standard` profile |
 | **3** | `npx @teevee98/synapse-hub lint ./tests` | Catch 0-assert fake passes, static sleeps (`sleep`/`waitForTimeout`), and swallowed exceptions |
-| **4** | `npx @teevee98/synapse-hub verify . --config .synapse.json` | Enforce profile quality gates (`standard`: `6 PASS, 5 SKIPPED`; `enterprise`: all 11 gates enabled) |
+| **4** | `npx @teevee98/synapse-hub verify . --config .synapse.json` | Enforce profile quality gates |
 
-> 💡 **Note:** `SKIPPED` is not `PASS`. On a missing path or zero eligible files, `lint` exits with code `2` (`NO_ELIGIBLE_FILES`) so empty scans never pass silently.
+> **Note:** `SKIPPED` is not `PASS`. On a missing path or zero eligible files, `lint` exits with code `2` (`NO_ELIGIBLE_FILES`) so empty scans never pass silently.
 
----
+## Track 2: Connect 6 AI Assistants (Codex, Claude, Cursor, Windsurf, Copilot, Antigravity)
 
-## 🧠 Track 2: Connect 6 AI Assistants (Codex, Claude, Cursor, Windsurf, Copilot, Antigravity)
-
-> Deploy 51 QA skills and 7 workflows (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`) into the root of your Git repository:
+> Install QA skills and 7 workflows (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`) into the root of your Git repository:
 
 | # | Setup Command | Purpose |
 | :---: | :--- | :--- |
@@ -46,9 +40,7 @@
 
 Verify `PROJECT_AI_GUIDE.md`, `synapse.config.json`, and `git status --short`, then open a fresh chat session. See [6 AI IDEs & MCP Setup](MCP_SETUP.en.md) and [Client Support Matrix](CLIENT_SUPPORT_MATRIX.md).
 
----
-
-## 👔 Track 3: Manual QC / Zero-Code (3 Daily Commands)
+## Track 3: Manual QC / Zero-Code (3 Daily Commands)
 
 > Use the **VS Code Extension** ([QA Sentinel Toolkit](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode)) for 1-click UI actions, or run these 3 commands (`openpyxl` required for Excel export):
 
@@ -58,9 +50,15 @@ Verify `PROJECT_AI_GUIDE.md`, `synapse.config.json`, and `git status --short`, t
 | **2** | `npx @teevee98/synapse-hub export-excel -o cases.xlsx` | Generate a 12-column ISO/IEC/IEEE 29119-3 Excel template (pair with `/manual`) |
 | **3** | `npx @teevee98/synapse-hub scaffold-tc testcase.md --out tests/e2e/` | Transpile manual Markdown test cases into Clean POM Playwright specs |
 
----
+## Review test results
 
-## 🔧 Windows / PATH Troubleshooting (Top 3 Issues)
+After running tests with `qa run`, export the report and open `qa-dashboard.html` in a browser.
+
+```bash
+npx @teevee98/synapse-hub qa dashboard --export qa-dashboard.html --json
+```
+
+## Windows / PATH Troubleshooting (Top 3 Issues)
 
 | Symptom | Root Cause | Quick Fix |
 | :--- | :--- | :--- |
@@ -70,4 +68,4 @@ Verify `PROJECT_AI_GUIDE.md`, `synapse.config.json`, and `git status --short`, t
 
 ---
 
-> 📚 **Next steps:** [11 DoD Quality Gates](QUALITY_GATES.en.md) · [CLI Reference](CLI_REFERENCE.en.md) · [6 AI IDEs & MCP Setup](MCP_SETUP.en.md) · [CI/CD Integration](CI_CD_INTEGRATION.en.md) · [Architecture Overview](ARCHITECTURE.en.md)
+> **Next steps:** [11 DoD Quality Gates](QUALITY_GATES.en.md) · [CLI Reference](CLI_REFERENCE.en.md) · [6 AI IDEs & MCP Setup](MCP_SETUP.en.md) · [CI/CD Integration](CI_CD_INTEGRATION.en.md) · [Architecture Overview](ARCHITECTURE.en.md)

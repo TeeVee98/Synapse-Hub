@@ -832,13 +832,18 @@ def sync_minified_schema(repo_root: str = REPO_ROOT) -> Dict[str, Any]:
         }
 
 
+def serialize_catalog(catalog: Dict[str, Any]) -> str:
+    """Keep catalog bytes identical for the source tree, npm and wheel builds."""
+    return json.dumps(catalog, separators=(",", ":"), ensure_ascii=False)
+
+
 def main() -> int:
     catalog = build_catalog()
 
     # Write Tier-2 Full JSON catalog
     json_path = os.path.join(TOOLS_DIR, "TOOL_CATALOG.json")
     with open(json_path, "w", encoding="utf-8") as f:
-        json.dump(catalog, f, indent=2, ensure_ascii=False)
+        f.write(serialize_catalog(catalog))
 
     # Write Tier-1 Lightweight JSON index
     index_path = os.path.join(TOOLS_DIR, "TOOL_INDEX.json")

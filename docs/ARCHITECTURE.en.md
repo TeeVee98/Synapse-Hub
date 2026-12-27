@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
 > **Scope:** Enterprise Multi-Agent QA Hub  
-> **Version:** `10.3.1` | **Status:** Active / Production Standard
+> **Version:** `10.4.0` | **Status:** Active / Production Standard
 
 ---
 
@@ -24,7 +24,7 @@ The `Synapse-Hub` repository functions as a centralized **Intelligence Core (Hub
 
 ## 2. Four-Tier Skill Stratification
 
-The 51 skills in the hub are structured into four progressive operational tiers:
+The Hub organizes QA skills into four operational tiers.
 
 
 ![4-Tier QA Skill Stratification](diagrams/skill_tiers.svg)
@@ -100,7 +100,7 @@ The Hub equips 9 core FSM subagents (plus 6 specialist agents in `agents_manifes
 ### 5.1 Standalone CLI Utilities & Hub Infrastructure Tools (Non-Persona Scoped)
 
 The remaining 7 tools serve as global repository entry points and offline infrastructure services, callable directly without subagent persona routing:
-- `cli.py`: Central Agent-QA / Synapse CLI command router and entrypoint (`synapse` / `synapse-hub` / `agent-qa`, tiered into 14 Core commands + 4 namespace gateways).
+- `cli.py`: Central Agent-QA / Synapse CLI command router and entrypoint (`synapse` / `synapse-hub` / `agent-qa`, with core commands and four extension namespaces).
 - `qa_lsp_server.py`: Zero-dependency Universal QA Language Server (LSP 3.17 over stdio JSON-RPC 2.0 for JetBrains, Neovim, Cursor, and VS Code).
 - `pom_assertion_indexer.py`: Cross-file Page Object assertion symbol indexer (call depth <= 3, with optional `tree-sitter-language-pack` AST integration).
 - `alm_bridge.py` & `synapse_grid.py`: Enterprise TMS sync adapters (`Jira`, `Xray`, `TestRail`, `Zephyr Scale`, `Qase.io`, `ReportPortal`) and Cloud Grid profiles (`BrowserStack`, `Sauce Labs`, `LambdaTest`).

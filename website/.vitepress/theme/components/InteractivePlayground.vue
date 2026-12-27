@@ -5,8 +5,9 @@
 -->
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useData } from 'vitepress'
+import { computed, ref, watch, onMounted, onScopeDispose } from 'vue'
+import { useData, withBase } from 'vitepress'
+import icons from '../../../../assets/design/icons.json'
 import skillsCatalog from '../../../generated/skills-catalog.json'
 import cliCatalog from '../../../generated/cli-catalog.json'
 import siteStats from '../../../generated/site-stats.json'
@@ -47,30 +48,44 @@ const ui = computed(() => {
     return viI18n.playground
   }
   return {
-    tab_skills: 'Skills Explorer',
-    tab_cli: 'Core CLI Builder',
-    tab_linter: 'Live QA Linter & SARIF Preview',
+    all: 'All', saved: 'Favorites', recent: 'Recent', share: 'Share link',
+    preview: 'Preview', close: 'Close', open_skill: 'Full guide', related: 'Related skills',
+    save: 'Add to favorites', unsave: 'Remove from favorites',
+    no_saved: 'Pin a skill to keep it here.', no_recent: 'Open a skill to see it here.',
+    storage_warning: 'Browser storage is unavailable. Changes may not be saved.',
+    tab_skills: 'Skills',
+    tab_cli: 'CLI builder',
+    tab_linter: 'Scan code',
     search_placeholder: `Search ${siteStats.skills_count} skills by name, stack (playwright, k6, mcp, manual, security)...`,
+    empty_code: 'Paste test code or choose a sample to start.',
+    empty_results: 'No skills match your filters.',
+    reset_filters: 'Clear filters',
+    show_more: 'Show more',
+    code_label: 'Test code',
+    runner_label: 'Command runner',
+    cmd_label: 'CLI command',
+    tools_label: 'Lookup tools',
+    scanner_note: 'This preview checks a subset of rules in your browser. Your code stays on this device.',
     domain_aria: 'Filter by domain',
-    all_domains: 'ALL',
+    all_domains: 'All domains',
     showing_prefix: 'Showing',
     showing_of: 'of',
     showing_unit: 'skills',
     copy: 'Copy',
     copied: 'Copied!',
     copy_manual: 'Copy manually',
-    runner_binary: 'synapse (Homebrew / PyPI / Binary)',
+    runner_binary: 'synapse-hub (installed)',
     runner_npx: 'npx @teevee98/synapse-hub (Zero-Install)',
     preset_playwright: 'Playwright (Buggy)',
     preset_pytest: 'Pytest (Buggy)',
-    preset_clean: 'Clean POM (Pass)',
+    preset_clean: 'Clean POM example',
     detected_findings: 'Detected Findings',
     line_label: 'Line',
-    pass_banner: 'All checked Synapse Hub Quality Rules passed with zero defects.',
+    pass_banner: 'No matches for the sample rules. Run verify to check your project.',
     fix_prefix: 'Fix:',
     pr_preview_heading: 'GitHub PR Inline Annotations Preview',
     sarif_preview_heading: 'OASIS SARIF v2.1.0 Preview',
-    zero_violations_comment: '# Zero violations — all checked Synapse Hub Quality Gates passed.',
+    zero_violations_comment: '# No matches for the sample rules.',
   }
 })
 
@@ -102,7 +117,7 @@ function formatSkillSummary(sk: SkillEntry): string {
 }
 
 function skillHref(sk: SkillEntry): string {
-  return isVi.value ? `/Synapse-Hub/vi${sk.route}` : `/Synapse-Hub${sk.route}`
+  return withBase(isVi.value ? `/vi${sk.route}` : sk.route)
 }
 
 function localizedRule(ruleId: string, enMessage: string, enRemediation: string): { message: string; remediation: string } {
@@ -114,10 +129,20 @@ function localizedRule(ruleId: string, enMessage: string, enRemediation: string)
 
 const activeTab = ref<'skills' | 'cli' | 'linter'>('skills')
 
-// --- Tab 1: 51-Skill Explorer ---
+// --- Tab 1: Skill Explorer ---
 const skills = skillsCatalog as SkillEntry[]
 const skillQuery = ref('')
 const selectedDomain = ref('ALL')
+
+const pageSize = 6
+const limit = ref(pageSize)
+
+
+function resetFilters() {
+  collection.value = 'all'
+  skillQuery.value = ''
+  selectedDomain.value = 'ALL'
+}
 
 const domains = computed(() => {
   const uniq = Array.from(new Set(skills.map((s) => s.domain))).sort()
@@ -126,7 +151,9 @@ const domains = computed(() => {
 
 const filteredSkills = computed(() => {
   const q = normalizeSearch(skillQuery.value.trim())
-  return skills.filter((s) => {
+  const ids = collection.value === 'saved' ? saved.value : recent.value
+  const items = collection.value === 'all' ? skills : ids.flatMap(id => skills.filter(s => s.id === id))
+  return items.filter((s) => {
     const domOk = selectedDomain.value === 'ALL' || s.domain === selectedDomain.value
     if (!domOk) return false
     if (!q) return true
@@ -143,12 +170,12 @@ const filteredSkills = computed(() => {
   })
 })
 
-// --- Tab 2: 14 Core CLI Command Builder ---
+// --- Tab 2: Core CLI Command Builder ---
 const coreCommands = (cliCatalog as { core_commands: CliEntry[] }).core_commands
-const selectedCmd = ref<string>(coreCommands[2]?.name || 'verify')
-const runnerPrefix = ref<'synapse' | 'npx @teevee98/synapse-hub'>('synapse')
+const selectedCmd = ref('verify')
+const runner = ref<'command' | 'npx_command'>('npx_command')
 const flagFast = ref(false)
-const flagFormatSarif = ref(true)
+const flagFormatSarif = ref(false)
 const flagJson = ref(false)
 const flagChangedOnly = ref(false)
 const copiedBanner = ref('')
@@ -169,27 +196,193 @@ const activeCliDescription = computed(() => {
   return entry.description
 })
 
+// Supply required arguments instead of copying an incomplete command.
+const examples: Record<string, string> = {
+  lint: './tests', fix: './tests --dry-run', qa: 'run tests',
+  mutate: './tests --min-score 80', distill: '--file build.log', analyze: '.',
+  'export-excel': '-o cases.xlsx', 'scaffold-tc': 'docs/TEST_CASES.md --out tests/e2e/',
+  lsp: '--check-health', new: 'my-qa-suite --template playwright --profile starter',
+  roi: '.',
+}
+const jsonOption = computed(() => {
+  if (['verify', 'lint'].includes(selectedCmd.value)) return '--format json'
+  return activeCliEntry.value?.flags.includes('--json') ? '--json' : ''
+})
 const builtCommand = computed(() => {
-  const parts = [runnerPrefix.value, selectedCmd.value]
+  const entry = activeCliEntry.value
+  if (!entry) return ''
+  const parts = [entry[runner.value]]
+  if (examples[entry.name]) parts.push(examples[entry.name])
   if (selectedCmd.value === 'verify') {
     if (flagFast.value) parts.push('--fast')
     if (flagFormatSarif.value) parts.push('--sarif-out reports/synapse_quality.sarif')
     if (flagChangedOnly.value) parts.push('--changed-only')
   }
-  if (flagJson.value) parts.push('--json')
+  if (flagJson.value && jsonOption.value) parts.push(jsonOption.value)
   return parts.join(' ')
 })
 
-async function copyText(text: string) {
+const domainIcons = ['computer', 'cases', 'plug', 'performance', 'shield', 'refresh', 'data', 'review', 'github', 'network', 'agent'] as const
+function domainIcon(domain: string) {
+  return icons[domainIcons[Number(domain.slice(0, 2)) - 1] || 'skills']
+}
+
+const stateKey = 'synapse.docs.lookup.v1'
+const savedKey = 'synapse.docs.saved.v1'
+const recentKey = 'synapse.docs.recent.v1'
+const collection = ref<'all' | 'saved' | 'recent'>('all')
+const saved = ref<string[]>([])
+const recent = ref<string[]>([])
+const preview = ref<SkillEntry>()
+const drawer = ref<HTMLDialogElement>()
+const shareBanner = ref('')
+const manualUrl = ref('')
+const storageUnavailable = ref(false)
+
+function readIds(key: string): string[] {
+  try {
+    const data = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(data) ? skills.map(s => s.id).filter(id => data.includes(id))
+      .sort((a, b) => data.indexOf(a) - data.indexOf(b)) : []
+  } catch {
+    storageUnavailable.value = true
+    return []
+  }
+}
+
+function storeIds(key: string, ids: string[]) {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(key, JSON.stringify(ids))
+  } catch {
+    storageUnavailable.value = true
+  }
+}
+
+function toggleSaved(id: string) {
+  saved.value = saved.value.includes(id) ? saved.value.filter(item => item !== id) : [id, ...saved.value]
+  storeIds(savedKey, saved.value)
+}
+
+function remember(id: string) {
+  recent.value = [id, ...recent.value.filter(item => item !== id)].slice(0, 12)
+  storeIds(recentKey, recent.value)
+}
+
+function showSkill(skill: SkillEntry) {
+  preview.value = skill
+  remember(skill.id)
+  if (drawer.value?.open) drawer.value.scrollTo(0, 0)
+  else drawer.value?.showModal()
+}
+
+function commandParams() {
+  const flags = []
+  if (selectedCmd.value === 'verify') {
+    if (flagFast.value) flags.push('fast')
+    if (flagFormatSarif.value) flags.push('sarif')
+    if (flagChangedOnly.value) flags.push('changed')
+  }
+  if (flagJson.value && jsonOption.value) flags.push('json')
+  const params = new URLSearchParams({ cmd: selectedCmd.value, runner: runner.value })
+  if (flags.length) params.set('flags', flags.join(','))
+  return params
+}
+
+function shareUrl(href: string) {
+  const url = new URL(href)
+  url.search = ''
+  url.search = commandParams().toString()
+  url.hash = 'interactive-playground'
+  return url.href
+}
+
+function readCommand(params: URLSearchParams) {
+  const cmd = params.get('cmd')
+  if (!cmd || !coreCommands.some(entry => entry.name === cmd)) return
+  selectedCmd.value = cmd
+  runner.value = params.get('runner') === 'command' ? 'command' : 'npx_command'
+  const flags = params.get('flags')?.split(',') || []
+  flagFast.value = cmd === 'verify' && flags.includes('fast')
+  flagFormatSarif.value = cmd === 'verify' && flags.includes('sarif')
+  flagChangedOnly.value = cmd === 'verify' && flags.includes('changed')
+  flagJson.value = !!jsonOption.value && flags.includes('json')
+  activeTab.value = 'cli'
+}
+
+function restoreState(data: Record<string, unknown> | null) {
+  if (!data || typeof data !== 'object') return
+  if (typeof data.command === 'string') readCommand(new URLSearchParams(data.command))
+  activeTab.value = data.tab === 'cli' || data.tab === 'linter' ? data.tab : 'skills'
+  collection.value = data.collection === 'saved' || data.collection === 'recent' ? data.collection : 'all'
+  skillQuery.value = typeof data.query === 'string' ? data.query : ''
+  selectedDomain.value = typeof data.domain === 'string' && domains.value.includes(data.domain) ? data.domain : 'ALL'
+  if (typeof data.limit === 'number' && Number.isInteger(data.limit) && data.limit >= pageSize)
+    limit.value = Math.min(data.limit, skills.length)
+}
+
+function selectCommand(event: Event) {
+  readCommand(new URLSearchParams((event as CustomEvent<string>).detail))
+}
+
+if (typeof window !== 'undefined') {
+  onMounted(() => {
+    saved.value = readIds(savedKey)
+    recent.value = readIds(recentKey).slice(0, 12)
+    try {
+      restoreState(JSON.parse(sessionStorage.getItem(stateKey) || 'null'))
+    } catch {
+      storageUnavailable.value = true
+    }
+    const url = new URL(location.href)
+    if (url.searchParams.has('cmd')) {
+      readCommand(url.searchParams)
+      for (const key of ['cmd', 'runner', 'flags']) url.searchParams.delete(key)
+      history.replaceState(history.state, '', url.href)
+    }
+    window.addEventListener('synapse:command', selectCommand)
+  })
+  onScopeDispose(() => window.removeEventListener('synapse:command', selectCommand))
+  watch([activeTab, skillQuery, selectedDomain, limit, collection, builtCommand], () => {
+    try {
+      sessionStorage.setItem(stateKey, JSON.stringify({
+        tab: activeTab.value, query: skillQuery.value, domain: selectedDomain.value,
+        limit: limit.value, collection: collection.value, command: commandParams().toString(),
+      }))
+    } catch {
+      storageUnavailable.value = true
+    }
+  })
+}
+
+watch([skillQuery, selectedDomain, collection], () => { limit.value = pageSize }, { flush: 'sync' })
+const related = computed(() => skills.filter(skill => skill.id !== preview.value?.id &&
+  (skill.domain === preview.value?.domain || skill.stack_triggers.some(t => preview.value?.stack_triggers.includes(t))))
+  .slice(0, 3))
+
+let timer: ReturnType<typeof setTimeout> | undefined
+function resetCopy() {
+  copiedBanner.value = shareBanner.value = manualUrl.value = ''
+}
+watch(builtCommand, resetCopy)
+onScopeDispose(() => clearTimeout(timer))
+
+async function copyText(text: string, share = false) {
+  clearTimeout(timer)
+  resetCopy()
+  const banner = share ? shareBanner : copiedBanner
   try {
     await navigator.clipboard.writeText(text)
-    copiedBanner.value = ui.value.copied
-    setTimeout(() => {
-      copiedBanner.value = ''
-    }, 1500)
+    banner.value = ui.value.copied
+    timer = setTimeout(resetCopy, 1800)
   } catch {
-    copiedBanner.value = ui.value.copy_manual
+    banner.value = ui.value.copy_manual
+    if (share) manualUrl.value = text
   }
+}
+
+function copyLink() {
+  copyText(shareUrl(location.href), true)
 }
 
 // --- Tab 3: Zero-Backend Live QA Linter & SARIF/PR Preview ---
@@ -259,7 +452,7 @@ const lintFindings = computed<LintFinding[]>(() => {
   lines.forEach((raw, idx) => {
     const lineNo = idx + 1
     const trimmed = raw.trim()
-    if (/\b(expect\(|assert\b|assertEquals|assertTrue)\b/.test(trimmed)) {
+    if (/\b(?:expect\s*\(|assert\b|assertEquals\b|assertTrue\b)/.test(trimmed)) {
       hasAssertion = true
     }
     if (/\b(waitForTimeout|time\.sleep|Thread\.sleep)\s*\(/.test(trimmed)) {
@@ -390,10 +583,11 @@ const sarifPreview = computed(() =>
 
 <template>
   <div class="synapse-pg">
-    <div class="pg-tabs" role="tablist">
+    <div class="pg-tabs" role="group" :aria-label="ui.tools_label">
       <button
         type="button"
         :class="['pg-tab', { active: activeTab === 'skills' }]"
+        :aria-pressed="activeTab === 'skills'"
         @click="activeTab = 'skills'"
       >
         {{ ui.tab_skills }} ({{ skills.length }})
@@ -401,6 +595,7 @@ const sarifPreview = computed(() =>
       <button
         type="button"
         :class="['pg-tab', { active: activeTab === 'cli' }]"
+        :aria-pressed="activeTab === 'cli'"
         @click="activeTab = 'cli'"
       >
         {{ ui.tab_cli }} ({{ coreCommands.length }})
@@ -408,76 +603,123 @@ const sarifPreview = computed(() =>
       <button
         type="button"
         :class="['pg-tab', { active: activeTab === 'linter' }]"
+        :aria-pressed="activeTab === 'linter'"
         @click="activeTab = 'linter'"
       >
         {{ ui.tab_linter }}
       </button>
     </div>
 
-    <!-- TAB 1: 51 SKILLS -->
+    <!-- TAB 1: SKILLS -->
     <div v-if="activeTab === 'skills'" class="pg-panel">
       <div class="pg-controls">
         <input
           v-model="skillQuery"
           type="search"
           class="pg-input"
+          :aria-label="ui.search_placeholder"
           :placeholder="ui.search_placeholder"
         />
         <select v-model="selectedDomain" class="pg-select" :aria-label="ui.domain_aria">
           <option v-for="d in domains" :key="d" :value="d">{{ formatDomain(d) }}</option>
         </select>
       </div>
-      <p class="pg-meta">
-        {{ ui.showing_prefix }} <strong>{{ filteredSkills.length }}</strong> {{ ui.showing_of }}
-        {{ skills.length }} {{ ui.showing_unit }}
-      </p>
-      <div class="pg-grid">
-        <div v-for="sk in filteredSkills" :key="sk.id" class="pg-card">
+      <div class="pg-library">
+        <div class="pg-filters">
+          <button v-for="key in (['all', 'saved', 'recent'] as const)" :key="key" type="button"
+            :aria-pressed="collection === key" @click="collection = key">{{ ui[key] }}</button>
+        </div>
+        <span class="pg-meta" role="status">
+          {{ ui.showing_prefix }} <strong>{{ Math.min(limit, filteredSkills.length) }}</strong> {{ ui.showing_of }}
+          {{ filteredSkills.length }} {{ ui.showing_unit }}
+        </span>
+      </div>
+      <p v-if="storageUnavailable" class="pg-meta">{{ ui.storage_warning }}</p>
+      <div v-if="!filteredSkills.length" class="pg-empty">
+        {{ collection === 'saved' && !saved.length ? ui.no_saved : collection === 'recent' && !recent.length ? ui.no_recent : ui.empty_results }}
+        <button class="pg-btn-secondary" type="button" @click="resetFilters">{{ ui.reset_filters }}</button>
+      </div>
+      <div v-else class="pg-grid">
+        <div v-for="sk in filteredSkills.slice(0, limit)" :key="sk.id" class="pg-card">
           <div class="pg-card-head">
-            <a :href="skillHref(sk)" class="pg-skill-link">{{ sk.id }}</a>
-            <span class="pg-badge">{{ formatDomainBadge(sk.domain) }}</span>
+            <span class="pg-badge"><svg data-hub-icon="domain" viewBox="0 0 24 24" aria-hidden="true"><path :d="domainIcon(sk.domain)"/></svg>{{ formatDomainBadge(sk.domain) }}</span>
+            <button type="button" class="pg-pin" :aria-label="ui.saved + ' · ' + sk.id"
+              :aria-pressed="saved.includes(sk.id)" :title="ui.saved" @click="toggleSaved(sk.id)">
+              <svg data-hub-icon="favorite" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z"/></svg>
+            </button>
           </div>
+          <a :href="skillHref(sk)" class="pg-skill-link">{{ sk.id }}</a>
           <p class="pg-desc">{{ formatSkillSummary(sk) }}</p>
           <div class="pg-chips">
             <span v-for="t in sk.stack_triggers" :key="t" class="pg-chip">{{ t }}</span>
           </div>
+          <button type="button" class="pg-preview" @click="showSkill(sk)">{{ ui.preview }}
+            <svg data-hub-icon="right" viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.right"/></svg>
+          </button>
         </div>
       </div>
+      <dialog ref="drawer" class="pg-drawer" aria-labelledby="pg-title" @click.self="drawer?.close()">
+        <div v-if="preview" class="pg-detail">
+          <div class="pg-card-head">
+            <span class="pg-badge">{{ formatDomain(preview.domain) }}</span>
+            <button type="button" class="pg-pin" :aria-label="ui.close" @click="drawer?.close()">
+              <svg data-hub-icon="close" viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.close"/></svg>
+            </button>
+          </div>
+          <h3 id="pg-title">{{ preview.id }}</h3>
+          <span class="pg-meta">v{{ preview.version }}</span>
+          <p>{{ formatSkillSummary(preview) }}</p>
+          <div class="pg-chips"><span v-for="tag in preview.stack_triggers" :key="tag" class="pg-chip">{{ tag }}</span></div>
+          <a class="pg-btn" :href="skillHref(preview)" @click="drawer?.close()">{{ ui.open_skill }}</a>
+          <button type="button" class="pg-btn-secondary" :aria-pressed="saved.includes(preview.id)"
+            @click="toggleSaved(preview.id)">{{ saved.includes(preview.id) ? ui.unsave : ui.save }}</button>
+          <h4 v-if="related.length">{{ ui.related }}</h4>
+          <button v-for="other in related" :key="other.id" type="button" class="pg-preview"
+            @click="showSkill(other)">{{ other.id }}</button>
+        </div>
+      </dialog>
+      <button v-if="limit < filteredSkills.length" class="pg-btn-secondary pg-more" type="button"
+        @click="limit += pageSize">{{ ui.show_more }}</button>
     </div>
 
-    <!-- TAB 2: 14 CORE CLI BUILDER -->
+    <!-- TAB 2: CORE CLI BUILDER -->
     <div v-if="activeTab === 'cli'" class="pg-panel">
       <div class="pg-controls">
-        <select v-model="selectedCmd" class="pg-select" aria-label="Core CLI Command">
+        <select v-model="selectedCmd" class="pg-select" :aria-label="ui.cmd_label">
           <option v-for="c in coreCommands" :key="c.name" :value="c.name">
             {{ c.name }}
           </option>
         </select>
-        <select v-model="runnerPrefix" class="pg-select" aria-label="CLI Runner">
-          <option value="synapse">{{ ui.runner_binary }}</option>
-          <option value="npx @teevee98/synapse-hub">{{ ui.runner_npx }}</option>
+        <select v-model="runner" class="pg-select" :aria-label="ui.runner_label">
+          <option value="command">{{ ui.runner_binary }}</option>
+          <option value="npx_command">{{ ui.runner_npx }}</option>
         </select>
       </div>
 
       <p class="pg-desc">{{ activeCliDescription }}</p>
 
       <div class="pg-toggles">
-        <label v-if="selectedCmd === 'verify'"><input v-model="flagFast" type="checkbox" /> <code>--fast</code> (&lt;3s)</label>
+        <label v-if="selectedCmd === 'verify'"><input v-model="flagFast" type="checkbox" /> <code>--fast</code></label>
         <label v-if="selectedCmd === 'verify'"><input v-model="flagFormatSarif" type="checkbox" /> <code>--sarif-out</code></label>
         <label v-if="selectedCmd === 'verify'"><input v-model="flagChangedOnly" type="checkbox" /> <code>--changed-only</code></label>
-        <label><input v-model="flagJson" type="checkbox" /> <code>--json</code></label>
+        <label v-if="jsonOption"><input v-model="flagJson" type="checkbox" /> <code>{{ jsonOption }}</code></label>
       </div>
 
       <div class="pg-code-row">
         <pre class="pg-pre"><code>{{ builtCommand }}</code></pre>
-        <button type="button" class="pg-btn" @click="copyText(builtCommand)">
+        <button type="button" class="pg-btn" :class="{ confirmed: copiedBanner === ui.copied }" aria-live="polite" :disabled="!builtCommand" @click="copyText(builtCommand)">
           {{ copiedBanner || ui.copy }}
         </button>
+        <button type="button" class="pg-btn-secondary" :class="{ confirmed: shareBanner === ui.copied }"
+          aria-live="polite" @click="copyLink">{{ shareBanner || ui.share }}</button>
+        <input v-if="manualUrl" readonly class="pg-input" :aria-label="ui.share" :value="manualUrl"
+          @focus="($event.target as HTMLInputElement).select()" />
       </div>
     </div>
 
     <!-- TAB 3: LIVE LINTER & SARIF/PR PREVIEW -->
     <div v-if="activeTab === 'linter'" class="pg-panel">
+      <p class="pg-desc">{{ ui.scanner_note }}</p>
       <div class="pg-preset-row">
         <button
           v-for="(preset, key) in presets"
@@ -495,12 +737,14 @@ const sarifPreview = computed(() =>
         rows="9"
         class="pg-textarea"
         spellcheck="false"
-        aria-label="Test code snippet"
+        :aria-label="ui.code_label"
+        @input="activePresetKey = ''"
       />
 
       <div class="pg-results">
-        <h4>{{ ui.detected_findings }} ({{ lintFindings.length }})</h4>
-        <div v-if="!lintFindings.length" class="pg-pass">
+        <p v-if="sampleCode.trim()" role="status">{{ ui.detected_findings }} ({{ lintFindings.length }})</p>
+        <div v-if="!sampleCode.trim()" role="status" class="pg-empty">{{ ui.empty_code }}</div>
+        <div v-else-if="!lintFindings.length" class="pg-pass">
           {{ ui.pass_banner }}
         </div>
         <ul v-else class="pg-finding-list">
@@ -510,11 +754,13 @@ const sarifPreview = computed(() =>
           </li>
         </ul>
 
-        <h4>{{ ui.pr_preview_heading }}</h4>
+        <details v-if="sampleCode.trim()"><summary>{{ ui.pr_preview_heading }}</summary>
         <pre class="pg-pre"><code>{{ prCommandsPreview }}</code></pre>
 
-        <h4>{{ ui.sarif_preview_heading }}</h4>
+        </details>
+        <details v-if="sampleCode.trim()"><summary>{{ ui.sarif_preview_heading }}</summary>
         <pre class="pg-pre"><code>{{ sarifPreview }}</code></pre>
+        </details>
       </div>
     </div>
   </div>
@@ -522,281 +768,119 @@ const sarifPreview = computed(() =>
 
 <style scoped>
 .synapse-pg {
-  border: 1px solid var(--vp-c-border);
-  border-radius: 16px;
-  padding: 20px;
-  margin-top: 18px;
-  background: var(--vp-c-bg-soft);
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
-}
-.pg-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 18px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--vp-c-divider);
-}
-.pg-tab {
-  padding: 9px 16px;
-  border-radius: 10px;
-  border: 1px solid var(--vp-c-border);
-  background: var(--vp-c-bg-elv);
-  color: var(--vp-c-text-1);
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 14px;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
-}
-.pg-tab:hover {
-  border-color: var(--vp-c-brand-1);
-  color: var(--vp-c-brand-1);
-}
-.pg-tab.active {
-  background: var(--vp-c-brand-3);
-  color: #ffffff;
-  border-color: var(--vp-c-brand-3);
-  box-shadow: 0 4px 14px rgba(0, 108, 106, 0.28);
-}
-.pg-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.pg-input,
-.pg-select,
-.pg-textarea {
-  border: 1px solid var(--vp-c-border);
-  border-radius: 10px;
-  padding: 9px 13px;
-  background: var(--vp-c-bg-elv);
-  color: var(--vp-c-text-1);
+  background: var(--hub-panel);
+  border: 1px solid var(--hub-line);
+  border-radius: var(--hub-radius);
   font-size: 14px;
 }
-.pg-input:focus,
-.pg-select:focus,
-.pg-textarea:focus {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 1px;
-  border-color: var(--vp-c-brand-1);
-}
-.pg-input {
-  flex: 1 1 260px;
-}
-.pg-meta {
-  font-size: 13px;
-  color: var(--vp-c-text-2);
-  margin: 0 0 12px;
-}
-.pg-textarea {
-  width: 100%;
-  font-family: var(--vp-font-family-mono);
-  font-size: 13px;
-  line-height: 1.5;
-  margin: 12px 0;
-  scrollbar-width: thin;
-  scrollbar-color: var(--synapse-scroll-thumb) var(--synapse-scroll-track);
-}
-.pg-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
-  max-height: 488px;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--synapse-scroll-thumb) var(--synapse-scroll-track);
-  padding: 6px 8px 10px 2px;
-  margin: -6px -2px 0;
-}
-.pg-grid::-webkit-scrollbar,
-.pg-textarea::-webkit-scrollbar,
-.pg-pre::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
-}
-.pg-grid::-webkit-scrollbar-track,
-.pg-textarea::-webkit-scrollbar-track,
-.pg-pre::-webkit-scrollbar-track {
-  background: var(--synapse-scroll-track);
-  border-radius: 999px;
-  margin: 4px 0;
-}
-.pg-grid::-webkit-scrollbar-thumb,
-.pg-textarea::-webkit-scrollbar-thumb,
-.pg-pre::-webkit-scrollbar-thumb {
-  background: var(--synapse-scroll-thumb);
-  border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  transition: background 0.18s ease;
-}
-.pg-grid::-webkit-scrollbar-thumb:hover,
-.pg-textarea::-webkit-scrollbar-thumb:hover,
-.pg-pre::-webkit-scrollbar-thumb:hover {
-  background: var(--synapse-scroll-thumb-hover);
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-.pg-grid::-webkit-scrollbar-thumb:active,
-.pg-textarea::-webkit-scrollbar-thumb:active,
-.pg-pre::-webkit-scrollbar-thumb:active {
-  background: var(--synapse-scroll-thumb-active);
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-.pg-grid::-webkit-scrollbar-corner,
-.pg-textarea::-webkit-scrollbar-corner,
-.pg-pre::-webkit-scrollbar-corner {
-  background: transparent;
-}
-.pg-card {
-  border: 1px solid var(--vp-c-border);
-  border-radius: 12px;
-  padding: 14px;
-  background: var(--vp-c-bg-elv);
-  transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
-}
-.pg-card:hover {
-  border-color: var(--vp-c-brand-1);
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(0, 108, 106, 0.14);
-}
-.pg-card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-}
-.pg-skill-link {
-  font-weight: 700;
-  font-size: 14px;
-  color: var(--vp-c-brand-1);
-  text-decoration: none;
-}
-.pg-skill-link:hover {
-  text-decoration: underline;
-}
-.pg-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--vp-c-bg-soft);
-  border: 1px solid var(--vp-c-divider);
-  color: var(--vp-c-text-2);
-  white-space: nowrap;
-}
-.pg-desc {
-  font-size: 13px;
-  line-height: 1.5;
-  margin: 8px 0 10px;
-  color: var(--vp-c-text-2);
-}
-.pg-chips {
+.pg-tabs, .pg-controls, .pg-code-row, .pg-preset-row, .pg-toggles, .pg-empty {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-}
-.pg-chip {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-}
-.pg-toggles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  margin: 12px 0;
-  font-size: 14px;
-}
-.pg-code-row {
-  display: flex;
-  gap: 10px;
+  gap: var(--hub-gap);
   align-items: center;
 }
-.pg-pre {
-  flex: 1;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--synapse-scroll-thumb) var(--synapse-scroll-track);
-  padding: 13px 14px;
-  border-radius: 10px;
-  background: var(--vp-c-bg-elv);
-  border: 1px solid var(--vp-c-border);
-  font-size: 12.5px;
-  color: var(--vp-c-text-1);
-}
-.pg-preset-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.pg-btn,
-.pg-btn-secondary {
-  padding: 9px 15px;
-  border-radius: 9px;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 13.5px;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-}
-.pg-btn {
-  background: var(--vp-c-brand-3);
-  color: #ffffff;
-  border: 1px solid var(--vp-c-brand-3);
-}
-.pg-btn:hover {
-  background: var(--vp-c-brand-2);
-  border-color: var(--vp-c-brand-2);
-}
-.pg-btn-secondary {
-  background: var(--vp-c-bg-elv);
-  color: var(--vp-c-text-1);
-  border: 1px solid var(--vp-c-border);
-}
-.pg-btn-secondary:hover {
-  border-color: var(--vp-c-brand-1);
-  color: var(--vp-c-brand-1);
-}
-.pg-btn-secondary.active {
-  background: var(--vp-c-brand-3);
-  color: #ffffff;
-  border-color: var(--vp-c-brand-3);
-}
-.pg-finding-list {
-  list-style: none;
-  padding: 0;
-  margin: 10px 0 16px;
-}
-.pg-finding {
+.pg-tabs { padding-inline: 20px; border-bottom: 1px solid var(--hub-line); }
+.pg-tab { padding: 14px 10px; font-weight: 600; color: var(--hub-muted); border-bottom: 2px solid transparent; }
+.pg-tab.active { color: var(--hub-brand); border-bottom-color: currentColor; }
+.pg-panel { padding: 20px; }
+.pg-input, .pg-select, .pg-textarea, .pg-pre {
+  max-width: 100%;
+  min-width: 0;
+  background: var(--hub-bg);
+  border: 1px solid var(--hub-line);
+  border-radius: var(--hub-control);
+  color: var(--hub-text);
   padding: 10px 12px;
-  border-radius: 10px;
-  margin-bottom: 8px;
-  border: 1px solid var(--vp-c-divider);
-  border-left: 4px solid var(--vp-c-danger-1);
-  background: var(--vp-c-bg-elv);
-  color: var(--vp-c-text-1);
 }
-.pg-finding.warning {
-  border-left-color: var(--vp-c-warning-1);
+.pg-input { flex: 1 1 240px; }
+.pg-input::placeholder { color: var(--hub-muted); }
+.pg-select { appearance: auto; cursor: pointer; }
+.pg-textarea, .pg-pre { width: 100%; font: 13px/1.7 var(--hub-mono); margin: 14px 0; overflow: auto; }
+.pg-textarea { resize: vertical; }
+.pg-code-row .pg-pre { flex: 1 1 280px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pg-pre code { font: inherit; color: var(--hub-code); padding: 0; background: none; }
+.pg-meta, .pg-fix, .pg-desc { color: var(--hub-muted); font-size: 14px; line-height: 1.6; }
+.pg-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 290px),1fr)); gap: var(--hub-gap); }
+.pg-card {
+  position: relative;
+  padding: 16px;
+  background: var(--hub-bg);
+  border: 1px solid var(--hub-line);
+  border-radius: var(--hub-radius);
+  overflow-wrap: anywhere;
 }
-.pg-fix {
-  font-size: 12.5px;
-  color: var(--vp-c-text-2);
-  margin-top: 4px;
-}
-.pg-pass {
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--vp-c-tip-2);
-  background: var(--vp-c-tip-soft);
-  color: var(--vp-c-text-1);
+.pg-card:hover, .pg-card:focus-within, .pg-btn-secondary:hover { border-color: var(--hub-brand); }
+.pg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.pg-card .pg-skill-link { font-weight: 600; text-decoration: none; }
+
+.pg-badge { font-size: 12px; color: var(--hub-muted); }
+.pg-card .pg-desc { margin: 8px 0; }
+.pg-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.pg-chip { background: var(--vp-c-bg-soft); font: 12px/1.5 var(--hub-mono); color: var(--hub-code); padding: 2px 6px; border-radius: 4px; }
+.pg-toggles label { cursor: pointer; display: flex; align-items: center; gap: 6px; min-height: 40px; }
+.pg-toggles input { accent-color: var(--hub-brand); }
+.pg-btn, .pg-btn-secondary {
+  padding: 9px 14px;
+  border: 1px solid var(--hub-line);
+  border-radius: var(--hub-control);
   font-weight: 600;
-  margin-bottom: 14px;
+}
+.pg-btn, .pg-btn-secondary.active { color: var(--hub-on-brand); background: var(--hub-brand); border-color: var(--hub-brand); }
+.pg-btn:hover { background: var(--vp-c-brand-2); }
+.pg-more { display: block; margin: 18px auto 0; }
+.pg-results .pg-finding-list { list-style: none; padding: 0; }
+.pg-finding, .pg-pass { padding: 12px; border-radius: var(--hub-control); background: var(--hub-fail-bg); }
+.pg-finding strong { color: var(--hub-fail); }
+.pg-finding.warning { background: var(--hub-warn-bg); }
+.pg-finding.warning strong { color: var(--hub-warn); }
+.pg-pass { background: var(--vp-c-brand-soft); }
+.pg-results summary { cursor: pointer; color: var(--hub-brand); font-weight: 600; padding: 10px 0; }
+@media (max-width: 600px) {
+  .pg-panel { padding: 12px; }
+  .pg-tabs { padding: 0 6px; gap: 0; justify-content: space-around; }
+  .pg-tab { font-size: 13px; padding: 12px 3px; }
+  .pg-select { width: 100%; }
+  .pg-input, .pg-select, .pg-textarea { font-size: 16px; }
+}
+.pg-library, .pg-filters, .pg-badge, .pg-preview, .pg-pin {
+  display: flex; align-items: center; gap: 7px;
+}
+.pg-library { justify-content: space-between; flex-wrap: wrap; margin: 16px 0; }
+.pg-filters { gap: 3px; }
+.pg-filters button { padding: 6px 10px; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--hub-muted); }
+.pg-filters button:hover, .pg-filters button[aria-pressed=true], .pg-pin[aria-pressed=true], .pg-pin:hover {
+  color: var(--hub-brand); background: var(--vp-c-brand-soft);
+}
+.pg-pin { color: var(--hub-muted); border-radius: 8px; width: 34px; height: 34px; justify-content: center; font-size: 16px; }
+.pg-pin[aria-pressed=true] svg { fill: currentColor; }
+.pg-badge svg { color: var(--hub-active); font-size: 15px; }
+.pg-card { display: flex; flex-direction: column; padding-top: 10px; }
+.pg-card:is(:hover,:focus-within) {
+  border-color: transparent;
+  background: linear-gradient(var(--hub-bg),var(--hub-bg)) padding-box,
+    linear-gradient(125deg,var(--hub-brand),var(--hub-active),var(--hub-ai)) border-box;
+}
+.pg-card .pg-skill-link { margin-top: 5px; align-self: start; }
+.pg-preview { color: var(--hub-active); font-weight: 550; padding: 12px 0 0; margin-top: auto; align-self: start; text-align: left; }
+.pg-preview:hover { color: var(--hub-brand); }
+.pg-drawer {
+  border-radius: var(--hub-radius) 0 0 var(--hub-radius);
+  margin: 0 0 0 auto; width: min(450px,100%); max-width: 100%; height: 100%; max-height: 100%;
+  background: var(--hub-panel); color: var(--hub-text); padding: 0; border: 0; border-left: 1px solid var(--hub-line);
+}
+.pg-detail { min-height: 100%; padding: 24px; overflow-wrap: anywhere; }
+.pg-detail h3 { margin-top: 24px; }
+.pg-detail .pg-btn { display: inline-block; margin: 25px 8px 10px 0; color: var(--hub-on-brand); text-decoration: none; }
+.pg-detail h4 { margin: 18px 0 4px; border-top: 1px solid var(--hub-line); padding-top: 18px; }
+.pg-code-row .pg-btn-secondary { font-size: 14px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pg-drawer {
+    transform: translateX(100%);
+    transition: transform .24s ease, display .24s allow-discrete, overlay .24s allow-discrete;
+  }
+  .pg-drawer[open] { transform: translateX(0); }
+  @starting-style { .pg-drawer[open] { transform: translateX(100%); } }
+  .pg-preview svg { transition: transform .2s; }
+  .pg-preview:hover svg { transform: translateX(3px); }
 }
 </style>

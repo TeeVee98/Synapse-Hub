@@ -577,3 +577,26 @@ def test_portal_theme_offline_round_trip_and_restoration(tmp_path, monkeypatch):
     for bad in (None, [], {"dark": "broken"}, {"dark": "dGVzdA=="}):
         dest.write_text(json.dumps({"portalHomeGzip": bad}), encoding="utf-8")
         assert portal._home_art.__wrapped__("dark") == "none"
+
+
+def test_portal_tool_catalog_pack_is_lossless(tmp_path):
+    from tools.core import cu_payload
+
+    from tools.report.generate_tool_catalog import serialize_catalog
+
+    catalog = tmp_path / "tools/TOOL_CATALOG.json"
+    catalog.parent.mkdir()
+    content = '{"tools": [  {"command": "doctor", "notes": "one  two"}  ]}\n'
+    compact = serialize_catalog(json.loads(content)).encode()
+    assert len(compact) < len(content)
+    assert json.loads(compact) == json.loads(content)
+    assert "tools/TOOL_CATALOG.json" not in cu_payload.COMPACT_JSON_FILES
+    catalog.write_bytes(compact)
+    (tmp_path / "package.json").write_text('{"name":"portal-test"}', encoding="utf-8")
+    cu_payload.stage_pack(tmp_path)
+    try:
+        assert json.loads(catalog.read_bytes()) == json.loads(content)
+        assert catalog.read_bytes() == compact
+    finally:
+        cu_payload.restore_pack(tmp_path)
+    assert catalog.read_bytes() == compact

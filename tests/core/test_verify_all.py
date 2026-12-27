@@ -343,6 +343,7 @@ class TestVerifyAllGates(unittest.TestCase):
         self.assertEqual(code, 0, f"Parallel fast HUB gates should pass, output={out[:200]}")
         parsed = json.loads(out)
         self.assertTrue(parsed["all_passed"])
+        self.assertEqual(parsed["verification_scope"], "scoped")
         self.assertEqual(len(parsed["gates"]), 11)
 
     def test_resolve_impact_test_files_preserves_disk_casing(self):

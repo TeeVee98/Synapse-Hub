@@ -607,7 +607,7 @@ def _describe_plan_scope(
     return callers_summary, regression_risk_label, files_table
 
 
-def _render_fast_plan(view: _PlanView, metric: RiskMetricDTO, t0_files: List[str]) -> str:
+def _render_fast_plan(view: _PlanView, metric: RiskMetricDTO, t0_files: List[str], status: str) -> str:
     t0_files_csv = ", ".join(f"`{fp}`" for fp in t0_files)
     t0_ws_repr = repr(t0_files)
     t0_rollback = " ".join(shlex.quote(path) for path in t0_files)
@@ -623,7 +623,7 @@ def _render_fast_plan(view: _PlanView, metric: RiskMetricDTO, t0_files: List[str
 
 > **Reference Protocol:** [AGENTS.md §5](AGENTS.md) (Tier 0 Fast-Track: RiskScore {metric.risk_score} < 0.35)
 > **Execution Mode:** {view.mode_banner}
-> **Ambiguity Gate Status:** Exempt (Low complexity, blast radius <= 2 files)
+> **Ambiguity Gate Status:** {status}
 > 📝 **Plan Changelog (v1.0):** Initial fast-track plan.
 
 ---
@@ -917,7 +917,10 @@ def scaffold_super_plan(
     t0_files = list(target_files[:3])
     can_use_single_gate = len(t0_files) == 1 or all(path.lower().endswith(".py") for path in t0_files)
     if tier == PlanningTier.TIER_0_FAST and not tournament and can_use_single_gate:
-        return _render_fast_plan(view, metric, t0_files)
+        status = ambiguity_status if dec_summary else "Exempt (Low complexity, blast radius <= 2 files)"
+        if dec_summary and dec_summary not in status:
+            status += f"\n> **Confirmed Architectural Decisions:** `{dec_summary}`"
+        return _render_fast_plan(view, metric, t0_files, status)
 
     include_tournament = tournament or tier == PlanningTier.TIER_2_DEEP
     tournament_block = ""

@@ -810,3 +810,75 @@ def test_m94_global_knowledge_network_bilingual_guides_and_links() -> None:
             if target.startswith(("http://", "https://")):
                 continue
             assert (doc.parent / target).resolve().exists(), f"Broken link {target} in {rel}"
+
+
+def test_neural_positive_stable_metrics_and_bilingual_entry_points():
+    site = REPO_ROOT / "website"
+    stats = (site / ".vitepress/theme/components/SynapseStatsStrip.vue").read_text(encoding="utf-8")
+    assert "{{ item.target }}" in stats
+    assert "requestAnimationFrame" not in stats
+    for root in (site, site / "vi"):
+        home = (root / "index.md").read_text(encoding="utf-8")
+        assert home.index("::: code-group") < home.index("<InteractivePlayground")
+        assert 'loading="lazy"' in home and "siteStats.version" in home
+        assert "Synapse-Hub@v5" not in home
+
+
+def test_neural_negative_no_unconditional_json_flag_or_fake_pass():
+    component = REPO_ROOT / "website/.vitepress/theme/components/InteractivePlayground.vue"
+    source = component.read_text(encoding="utf-8")
+    assert "if (flagJson.value) parts.push('--json')" not in source
+    assert "v-if=\"!sampleCode.trim()\"" in source
+    assert "v-else-if=\"!lintFindings.length\"" in source
+
+
+def test_neural_boundary_empty_results_have_localized_recovery():
+    site = REPO_ROOT / "website"
+    source = (site / ".vitepress/theme/components/InteractivePlayground.vue").read_text(encoding="utf-8")
+    labels = json.loads((site / "i18n/vi.json").read_text(encoding="utf-8"))["playground"]
+    for key in ("empty_code", "empty_results", "reset_filters"):
+        assert labels.get(key) and f"ui.{key}" in source
+    assert 'role="status"' in source
+
+
+def test_neural_cli_quickstart_avoids_obsolete_catalog_sizes():
+    for suffix in (".md", ".en.md"):
+        guide = (REPO_ROOT / f"docs/guides/QC_QUICKSTART{suffix}").read_text(encoding="utf-8")
+        assert "51 " not in guide and "14 " not in guide
+        assert "setup --target . --dry-run" in guide and "lint ./tests" in guide
+
+
+def test_hub_suite_positive_product_and_role_entries():
+    site = REPO_ROOT / "website"
+    for filename in ("index.md", "vi/index.md"):
+        home = (site / filename).read_text(encoding="utf-8")
+        assert "<HubShowcase" in home
+        assert home.index("<HubShowcase") < home.index("<InteractivePlayground")
+    for product in ("studio", "dashboard"):
+        assert (site / "public" / f"hub-{product}.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_hub_suite_negative_no_arbitrary_cli_or_scanner_persistence():
+    source = (REPO_ROOT / "website/.vitepress/theme/components/InteractivePlayground.vue").read_text(encoding="utf-8")
+    assert "function shareUrl(" in source
+    assert "localStorage.clear(" not in source
+    assert "eval(" not in source
+    assert "sampleCode" not in source.split("function shareUrl(", 1)[1].split("\n}", 1)[0]
+
+
+def test_hub_suite_boundary_localized_empty_saved_skills():
+    site = REPO_ROOT / "website"
+    labels = json.loads((site / "i18n/vi.json").read_text(encoding="utf-8"))["playground"]
+    for key in ("no_saved", "no_recent", "share", "preview"):
+        assert labels.get(key), key
+
+
+def test_hub_suite_cli_recovery_and_roundtrip():
+    site = REPO_ROOT / "website"
+    source = (site / ".vitepress/theme/components/InteractivePlayground.vue").read_text(encoding="utf-8")
+    reader = source.split("function readCommand(", 1)[1].split("\n}", 1)[0]
+    assert "coreCommands.some(" in reader
+    assert "params.get('runner') === 'command'" in reader
+    assert "url.search = ''" in source
+    assert "url.hash = 'interactive-playground'" in source
+    assert "navigator.clipboard.writeText" in source
