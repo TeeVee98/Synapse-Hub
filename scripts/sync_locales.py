@@ -10,7 +10,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
-from desktop.package import parse_vi_labels
 
 
 def label(labels, key):
@@ -21,6 +20,8 @@ def label(labels, key):
 
 
 def catalog(root):
+    from desktop.package import parse_vi_labels
+
     en, vi, descriptions = {}, {}, {}
     source = (root / "desktop/ui/en.js").read_text(encoding="utf-8")
     english, _ = json.JSONDecoder().raw_decode(source[source.index("{"):])

@@ -5,7 +5,7 @@
 from typing import Literal, Mapping
 
 
-def execution_stage(report: Mapping | None) -> Literal["first", "failed", "partial", "complete"]:
+def execution_stage(report: Mapping[str, object] | None) -> Literal["first", "failed", "partial", "complete"]:
     """Classify a normalized test report. Skips are never evidence of a full pass."""
     if not report or not report.get("available") or not report.get("total"):
         return "first"

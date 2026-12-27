@@ -724,7 +724,8 @@ def test_w3_02b_triage_case_filter_branch_repairs_and_dashboard_routes(tmp_path:
     assert app.handle_get("/projects/demo/cases", {})[0] == 404
     assert app.handle_get("/projects/demo/runs", {})[0] == 404
     st_ov_html, _ct, body_ov_html = app.handle_get("/projects/demo/overview", {})
-    assert st_ov_html == 200 and b"Project: <strong>demo</strong>" in body_ov_html
+    assert st_ov_html == 200
+    assert b'Project:</span> <strong>demo</strong>' in body_ov_html
     st_ov, _ct, body_ov = app.handle_get("/api/v1/projects/demo/overview", {})
     assert st_ov == 200
     assert json.loads(body_ov.decode("utf-8"))["project"] == "demo"

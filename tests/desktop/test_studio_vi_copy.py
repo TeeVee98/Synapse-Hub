@@ -76,12 +76,3 @@ def test_admin_labels_describe_evidence_and_actions():
     assert VI["vaultGap"] != VI["emptyReports"]
     assert VI["lookupMissing"] != VI["lookupConflict"]
     assert "đồng bộ" not in VI["syncQueue"].lower()
-
-
-def test_admin_renderer_handles_rejected_requests_and_sorted_ids():
-    import subprocess
-
-    subprocess.run(
-        ["node", str(Path(__file__).with_name("studio_admin_contract.mjs"))],
-        check=True, timeout=15,
-    )

@@ -67,53 +67,57 @@ test.describe('Synapse Hub Dashboard — Real Browser Accessibility & WAI-ARIA',
     }
   });
 
-  test('keyboard-only WAI-ARIA tablist navigation (ArrowRight, ArrowLeft, Home, End)', async ({ page }) => {
-    const portal = new DashboardPortalPage(page);
-    await portal.openPortal(dashboardUrl);
+  for (const language of ['vi', 'en'] as const) {
+    test.describe(language, () => {
+      test('keyboard-only WAI-ARIA tablist navigation (ArrowRight, ArrowLeft, Home, End)', async ({ page }) => {
+        const portal = new DashboardPortalPage(page, language);
+        await portal.openPortal(dashboardUrl);
 
-    await expect(portal.tablist).toBeVisible();
-    await expect(portal.overviewTab).toHaveAttribute('aria-selected', 'true');
-    await portal.focusOverviewTab();
+        await expect(portal.tablist).toBeVisible();
+        await expect(portal.overviewTab).toHaveAttribute('aria-selected', 'true');
+        await portal.focusOverviewTab();
 
-    await portal.pressKey('ArrowRight');
-    await expect(portal.kpiTab).toHaveAttribute('aria-selected', 'true');
-    await expect(portal.kpiTab).toBeFocused();
-    await expect(portal.kpiPanel).toBeVisible();
+        await portal.pressKey('ArrowRight');
+        await expect(portal.kpiTab).toHaveAttribute('aria-selected', 'true');
+        await expect(portal.kpiTab).toBeFocused();
+        await expect(portal.kpiPanel).toBeVisible();
 
-    await portal.pressKey('End');
-    await expect(portal.chatTab).toHaveAttribute('aria-selected', 'true');
-    await expect(portal.chatPanel).toBeVisible();
+        await portal.pressKey('End');
+        await expect(portal.chatTab).toHaveAttribute('aria-selected', 'true');
+        await expect(portal.chatPanel).toBeVisible();
 
-    await portal.pressKey('Home');
-    await expect(portal.overviewTab).toHaveAttribute('aria-selected', 'true');
+        await portal.pressKey('Home');
+        await expect(portal.overviewTab).toHaveAttribute('aria-selected', 'true');
 
-    await portal.pressKey('ArrowLeft');
-    await expect(portal.chatTab).toHaveAttribute('aria-selected', 'true');
-  });
+        await portal.pressKey('ArrowLeft');
+        await expect(portal.chatTab).toHaveAttribute('aria-selected', 'true');
+      });
 
-  test('accessible form labels, live regions, reduced motion, and 200% zoom reflow', async ({ page }) => {
-    const portal = new DashboardPortalPage(page);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.setViewportSize({ width: 640, height: 900 });
-    await portal.openPortal(dashboardUrl);
+      test('accessible form labels, live regions, reduced motion, and 200% zoom reflow', async ({ page }) => {
+        const portal = new DashboardPortalPage(page, language);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.setViewportSize({ width: 640, height: 900 });
+        await portal.openPortal(dashboardUrl);
 
-    await portal.openSkillsTab();
-    await expect(portal.skillsSearchInput).toBeVisible();
-    await expect(portal.skillsDomainSelect).toBeVisible();
+        await portal.openSkillsTab();
+        await expect(portal.skillsSearchInput).toBeVisible();
+        await expect(portal.skillsDomainSelect).toBeVisible();
 
-    await portal.openToolsTab();
-    await expect(portal.toolsSearchInput).toBeVisible();
-    await expect(portal.toolsCategorySelect).toBeVisible();
+        await portal.openToolsTab();
+        await expect(portal.toolsSearchInput).toBeVisible();
+        await expect(portal.toolsCategorySelect).toBeVisible();
 
-    await portal.openMissionControlTab();
-    await expect(portal.consoleLog).toBeVisible();
-    await expect(portal.consoleLog).toHaveAttribute('aria-live', 'polite');
+        await portal.openMissionControlTab();
+        await expect(portal.consoleLog).toBeVisible();
+        await expect(portal.consoleLog).toHaveAttribute('aria-live', 'polite');
 
-    await portal.openChatTab();
-    await expect(portal.chatInput).toBeVisible();
-    await expect(portal.chatLog).toBeVisible();
-    await expect(portal.chatLog).toHaveAttribute('aria-live', 'polite');
+        await portal.openChatTab();
+        await expect(portal.chatInput).toBeVisible();
+        await expect(portal.chatLog).toBeVisible();
+        await expect(portal.chatLog).toHaveAttribute('aria-live', 'polite');
 
-    expect(await portal.hasSevereHorizontalOverflow(24)).toBe(false);
-  });
+        expect(await portal.hasSevereHorizontalOverflow(24)).toBe(false);
+      });
+    });
+  }
 });

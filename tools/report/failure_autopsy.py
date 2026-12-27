@@ -13,9 +13,9 @@ code frame inspection around failing lines, and copy-paste remediation guidance.
 import os
 import html as html_lib
 from datetime import datetime
-from typing import List, Dict, Any, Optional
+from typing import TYPE_CHECKING, List, Dict, Any, Optional
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import view_locale
 else:
     import view_locale
@@ -108,91 +108,7 @@ def read_code_frame(file_path: str, line_no_str: str, window: int = 3) -> Option
     return frame
 
 
-def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str = "", output_path: Optional[str] = None) -> str:
-    """Generates the interactive single-file HTML Failure Autopsy report."""
-    timestamp = datetime.now().isoformat()
-    total_failures = len(failures)
-    target_xml = xml_path or "JUnit Report"
-
-    autopsy_cards = []
-    for idx, f in enumerate(failures, 1):
-        tc_name = html_lib.escape(f.get("tc", f"TestCase_{idx}"))
-        tc_time = html_lib.escape(f.get("time", "0.0s"))
-        reason = html_lib.escape(f.get("reason", "Unknown failure"))
-        failed_locs = f.get("failed_at", [])
-        loc_str = html_lib.escape(", ".join(failed_locs) if failed_locs else "Unknown")
-        f_file = f.get("file", "")
-        f_line = f.get("line", "")
-
-        classification = classify_failure(f.get("reason", ""))
-        badge_color = classification["badge_color"]
-        category = classification["category"]
-
-        code_frame = read_code_frame(f_file, f_line)
-        code_frame_html = ""
-        if code_frame:
-            rows = []
-            for row in code_frame:
-                line_bg = "background: #FF91A022; border-left: 3px solid #FF91A0;" if row["is_target"] else ""
-                num_color = "#FF91A0" if row["is_target"] else "#7E91B3"
-                escaped_text = html_lib.escape(row["text"])
-                rows.append(f"""
-                <tr style="{line_bg}">
-                    <td style="color:{num_color}; width:40px; text-align:right; padding-right:12px; user-select:none; font-family:monospace;">{row['line']}</td>
-                    <td style="font-family:monospace; white-space:pre;">{escaped_text}</td>
-                </tr>
-                """)
-            code_frame_html = f"""
-            <div class="code-frame-box">
-                <div class="code-frame-header"><svg data-hub-icon="file" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4"/></svg> {html_lib.escape(f_file)}:{f_line}</div>
-                <table class="code-table">
-                    {''.join(rows)}
-                </table>
-            </div>
-            """
-
-        autopsy_cards.append(f"""
-        <div class="autopsy-card">
-            <div class="autopsy-header">
-                <span class="tc-title">#{idx} {tc_name}</span>
-                <span class="badge" style="background:{badge_color}22; color:{badge_color}; border:1px solid {badge_color}44;">{category}</span>
-                <span class="tc-time">{tc_time}</span>
-            </div>
-
-            <div class="rca-box">
-                <div style="font-weight: 700; margin-bottom: 0.25rem; color: #EDF5FF;"><svg data-hub-icon="idea" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4"/></svg> <span data-vi="Nguyên nhân">Root cause</span></div>
-                <div data-only="vi" lang="vi" style="color:var(--hub-text);margin-bottom:8px">{classification['rca_vi']}</div>
-                <div data-only="en" lang="en" style="color:var(--hub-text);margin-bottom:8px">{classification['rca_en']}</div>
-                <div style="font-size: 0.85rem; color: #9EDFFF; background: #0A1125; padding: 0.5rem 0.75rem; border-radius: 6px;">
-                    <svg data-hub-icon="settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z"/></svg> <span data-only="vi" lang="vi"><b>Cách xử lý:</b> {classification['action_vi']}</span>
-                    <span data-only="en" lang="en"><b>Suggested fix:</b> {classification['action_en']}</span>
-                </div>
-            </div>
-
-            <details class="report-extra">
-            <summary data-vi="Xem lỗi gốc và mã nguồn">Error and source details</summary>
-            <div class="raw-cause">
-                <b><span data-vi="Nguyên văn lỗi:">Original error:</span></b> <code>{reason}</code>
-            </div>
-
-            {code_frame_html}
-            </details>
-
-            <div class="location-bar">
-                <svg data-hub-icon="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 10q0 5-7 12-7-7-7-12a7 7 0 1 1 14 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg> <b><span data-vi="Vị trí lỗi:">Location:</span></b> {loc_str}
-            </div>
-        </div>
-        """)
-
-    cards_html = "\n".join(autopsy_cards)
-
-    html_content = f"""<!DOCTYPE html>
-<html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Synapse Hub — Interactive Failure Autopsy Report</title>
-    <style>
+_REPORT_STYLE = f"""
 /* hub:start */
 /* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
 :root {{
@@ -330,7 +246,94 @@ svg[data-hub-icon] {{
             .stat-val {{ font-size: 1.45rem; }}
         }}
     {view_locale.STYLE}
-    </style>
+    """
+
+
+def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str = "", output_path: Optional[str] = None) -> str:
+    """Generates the interactive single-file HTML Failure Autopsy report."""
+    timestamp = datetime.now().isoformat()
+    total_failures = len(failures)
+    target_xml = xml_path or "JUnit Report"
+
+    autopsy_cards = []
+    for idx, f in enumerate(failures, 1):
+        tc_name = html_lib.escape(f.get("tc", f"TestCase_{idx}"))
+        tc_time = html_lib.escape(f.get("time", "0.0s"))
+        reason = html_lib.escape(f.get("reason", "Unknown failure"))
+        failed_locs = f.get("failed_at", [])
+        loc_str = html_lib.escape(", ".join(failed_locs) if failed_locs else "Unknown")
+        f_file = f.get("file", "")
+        f_line = f.get("line", "")
+
+        classification = classify_failure(f.get("reason", ""))
+        badge_color = classification["badge_color"]
+        category = classification["category"]
+
+        code_frame = read_code_frame(f_file, f_line)
+        code_frame_html = ""
+        if code_frame:
+            rows = []
+            for row in code_frame:
+                line_bg = "background: #FF91A022; border-left: 3px solid #FF91A0;" if row["is_target"] else ""
+                num_color = "#FF91A0" if row["is_target"] else "#7E91B3"
+                escaped_text = html_lib.escape(row["text"])
+                rows.append(f"""
+                <tr style="{line_bg}">
+                    <td style="color:{num_color}; width:40px; text-align:right; padding-right:12px; user-select:none; font-family:monospace;">{row['line']}</td>
+                    <td style="font-family:monospace; white-space:pre;">{escaped_text}</td>
+                </tr>
+                """)
+            code_frame_html = f"""
+            <div class="code-frame-box">
+                <div class="code-frame-header"><svg data-hub-icon="file" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4"/></svg> {html_lib.escape(f_file)}:{f_line}</div>
+                <table class="code-table">
+                    {''.join(rows)}
+                </table>
+            </div>
+            """
+
+        autopsy_cards.append(f"""
+        <div class="autopsy-card">
+            <div class="autopsy-header">
+                <span class="tc-title">#{idx} {tc_name}</span>
+                <span class="badge" style="background:{badge_color}22; color:{badge_color}; border:1px solid {badge_color}44;">{category}</span>
+                <span class="tc-time">{tc_time}</span>
+            </div>
+
+            <div class="rca-box">
+                <div style="font-weight: 700; margin-bottom: 0.25rem; color: #EDF5FF;"><svg data-hub-icon="idea" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4"/></svg> <span data-vi="Nguyên nhân">Root cause</span></div>
+                <div data-only="vi" lang="vi" style="color:var(--hub-text);margin-bottom:8px">{classification['rca_vi']}</div>
+                <div data-only="en" lang="en" style="color:var(--hub-text);margin-bottom:8px">{classification['rca_en']}</div>
+                <div style="font-size: 0.85rem; color: #9EDFFF; background: #0A1125; padding: 0.5rem 0.75rem; border-radius: 6px;">
+                    <svg data-hub-icon="settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z"/></svg> <span data-only="vi" lang="vi"><b>Cách xử lý:</b> {classification['action_vi']}</span>
+                    <span data-only="en" lang="en"><b>Suggested fix:</b> {classification['action_en']}</span>
+                </div>
+            </div>
+
+            <details class="report-extra">
+            <summary data-vi="Xem lỗi gốc và mã nguồn">Error and source details</summary>
+            <div class="raw-cause">
+                <b><span data-vi="Nguyên văn lỗi:">Original error:</span></b> <code>{reason}</code>
+            </div>
+
+            {code_frame_html}
+            </details>
+
+            <div class="location-bar">
+                <svg data-hub-icon="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 10q0 5-7 12-7-7-7-12a7 7 0 1 1 14 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg> <b><span data-vi="Vị trí lỗi:">Location:</span></b> {loc_str}
+            </div>
+        </div>
+        """)
+
+    cards_html = "\n".join(autopsy_cards)
+
+    html_content = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Synapse Hub — Interactive Failure Autopsy Report</title>
+    <style>{_REPORT_STYLE}</style>
 </head>
 <body>
     <div class="container">

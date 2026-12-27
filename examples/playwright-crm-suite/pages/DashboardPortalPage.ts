@@ -27,28 +27,31 @@ export class DashboardPortalPage extends BasePage {
   readonly chatInput: Locator;
   readonly chatLog: Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, private readonly language: 'vi' | 'en' = 'vi') {
     super(page);
-    this.tablist = page.getByRole('tablist', { name: /Synapse Hub sections/i });
-    this.overviewTab = page.getByRole('tab', { name: /Overview/i });
-    this.kpiTab = page.getByRole('tab', { name: /Executive KPI/i });
-    this.skillsTab = page.getByRole('tab', { name: /Skills/i });
-    this.toolsTab = page.getByRole('tab', { name: /Tools/i });
-    this.missionControlTab = page.getByRole('tab', { name: /Mission Control/i });
-    this.chatTab = page.getByRole('tab', { name: /QA Agent WebChat/i });
-    this.kpiPanel = page.getByRole('tabpanel', { name: /Executive KPI/i });
-    this.chatPanel = page.getByRole('tabpanel', { name: /QA Agent WebChat/i });
-    this.skillsSearchInput = page.getByLabel(/Search skills/i);
-    this.skillsDomainSelect = page.getByLabel(/Filter skills by domain/i);
-    this.toolsSearchInput = page.getByLabel(/Search tools/i);
-    this.toolsCategorySelect = page.getByLabel(/Filter tools by category/i);
+    const vi = language === 'vi';
+    this.tablist = page.getByRole('tablist', { name: vi ? 'Điều hướng Synapse Hub' : 'Synapse Hub sections' });
+    this.overviewTab = page.getByRole('tab', { name: vi ? 'Tổng quan' : 'Overview' });
+    this.kpiTab = page.getByRole('tab', { name: 'KPI' });
+    this.skillsTab = page.getByRole('tab', { name: vi ? /kỹ năng/i : /Skills/i });
+    this.toolsTab = page.getByRole('tab', { name: vi ? /công cụ/i : /Tools/i });
+    this.missionControlTab = page.getByRole('tab', { name: vi ? 'Điều hành kiểm thử' : 'Mission Control' });
+    this.chatTab = page.getByRole('tab', { name: vi ? 'Trò chuyện QA' : 'QA Chat' });
+    this.kpiPanel = page.getByRole('tabpanel', { name: 'KPI' });
+    this.chatPanel = page.getByRole('tabpanel', { name: vi ? 'Trò chuyện QA' : 'QA Chat' });
+    this.skillsSearchInput = page.getByLabel(vi ? 'Tìm kỹ năng' : 'Search skills');
+    this.skillsDomainSelect = page.getByLabel(vi ? 'Lọc theo lĩnh vực' : 'Filter skills by domain');
+    this.toolsSearchInput = page.getByLabel(vi ? 'Tìm công cụ' : 'Search tools');
+    this.toolsCategorySelect = page.getByLabel(vi ? 'Lọc theo nhóm' : 'Filter tools by category');
     this.consoleLog = page.getByRole('log', { name: /Mission Control output/i });
-    this.chatInput = page.getByLabel(/QA agent chat request/i);
-    this.chatLog = page.getByRole('log', { name: /QA Agent chat transcript/i });
+    this.chatInput = page.getByLabel(vi ? 'Nhập yêu cầu kiểm thử' : 'QA agent chat request');
+    this.chatLog = page.getByRole('log', { name: vi ? 'Lịch sử trò chuyện QA' : 'QA Agent chat transcript' });
   }
 
   async openPortal(url: string): Promise<void> {
-    await this.page.goto(url, { waitUntil: 'domcontentloaded' });
+    const target = new URL(url);
+    if (this.language === 'en') target.searchParams.set('lang', 'en');
+    await this.page.goto(target.href, { waitUntil: 'domcontentloaded' });
   }
 
   async focusOverviewTab(): Promise<void> {

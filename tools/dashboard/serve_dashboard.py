@@ -480,14 +480,14 @@ svg[data-hub-icon] {
 }
 /* hub:end */"""
 
-_PAGE_HEAD = """<!DOCTYPE html>
+_PAGE_HEAD = "".join(("""<!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Synapse Hub - Enterprise QA Observability Dashboard (Unified Portal)</title>
     <style>
-""" + _HUB_CSS + """
+""", _HUB_CSS, """
         :focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 3px; }
         button, input, select { font-family: inherit; }
         body { font-variant-numeric: tabular-nums; }
@@ -610,10 +610,10 @@ _PAGE_HEAD = """<!DOCTYPE html>
         .feature-card h4 {font-weight:600}
         .items-grid .item-desc {line-height:1.55}
         .section-title {letter-spacing:-.01em}
-        """ + view_locale.PAGE_STYLE + """
+        """, view_locale.PAGE_STYLE, """
     </style>
 </head>
-"""
+"""))
 
 _PAGE_SCRIPT = """        const isVi=()=>document.documentElement.lang==='vi';
         const portalState = {

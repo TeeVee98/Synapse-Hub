@@ -15,9 +15,9 @@ import sys
 import json
 import html as html_lib
 from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import TYPE_CHECKING, Dict, Any, Optional
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import view_locale
 else:
     import view_locale
@@ -26,90 +26,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 
 
-def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[str] = None) -> str:
-    """
-    Renders an interactive single-file HTML report from infer_linter audit telemetry.
-    """
-    timestamp = report_data.get("timestamp", datetime.now().isoformat())
-    total_scripts = report_data.get("total_scripts", 0)
-    clean_scripts = report_data.get("clean_scripts", 0)
-    critical_defects = report_data.get("critical_defects", 0)
-    warnings = report_data.get("warnings", 0)
-    health_score = report_data.get("health_score_pct") if total_scripts else None
-    all_defects = report_data.get("all_defects", [])
-
-    # Calculate dimension scores for 5-axis Radar Chart
-    fake_pass_count = sum(1 for d in all_defects if d.get("type") in ("FAKE_PASS_NO_ASSERTION", "NO_ASSERTION_IN_TEST", "TAUTOLOGICAL_ASSERTION"))
-    sleep_count = sum(1 for d in all_defects if d.get("type") in ("EXCESSIVE_HARD_DELAY", "HARD_DELAY_ANTI_PATTERN"))
-    exception_count = sum(1 for d in all_defects if d.get("type") == "SWALLOWED_EXCEPTION")
-    dangling_count = sum(1 for d in all_defects if d.get("type") in ("DANGLING_ASSERTION_NO_MATCHER", "UNAWAITED_ASYNC_ASSERTION"))
-
-    dim_assert = max(0, 100 - fake_pass_count * 20)
-    dim_waits = max(0, 100 - sleep_count * 25)
-    dim_exceptions = max(0, 100 - exception_count * 30)
-    dim_async = max(0, 100 - dangling_count * 25)
-    dim_clean = round((clean_scripts / max(1, total_scripts)) * 100)
-
-    # Estimate debug time saved in hours (15m per sleep avoided, 30m per swallowed error caught)
-    time_saved_hours = round((fake_pass_count * 0.75 + sleep_count * 0.35 + exception_count * 1.2 + 2.5), 1)
-
-    grade, grade_color, score_label = "N/A", "var(--hub-muted)", "—"
-    if health_score is not None:
-        grade = "A+" if health_score >= 95 else ("A" if health_score >= 85 else ("B" if health_score >= 70 else "C"))
-        grade_color = "var(--hub-pass)" if health_score >= 85 else ("var(--hub-warn)" if health_score >= 70 else "var(--hub-fail)")
-        score_label = f"{health_score:.1f}%"
-
-    # SVG Radar polygon calculation (Center at 150, 150; Radius 100)
-    import math
-    def get_radar_point(angle_deg: float, value_pct: float) -> tuple[float, float]:
-        r = (value_pct / 100.0) * 95
-        rad = math.radians(angle_deg - 90)
-        return round(150 + r * math.cos(rad), 1), round(150 + r * math.sin(rad), 1)
-
-    angles = [0, 72, 144, 216, 288]
-    scores = [dim_assert, dim_waits, dim_exceptions, dim_async, dim_clean]
-    points = [get_radar_point(a, s) for a, s in zip(angles, scores)]
-    points_str = " ".join(f"{x},{y}" for x, y in points)
-
-    defects_html = []
-    for idx, d in enumerate(view_locale.priority_findings(all_defects), 1):
-        sev = html_lib.escape(str(d.get("severity", "WARNING")))
-        tone = "fail" if sev.upper() == "CRITICAL" else "warn"
-        fpath = html_lib.escape(str(d.get("file", "unknown")))
-        line = html_lib.escape(str(d.get("line", 1)))
-        dtype = html_lib.escape(str(d.get("type", "DEFECT")))
-        msg = html_lib.escape(str(d.get("message", "")))
-
-        defects_html.append(f"""
-        <div class="defect-card" data-severity="{sev}">
-            <div class="defect-header">
-                <span class="badge" style="background:var(--hub-{tone}-bg); color:var(--hub-{tone}); border:1px solid currentColor;">{sev}</span>
-                <span class="defect-type">{dtype}</span>
-                <span class="defect-loc"><svg data-hub-icon="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 10q0 5-7 12-7-7-7-12a7 7 0 1 1 14 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg> {fpath}:{line}</span>
-            </div>
-            <div class="defect-msg">{msg}</div>
-            <div class="defect-hint">
-                <svg data-hub-icon="idea" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4"/></svg> <b data-vi="Lệnh gợi ý">Suggested command</b> · <code>synapse fix {fpath}</code>
-            </div>
-        </div>
-        """)
-
-    if defects_html:
-        defects_section = "\n".join(defects_html)
-    elif not total_scripts:
-        defects_section = '<p role="status"><span data-vi="Chưa có kịch bản để chấm điểm. Kiểm tra thư mục kiểm thử rồi chạy lại phân tích.">No scripts scanned. Quality score unavailable. Check the test folder and run the scan again.</span></p>'
-    elif warnings or critical_defects or clean_scripts != total_scripts:
-        defects_section = '<p role="status"><span data-vi="Xem báo cáo gốc để biết chi tiết.">Finding details unavailable. Check the source report.</span></p>'
-    else:
-        defects_section = '<div class="clean-banner"><span data-vi="Không tìm thấy lỗi trong các kịch bản đã quét.">No findings in the scanned scripts.</span></div>'
-
-    html_content = f"""<!DOCTYPE html>
-<html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Synapse Hub — Executive Test Quality Scorecard</title>
-    <style>
+_REPORT_STYLE = f"""
 /* hub:start */
 /* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
 :root {{
@@ -293,7 +210,93 @@ svg[data-hub-icon] {{
             .stat-val {{ font-size: 1.45rem; }}
         }}
     {view_locale.STYLE}
-    </style>
+    """
+
+
+def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[str] = None) -> str:
+    """
+    Renders an interactive single-file HTML report from infer_linter audit telemetry.
+    """
+    timestamp = report_data.get("timestamp", datetime.now().isoformat())
+    total_scripts = report_data.get("total_scripts", 0)
+    clean_scripts = report_data.get("clean_scripts", 0)
+    critical_defects = report_data.get("critical_defects", 0)
+    warnings = report_data.get("warnings", 0)
+    health_score = report_data.get("health_score_pct") if total_scripts else None
+    all_defects = report_data.get("all_defects", [])
+
+    # Calculate dimension scores for 5-axis Radar Chart
+    fake_pass_count = sum(1 for d in all_defects if d.get("type") in ("FAKE_PASS_NO_ASSERTION", "NO_ASSERTION_IN_TEST", "TAUTOLOGICAL_ASSERTION"))
+    sleep_count = sum(1 for d in all_defects if d.get("type") in ("EXCESSIVE_HARD_DELAY", "HARD_DELAY_ANTI_PATTERN"))
+    exception_count = sum(1 for d in all_defects if d.get("type") == "SWALLOWED_EXCEPTION")
+    dangling_count = sum(1 for d in all_defects if d.get("type") in ("DANGLING_ASSERTION_NO_MATCHER", "UNAWAITED_ASYNC_ASSERTION"))
+
+    dim_assert = max(0, 100 - fake_pass_count * 20)
+    dim_waits = max(0, 100 - sleep_count * 25)
+    dim_exceptions = max(0, 100 - exception_count * 30)
+    dim_async = max(0, 100 - dangling_count * 25)
+    dim_clean = round((clean_scripts / max(1, total_scripts)) * 100)
+
+    # Estimate debug time saved in hours (15m per sleep avoided, 30m per swallowed error caught)
+    time_saved_hours = round((fake_pass_count * 0.75 + sleep_count * 0.35 + exception_count * 1.2 + 2.5), 1)
+
+    grade, grade_color, score_label = "N/A", "var(--hub-muted)", "—"
+    if health_score is not None:
+        grade = "A+" if health_score >= 95 else ("A" if health_score >= 85 else ("B" if health_score >= 70 else "C"))
+        grade_color = "var(--hub-pass)" if health_score >= 85 else ("var(--hub-warn)" if health_score >= 70 else "var(--hub-fail)")
+        score_label = f"{health_score:.1f}%"
+
+    # SVG Radar polygon calculation (Center at 150, 150; Radius 100)
+    import math
+    def get_radar_point(angle_deg: float, value_pct: float) -> tuple[float, float]:
+        r = (value_pct / 100.0) * 95
+        rad = math.radians(angle_deg - 90)
+        return round(150 + r * math.cos(rad), 1), round(150 + r * math.sin(rad), 1)
+
+    angles = [0, 72, 144, 216, 288]
+    scores = [dim_assert, dim_waits, dim_exceptions, dim_async, dim_clean]
+    points = [get_radar_point(a, s) for a, s in zip(angles, scores)]
+    points_str = " ".join(f"{x},{y}" for x, y in points)
+
+    defects_html = []
+    for idx, d in enumerate(view_locale.priority_findings(all_defects), 1):
+        sev = html_lib.escape(str(d.get("severity", "WARNING")))
+        tone = "fail" if sev.upper() == "CRITICAL" else "warn"
+        fpath = html_lib.escape(str(d.get("file", "unknown")))
+        line = html_lib.escape(str(d.get("line", 1)))
+        dtype = html_lib.escape(str(d.get("type", "DEFECT")))
+        msg = html_lib.escape(str(d.get("message", "")))
+
+        defects_html.append(f"""
+        <div class="defect-card" data-severity="{sev}">
+            <div class="defect-header">
+                <span class="badge" style="background:var(--hub-{tone}-bg); color:var(--hub-{tone}); border:1px solid currentColor;">{sev}</span>
+                <span class="defect-type">{dtype}</span>
+                <span class="defect-loc"><svg data-hub-icon="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 10q0 5-7 12-7-7-7-12a7 7 0 1 1 14 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg> {fpath}:{line}</span>
+            </div>
+            <div class="defect-msg">{msg}</div>
+            <div class="defect-hint">
+                <svg data-hub-icon="idea" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4"/></svg> <b data-vi="Lệnh gợi ý">Suggested command</b> · <code>synapse fix {fpath}</code>
+            </div>
+        </div>
+        """)
+
+    if defects_html:
+        defects_section = "\n".join(defects_html)
+    elif not total_scripts:
+        defects_section = '<p role="status"><span data-vi="Chưa có kịch bản để chấm điểm. Kiểm tra thư mục kiểm thử rồi chạy lại phân tích.">No scripts scanned. Quality score unavailable. Check the test folder and run the scan again.</span></p>'
+    elif warnings or critical_defects or clean_scripts != total_scripts:
+        defects_section = '<p role="status"><span data-vi="Xem báo cáo gốc để biết chi tiết.">Finding details unavailable. Check the source report.</span></p>'
+    else:
+        defects_section = '<div class="clean-banner"><span data-vi="Không tìm thấy lỗi trong các kịch bản đã quét.">No findings in the scanned scripts.</span></div>'
+
+    html_content = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Synapse Hub — Executive Test Quality Scorecard</title>
+    <style>{_REPORT_STYLE}</style>
 </head>
 <body>
     <div class="container">

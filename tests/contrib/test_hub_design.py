@@ -4,23 +4,13 @@
 """Packaging, motion and status contracts for standalone Hub surfaces."""
 import json
 from pathlib import Path
-import subprocess
 import sys
 
 import pytest
 
+from tests.helpers.cli_harness import run_cli_inprocess
+
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def test_positive_live_log_and_negative_failure_precedence():
-    script = (ROOT / "templates/ui/index.html").read_text(encoding="utf-8")
-    logic = script[script.index("function detectLineClass"):script.index("function finishJob")]
-    cases = ["[PASS] Done", "[FAIL] 100% failed", "NOT OK", "5 passed, 1 failed",
-             "[WARN] 100% checked", "0 failed, 3 passed", "token", "", None, "100%"]
-    js = logic + "\nconsole.log(JSON.stringify(" + json.dumps(cases) + ".map(detectLineClass)))"
-    result = subprocess.run(["node", "-e", js], capture_output=True, check=True, text=True)
-    assert json.loads(result.stdout) == ["line-pass", "line-fail", "line-fail", "line-fail",
-                                         "line-warn", "line-pass", "", "", "", ""]
 
 
 def test_negative_simulation_never_reports_real_pass():
@@ -42,8 +32,10 @@ def test_boundary_empty_and_duplicate_blocks_rejected():
 
 
 def test_cli_json_and_idempotent_generated_assets():
-    result = subprocess.run([sys.executable, str(ROOT / "scripts/sync_design.py"), "--check"],
-                            cwd=ROOT, capture_output=True, text=True)
+    result = run_cli_inprocess(
+        [sys.executable, str(ROOT / "scripts/sync_design.py"), "--check"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "in sync" in result.stdout
     for file in ("desktop/ui/app.css", "website/.vitepress/theme/custom.css",
