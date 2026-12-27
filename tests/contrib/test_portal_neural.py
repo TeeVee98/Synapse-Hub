@@ -151,3 +151,13 @@ def test_positive_new_chat_offline_art_and_preview():
         assert original.split('<g id="synapse-mark"', 1)[1].replace(" infinite", " 1") == rendered.split('<g id="synapse-mark"', 1)[1]
     assert 'id="quick-request"' in page and 'for="quick-request"' in page
     assert 'id="chat-input"' in page and "preview:true" in page
+
+
+def test_history_time_limits_and_non_numeric_values():
+    from tools.dashboard import _portal_history
+
+    entry = dict(command="lint", status="PASSED", start_time=0, end_time=253402300799)
+    assert _portal_history.summary(entry) == entry
+    for bad in (False, True, None, "0", -1, [], float("nan"), float("inf"), 253402300800):
+        assert _portal_history.summary(dict(entry, start_time=bad)) is None
+        assert _portal_history.summary(dict(entry, end_time=bad)) is None

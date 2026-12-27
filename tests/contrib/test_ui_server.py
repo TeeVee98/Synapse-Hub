@@ -490,3 +490,32 @@ def test_cancel_history_when_worker_exits_before_terminate_returns(monkeypatch, 
     assert update["exit_code"] is None
     assert [item["status"] for item in update["history"]] == ["CANCELLED"]
     assert ui_server.DashboardJobManager(manager.history_path).history == update["history"]
+
+
+def test_index_defers_git_analysis_and_loads_roi_on_demand(monkeypatch):
+    from unittest.mock import Mock
+    from tools.dashboard import serve_dashboard as portal
+
+    panel = portal.roi_panel_from_mapping({
+        "available": True, "status": "LIVE_ARTIFACT", "repo_name": "demo",
+        "commits_analyzed": 3, "hours_saved": 1.5,
+    })
+    analysis = Mock(return_value=panel)
+    monkeypatch.setattr(portal, "_live_roi", analysis)
+    with ThreadingHTTPServer(("127.0.0.1", 0), SynapseUiHandler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            with urllib.request.urlopen(base + "/", timeout=3) as response:
+                page = response.read().decode()
+            analysis.assert_not_called()
+            assert 'id="tab-roi"' in page and "/api/roi" in page
+            with urllib.request.urlopen(base + "/api/roi", timeout=3) as response:
+                payload = json.load(response)
+            analysis.assert_called_once()
+            assert payload["summary"]["hours_saved"] == 1.5
+            assert "demo" in payload["html"] and 'id="tab-roi"' in payload["html"]
+        finally:
+            server.shutdown()
+            worker.join(timeout=3)

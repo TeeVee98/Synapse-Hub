@@ -330,7 +330,7 @@ def _tool_kind(tools_root: str, filename: str) -> str:
 
 def _collect_tools_catalog(tools_root: str) -> Dict[str, Any]:
     catalog_data = _read_json_file(os.path.join(tools_root, "TOOL_CATALOG.json"))
-    all_tools: List[Dict[str, str]] = []
+    all_tools: List[Dict[str, Any]] = []
     schema = _read_json_file(os.path.join(tools_root, "tools_schema.json")) or {}
     tools = schema.get("tools", {})
     options = {v["path"]: list(v["args"]) for v in tools.values()
@@ -475,16 +475,19 @@ def _live_roi(root: str) -> PortalRoiPanelDTO:
     return _revision_roi(root, revision, int(time.time() // 3600))
 
 
-def collect_hub_telemetry(repo_root: Optional[str] = None, *, include_roi: bool = True) -> Dict[str, Any]:
-    """Collect operational metrics, catalogs, and 11 quality gates with explicit artifact provenance."""
-    root = os.path.abspath(repo_root) if repo_root else _REPO_ROOT
+def portal_roi_payload(root: str) -> Dict[str, Any]:
+    """Compute Git evidence independently of the first HTML response."""
+    panel = _live_roi(root)
+    summary = asdict(panel)
+    for key in ("weekly_trend", "examples", "window_days"):
+        summary.pop(key)
+    return {"summary": summary, "html": render_portal_roi_tab(panel)}
+
+
+def _catalog_telemetry(root: str) -> Dict[str, Any]:
     tools_root = os.path.join(root, "tools")
 
     version = resolve_hub_version(root)
-    provenance_sources: List[str] = []
-    latest_timestamp: Optional[str] = None
-    latest_commit: Optional[str] = None
-
     telemetry: Dict[str, Any] = {
         "hub_name": "Synapse-Hub Enterprise QA",
         "author": "Thế Vị (@TeeVee98)",
@@ -541,6 +544,17 @@ def collect_hub_telemetry(repo_root: Optional[str] = None, *, include_roi: bool 
                 dom = str(skill.get("domain", "other"))
                 domains[dom] = domains.get(dom, 0) + 1
         telemetry["skills_summary"]["domains"] = domains
+    return telemetry
+
+
+def collect_hub_telemetry(repo_root: Optional[str] = None, *, include_roi: bool = True) -> Dict[str, Any]:
+    """Collect operational metrics, catalogs, and 11 quality gates with explicit artifact provenance."""
+    root = os.path.abspath(repo_root) if repo_root else _REPO_ROOT
+    provenance_sources: List[str] = []
+    latest_timestamp: Optional[str] = None
+    latest_commit: Optional[str] = None
+
+    telemetry = _catalog_telemetry(root)
 
     # 4. Live Mutation Artifact (never hardcode demo percentage when absent)
     mutant_path = os.path.join(root, "reports", "mutant_baseline.json")
@@ -955,7 +969,7 @@ _PAGE_HEAD = "".join(("""<!DOCTYPE html>
         #tab-chat .chat-box>* {flex-shrink:0}
         #tab-chat .chat-jump-btn {align-self:flex-start;white-space:normal;text-align:left}
         @media(max-width:760px){
-            :is(#tab-welcome,#tab-chat)::before {inset:0 -16px auto;width:calc(100% + 32px);min-height:228px;background-size:cover}
+            :is(#tab-welcome,#tab-chat)::before {inset:0 -16px auto;width:calc(100% + 32px);aspect-ratio:auto;height:max(228px,56.25vw);background-size:cover}
             :is(#tab-welcome,#tab-chat).active {padding-top:clamp(104px,23vw,185px)}
             .panel.hero {padding:16px}
             .hero .action-row {gap:6px}
@@ -1849,6 +1863,27 @@ _PAGE_SCRIPT = """        const isVi=()=>document.documentElement.lang==='vi';
             }
             $('chat-state').textContent=!onlinePage?tr('Ngoại tuyến','Offline'):chatStatus==='sending'?tr('Đang xử lý','Sending'):chatStatus==='error'?tr('Gửi thất bại','Send failed'):tr('Xem trước lệnh','Command preview');
         }
+        function showRoiHours(){
+            const roi=data.roi_summary;
+            if(roi?.available) $('overview-roi-hours').textContent=String(roi.hours_saved);
+        }
+        async function loadRoi(){
+            const tab=$('tab-roi');
+            tab.setAttribute('aria-busy','true');
+            try{
+                const result=await request('/api/roi');
+                const panel=new DOMParser().parseFromString(result.html,'text/html').getElementById('tab-roi');
+                if(!panel || !result.summary) throw Error('Invalid ROI report');
+                tab.replaceChildren(...panel.childNodes);
+                data.roi_summary=result.summary;
+                showRoiHours();
+                applyViewLanguage(document.documentElement.lang);
+            }catch(error){
+                appendConsoleText($('console-output'),'[WARN] ROI: '+error.message,false);
+            }finally{
+                tab.removeAttribute('aria-busy');
+            }
+        }
         async function refreshSnapshot(){
             try{
                 const response=await fetch('/',{cache:'no-store'});
@@ -1860,6 +1895,7 @@ _PAGE_SCRIPT = """        const isVi=()=>document.documentElement.lang==='vi';
                     $(id).replaceChildren(...doc.getElementById(id).childNodes);
                 }
                 document.querySelector('.overview-strip').replaceWith(doc.querySelector('.overview-strip'));
+                showRoiHours();
                 applyViewLanguage(document.documentElement.lang);
             }catch(error){
                 appendConsoleText($('console-output'),'[WARN] '+tr('Tải lại trang để xem báo cáo mới.','Reload to update reports.')+' '+error.message,false);
@@ -2122,6 +2158,7 @@ _PAGE_SCRIPT = """        const isVi=()=>document.documentElement.lang==='vi';
         localTab();
         syncJobControls();
         if (onlinePage) {
+            if(data.deferred_roi) loadRoi();
             checkServerStatus();
             rehydrateLatestJob();
             window.addEventListener('focus',()=>{checkServerStatus();rehydrateLatestJob();});
@@ -2225,7 +2262,7 @@ class _DashboardPage:
         skipped_val = suite.get("total_skipped")
         failed_val = suite.get("total_failed")
         p95 = suite.get("sla_p95_ms")
-        self.latency = f"{p95:.2f} ms" if type(p95) in (float, int) and 0 <= p95 < float("inf") else "—"
+        self.latency = f"{p95:.2f} ms" if isinstance(p95, (int, float)) and not isinstance(p95, bool) and 0 <= p95 < float("inf") else "—"
         self.passed_display = f"{passed_val:,}" if isinstance(passed_val, int) else "UNVERIFIED"
         self.suite_vi = (f"{failed_val or 0} lỗi · {skipped_val or 0} bỏ qua" if isinstance(passed_val,int)
                          else "Chưa có kết quả pytest mới (chưa xác minh)")
@@ -2258,6 +2295,10 @@ class _DashboardPage:
         self.tok_offline_est = int(_number(tok_buckets.get("offline_estimated_tokens_saved", 0)))
         self.tok_q_pass = round(_number(tok_tax.get("quality_parity_pass_rate", 0.0)) * 100.0, 1)
 
+        self._render_gate_results()
+
+    def _render_gate_results(self) -> None:
+        gates = self.gate_rows
         if self.gates_passed == self.gates_total and self.gates_total > 0:
             self.header_badge_cls = "badge-live"
             self.header_badge_text = (
@@ -2326,24 +2367,9 @@ class _DashboardPage:
             </details>""")
         self.static_gates_html = "\n".join(gates_html_list)
 
-    def overview(self) -> str:
-        roi_active = self.active_tab == "tab-roi"
-        w_btn_cls = "tab-btn" if roi_active else "tab-btn active"
-        w_sel = "false" if roi_active else "true"
-        w_idx = "-1" if roi_active else "0"
-        w_sec_cls = "tab-content" if roi_active else "tab-content active"
-        w_hidden = " hidden" if roi_active else ""
-        r_btn_cls = "tab-btn active" if roi_active else "tab-btn"
-        r_sel = "true" if roi_active else "false"
-        r_idx = "0" if roi_active else "-1"
-        measured, failed = self.gates_measured, self.gates_failed
-        values = [(self.gates_passed, "đạt", "passed"), (failed, "lỗi", "failed"),
-                  (self.heuristic_count, "phân tích tĩnh", "heuristic"), (self.skipped_count, "bỏ qua", "skipped"),
-                  (self.gates_total - measured - self.skipped_count - self.heuristic_count, "chưa đo", "unmeasured")]
-        gate_summary = " · ".join(f'{n} <span data-vi="{vi}">{en}</span>' for n, vi, en in values if n > 0)
-        if not gate_summary:
-            gate_summary = '<span data-vi="Chưa có kết quả từng cổng">No per-gate results yet</span>'
-        return f"""<body>
+    @staticmethod
+    def _header() -> str:
+        return """<body>
     <header class="header">
         <div class="title-group">
             <!-- hub:logo --><img width="34" height="34" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3NiA3NiIgd2lkdGg9Ijc2IiBoZWlnaHQ9Ijc2IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlN5bmFwc2UgSHViIExvZ28iPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJzeW5hcHNlR3JhZCIgeDE9IjAlIiB5MT0iMCUiIHgyPSIxMDAlIiB5Mj0iMTAwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiM1MUYwQ0UiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI1MiUiIHN0b3AtY29sb3I9IiM1RDlFRkYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjQTg4QkZGIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJjb3JlU3BhcmsiIGN4PSI1MCUiIGN5PSI1MCUiIHI9IjUwJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGRkZGRkYiIHN0b3Atb3BhY2l0eT0iMSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjQ1JSIgc3RvcC1jb2xvcj0iIzUxRjBDRSIgc3RvcC1vcGFjaXR5PSIwLjkiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjNUQ5RUZGIiBzdG9wLW9wYWNpdHk9IjAiLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjEiIHk9IjEiIHdpZHRoPSI3NCIgaGVpZ2h0PSI3NCIgcng9IjE4IiBmaWxsPSIjMDgwRDE3IiBzdHJva2U9InVybCgjc3luYXBzZUdyYWQpIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSIzOCIgY3k9IjM4IiByPSIyNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjQzNDU0IiBzdHJva2Utd2lkdGg9IjEuMiIgc3Ryb2tlLWRhc2hhcnJheT0iMyA0Ii8+CiAgPHBhdGggZD0iTSAyMCAyMyBDIDI5IDE3LCA0NSAxOCwgNTUgMjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzUxRjBDRSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC44NSIvPgogIDxwYXRoIGQ9Ik0gMjEgNTIgQyAzMSA1OCwgNDcgNTksIDU2IDUzIiBmaWxsPSJub25lIiBzdHJva2U9IiNBODhCRkYiIHN0cm9rZS13aWR0aD0iMi4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuODUiLz4KICA8cGF0aCBkPSJNIDIwIDIzIEMgMjIgMzYsIDMxIDM3LCAzOCAzOCBDIDQ1IDM5LCA1NCA0MCwgNTYgNTMiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNzeW5hcHNlR3JhZCkiIHN0cm9rZS13aWR0aD0iMi44IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8bGluZSB4MT0iNTUiIHkxPSIyNCIgeDI9IjQzIiB5Mj0iMzMiIHN0cm9rZT0iIzVEOUVGRiIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iMC44Ii8+CiAgPGxpbmUgeDE9IjIxIiB5MT0iNTIiIHgyPSIzMyIgeTI9IjQzIiBzdHJva2U9IiM2MkVBRkYiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuOCIvPgogIDxjaXJjbGUgY3g9IjIwIiBjeT0iMjMiIHI9IjQuOCIgZmlsbD0iIzBGMTcyRSIgc3Ryb2tlPSIjNTFGMENFIiBzdHJva2Utd2lkdGg9IjIuMiIvPgogIDxjaXJjbGUgY3g9IjU1IiBjeT0iMjQiIHI9IjQuMiIgZmlsbD0iIzBGMTcyRSIgc3Ryb2tlPSIjODRDNEZGIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSIyMSIgY3k9IjUyIiByPSI0LjIiIGZpbGw9IiMwRjE3MkUiIHN0cm9rZT0iIzYyRUFGRiIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPGNpcmNsZSBjeD0iNTYiIGN5PSI1MyIgcj0iNC44IiBmaWxsPSIjMEYxNzJFIiBzdHJva2U9IiNBODhCRkYiIHN0cm9rZS13aWR0aD0iMi4yIi8+CiAgPGNpcmNsZSBjeD0iMzgiIGN5PSIzOCIgcj0iMTEiIGZpbGw9InVybCgjY29yZVNwYXJrKSIvPgogIDxjaXJjbGUgY3g9IjM4IiBjeT0iMzgiIHI9IjQuOCIgZmlsbD0iI0VERjVGRiIgc3Ryb2tlPSIjNTFGMENFIiBzdHJva2Utd2lkdGg9IjEuOCIvPgo8L3N2Zz4K"><!-- /hub:logo -->
@@ -2372,7 +2398,26 @@ class _DashboardPage:
         <form method="dialog" class="action-row"><button class="btn" data-vi="Đóng">Close</button>
         <button id="save-report" class="btn btn-primary" onclick="exportStaticReport()" data-vi="Lưu HTML">Save HTML</button></form>
     </dialog>
-    <div class="mobile-nav"><button class="btn" onclick="switchTab('tab-welcome',true)" data-vi="Tổng quan">Overview</button>
+"""
+
+    def overview(self) -> str:
+        roi_active = self.active_tab == "tab-roi"
+        w_btn_cls = "tab-btn" if roi_active else "tab-btn active"
+        w_sel = "false" if roi_active else "true"
+        w_idx = "-1" if roi_active else "0"
+        w_sec_cls = "tab-content" if roi_active else "tab-content active"
+        w_hidden = " hidden" if roi_active else ""
+        r_btn_cls = "tab-btn active" if roi_active else "tab-btn"
+        r_sel = "true" if roi_active else "false"
+        r_idx = "0" if roi_active else "-1"
+        measured, failed = self.gates_measured, self.gates_failed
+        values = [(self.gates_passed, "đạt", "passed"), (failed, "lỗi", "failed"),
+                  (self.heuristic_count, "phân tích tĩnh", "heuristic"), (self.skipped_count, "bỏ qua", "skipped"),
+                  (self.gates_total - measured - self.skipped_count - self.heuristic_count, "chưa đo", "unmeasured")]
+        gate_summary = " · ".join(f'{n} <span data-vi="{vi}">{en}</span>' for n, vi, en in values if n > 0)
+        if not gate_summary:
+            gate_summary = '<span data-vi="Chưa có kết quả từng cổng">No per-gate results yet</span>'
+        return self._header() + f"""    <div class="mobile-nav"><button class="btn" onclick="switchTab('tab-welcome',true)" data-vi="Tổng quan">Overview</button>
     <button class="btn" onclick="switchTab('tab-gates',true)" data-vi="Cổng">Gates</button>
     <button class="btn" onclick="switchTab('tab-terminal',true)" data-vi="Điều hành">Control</button>
     <button class="btn" id="more" aria-expanded="false" aria-controls="navigation" data-vi="Thêm">More</button></div>
@@ -2405,7 +2450,7 @@ class _DashboardPage:
                 <div class="overview-strip">
                     <div><span data-vi="Báo cáo từng cổng">Gate report</span> {self.gate_timestamp}<strong>{gate_summary}</strong></div>
                     <div><span data-vi="Ca hồi quy đạt">Regression tests passed</span><strong>{self.passed_display if self.passed_display != 'UNVERIFIED' else '—'}</strong></div>
-                    <div><span data-vi="Giờ tiết kiệm ước tính">Estimated hours saved</span><strong>{self.roi_panel.hours_saved if self.roi_panel.available else '—'}</strong></div>
+                    <div><span data-vi="Giờ tiết kiệm ước tính">Estimated hours saved</span><strong id="overview-roi-hours">{self.roi_panel.hours_saved if self.roi_panel.available else '—'}</strong></div>
                 </div>
                 <div class="feature-grid">
                     <div class="feature-card">

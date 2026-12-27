@@ -286,7 +286,8 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
         proxy.requestline = getattr(self, "requestline", "")
         proxy.request_version = getattr(self, "request_version", "HTTP/1.1")
         proxy.client_address = getattr(self, "client_address", ("127.0.0.1", 0))
-        proxy.server = getattr(self, "server", None)
+        if hasattr(self, "server"):
+            proxy.server = self.server
         proxy.send_response = self.send_response  # type: ignore[method-assign]
         proxy.send_header = self.send_header  # type: ignore[method-assign]
         proxy.end_headers = self.end_headers  # type: ignore[method-assign]
@@ -295,21 +296,31 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
         else:
             proxy.do_POST()
 
+    def _serve_index(self) -> None:
+        from tools.dashboard.serve_dashboard import collect_hub_telemetry, generate_dashboard_html
+
+        active_target = JOB_MANAGER.target_dir or REPO_ROOT
+        telemetry = collect_hub_telemetry(active_target, include_roi=False)
+        telemetry["deferred_roi"] = True
+        content = generate_dashboard_html(telemetry).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
         if path in ("/", "/index.html"):
-            from tools.dashboard.serve_dashboard import collect_hub_telemetry, generate_dashboard_html
+            self._serve_index()
+            return
 
-            active_target = JOB_MANAGER.target_dir or REPO_ROOT
-            telemetry = collect_hub_telemetry(active_target)
-            content = generate_dashboard_html(telemetry).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(content)))
-            self.end_headers()
-            self.wfile.write(content)
+        if path == "/api/roi":
+            from tools.dashboard.serve_dashboard import portal_roi_payload
+
+            self.send_json(200, portal_roi_payload(JOB_MANAGER.target_dir or REPO_ROOT))
             return
 
         if path in ("/api/gates", "/api/skills", "/api/tools", "/api/jobs/latest", "/api/chat/stream") or path.startswith("/api/jobs/"):

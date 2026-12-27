@@ -4,31 +4,31 @@
 
 import json
 import logging
-import math
 import os
 from pathlib import Path
 import tempfile
+from typing import Any
 
 from tools.core.file_lock import FileLock
 
 LIMIT = 12
 
 
-def summary(row):
+def summary(row: object) -> dict[str, Any] | None:
     if not isinstance(row, dict) or row.get("status") not in ("PASSED", "FAILED", "CANCELLED"):
         return None
     command = row.get("command")
     if not isinstance(command, str) or len(command) > 32 or not command.replace("-", "").isalnum():
         return None
     start, end = row.get("start_time"), row.get("end_time")
-    if not all(type(t) in (float, int) and 0 <= t <= 253402300799 and math.isfinite(t) for t in (start, end)):
+    if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
         return None
-    if end < start:
+    if isinstance(start, bool) or isinstance(end, bool) or not 0 <= start <= end <= 253402300799:
         return None
     return dict(command=command, status=row["status"], start_time=start, end_time=end)
 
 
-def load(path: Path) -> list[dict]:
+def load(path: Path) -> list[dict[str, Any]]:
     try:
         with path.open("rb") as stream:
             rows = json.loads(stream.read(32768))
@@ -42,7 +42,7 @@ def load(path: Path) -> list[dict]:
     return [item for row in rows if (item := summary(row))][-LIMIT:]
 
 
-def append(path: Path, item: dict) -> list[dict]:
+def append(path: Path, item: dict[str, Any]) -> list[dict[str, Any]]:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with FileLock(str(path), timeout=0.5):
         rows = (load(path) + [item])[-LIMIT:]

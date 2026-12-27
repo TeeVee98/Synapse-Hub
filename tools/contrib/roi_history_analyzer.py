@@ -613,7 +613,7 @@ def roi_panel_from_mapping(
     if not isinstance(raw, Mapping) or not raw.get("available"):
         repo_label = str(raw.get("repo_name") or default_repo) if isinstance(raw, Mapping) else default_repo
         return _unverified_roi_panel(repo_label)
-    def pairs(key: str) -> list:
+    def pairs(key: str) -> list[Sequence[Any]]:
         values = raw.get(key)
         if not isinstance(values, (list, tuple)):
             return []
