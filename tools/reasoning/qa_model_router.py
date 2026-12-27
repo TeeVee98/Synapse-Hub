@@ -212,22 +212,37 @@ class QAModelRouter:
 
     def extract_intended_qa_action(self, prompt: str) -> Optional[str]:
         """Maps natural language prompts to executable Synapse Hub QA action commands."""
-        text = str(prompt or "").lower().strip()
-        if not text:
+        if not isinstance(prompt, str):
             return None
+        text = prompt.casefold().strip().replace("’", "'")
+        if not text or re.search(r"[?\r\n;]|\b(?:not|never|no|don't|dont|avoid|without|explain|why|what|how|"
+                                 r"đừng|không|chưa|tránh|dừng|hủy|giải thích|là gì|tại sao|hướng dẫn)\b", text):
+            return None
+        # A mention in prose is not a command. Keep standalone shortcuts explicit.
+        if not re.match(r"^(?:run|check|scan|verify|execute|start|chạy|kiểm tra|quét|đánh giá|chẩn đoán)\b", text):
+            if text not in {"doctor", "smoke", "smoke test", "fast gate", "fast-gate", "clean pom",
+                            "verify-all", "jira", "alm", "security scan", "analyze project", "ast audit",
+                            "mutation", "sync bug", "11 cổng", "11 gates", "cổng nhanh", "quét flaky"}:
+                return None
 
         if any(k in text for k in ("fast gate", "fast-gate", "cổng nhanh", "quick gate")):
             return "fast-gate"
         if any(k in text for k in ("smoke", "smoke test", "smoke-test")):
             return "fast-gate"
-        if any(k in text for k in ("verify all", "verify-all", "10 cổng", "10 quality gates", "toàn diện", "full gate")):
+        if any(k in text for k in ("verify all", "verify-all", "11 cổng", "11 quality gates", "11 gates", "10 cổng", "10 quality gates", "toàn diện", "full gate")):
             return "hub-verify"
-        if any(k in text for k in ("pass ảo", "nuốt lỗi", "linter", "infer", "swallow")):
+        if any(k in text for k in ("pass ảo", "fake pass", "fake-pass", "nuốt lỗi", "linter", "infer", "swallow")):
             return "infer-lint"
         if any(k in text for k in ("clean pom", "clean-pom", "kiểm tra pom", "selector")):
             return "clean-pom"
         if any(k in text for k in ("doctor", "chẩn đoán", "môi trường", "check env")):
             return "doctor"
+        if any(k in text for k in ("security scan", "run security", "quét bảo mật", "kiểm tra bảo mật")):
+            return "security"
+        if any(k in text for k in ("ast audit", "analyze project", "đánh giá kho mã")):
+            return "analyze"
+        if any(k in text for k in ("check flaky", "flaky history", "quét flaky", "kiểm tra flaky")):
+            return "flaky"
         if any(k in text for k in ("đột biến", "mutant", "mutation")):
             return "mutate"
         if any(k in text for k in ("alm", "jira", "sync bug")):

@@ -8,9 +8,6 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-if __name__ == "__main__":
-    sys.path.insert(0, str(ROOT))
-from desktop.package import parse_vi_labels
 
 
 def label(labels, key):
@@ -21,6 +18,10 @@ def label(labels, key):
 
 
 def catalog(root):
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from desktop.package import parse_vi_labels
+
     en, vi, descriptions = {}, {}, {}
     source = (root / "desktop/ui/en.js").read_text(encoding="utf-8")
     english, _ = json.JSONDecoder().raw_decode(source[source.index("{"):])
@@ -68,7 +69,10 @@ def compile_pages(root):
         chat = replace(chat, "const " + key + "=", ";\n", mapping)
     html = replace(report.read_text(encoding="utf-8"), "SKILL_DESCRIPTIONS_VI: Dict[str, str] = ",
                    "\n\n\ndef _skill_descriptions", descriptions)
-    return {window: chat, report: html}
+    portal = root / "tools/dashboard/serve_dashboard.py"
+    names = {key: [en[key], vi[key]] for key in en}
+    dashboard = replace(portal.read_text(encoding="utf-8"), "_SKILL_NAMES = ", "\n\n\n_PAGE_SCRIPT", names)
+    return {window: chat, report: html, portal: dashboard}
 
 
 if __name__ == "__main__":

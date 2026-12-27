@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -344,7 +344,7 @@ def test_boundary_validate_generated_links_checks_vi_catalogs_and_bad_i18n_json(
 def test_resilience_cli_check_json_does_not_mutate_output_dir(tmp_path: Path) -> None:
     target_dir = tmp_path / "untouched_site"
     pkg_version = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))["version"]
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             "tools/report/generate_docs_site.py",

@@ -539,3 +539,36 @@ def test_m58_empty_client_offline_install_bin_npx_mcp_and_corrupt_refusal():
         assert proof.verified is True
         with pytest.raises(FrozenInstanceError):
             proof.verified = False  # type: ignore[misc]
+
+
+def test_portal_theme_offline_round_trip_and_restoration(tmp_path, monkeypatch):
+    import base64
+    from tools.core import cu_payload
+    from tools.dashboard import serve_dashboard as portal
+
+    theme = tmp_path / "assets/theme"
+    theme.mkdir(parents=True)
+    bundle = theme / "theme-bundle.json"
+    bundle.write_bytes(b'{"themes": {}}')
+    (tmp_path / "package.json").write_bytes(b'{"name": "portal-fixture"}')
+    for mode in ("dark", "light"):
+        art = f"verify-{mode}.svg"
+        shutil.copyfile(Path(REPO_ROOT) / "assets/theme" / art, theme / art)
+    client = tmp_path / "client"
+    dest = client / "assets/theme/theme-bundle.json"
+    dest.parent.mkdir(parents=True)
+    cu_payload.stage_pack(tmp_path)
+    try:
+        dest.write_bytes(bundle.read_bytes())
+    finally:
+        cu_payload.restore_pack(tmp_path)
+    assert bundle.read_bytes() == b'{"themes": {}}'
+    monkeypatch.setattr(portal, "_REPO_ROOT", str(client))
+    for mode in ("dark", "light"):
+        value = portal._home_art.__wrapped__(mode)
+        assert value.startswith("url(data:image/svg+xml;base64,")
+        raw = base64.b64decode(value.split(",", 1)[1][:-1])
+        assert raw == (theme / f"verify-{mode}.svg").read_bytes().replace(b" infinite", b" 1")
+    for bad in (None, [], {"dark": "broken"}, {"dark": "dGVzdA=="}):
+        dest.write_text(json.dumps({"portalHomeGzip": bad}), encoding="utf-8")
+        assert portal._home_art.__wrapped__("dark") == "none"

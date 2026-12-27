@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
 from dataclasses import dataclass
 import hashlib
 import io
@@ -19,11 +21,13 @@ import sys
 import tarfile
 import tempfile
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 PAYLOAD_REL = "tools/core/cu_runtime.tar.xz"
 MANIFEST_MEMBER = "CU_PAYLOAD_MANIFEST.json"
+THEME_BUNDLE = "assets/theme/theme-bundle.json"
 COMPACT_JSON_FILES: Tuple[str, ...] = (
+    THEME_BUNDLE,
     "tools/tools_schema.json",
     "tools/core/cli_specs.json",
     "skills_manifest.json",
@@ -272,6 +276,15 @@ def _import_file_lock() -> type:
     return FileLock
 
 
+def _embed_portal_art(bundle: Path, metadata: Dict[str, Any]) -> None:
+    """Ship the original New Chat illustrations offline within the npm size budget."""
+    for mode in ("dark", "light"):
+        art = bundle.with_name(f"verify-{mode}.svg")
+        if art.is_file():
+            encoded = gzip.compress(art.read_bytes(), compresslevel=9, mtime=0)
+            metadata.setdefault("portalHomeGzip", {})[mode] = base64.b64encode(encoded).decode("ascii")
+
+
 def stage_pack(repo_root: Path) -> None:
     """Temporarily compact JSON metadata and stage cu_runtime.tar.xz for npm pack (ref-counted, silent stdout)."""
     root = Path(repo_root)
@@ -310,6 +323,8 @@ def stage_pack(repo_root: Path) -> None:
             if not src.is_file():
                 continue
             parsed = json.loads(src.read_text(encoding="utf-8"))
+            if rel == THEME_BUNDLE:
+                _embed_portal_art(src, parsed)
             compact = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
             src.write_text(compact, encoding="utf-8")
 

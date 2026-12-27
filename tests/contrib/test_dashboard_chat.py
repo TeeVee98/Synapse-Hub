@@ -88,7 +88,24 @@ def test_dashboard_chat_default_framework_response():
     assert "trợ lý kiểm định chất lượng Synapse Hub" in res["reply"]
     assert "Định tuyến tính toán" in res["reply"]
     assert "QA Hub" in res["reply"]
-    assert "10 DoD Quality Gates" in res["reply"]
+    assert "11 DoD Quality Gates" in res["reply"]
+
+
+def test_dashboard_chat_english_language_response():
+    body_data = json.dumps({"message": "help", "lang": "en"}).encode("utf-8")
+    handler = create_mock_handler(method="POST", path="/api/chat", body=body_data)
+    handler.do_POST()
+
+    assert handler.send_response.called
+    res = json.loads(handler.wfile.getvalue().decode("utf-8"))
+    assert res["status"] == "SUCCESS"
+    assert "11 DoD Quality Gates" in res["reply"]
+    assert "Mission Control" in res["reply"]
+    assert "Chào bạn" not in res["reply"]
+    assert "Điều hành" not in res["reply"]
+    assert res["reply_en"] == res["reply"]
+    assert "11 DoD Quality Gates" in res["reply_vi"]
+    assert "Chào bạn" in res["reply_vi"]
 
 
 def test_dashboard_chat_empty_message_boundary():
@@ -112,3 +129,31 @@ def test_dashboard_latest_job_endpoint():
     res = json.loads(raw_output)
     assert "status" in res
     assert "lines" in res
+
+
+def test_dashboard_chat_routes_hint_phrases(monkeypatch):
+    from tools.contrib import ui_server
+
+    started = []
+
+    def _fake_start(action):
+        started.append(action)
+        return True, "STARTED", {"job_id": f"job_fake_{action}", "command": action}
+
+    monkeypatch.setattr(ui_server.DASHBOARD_JOB_MANAGER, "start_job", _fake_start)
+
+    for prompt, expected_action in (
+        ("chạy 11 cổng kiểm tra", "hub-verify"),
+        ("check fake pass", "infer-lint"),
+    ):
+        body_data = json.dumps({"message": prompt}).encode("utf-8")
+        handler = create_mock_handler(method="POST", path="/api/chat", body=body_data)
+        handler.do_POST()
+        assert handler.send_response.called
+        assert handler.send_response.call_args[0][0] == 200
+        res = json.loads(handler.wfile.getvalue().decode("utf-8"))
+        assert res["action"] == expected_action
+        assert res["job"]["job_status"] == "STARTED"
+        assert res["job"]["job_id"] == f"job_fake_{expected_action}"
+
+    assert started == ["hub-verify", "infer-lint"]

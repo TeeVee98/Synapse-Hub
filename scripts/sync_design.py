@@ -16,8 +16,6 @@ SURFACES = {
     "desktop/ui/app.css": "auto",
     "tools/computer_use/chat_window.py": "auto",
     "website/.vitepress/theme/custom.css": "vite",
-    "templates/ui/index.html": "dark",
-    "templates/welcome.html.tmpl": "dark",
     "tools/dashboard/serve_dashboard.py": "dark",
     "tools/contrib/dashboard_html_renderer.py": "dark",
     "tools/report/failure_autopsy.py": "format",

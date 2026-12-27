@@ -89,6 +89,7 @@ tools = [
     "../plugin.json",
     "../assets/logo.svg",
     "../assets/theme/theme-bundle.json",
+    "../assets/theme/verify-*.svg",
     "../agents_manifest.json",
     "../LICENSE",
     "../NOTICE",

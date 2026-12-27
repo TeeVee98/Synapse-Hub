@@ -72,6 +72,7 @@
 | [ADR-0069-enterprise-governance.md](./ADR-0069-enterprise-governance.md) | Pinned policy inheritance and isolated CI evidence | Accepted for pilot | 2026-12-13 |
 | [ADR-0070-tools-runtime-profiles.md](./ADR-0070-tools-runtime-profiles.md) | Separate client tools into three installation profiles | Proposed | 2026-12-13 |
 | [ADR-0071-three-phase-workspace-and-layout-consolidation.md](./ADR-0071-three-phase-workspace-and-layout-consolidation.md) | Three-phase workspace hygiene, `.synapse/runtime/` containment & layout consolidation | Accepted (DoD Certified) | 2026-12-16 |
+| [ADR-0093-unified-web-portal-consolidation.md](./ADR-0093-unified-web-portal-consolidation.md) | Unified Web Portal Consolidation & Legacy Template Retirement | Accepted | 2026-12-26 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

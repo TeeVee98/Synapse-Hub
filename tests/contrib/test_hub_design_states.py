@@ -110,7 +110,7 @@ def test_logo_sources_are_validated_before_writing(tmp_path, monkeypatch):
         target = tmp_path / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((ROOT / path).read_bytes())
-    for name in ("templates/welcome.html.tmpl", "tools/contrib/dashboard_html_renderer.py"):
+    for name in ("tools/dashboard/serve_dashboard.py", "tools/contrib/dashboard_html_renderer.py"):
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(design.START + design.END, encoding="utf-8")

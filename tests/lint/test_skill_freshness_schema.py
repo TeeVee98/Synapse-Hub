@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -292,7 +292,7 @@ def test_freshness_cli_check_freshness_json(tmp_path: Path) -> None:
     )
     _write_minimal_valid_skill(skills_dir / "legacy-one")
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             str(VALIDATOR_SCRIPT),
@@ -321,7 +321,7 @@ def test_freshness_cli_check_freshness_json(tmp_path: Path) -> None:
         skills_dir / "invalid-one",
         extra_frontmatter='last_verified: "not-a-date"\nfreshness_ttl_days: -5\n',
     )
-    proc_fail = subprocess.run(
+    proc_fail = run_cli_inprocess(
         [
             sys.executable,
             str(VALIDATOR_SCRIPT),

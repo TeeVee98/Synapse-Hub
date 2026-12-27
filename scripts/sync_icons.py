@@ -9,7 +9,6 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
-    "templates/ui/index.html", "templates/welcome.html.tmpl",
     "website/index.md", "website/vi/index.md",
     "tools/computer_use/chat_window.py", "tools/dashboard/serve_dashboard.py",
     "tools/contrib/dashboard_html_renderer.py", "tools/report/health_scorecard.py",

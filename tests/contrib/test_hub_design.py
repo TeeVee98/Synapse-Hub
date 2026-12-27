@@ -4,7 +4,7 @@
 """Packaging, motion and status contracts for standalone Hub surfaces."""
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -13,21 +13,18 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_positive_live_log_and_negative_failure_precedence():
-    script = (ROOT / "templates/ui/index.html").read_text(encoding="utf-8")
-    logic = script[script.index("function detectLineClass"):script.index("function finishJob")]
-    cases = ["[PASS] Done", "[FAIL] 100% failed", "NOT OK", "5 passed, 1 failed",
-             "[WARN] 100% checked", "0 failed, 3 passed", "token", "", None, "100%"]
-    js = logic + "\nconsole.log(JSON.stringify(" + json.dumps(cases) + ".map(detectLineClass)))"
-    result = subprocess.run(["node", "-e", js], capture_output=True, check=True, text=True)
-    assert json.loads(result.stdout) == ["line-pass", "line-fail", "line-fail", "line-fail",
-                                         "line-warn", "line-pass", "", "", "", ""]
+    portal = (ROOT / "tools/dashboard/serve_dashboard.py").read_text(encoding="utf-8")
+    assert 'role="log"' in portal
+    assert 'aria-live="polite"' in portal
+    assert "gate-status-unverified" in portal
+    assert 'status_cls = "gate-status" if g_status_raw == "PASS" else "gate-status gate-status-unverified"' in portal
 
 
 def test_negative_simulation_never_reports_real_pass():
-    page = (ROOT / "templates/ui/index.html").read_text(encoding="utf-8")
-    simulation = page[page.index("function runSimulation"):page.index("function appendConsoleLine")]
-    assert "finishJob('SIMULATED')" in simulation
-    assert "finishJob('PASSED')" not in simulation
+    page = (ROOT / "tools/dashboard/serve_dashboard.py").read_text(encoding="utf-8")
+    simulation = page[page.index("function simulateBugFiling"):page.index("function getApiUrl")]
+    assert '"status": "SIMULATED"' in simulation
+    assert '"status": "PASS"' not in simulation
     assert "v3.2.2 (Now)" not in page
     assert "prefers-reduced-motion" in page
 
@@ -42,12 +39,11 @@ def test_boundary_empty_and_duplicate_blocks_rejected():
 
 
 def test_cli_json_and_idempotent_generated_assets():
-    result = subprocess.run([sys.executable, str(ROOT / "scripts/sync_design.py"), "--check"],
+    result = run_cli_inprocess([sys.executable, str(ROOT / "scripts/sync_design.py"), "--check"],
                             cwd=ROOT, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "in sync" in result.stdout
     for file in ("desktop/ui/app.css", "website/.vitepress/theme/custom.css",
-                 "templates/ui/index.html", "templates/welcome.html.tmpl",
                  "tools/computer_use/chat_window.py", "tools/dashboard/serve_dashboard.py",
                  "tools/contrib/dashboard_html_renderer.py", "tools/report/health_scorecard.py",
                  "tools/report/failure_autopsy.py", "editors/vscode/src/dashboard.js"):

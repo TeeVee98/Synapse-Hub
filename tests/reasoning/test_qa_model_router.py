@@ -69,9 +69,16 @@ def test_boundary_empty_query_defaults_to_lite(router):
 def test_extract_intended_qa_action(router):
     assert router.extract_intended_qa_action("Chạy fast gate ngay lập tức") == "fast-gate"
     assert router.extract_intended_qa_action("Quét pass ảo và nuốt lỗi") == "infer-lint"
+    assert router.extract_intended_qa_action("check fake pass") == "infer-lint"
     assert router.extract_intended_qa_action("Kiểm tra Clean POM kiến trúc") == "clean-pom"
     assert router.extract_intended_qa_action("Chẩn đoán môi trường doctor") == "doctor"
     assert router.extract_intended_qa_action("Chạy 10 quality gates toàn diện") == "hub-verify"
+    assert router.extract_intended_qa_action("chạy 11 cổng kiểm tra") == "hub-verify"
+    assert router.extract_intended_qa_action("Run 11 gates") == "hub-verify"
+    assert router.extract_intended_qa_action("quét bảo mật") == "security"
+    assert router.extract_intended_qa_action("đánh giá kho mã") == "analyze"
+    assert router.extract_intended_qa_action("check flaky") == "flaky"
+    assert router.extract_intended_qa_action("Perform root cause analysis on flaky login test") is None
     assert router.extract_intended_qa_action("Một câu hỏi lý thuyết bình thường") is None
     assert router.extract_intended_qa_action("") is None
 

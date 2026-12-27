@@ -42,6 +42,7 @@ import sys
 import re
 import json
 import argparse
+import ast
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -116,6 +117,26 @@ def _collect_json_root_versions(repo_root: str, rel_paths: Tuple[str, ...]) -> D
             with open(abs_path, "r", encoding="utf-8") as f:
                 found[rel_path] = json.load(f).get("version", "")
     return found
+
+
+def _ui_version(source: str, package_version: Optional[str]) -> Optional[str]:
+    """Resolve literal or package-bound JSON version fields without importing the server."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    dynamic = None
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        for key, value in zip(node.keys, node.values):
+            if not isinstance(key, ast.Constant) or key.value != "version":
+                continue
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                return value.value
+            if isinstance(value, ast.Attribute) and ast.unparse(value) == "tools.__version__":
+                dynamic = package_version
+    return dynamic
 
 
 def extract_versions(repo_root: str) -> Dict[str, str]:
@@ -366,10 +387,9 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
     ):
         if os.path.exists(candidate):
             with open(candidate, "r", encoding="utf-8") as f:
-                content = f.read()
-                m = re.search(r'"version":\s*["\']([^"\']+)["\']', content)
-                if m:
-                    versions["tools/contrib/ui_server.py"] = m.group(1)
+                resolved = _ui_version(f.read(), versions.get("tools/__init__.py"))
+                if resolved:
+                    versions["tools/contrib/ui_server.py"] = resolved
             break
 
     # 15. docs/CLIENT_SUPPORT_MATRIX.md (Verified CLI package rows)

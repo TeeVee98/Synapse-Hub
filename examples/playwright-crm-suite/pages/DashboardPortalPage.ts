@@ -31,13 +31,13 @@ export class DashboardPortalPage extends BasePage {
     super(page);
     this.tablist = page.getByRole('tablist', { name: /Synapse Hub sections/i });
     this.overviewTab = page.getByRole('tab', { name: /Overview/i });
-    this.kpiTab = page.getByRole('tab', { name: /Executive KPI/i });
+    this.kpiTab = page.getByRole('tab', { name: /^KPI$/i });
     this.skillsTab = page.getByRole('tab', { name: /Skills/i });
     this.toolsTab = page.getByRole('tab', { name: /Tools/i });
     this.missionControlTab = page.getByRole('tab', { name: /Mission Control/i });
-    this.chatTab = page.getByRole('tab', { name: /QA Agent WebChat/i });
-    this.kpiPanel = page.getByRole('tabpanel', { name: /Executive KPI/i });
-    this.chatPanel = page.getByRole('tabpanel', { name: /QA Agent WebChat/i });
+    this.chatTab = page.getByRole('tab', { name: /^QA Chat$/i });
+    this.kpiPanel = page.getByRole('tabpanel', { name: /^KPI$/i });
+    this.chatPanel = page.getByRole('tabpanel', { name: /^QA Chat$/i });
     this.skillsSearchInput = page.getByLabel(/Search skills/i);
     this.skillsDomainSelect = page.getByLabel(/Filter skills by domain/i);
     this.toolsSearchInput = page.getByLabel(/Search tools/i);
@@ -48,7 +48,9 @@ export class DashboardPortalPage extends BasePage {
   }
 
   async openPortal(url: string): Promise<void> {
-    await this.page.goto(url, { waitUntil: 'domcontentloaded' });
+    const target = new URL(url);
+    target.searchParams.set('lang', 'en');
+    await this.page.goto(target.toString(), { waitUntil: 'domcontentloaded' });
   }
 
   async focusOverviewTab(): Promise<void> {
@@ -59,20 +61,49 @@ export class DashboardPortalPage extends BasePage {
     await this.page.keyboard.press(key);
   }
 
+  private async revealNavigation(): Promise<void> {
+    if (!await this.tablist.isVisible()) {
+      await this.page.getByRole('button', { name: 'More', exact: true }).click();
+    }
+  }
+
   async openSkillsTab(): Promise<void> {
+    await this.revealNavigation();
     await this.skillsTab.click();
   }
 
   async openToolsTab(): Promise<void> {
+    await this.revealNavigation();
     await this.toolsTab.click();
   }
 
   async openMissionControlTab(): Promise<void> {
+    await this.revealNavigation();
     await this.missionControlTab.click();
   }
 
   async openChatTab(): Promise<void> {
+    await this.revealNavigation();
     await this.chatTab.click();
+  }
+
+  async chooseTheme(mode: 'light' | 'dark' | 'system'): Promise<void> {
+    await this.page.getByRole('combobox', { name: 'Theme' }).selectOption(mode);
+  }
+
+  async background(): Promise<string> {
+    return this.page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  }
+
+  async exportReport(): Promise<string> {
+    await this.page.getByText('Export', { exact: true }).click();
+    await this.page.getByRole('button', { name: 'Download HTML' }).click();
+    const download = this.page.waitForEvent('download');
+    await this.page.getByRole('button', { name: 'Save HTML' }).click();
+    const stream = await (await download).createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    return Buffer.concat(chunks).toString('utf8');
   }
 
   async hasSevereHorizontalOverflow(tolerancePx: number = 24): Promise<boolean> {

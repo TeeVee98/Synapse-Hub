@@ -4,7 +4,7 @@
 """Offline locale parity, drift, safety and the sync command."""
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -52,7 +52,7 @@ def test_cli_and_drift(tmp_path):
     assert sync.write({item: "new"}, False) == 0
     assert item.read_text(encoding="utf-8") == "new"
     assert sync.write({item: "new"}, True) == 0
-    result = subprocess.run([sys.executable, "scripts/sync_locales.py", "--check"],
+    result = run_cli_inprocess([sys.executable, "scripts/sync_locales.py", "--check"],
                             cwd=ROOT, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "in sync" in result.stdout

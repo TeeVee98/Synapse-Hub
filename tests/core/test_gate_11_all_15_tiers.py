@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tools.context.high_density_encoder import HighDensityEncoder
+from tools.core.file_lock import FileLock
 from tools.core.gates.base import LAST_GATE_METRICS
 from tools.core.gates.gate_11_token_reduction import Gate11TokenReduction, gate_11_token_reduction
 from tools.core.token_estimator import count_tokens, get_estimator_info
@@ -442,17 +443,20 @@ def test_tier_slice_positive_negative_boundary_cli_resilience(tmp_path):
 
     root = Path(__file__).resolve().parents[2]
     samples = []
-    for fast in (True, False):
-        assert gate_11_token_reduction(str(root), mode="HUB", fast=fast) is True
-        metrics = LAST_GATE_METRICS["gate_11"]
-        assert metrics["score"] == "15/15"
-        assert metrics["core_production_passed"] == 6
-        assert metrics["production_active_passed"] == 13
-        assert metrics["research_tiers_inventoried"] == 2
-        assert metrics["provider_observed"] is False
-        assert metrics["estimator_info"]["provider_observed"] is False
-        assert metrics["schema_compression_pct"] > 0
-        samples.append(metrics["details"])
+    # npm pack temporarily rewrites the live schema. Compare both modes on one disk snapshot.
+    lock = root / ".synapse" / "runtime" / "cu_pack_stage.lock"
+    with FileLock(str(lock), timeout=30.0, shared=True):
+        for fast in (True, False):
+            assert gate_11_token_reduction(str(root), mode="HUB", fast=fast) is True
+            metrics = LAST_GATE_METRICS["gate_11"]
+            assert metrics["score"] == "15/15"
+            assert metrics["core_production_passed"] == 6
+            assert metrics["production_active_passed"] == 13
+            assert metrics["research_tiers_inventoried"] == 2
+            assert metrics["provider_observed"] is False
+            assert metrics["estimator_info"]["provider_observed"] is False
+            assert metrics["schema_compression_pct"] > 0
+            samples.append(metrics["details"])
     assert samples[0] == samples[1]
     for name, mode in [(root, "TARGET"), (tmp_path, "AUTO")]:
         assert gate_11_token_reduction(str(name), mode=mode) is True

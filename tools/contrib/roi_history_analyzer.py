@@ -19,13 +19,14 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 from datetime import datetime
+import html as html_lib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -536,3 +537,216 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+RoiStatus = Literal["LIVE_ARTIFACT", "UNVERIFIED"]
+ExportMode = Literal["hub", "target", "roi"]
+PortalLang = Literal["vi", "en"]
+
+
+@dataclass(frozen=True)
+class PortalRoiPanelDTO:
+    """Immutable snapshot of local Git-history ROI metrics for the Unified Portal."""
+
+    available: bool
+    repo_name: str
+    commits_analyzed: int
+    fake_passes_blocked: int
+    hard_sleeps_removed: int
+    secrets_prevented: int
+    hours_saved: float
+    status: RoiStatus
+    weekly_trend: Tuple[Tuple[str, int], ...] = ()
+    examples: Tuple[Tuple[str, str], ...] = ()
+    window_days: int = 90
+
+
+@dataclass(frozen=True)
+class UnifiedExportOptionsDTO:
+    """Validated options for single-file offline Unified Portal HTML export."""
+
+    target_dir: str
+    output_path: str
+    mode: ExportMode
+    include_roi: bool
+    default_lang: PortalLang
+
+
+def _unverified_roi_panel(repo_name: str) -> PortalRoiPanelDTO:
+    return PortalRoiPanelDTO(
+        available=False,
+        repo_name=repo_name,
+        commits_analyzed=0,
+        fake_passes_blocked=0,
+        hard_sleeps_removed=0,
+        secrets_prevented=0,
+        hours_saved=0.0,
+        status="UNVERIFIED",
+    )
+
+
+def _safe_non_negative_int(value: object) -> int:
+    if isinstance(value, bool):
+        return 0
+    try:
+        parsed = int(value) if isinstance(value, (int, float, str)) else 0
+    except (TypeError, ValueError):
+        return 0
+    return parsed if parsed >= 0 else 0
+
+
+def _safe_non_negative_float(value: object) -> float:
+    if isinstance(value, bool):
+        return 0.0
+    try:
+        parsed = float(value) if isinstance(value, (int, float, str)) else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+    return round(parsed, 1) if parsed >= 0.0 else 0.0
+
+
+def roi_panel_from_mapping(
+    raw: Optional[Mapping[str, object]],
+    default_repo: str = "workspace",
+) -> PortalRoiPanelDTO:
+    """Build a validated PortalRoiPanelDTO from a telemetry mapping without inventing metrics."""
+    if not isinstance(raw, Mapping) or not raw.get("available"):
+        repo_label = str(raw.get("repo_name") or default_repo) if isinstance(raw, Mapping) else default_repo
+        return _unverified_roi_panel(repo_label)
+    def pairs(key: str) -> list:
+        values = raw.get(key)
+        if not isinstance(values, (list, tuple)):
+            return []
+        return [row for row in values if isinstance(row, (list, tuple)) and len(row) == 2]
+
+    status_raw = str(raw.get("status", "UNVERIFIED"))
+    status: RoiStatus = "LIVE_ARTIFACT" if status_raw == "LIVE_ARTIFACT" else "UNVERIFIED"
+    return PortalRoiPanelDTO(
+        available=bool(raw.get("available")) and status == "LIVE_ARTIFACT",
+        repo_name=str(raw.get("repo_name") or default_repo),
+        commits_analyzed=_safe_non_negative_int(raw.get("commits_analyzed", 0)),
+        fake_passes_blocked=_safe_non_negative_int(raw.get("fake_passes_blocked", 0)),
+        hard_sleeps_removed=_safe_non_negative_int(raw.get("hard_sleeps_removed", 0)),
+        secrets_prevented=_safe_non_negative_int(raw.get("secrets_prevented", 0)),
+        hours_saved=_safe_non_negative_float(raw.get("hours_saved", 0.0)),
+        status=status,
+        weekly_trend=tuple((str(row[0]), _safe_non_negative_int(row[1]))
+                           for row in pairs("weekly_trend")),
+        examples=tuple((str(row[0]), str(row[1])) for row in pairs("examples")[:5]),
+        window_days=_safe_non_negative_int(raw.get("window_days", 90)),
+    )
+
+
+def collect_portal_roi_panel(
+    repo_root: str,
+    *,
+    max_commits: int = 100,
+    since_days: int = 90,
+) -> PortalRoiPanelDTO:
+    """Collect honest local Git-history ROI metrics without network calls or fabricated scores."""
+    abs_root = os.path.abspath(repo_root)
+    repo_name = os.path.basename(abs_root) or abs_root
+    if not os.path.isdir(abs_root):
+        return _unverified_roi_panel(repo_name)
+    try:
+        report = analyze_git_roi_history(
+            repo_root=abs_root,
+            max_commits=max_commits,
+            since_days=since_days,
+        )
+    except (OSError, RuntimeError, ValueError):
+        return _unverified_roi_panel(repo_name)
+
+    if not report.is_git_repo:
+        return _unverified_roi_panel(report.repo_name or repo_name)
+
+    return PortalRoiPanelDTO(
+        available=True,
+        repo_name=report.repo_name or repo_name,
+        commits_analyzed=_safe_non_negative_int(report.analyzed_commits),
+        fake_passes_blocked=_safe_non_negative_int(report.fake_passes_blocked),
+        hard_sleeps_removed=_safe_non_negative_int(report.hard_sleeps_eliminated),
+        secrets_prevented=_safe_non_negative_int(report.secret_leaks_prevented),
+        hours_saved=_safe_non_negative_float(report.estimated_hours_saved),
+        status="LIVE_ARTIFACT",
+        weekly_trend=report.weekly_trend,
+        examples=tuple((item.commit_hash[:10], os.path.basename(item.file_path)) for item in report.findings[:5]),
+        window_days=report.window_days,
+    )
+
+
+def render_portal_roi_tab(
+    roi_report: PortalRoiPanelDTO,
+    *,
+    default_lang: PortalLang = "vi",
+    active: bool = False,
+) -> str:
+    """Render an escaped, self-contained Executive ROI tab panel for the Unified Portal."""
+    del default_lang  # Body text stays canonical English; data-vi powers instant client switching.
+    safe_repo = html_lib.escape(roi_report.repo_name)
+    safe_status = html_lib.escape(roi_report.status)
+    is_live = roi_report.available and roi_report.status == "LIVE_ARTIFACT"
+    badge_cls = "badge-live" if is_live else "badge-warning"
+    vi_status = "Đọc từ Git cục bộ" if is_live else "Chưa xác minh"
+    cls = "tab-content active" if active else "tab-content"
+    hidden_attr = "" if active else " hidden"
+    summary_en = (
+        f"Local Git history for {safe_repo}: {roi_report.commits_analyzed} commit(s) analyzed."
+        if roi_report.available
+        else f"No Git history verified for {safe_repo} (UNVERIFIED)."
+    )
+    summary_vi = (
+        f"Lịch sử Git trên máy của {safe_repo}: đã quét {roi_report.commits_analyzed} commit."
+        if roi_report.available
+        else f"Chưa đọc được lịch sử Git của {safe_repo}."
+    )
+    cards: Dict[str, tuple[str, str, str]] = {
+        "roi-commits": ("Commits Analyzed", "Số commit đã quét", f"{roi_report.commits_analyzed:,}"),
+        "roi-fake-passes": ("Fake-Passes Blocked", "Test pass ảo đã chặn", f"{roi_report.fake_passes_blocked:,}"),
+        "roi-hard-sleeps": ("Hard Sleeps Removed", "Hard sleep đã gỡ", f"{roi_report.hard_sleeps_removed:,}"),
+        "roi-secrets": ("Secrets Prevented", "Lộ mật khẩu/token đã chặn", f"{roi_report.secrets_prevented:,}"),
+        "roi-hours": ("Est. QA Hours Saved", "Giờ QA tiết kiệm (ước tính)", f"{roi_report.hours_saved:.1f}h"),
+    }
+    peak = max((qty for _, qty in roi_report.weekly_trend), default=0) or 1
+    trend = "".join(
+        f'<div class="trend"><span>{html_lib.escape(week)}</span><meter max="{peak}" value="{qty}">{qty}</meter>'
+        f'<strong>{qty}</strong></div>' for week, qty in roi_report.weekly_trend
+    )
+    examples = "".join(f"<li><code>{html_lib.escape(sha)}</code> · {html_lib.escape(name)}</li>"
+                       for sha, name in roi_report.examples)
+    formula = (f"{roi_report.fake_passes_blocked} × {HOURS_PER_FAKE_PASS} + "
+               f"{roi_report.hard_sleeps_removed} × {HOURS_PER_HARD_SLEEP} + "
+               f"{roi_report.secrets_prevented} × {HOURS_PER_SECRET_LEAK} = {roi_report.hours_saved:g} h")
+    evidence = f"""
+            <div class="panel">
+                <h3 class="panel-subhead" data-vi="Cách ước tính thời gian">How the estimate works</h3>
+                <p class="panel-subtitle" data-vi="Trong {roi_report.window_days} ngày, đếm số mẫu mã đã giảm theo thứ tự kiểm thử đạt giả, chờ cố định và bí mật ghi trong mã. Đây là ước tính từ Git, không đo trực tiếp thời gian làm việc.">Net reductions in false passes, fixed waits and embedded secrets over {roi_report.window_days} days. Git estimates, not tracked working hours.</p>
+                <p><code>{formula}</code></p>
+                <h3 class="panel-subhead" data-vi="Số mẫu đã giảm theo tuần">Patterns removed by week</h3>
+                {trend or '<span data-vi="Chưa có thay đổi phù hợp">No matching changes</span>'}
+                <details class="report-extra"><summary data-vi="Ví dụ từ Git">Git examples</summary><ul>{examples}</ul></details>
+            </div>""" if is_live else ""
+    card_html = "\n".join(
+        f"""                <div class="stat-card">
+                    <div class="stat-title"><span data-vi="{vi_label}">{en_label}</span></div>
+                    <div class="stat-value" id="{card_id}">{value if is_live else "—"}</div>
+                </div>"""
+        for card_id, (en_label, vi_label, value) in cards.items()
+    )
+    return f"""        <section id="tab-roi" class="{cls}" role="tabpanel" aria-labelledby="tab-btn-roi" tabindex="0"{hidden_attr}>
+            <div class="panel">
+                <div class="panel-head">
+                    <div>
+                        <h2 class="panel-title"><span data-vi="Hiệu quả kiểm thử (ROI)">Executive ROI</span></h2>
+                        <p class="panel-subtitle"><span data-vi="{summary_vi}">{summary_en}</span></p>
+                    </div>
+                    <span class="{badge_cls}" id="roi-status-badge" data-vi="{vi_status}">{safe_status}</span>
+                </div>
+                <div class="grid-stats roi-grid">
+{card_html}
+                </div>
+            </div>
+            {evidence}
+        </section>
+
+"""

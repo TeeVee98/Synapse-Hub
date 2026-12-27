@@ -5,7 +5,7 @@
 import json
 from pathlib import Path
 import re
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from xml.etree import ElementTree as ET
 
@@ -58,6 +58,6 @@ def test_boundary_no_match_empty_and_multiple_slots():
 
 def test_cli_checks_drift_without_writes():
     command = [sys.executable, "scripts/sync_icons.py", "--check"]
-    result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+    result = run_cli_inprocess(command, cwd=ROOT, text=True, capture_output=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "in sync" in result.stdout

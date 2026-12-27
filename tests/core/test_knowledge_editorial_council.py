@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from dataclasses import FrozenInstanceError
 from pathlib import Path
@@ -457,7 +457,7 @@ def test_council_cli_batch_and_autonomy_verdict_json(tmp_path: Path) -> None:
     )
     digest_md = tmp_path / "PR_DIGEST.md"
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             str(COUNCIL_SCRIPT),
@@ -862,7 +862,7 @@ def test_council_fail_closed_on_llm_error_and_clean_deterministic_excerpt(tmp_pa
     # 4. CLI flag --fail-closed-on-llm-error with --max-llm-calls 0 (CLI Verification)
     radar_json = tmp_path / "radar_fc.json"
     radar_json.write_text(json.dumps(radar_report), encoding="utf-8")
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             str(COUNCIL_SCRIPT),

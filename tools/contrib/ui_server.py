@@ -25,6 +25,9 @@ import tools
 
 import json
 from functools import lru_cache
+from pathlib import Path
+
+from tools.dashboard import _portal_history
 import logging
 import time
 import socket
@@ -71,7 +74,6 @@ def _new_running_job_fsm() -> StateMachine[JobStatus]:
 tools._configure_utf8()
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-TEMPLATE_PATH = os.path.join(REPO_ROOT, "templates", "ui", "index.html")
 
 COMMAND_MAP = {
     "verify": [sys.executable, tools.resolve_tool_path("verify_all.py"), "--mode", "hub"],
@@ -273,21 +275,45 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def _delegate_portal(self, method: str) -> None:
+        """Reuse canonical DashboardHTTPHandler routes without duplicating portal logic."""
+        proxy = DashboardHTTPHandler.__new__(DashboardHTTPHandler)
+        proxy.command = method
+        proxy.path = self.path
+        proxy.headers = self.headers
+        proxy.rfile = self.rfile
+        proxy.wfile = self.wfile
+        proxy.requestline = getattr(self, "requestline", "")
+        proxy.request_version = getattr(self, "request_version", "HTTP/1.1")
+        proxy.client_address = getattr(self, "client_address", ("127.0.0.1", 0))
+        proxy.server = getattr(self, "server", None)
+        proxy.send_response = self.send_response  # type: ignore[method-assign]
+        proxy.send_header = self.send_header  # type: ignore[method-assign]
+        proxy.end_headers = self.end_headers  # type: ignore[method-assign]
+        if method == "GET":
+            proxy.do_GET()
+        else:
+            proxy.do_POST()
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
         if path in ("/", "/index.html"):
-            if os.path.exists(TEMPLATE_PATH):
-                with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
-                    content = f.read().encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(content)))
-                self.end_headers()
-                self.wfile.write(content)
-            else:
-                self.send_error(404, "UI Template file not found on disk.")
+            from tools.dashboard.serve_dashboard import collect_hub_telemetry, generate_dashboard_html
+
+            active_target = JOB_MANAGER.target_dir or REPO_ROOT
+            telemetry = collect_hub_telemetry(active_target)
+            content = generate_dashboard_html(telemetry).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+            return
+
+        if path in ("/api/gates", "/api/skills", "/api/tools", "/api/jobs/latest", "/api/chat/stream") or path.startswith("/api/jobs/"):
+            self._delegate_portal("GET")
             return
 
         if path == "/api/status":
@@ -389,6 +415,14 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
                 self.send_json(500, {"error": f"Internal execution error: {err}"})
             return
 
+        if (
+            parsed.path == "/api/chat"
+            or parsed.path.startswith("/api/run/")
+            or (parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/cancel"))
+        ):
+            self._delegate_portal("POST")
+            return
+
         self.send_error(404, "Endpoint not found.")
 
 
@@ -410,6 +444,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8080, open_browser: bool = T
     else:
         JOB_MANAGER.target_dir = REPO_ROOT
 
+    DASHBOARD_JOB_MANAGER.use_workspace(JOB_MANAGER.target_dir or REPO_ROOT)
     actual_port = find_free_port(port)
     server_address = (host, actual_port)
     httpd = ThreadingHTTPServer(server_address, SynapseUiHandler)
@@ -444,6 +479,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8080, open_browser: bool = T
 
 def run_portal_server(host: str = "127.0.0.1", port: int = 8088, open_browser: bool = False) -> None:
     """Starts the Synapse Hub Unified All-in-One Observability Portal server."""
+    DASHBOARD_JOB_MANAGER.use_workspace(REPO_ROOT)
     actual_port = find_free_port(port)
     url = f"http://{host}:{actual_port}"
     try:
@@ -464,11 +500,36 @@ def run_portal_server(host: str = "127.0.0.1", port: int = 8088, open_browser: b
 class DashboardJobManager:
     """Thread-safe asynchronous background process runner with spam protection for the Observability Portal."""
 
-    def __init__(self) -> None:
+    def __init__(self, history_path: Optional[Path] = None) -> None:
+        self.history_path = history_path
+        self.history_error = False
+        self.history = _portal_history.load(history_path) if history_path else []
         self.jobs: Dict[str, Dict[str, Any]] = {}
         self.active_job_id: Optional[str] = None
         self.latest_job_id: Optional[str] = None
         self.lock = threading.Lock()
+
+    def use_workspace(self, root: str) -> None:
+        """Initialize once before accepting requests, scoped to the served workspace."""
+        self.history_path = Path(root) / ".synapse" / "runtime" / "portal" / "runs.json"
+        self.history = _portal_history.load(self.history_path)
+
+    def record_completion(self, job: Dict[str, Any]) -> None:
+        """Called under the manager lock at the terminal transition only."""
+        entry = _portal_history.summary(job)
+        if not entry:
+            return
+        self.history = (self.history + [entry])[-_portal_history.LIMIT:]
+        if self.history_path:
+            try:
+                self.history = _portal_history.append(self.history_path, entry)
+                self.history_error = False
+            except OSError as error:
+                self.history_error = True
+                logging.getLogger(__name__).warning("Run history not saved (%s)", type(error).__name__)
+
+    def history_snapshot(self) -> Dict[str, Any]:
+        return {"history": self.history, "history_error": self.history_error}
 
     def get_command_spec(self, cmd_type: str) -> Optional[List[str]]:
         cmd_map = {
@@ -478,7 +539,7 @@ class DashboardJobManager:
             "lint": [sys.executable, tools.resolve_tool_path("infer_linter.py")],
             "infer-lint": [sys.executable, tools.resolve_tool_path("infer_linter.py")],
             "mutate": [sys.executable, tools.resolve_tool_path("micro_mutator.py"), "tests", "--baseline", os.path.join(REPO_ROOT, "reports", "mutant_baseline.json"), "--min-score", "80"],
-            "clean-pom": [sys.executable, tools.resolve_tool_path("gate_03_clean_pom.py"), "--mode", "hub"],
+            "clean-pom": [sys.executable, os.path.join(REPO_ROOT, "tools", "core", "gates", "gate_03_clean_pom.py"), "--mode", "hub"],
             "doctor": [sys.executable, tools.resolve_tool_path("check_env.py")],
             "analyze": [sys.executable, tools.resolve_tool_path("analyze_project.py")],
             "flaky": [sys.executable, tools.resolve_tool_path("flaky_detector.py"), "--history"],
@@ -498,7 +559,7 @@ class DashboardJobManager:
         with self.lock:
             if self.active_job_id and self.active_job_id in self.jobs:
                 active_job = self.jobs[self.active_job_id]
-                if active_job.get("status") == "RUNNING":
+                if active_job.get("status") in ("RUNNING", "CANCELLING"):
                     return False, "BUSY", {
                         "message": f"⚠️ Tiến trình [{active_job.get('command')}] đang chạy (Job {self.active_job_id}). Vui lòng đợi hoàn tất trước khi bấm tiếp!",
                         "active_command": active_job.get("command"),
@@ -562,24 +623,27 @@ class DashboardJobManager:
                 with self.lock:
                     job_fsm = self.jobs[jid]["fsm"]
                     target_state = JobStatus.PASSED if proc.returncode == 0 else JobStatus.FAILED
-                    if job_fsm.can_transition(target_state):
+                    # The cancellation handler owns the terminal state after a stop request.
+                    if job_fsm.current_state == JobStatus.RUNNING:
                         job_fsm.transition(target_state)
                         self.jobs[jid]["status"] = job_fsm.current_state.value
                         self.jobs[jid]["exit_code"] = proc.returncode
                         self.jobs[jid]["end_time"] = time.time()
                         self.jobs[jid]["logs"].append(f"\n🏁 Finished with exit code: {proc.returncode}\n")
+                        self.record_completion(self.jobs[jid])
             except Exception as exc:
                 with self.lock:
                     job_fsm = self.jobs[jid]["fsm"]
-                    if job_fsm.can_transition(JobStatus.FAILED):
+                    if job_fsm.current_state == JobStatus.RUNNING and job_fsm.can_transition(JobStatus.FAILED):
                         job_fsm.transition(JobStatus.FAILED)
                         self.jobs[jid]["status"] = job_fsm.current_state.value
                         self.jobs[jid]["exit_code"] = -1
                         self.jobs[jid]["end_time"] = time.time()
                         self.jobs[jid]["logs"].append(f"\n❌ Execution failure: {str(exc)}\n")
+                        self.record_completion(self.jobs[jid])
             finally:
                 with self.lock:
-                    if self.active_job_id == jid:
+                    if self.active_job_id == jid and self.jobs[jid]["status"] != "CANCELLING":
                         self.active_job_id = None
 
         threading.Thread(target=worker, args=(job_id, cmd_list), daemon=True).start()
@@ -621,6 +685,7 @@ class DashboardJobManager:
             job["status"] = job_fsm.current_state.value
             job["end_time"] = time.time()
             job["logs"].append("\n[CANCELLED] Job cancelled by user request.\n")
+            self.record_completion(job)
             if self.active_job_id == job_id:
                 self.active_job_id = None
             env_dict = job_fsm.envelope().to_dict()
@@ -641,6 +706,9 @@ class DashboardJobManager:
                 "status": job["status"],
                 "command": job["command"],
                 "exit_code": job["exit_code"],
+                "start_time": job.get("start_time"),
+                "end_time": job.get("end_time"),
+                **self.history_snapshot(),
                 "lines": logs[offset:],
                 "next_offset": len(logs),
                 "state_envelope": job["fsm"].envelope().to_dict(),
@@ -682,34 +750,58 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
         action: Optional[str] = None,
         job_data: Optional[Dict[str, Any]] = None,
         ok: bool = False,
+        lang: str = "vi",
     ) -> str:
-        """Generates a standardized context-aware response for the QA Dashboard WebChat."""
+        """Generates a bilingual context-aware response for the QA Dashboard WebChat."""
         rec_model = decision.get("recommended_model", "gemini-2.5-flash")
         tier = decision.get("tier", "flash")
+        is_en = lang == "en"
         if action:
             if ok:
                 job_id = (job_data or {}).get("job_id", "N/A")
+                if is_en:
+                    return (
+                        f"[Synapse QA Agent] Recognized request: '{action}'. Started job in Mission Control "
+                        f"(Job ID: {job_id}). Model route: {rec_model} ({tier}). "
+                        f"Open the Mission Control tab to follow live logs."
+                    )
                 return (
-                    f"[Synapse QA Agent] 🚀 Đã nhận diện yêu cầu: '{action}'. Đã kích hoạt tiến trình trên Mission Control "
+                    f"[Synapse QA Agent] Đã nhận diện yêu cầu: '{action}'. Đã kích hoạt tiến trình trên Mission Control "
                     f"(Job ID: {job_id}). Định tuyến model: {rec_model} ({tier}). "
-                    f"Bạn có thể chuyển sang tab '⚡ Mission Control' để xem live stream!"
+                    f"Chuyển sang tab Điều hành để xem nhật ký trực tiếp."
                 )
-            reason = (job_data or {}).get("message", "Tiến trình bận")
+            reason = (job_data or {}).get("message", "Runner busy" if is_en else "Tiến trình bận")
+            if is_en:
+                return (
+                    f"[Synapse QA Agent] Action '{action}' is busy or cannot start ({reason}). "
+                    f"Model route: {rec_model}."
+                )
             return (
-                f"[Synapse QA Agent] ⚠️ Tác vụ '{action}' đang bận hoặc không thể khởi chạy ({reason}). "
+                f"[Synapse QA Agent] Tác vụ '{action}' đang bận hoặc không thể khởi chạy ({reason}). "
                 f"Định tuyến model: {rec_model}."
             )
         msg_preview = f" '{msg}'" if msg else ""
+        if is_en:
+            return (
+                f"[Synapse QA Agent] Ready to assist with Synapse Hub QA workflows.\n"
+                f"• Model route: {rec_model} (Tier: {tier}).\n"
+                f"• Request:{msg_preview}\n\n"
+                f"This console routes supported keyword commands to Mission Control:\n"
+                f"  - 'run fast gate' or 'verify all' (11 DoD Quality Gates)\n"
+                f"  - 'check fake pass' or 'check clean pom'\n"
+                f"  - 'doctor' (environment diagnostics)\n"
+                f"Or click any action button in the Mission Control tab."
+            )
         return (
             f"[Synapse QA Agent] Chào bạn! Mình là trợ lý kiểm định chất lượng Synapse Hub.\n"
-            f"• Định tuyến tính toán: Mô hình {rec_model} (Tier: {tier}).\n"
-            f"• Tiếp nhận yêu cầu:{msg_preview}\n\n"
-            f"Khung chat này được kết nối trực tiếp với động cơ thực thi của QA Hub. "
-            f"Bạn có thể ra lệnh thực hiện các tác vụ sau:\n"
-            f"  - 'chạy fast gate' hoặc 'chạy verify all' (10 DoD Quality Gates)\n"
+            f"• Định tuyến tính toán: model {rec_model} (mức: {tier}).\n"
+            f"• Yêu cầu nhận được:{msg_preview}\n\n"
+            f"Khung chat này nối trực tiếp với bộ chạy lệnh của QA Hub. "
+            f"Bạn có thể gõ các lệnh nhanh:\n"
+            f"  - 'chạy fast gate' hoặc 'chạy verify all' (11 DoD Quality Gates)\n"
             f"  - 'quét pass ảo' hoặc 'kiểm tra clean pom'\n"
             f"  - 'chẩn đoán doctor' (kiểm tra môi trường)\n"
-            f"Hoặc click trực tiếp các nút tác vụ trên thanh điều khiển."
+            f"Hoặc bấm thẳng các nút bên tab Điều hành."
         )
 
     def do_OPTIONS(self) -> None:
@@ -742,26 +834,7 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
-        telemetry = collect_hub_telemetry()
 
-        if path in ("/", "/index.html"):
-            html_body = generate_dashboard_html(telemetry)
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self._send_cors()
-            self.end_headers()
-            self.wfile.write(html_body.encode("utf-8"))
-            return
-
-        static_routes = {
-            "/api/status": telemetry,
-            "/api/gates": telemetry.get("quality_gates", []),
-            "/api/skills": telemetry.get("skills_summary", {}),
-            "/api/tools": telemetry.get("tools_summary", {}),
-        }
-        if path in static_routes:
-            self._send_portal_json(200, static_routes[path])
-            return
         if path == "/api/jobs/latest":
             offset_val = int(query["offset"][0]) if query.get("offset") and query["offset"][0].isdigit() else 0
             idle_env = build_state_envelope(
@@ -773,7 +846,8 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
             self._send_portal_json(
                 200,
                 DASHBOARD_JOB_MANAGER.get_latest_job_update(offset=offset_val)
-                or {"status": JobStatus.IDLE.value, "lines": [], "state_envelope": idle_env},
+                or {"status": JobStatus.IDLE.value, "lines": [], "state_envelope": idle_env,
+                    **DASHBOARD_JOB_MANAGER.history_snapshot()},
             )
             return
         if path.startswith("/api/jobs/"):
@@ -784,6 +858,29 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/chat/stream":
             self._send_sse_chat(query)
+            return
+
+        if path in ("/", "/index.html", "/api/status"):
+            telemetry = collect_hub_telemetry()
+            if path in ("/", "/index.html"):
+                html_body = generate_dashboard_html(telemetry)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self._send_cors()
+                self.end_headers()
+                self.wfile.write(html_body.encode("utf-8"))
+                return
+            self._send_portal_json(200, telemetry)
+            return
+
+        if path in ("/api/gates", "/api/skills", "/api/tools"):
+            telemetry = collect_hub_telemetry(include_roi=False)
+            static_routes = {
+                "/api/gates": telemetry.get("quality_gates", []),
+                "/api/skills": telemetry.get("skills_summary", {}),
+                "/api/tools": telemetry.get("tools_summary", {}),
+            }
+            self._send_portal_json(200, static_routes[path])
             return
 
         self.send_response(404)
@@ -802,7 +899,11 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
                 data = json.loads(body)
             except Exception:
                 data = {}
-            msg = data.get("message", "").strip()
+            if not isinstance(data, dict) or not isinstance(data.get("message"), str):
+                self._send_portal_json(400, {"error": "Expected a message string"})
+                return
+            msg = data["message"].strip()
+            lang = "en" if data.get("lang") == "en" else "vi"
             action = None
             try:
                 from tools.reasoning.qa_model_router import QAModelRouter
@@ -816,14 +917,33 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
             job_payload: Dict[str, Any] = {}
             ok = False
             j_data: Dict[str, Any] = {}
+            if action and data.get("preview") is True:
+                self._send_portal_json(200, {
+                    "status": "SUCCESS", "action": action,
+                    "job": {"action": action, "job_status": "PREVIEW"},
+                    "reply_en": f"Review task before running in Mission Control: {action}",
+                    "reply_vi": f"Xem lại tác vụ trước khi chạy trong Điều hành: {action}",
+                })
+                return
             if action:
                 ok, j_status, j_data = DASHBOARD_JOB_MANAGER.start_job(action)
                 job_payload = {"action": action, "job_status": j_status, **j_data}
 
-            reply = self._generate_chat_reply(msg=msg, decision=decision, action=action, job_data=j_data, ok=ok)
+            reply_vi = self._generate_chat_reply(msg=msg, decision=decision, action=action, job_data=j_data, ok=ok, lang="vi")
+            reply_en = self._generate_chat_reply(msg=msg, decision=decision, action=action, job_data=j_data, ok=ok, lang="en")
+            reply = reply_en if lang == "en" else reply_vi
             self._send_portal_json(
                 200,
-                {"status": "SUCCESS", "received_message": msg, "action": action, "job": job_payload, "route_decision": decision, "reply": reply},
+                {
+                    "status": "SUCCESS",
+                    "received_message": msg,
+                    "action": action,
+                    "job": job_payload,
+                    "route_decision": decision,
+                    "reply": reply,
+                    "reply_vi": reply_vi,
+                    "reply_en": reply_en,
+                },
             )
         elif path.startswith("/api/jobs/") and path.endswith("/cancel"):
             job_id = path[len("/api/jobs/"):-len("/cancel")].strip("/")
@@ -850,14 +970,15 @@ def main() -> None:
     parser.add_argument("--target", dest="target_opt", default=None, help="Target project directory")
     parser.add_argument("--host", default="127.0.0.1", help="Host interface to bind (default: 127.0.0.1)")
     parser.add_argument("--port", "-p", type=int, default=8080, help="Initial port to bind (default: 8080)")
-    parser.add_argument("--portal", action="store_true", help="Serve unified Observability Portal UI instead of classic Mission Control")
+    parser.add_argument("--portal", action="store_true", help="Deprecated no-op alias (Unified Portal is now served by default)")
     parser.add_argument("--no-browser", action="store_true", help="Do not automatically open browser on startup")
     args = parser.parse_args()
 
     if args.portal:
-        portal_port = 8088 if args.port == 8080 else args.port
-        run_portal_server(host=args.host, port=portal_port, open_browser=not args.no_browser)
-        return
+        print(
+            "[DEPRECATED] --portal is now a no-op alias; Unified Observability Portal is served by default.",
+            file=sys.stderr,
+        )
 
     target_path = args.target_opt or args.target
     run_server(host=args.host, port=args.port, open_browser=not args.no_browser, target_dir=target_path)

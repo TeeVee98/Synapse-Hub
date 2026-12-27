@@ -94,59 +94,26 @@ def is_hub_repo(path_str: Optional[str]) -> bool:
 
 
 def generate_welcome_html(target_repo: Optional[str] = None, stack_info: Optional[Dict[str, str]] = None, default_lang: str = "vi") -> str:
-    """Renders the standalone interactive HTML5 landing page with bilingual language switcher."""
-    meta = get_hub_metadata()
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    """Thin adapter returning the Unified Observability Portal overview HTML (replaces welcome.html.tmpl)."""
+    from tools.dashboard.serve_dashboard import collect_hub_telemetry, generate_dashboard_html
+
+    lang_val = "en" if default_lang == "en" else "vi"
+    repo_root = os.path.abspath(target_repo) if (target_repo and os.path.isdir(target_repo)) else HUB_ROOT
+    telemetry = collect_hub_telemetry(repo_root, include_roi=True)
+    rendered = generate_dashboard_html(telemetry, default_lang=lang_val, active_tab="tab-welcome")
 
     is_external_target = bool(target_repo and not is_hub_repo(target_repo) and stack_info)
     if is_external_target:
-        raw_target_name = (stack_info.get("name") if stack_info else "") or os.path.basename(os.path.abspath(target_repo or ""))
+        raw_target_name = (stack_info.get("name") if stack_info else "") or os.path.basename(repo_root)
         raw_framework = (stack_info.get("framework") if stack_info else "") or "Automated QA"
-        target_name = html_lib.escape(str(raw_target_name))
-        framework_name = html_lib.escape(str(raw_framework))
-        hero_pill_content = f"""<span data-i18n="hero_pill_tag">Synapse Hub</span>
-                <span>&bull;</span>
-                <span><span data-i18n="hero_target_label">Dự án mục tiêu</span>: <strong>{target_name}</strong> ({framework_name})</span>"""
-    else:
-        hero_pill_content = """<span data-i18n="hero_pill_tag">Synapse Hub</span>
-                <span>&bull;</span>
-                <span data-i18n="hero_pill_status">Offline ready</span>"""
-
-    tmpl_candidates = [
-        os.path.join(HUB_ROOT, "templates", "welcome.html.tmpl"),
-        os.path.join(SCRIPT_DIR, "..", "templates", "welcome.html.tmpl"),
-        os.path.join(SCRIPT_DIR, "templates", "welcome.html.tmpl"),
-    ]
-    template_str = None
-    for cand in tmpl_candidates:
-        if os.path.exists(cand):
-            try:
-                with open(cand, "r", encoding="utf-8") as tf:
-                    template_str = tf.read()
-                    break
-            except OSError:
-                continue
-
-    if not template_str:
-        return f"""<!DOCTYPE html>
-<html><head><meta charset="UTF-8"><title>Synapse Hub</title></head>
-<body style="font-family:sans-serif;background:#080D17;color:#EDF5FF;padding:40px;text-align:center;">
-<h1>Synapse Hub Enterprise QA v{meta.get('version', '2.4.0')}</h1>
-<p>{hero_pill_content}</p>
-<p>Total Standardized Skills: {meta.get('totalSkills', 57)}</p>
-<p>Author: {meta.get('author', 'Thế Vị (@TeeVee98)')}</p>
-</body></html>"""
-
-    rendered_html = (
-        template_str.replace("__DEFAULT_LANG__", default_lang)
-        .replace("__HERO_PILL_CONTENT__", hero_pill_content)
-        .replace("__NOW_STR__", now_str)
-        .replace("__VERSION__", str(meta.get("version", "2.4.0")))
-        .replace("__AUTHOR__", str(meta.get("author", "Thế Vị (@TeeVee98)")))
-        .replace("__TOTAL_SKILLS__", str(meta.get("totalSkills", 57)))
-        .replace("__REPO__", str(meta.get("repo", "https://github.com/TeeVee98/Synapse-Hub")))
-    )
-    return rendered_html
+        target_badge = (
+            f'<div class="panel" style="margin: 12px 24px 0;">'
+            f'<span data-vi="Dự án mục tiêu">Target Project</span>: '
+            f'<strong>{html_lib.escape(str(raw_target_name))}</strong> '
+            f'({html_lib.escape(str(raw_framework))})</div>'
+        )
+        rendered = rendered.replace("<main>", "<main>\n" + target_badge, 1)
+    return rendered
 
 
 def write_welcome_page(output_path: Optional[str] = None, target_repo: Optional[str] = None, stack_info: Optional[Dict[str, str]] = None, default_lang: str = "vi") -> str:
@@ -259,8 +226,13 @@ def open_welcome_page(file_path: str) -> bool:
 
 def generate_welcome_page(target_repo: Optional[str] = None, output_path: Optional[str] = None, stack_info: Optional[Dict[str, str]] = None, open_browser: bool = True, default_lang: str = "vi") -> str:
     """
-    Full workflow helper: generates the landing page and opens it if requested.
+    Full workflow helper: generates the Unified Portal overview HTML and opens it if requested.
     """
+    print(
+        "[DEPRECATED] welcome_page.py HTML output now delegates to the Unified Observability Portal; "
+        "use tools/dashboard/serve_dashboard.py --export or the VitePress docs portal.",
+        file=sys.stderr,
+    )
     out_file = write_welcome_page(output_path=output_path, target_repo=target_repo, stack_info=stack_info, default_lang=default_lang)
     if open_browser:
         opened = open_welcome_page(out_file)

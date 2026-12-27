@@ -512,3 +512,39 @@ class TestCheckVersionSyncMovedEntrypoints(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_ui_version_positive_runtime_binding(tmp_path):
+    from tools.hub.check_version_sync import extract_versions
+    ui = tmp_path / "tools/contrib/ui_server.py"
+    ui.parent.mkdir(parents=True)
+    ui.parent.parent.joinpath("__init__.py").write_text('__version__ = "1.2.3"', encoding="utf-8")
+    ui.write_text('import tools\nreply = {"version": tools.__version__}', encoding="utf-8")
+    assert extract_versions(str(tmp_path))["tools/contrib/ui_server.py"] == "1.2.3"
+
+
+def test_ui_version_negative_unrelated_bindings(tmp_path):
+    from tools.hub.check_version_sync import extract_versions
+    ui = tmp_path / "tools/contrib/ui_server.py"
+    ui.parent.mkdir(parents=True)
+    ui.parent.parent.joinpath("__init__.py").write_text('__version__ = "1.2.3"', encoding="utf-8")
+    for source in ('# "version": tools.__version__', 'x = {"version": other.__version__}',
+                   'x = {"version": tools.__version__ + "-local"}', 'broken = {'):
+        ui.write_text(source, encoding="utf-8")
+        assert "tools/contrib/ui_server.py" not in extract_versions(str(tmp_path))
+
+
+def test_ui_version_boundary_missing_provider(tmp_path):
+    from tools.hub.check_version_sync import extract_versions
+    ui = tmp_path / "tools/contrib/ui_server.py"
+    ui.parent.mkdir(parents=True)
+    ui.write_text('import tools\nx = {"version": tools.__version__}', encoding="utf-8")
+    assert "tools/contrib/ui_server.py" not in extract_versions(str(tmp_path))
+
+
+def test_ui_version_cli_resilience_preserves_literal_drift(tmp_path):
+    from tools.hub.check_version_sync import extract_versions
+    ui = tmp_path / "tools/contrib/ui_server.py"
+    ui.parent.mkdir(parents=True)
+    ui.write_text('reply = {"version": "0.9.0"}', encoding="utf-8")
+    assert extract_versions(str(tmp_path))["tools/contrib/ui_server.py"] == "0.9.0"

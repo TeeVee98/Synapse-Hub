@@ -1436,6 +1436,27 @@
           "required": false,
           "help": "Export standalone HTML portal to path and exit"
         },
+        "--mode": {
+          "type": "string",
+          "default": "hub",
+          "choices": [
+            "hub",
+            "target",
+            "roi"
+          ],
+          "required": false,
+          "help": "Export mode: hub, target, or roi"
+        },
+        "--lang": {
+          "type": "string",
+          "default": "vi",
+          "choices": [
+            "vi",
+            "en"
+          ],
+          "required": false,
+          "help": "Default language for exported HTML"
+        },
         "--json": {
           "type": "boolean",
           "default": false,

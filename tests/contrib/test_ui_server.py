@@ -93,13 +93,32 @@ class TestUiServer(unittest.TestCase):
             self.assertIn("TeeVee98", data.get("author", ""))
 
     def test_get_index_html(self):
-        """Tests GET / serves the SPA dashboard HTML."""
+        """Tests GET / serves the Unified Observability Portal HTML."""
         url = f"{self.base_url}/"
         with urllib.request.urlopen(url, timeout=3.0) as resp:
             self.assertEqual(resp.status, 200)
             content = resp.read().decode("utf-8")
-            self.assertIn("SYNAPSE HUB", content)
-            self.assertIn("MISSION CONTROL", content)
+            self.assertIn("Synapse Hub", content)
+            self.assertIn("Mission Control", content)
+            self.assertIn('id="tab-terminal"', content)
+            self.assertIn('id="tab-roi"', content)
+
+    def test_portal_routes_on_unified_ui_handler(self):
+        """Tests portal interactive routes are served directly on SynapseUiHandler."""
+        for route in ("/api/gates", "/api/skills", "/api/tools", "/api/jobs/latest"):
+            with urllib.request.urlopen(f"{self.base_url}{route}", timeout=3.0) as resp:
+                self.assertEqual(resp.status, 200)
+                json.loads(resp.read().decode("utf-8"))
+
+        chat_req = urllib.request.Request(
+            f"{self.base_url}/api/chat",
+            data=json.dumps({"message": ""}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(chat_req, timeout=3.0) as resp:
+            self.assertEqual(resp.status, 200)
+            data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(data.get("status"), "SUCCESS")
 
     def test_api_run_flow(self):
         """Tests POST /api/run and subsequent polling via GET /api/run/<id>."""
@@ -344,3 +363,130 @@ finally:
     assert result.returncode == 2
     assert "optional.zip" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_ui_server_main_portal_alias_warns_and_runs_unified_server(monkeypatch, capsys):
+    from unittest.mock import Mock
+    from tools.contrib import ui_server
+
+    mock_run = Mock()
+    monkeypatch.setattr(ui_server, "run_server", mock_run)
+    monkeypatch.setattr(sys, "argv", ["ui_server.py", "--portal", "--port", "8099", "--no-browser"])
+    ui_server.main()
+    captured = capsys.readouterr()
+    assert "DEPRECATED" in captured.err
+    assert "--portal" in captured.err
+    mock_run.assert_called_once_with(host="127.0.0.1", port=8099, open_browser=False, target_dir=None)
+
+
+def test_dashboard_job_manager_command_specs_resolve_to_existing_files():
+    from tools.contrib.ui_server import DashboardJobManager
+
+    djm = DashboardJobManager()
+    commands = (
+        "verify", "hub-verify", "fast-gate", "lint", "infer-lint",
+        "mutate", "clean-pom", "doctor", "analyze", "flaky",
+        "test-impact", "security", "sync-rules", "alm-status", "alm-dryrun",
+    )
+    for cmd_name in commands:
+        spec = djm.get_command_spec(cmd_name)
+        assert spec is not None and len(spec) >= 2, f"Missing spec for {cmd_name}"
+        assert os.path.isfile(spec[1]), f"Script for '{cmd_name}' does not exist: {spec[1]}"
+    clean_pom_spec = djm.get_command_spec("clean-pom")
+    assert clean_pom_spec is not None
+    assert clean_pom_spec[1].replace("\\", "/").endswith("tools/core/gates/gate_03_clean_pom.py")
+
+
+def test_dashboard_job_polling_skips_collect_hub_telemetry(monkeypatch):
+    from io import BytesIO
+    from unittest.mock import MagicMock
+    from tools.contrib.ui_server import DashboardHTTPHandler
+    from tools.dashboard import serve_dashboard
+
+    collect = MagicMock(side_effect=AssertionError("Job polling must not rebuild telemetry"))
+    monkeypatch.setattr(serve_dashboard, "collect_hub_telemetry", collect)
+
+    for path in ("/api/jobs/latest", "/api/jobs/job_nonexistent"):
+        handler = DashboardHTTPHandler.__new__(DashboardHTTPHandler)
+        handler.command = "GET"
+        handler.path = path
+        handler.headers = {}
+        handler.rfile = BytesIO()
+        handler.wfile = BytesIO()
+        handler.send_response = MagicMock()
+        handler.send_header = MagicMock()
+        handler.end_headers = MagicMock()
+        handler.do_GET()
+        handler.send_response.assert_called_once_with(200 if path.endswith("/latest") else 404)
+        collect.assert_not_called()
+
+
+def test_history_storage_boundaries_and_restart(tmp_path):
+    from tools.contrib.ui_server import DashboardJobManager
+    from tools.dashboard import _portal_history
+
+    path = tmp_path / "private" / "runs.json"
+    manager = DashboardJobManager(history_path=path)
+    valid = dict(command="doctor", start_time=1, end_time=1, status="PASSED")
+    for command in (["doctor"], "x" * 33, "", 13, "a b", "---", None):
+        assert _portal_history.summary(dict(valid, command=command)) is None
+    manager.record_completion(valid)
+    assert not manager.history_error
+    assert DashboardJobManager(history_path=path).history == [valid]
+    assert [item.name for item in path.parent.iterdir() if not item.name.endswith(".lock")] == ["runs.json"]
+
+
+def test_roi_cache_tracks_the_repository_and_revision(tmp_path, monkeypatch):
+    from tools.dashboard import serve_dashboard as page
+    from unittest.mock import Mock
+
+    objects = [object() for _ in range(3)]
+    collect = Mock(side_effect=objects)
+    monkeypatch.setattr(page, "collect_portal_roi_panel", collect)
+    root = str(tmp_path)
+    assert page._revision_roi(root, "one", 1) is objects[0]
+    assert page._revision_roi(root, "one", 1) is objects[0]
+    assert page._revision_roi(root, "two", 1) is objects[1]
+    assert page._revision_roi(root, "two", 2) is objects[2]
+    assert collect.call_count == 3
+
+
+def test_cancel_history_when_worker_exits_before_terminate_returns(monkeypatch, tmp_path):
+    """A termination signal must not turn an accepted cancellation into two failed runs."""
+    import threading
+    from tools.contrib import ui_server
+
+    ready = threading.Event()
+    terminated = threading.Event()
+    manager = ui_server.DashboardJobManager(tmp_path / "runs.json")
+
+    class Process:
+        stdout = None
+        returncode = -15
+
+        def wait(self, timeout=None):
+            if timeout is None:
+                self.worker = threading.current_thread()
+                ready.set()
+                assert terminated.wait(5)
+            else:
+                self.worker.join(timeout)
+                assert not self.worker.is_alive()
+                assert manager.start_job("doctor")[1] == "BUSY"
+            return self.returncode
+
+        def terminate(self):
+            terminated.set()
+
+    monkeypatch.setattr(ui_server.subprocess, "Popen", lambda *args, **kwargs: Process())
+    started, _, response = manager.start_job("lint")
+    assert started and ready.wait(5)
+    job_id = response["job_id"]
+    ok, status, result = manager.cancel_job(job_id)
+    assert ok and status == "CANCELLED"
+    assert result["state_envelope"]["current_state"] == "CANCELLED"
+    update = manager.get_job_update(job_id)
+    assert update["status"] == "CANCELLED"
+    assert update["exit_code"] is None
+    assert [item["status"] for item in update["history"]] == ["CANCELLED"]
+    assert ui_server.DashboardJobManager(manager.history_path).history == update["history"]

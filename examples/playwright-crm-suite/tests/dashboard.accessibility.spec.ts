@@ -116,4 +116,26 @@ test.describe('Synapse Hub Dashboard — Real Browser Accessibility & WAI-ARIA',
 
     expect(await portal.hasSevereHorizontalOverflow(24)).toBe(false);
   });
+
+  test('theme persistence, narrow navigation and offline report boundaries', async ({ page }) => {
+    const portal = new DashboardPortalPage(page);
+    await page.setViewportSize({width: 320, height: 844});
+    await portal.openPortal(dashboardUrl);
+    await portal.chooseTheme('dark');
+    expect(await portal.background()).toBe('rgb(8, 13, 23)');
+    await portal.chooseTheme('light');
+    await portal.openToolsTab();
+    await page.reload();
+    expect(await portal.background()).toBe('rgb(246, 249, 253)');
+    await expect(portal.toolsSearchInput).toBeVisible();
+    await portal.toolsSearchInput.fill('  verify_all  ');
+    await expect(portal.toolsSearchInput).toHaveValue('  verify_all  ');
+    await portal.openChatTab();
+    await portal.chatInput.fill('private-draft');
+    expect(await portal.hasSevereHorizontalOverflow(0)).toBe(false);
+    const report = await portal.exportReport();
+    expect(report).toContain('charset="utf-8"');
+    expect(report).toContain('Quality gates');
+    expect(report).not.toMatch(/private-draft|chat-messages|console-output|<script|\/api\/|onclick|127\.0\.0\.1/);
+  });
 });

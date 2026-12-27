@@ -712,13 +712,28 @@ def generate_dashboard(
             target, stack_info, health, assets, manifest, execution, default_lang=default_lang
         )
         mode_label = f"TARGET PROJECT ({stack_info['framework']})"
+        with open(out_file, "w", encoding="utf-8") as f:
+            f.write(html_content)
     else:
-        bench = load_benchmark_report(HUB_ROOT)
-        html_content = generate_hub_html(manifest, bench, health, default_lang=default_lang)
-        mode_label = "QA HUB ECOSYSTEM"
+        from tools.dashboard import PortalLang, UnifiedExportOptionsDTO
+        from tools.dashboard.serve_dashboard import export_unified_portal_html
 
-    with open(out_file, "w", encoding="utf-8") as f:
-        f.write(html_content)
+        print(
+            "[DEPRECATED] dashboard_generator.py Hub mode now delegates to "
+            "tools/dashboard/serve_dashboard.py --export --mode hub.",
+            file=sys.stderr,
+        )
+        lang_val: PortalLang = "en" if default_lang == "en" else "vi"
+        out_file = export_unified_portal_html(
+            UnifiedExportOptionsDTO(
+                target_dir=target,
+                output_path=out_file,
+                mode="hub",
+                include_roi=True,
+                default_lang=lang_val,
+            )
+        )
+        mode_label = "UNIFIED PORTAL (HUB)"
 
     print(f"✅ [DASHBOARD] Standalone One-Page Executive HTML Dashboard generated successfully [{mode_label}]:")
     print(f"   ↳ {out_file}")
@@ -745,6 +760,12 @@ def generate_roi_dashboard(
     """Generates a 100% local, zero-CDN Executive ROI HTML Dashboard from git commit history."""
     from tools.contrib.roi_history_analyzer import analyze_git_roi_history, report_to_dict
     from tools.contrib.dashboard_html_renderer import render_executive_roi_html
+
+    print(
+        "[DEPRECATED] dashboard_generator.py --mode roi is deprecated; prefer "
+        "tools/dashboard/serve_dashboard.py --export <path> --mode roi.",
+        file=sys.stderr,
+    )
 
     target = resolve_target_dir(target_dir)
     report = precomputed_report or analyze_git_roi_history(
