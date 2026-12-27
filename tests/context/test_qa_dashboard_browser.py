@@ -407,3 +407,16 @@ def test_real_browser_command_center_probe(tmp_path: Path) -> None:
             server.server_close()
             srv_thread.join(timeout=3)
             svc.close()
+
+
+def test_positive_live_log_and_negative_failure_precedence():
+    from tools.dashboard.serve_dashboard import generate_dashboard_html
+
+    script = generate_dashboard_html({})
+    logic = script[script.index("function detectLineClass"):script.index("function appendConsoleText")]
+    cases = ["[PASS] Done", "[FAIL] 100% failed", "NOT OK", "5 passed, 1 failed",
+             "[WARN] 100% checked", "0 failed, 3 passed", "token", "", None, "100%"]
+    js = logic + "\nconsole.log(JSON.stringify(" + json.dumps(cases) + ".map(detectLineClass)))"
+    result = subprocess.run(["node", "-e", js], capture_output=True, check=True, text=True)
+    assert json.loads(result.stdout) == ["line-pass", "line-fail", "line-fail", "line-fail",
+                                         "line-warn", "line-pass", "line-info", "line-info", "line-info", "line-info"]

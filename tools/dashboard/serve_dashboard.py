@@ -686,14 +686,14 @@ def _neural_palette() -> str:
     return "\n".join(rules)
 
 
-_PAGE_HEAD = """<!DOCTYPE html>
+_PAGE_HEAD = "".join(("""<!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Synapse Hub - Enterprise QA Observability Dashboard (Unified Portal)</title>
     <style>
-""" + _HUB_CSS + """
+""", _HUB_CSS, """
         :focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 3px; }
         button, input, select { font-family: inherit; }
         body { font-variant-numeric: tabular-nums; }
@@ -845,7 +845,7 @@ _PAGE_HEAD = """<!DOCTYPE html>
         .feature-card h3 {font-weight:600}
         .items-grid .item-desc {line-height:1.55}
         .section-title {letter-spacing:-.01em}
-        """ + view_locale.PAGE_STYLE + """
+        """, view_locale.PAGE_STYLE, """
         /* neural:palette */
         html[data-theme="light"] {
             --hub-line:#BBCDE2; --hub-border:#758BA5;
@@ -1053,7 +1053,7 @@ _PAGE_HEAD = """<!DOCTYPE html>
         }
     </style>
 </head>
-"""
+"""))
 
 _SKILL_NAMES = {
   "auth-session-and-cookie-manager": [
@@ -2956,7 +2956,7 @@ def render_quality_command_center_html(
         f'<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>Quality Command Center — {_escape(project)}</title><style>{_cc_css()}{view_locale.STYLE}</style></head><body>'
         f'<header><div><h1 style="margin:0;font-size:20px"><svg data-hub-icon="dashboard" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg> <span data-vi="Tổng quan chất lượng">Quality Command Center</span></h1>'
-        f'<div class="sub"><span data-only="en">Project: <strong>{_escape(project)}</strong></span><span data-only="vi">Dự án: <strong>{_escape(project)}</strong></span> | <span data-vi="Chỉ xem">Read-Only View</span> | <span data-vi="Mốc dữ liệu:">Watermark:</span> {_escape(d.get("watermark", "0"))}</div></div>'
+        f'<div class="sub"><span data-vi="Dự án:">Project:</span> <strong>{_escape(project)}</strong> | <span data-vi="Chỉ xem">Read-Only View</span> | <span data-vi="Mốc dữ liệu:">Watermark:</span> {_escape(d.get("watermark", "0"))}</div></div>'
         f'<span class="sub">Synapse Hub · Thế Vị (@TeeVee98)</span>{view_locale.SWITCH}</header>'
         f'<nav aria-label="Command Center navigation" data-vi-label="Điều hướng chất lượng"><a href="{_escape(_append_token(base_url, auth_query))}"><span data-vi="Tổng quan">Overview</span></a>'
         f'<a href="#runs-section"><span data-vi="Lượt chạy">Runs</span></a><a href="#cases-section"><span data-vi="Ca kiểm thử">Cases</span></a><a href="#issues-section"><span data-vi="Lỗi">Issues</span></a></nav>'

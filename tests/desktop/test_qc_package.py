@@ -542,3 +542,12 @@ def test_phase_b_locale_parity_and_staging(tmp_path):
         raw = (staged / rel).read_bytes()
         assert not raw.startswith(b"\xef\xbb\xbf"), f"BOM detected in {rel}"
         raw.decode("utf-8")
+
+
+def test_admin_renderer_handles_rejected_requests_and_sorted_ids():
+    import subprocess
+
+    subprocess.run(
+        ["node", str(Path(__file__).with_name("studio_admin_contract.mjs"))],
+        check=True, timeout=15,
+    )

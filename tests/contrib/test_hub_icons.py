@@ -5,11 +5,12 @@
 import json
 from pathlib import Path
 import re
-from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from xml.etree import ElementTree as ET
 
 import pytest
+
+from tests.helpers.cli_harness import run_cli_inprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 

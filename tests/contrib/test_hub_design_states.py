@@ -30,6 +30,14 @@ def test_no_passing_gates_or_runs_without_evidence():
     assert "1 FAILED" in page and "50%" in page and "100% PASSED" not in page
 
 
+@pytest.mark.parametrize("rate", [None, True, "90", -1, 101, float("nan")])
+def test_invalid_run_rate_is_neutral(rate):
+    from tools.contrib.dashboard_html_renderer import generate_target_project_html
+    run = {"available": True, "total": 2, "passed": 1, "pass_rate": rate}
+    page = generate_target_project_html("sample", {}, {}, {}, {}, execution=run, default_lang="en")
+    assert '<div class="kpi-value" style="color: var(--hub-muted);">—</div>' in page
+
+
 def test_catalog_missing_invalid_or_empty(tmp_path, monkeypatch):
     from tools.contrib import ui_server
     monkeypatch.setattr(ui_server, "REPO_ROOT", str(tmp_path))

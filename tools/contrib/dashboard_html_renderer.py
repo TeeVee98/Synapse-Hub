@@ -343,7 +343,7 @@ svg[data-hub-icon] {
 }
 /* hub:end */"""
 
-DASHBOARD_COMMON_CSS = _HUB_CSS + """
+_DASHBOARD_CSS = """
         :focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 3px; }
         button, input, select { font-family: inherit; }
         body { font-variant-numeric: tabular-nums; }
@@ -537,6 +537,7 @@ DASHBOARD_COMMON_CSS = _HUB_CSS + """
         footer a { color: var(--accent-cyan); text-decoration: none; }
         footer a:hover { text-decoration: underline; }
 """
+DASHBOARD_COMMON_CSS = _HUB_CSS + _DASHBOARD_CSS
 
 
 def _render_gates_cards(gates: List[Dict[str, str]], default_lang: str) -> str:
@@ -747,7 +748,7 @@ def _execution_labels(execution: Optional[Dict[str, Any]], stack: Dict[str, str]
         "complete": ("Archive this report with the tested build for comparison next time.",
                      "Lưu báo cáo cùng bản dựng đã kiểm thử để đối chiếu ở lượt sau."),
     }[stage][int(vi)]
-    if stage == "first":
+    if execution is None or stage == "first":
         command = stack.get("run_cmd")
         if not command or command in ("Unknown", "—"):
             return {
@@ -1127,11 +1128,13 @@ def _target_overview(
 ) -> str:
     exec_pass_color = 'var(--accent-emerald)' if (execution and execution.get('failures', 0) == 0 and execution.get('errors', 0) == 0) else 'var(--accent-rose)'
     rate = execution.get("pass_rate") if execution and execution.get("available") and execution.get("total") else None
-    exec_rate = f"{rate}%" if isinstance(rate, (int, float)) and 0 <= rate <= 100 else "—"
-    if exec_rate == "—":
+    if isinstance(rate, (int, float)) and not isinstance(rate, bool) and 0 <= rate <= 100:
+        exec_rate = f"{rate}%"
+        if rate < 100 and exec_pass_color == "var(--accent-emerald)":
+            exec_pass_color = "var(--hub-warn)"
+    else:
+        exec_rate = "—"
         exec_pass_color = "var(--hub-muted)"
-    elif rate < 100 and exec_pass_color == "var(--accent-emerald)":
-        exec_pass_color = "var(--hub-warn)"
 
     return f"""
         <!-- Header -->

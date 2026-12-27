@@ -319,7 +319,7 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
         if path == "/api/status":
             active_target = JOB_MANAGER.target_dir or REPO_ROOT
             self.send_json(200, {
-                "version": tools.__version__,
+                "version": "10.2.0",
                 "skills_count": _catalog_size(),
                 "status": "ONLINE",
                 "os": sys.platform,

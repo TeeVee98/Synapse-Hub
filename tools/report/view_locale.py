@@ -6,6 +6,8 @@
 Only annotated labels belong to the UI. Never translate evidence, commands,
 identifiers, filenames, user input or log messages.
 """
+from collections.abc import Iterable, Mapping
+
 SWITCH = '<button type="button" id="lang-btn" class="hub-lang">VI / EN</button>'
 STYLE = """
 .hub-lang{background:transparent;border:1px solid var(--hub-border);color:var(--hub-brand);
@@ -50,7 +52,8 @@ function toggleLanguage(){
 }
 """
 
-def priority_findings(items):
+
+def priority_findings(items: Iterable[Mapping[str, object]] | None) -> list[Mapping[str, object]]:
     """Preserve input order within severity groups and never mutate source data."""
     return sorted(items or (), key=lambda row: str(row.get("severity")).upper() != "CRITICAL")
 
