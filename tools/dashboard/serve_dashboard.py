@@ -582,34 +582,10 @@ def _skip_groups(root: Path, metrics: Dict[str, Any], source: Optional[str]) -> 
         return {}
 
 
-def collect_hub_telemetry(repo_root: Optional[str] = None, *, include_roi: bool = True) -> Dict[str, Any]:
-    """Collect operational metrics, catalogs, and 11 quality gates with explicit artifact provenance."""
-    root = os.path.abspath(repo_root) if repo_root else _REPO_ROOT
-    provenance_sources: List[str] = []
-    latest_timestamp: Optional[str] = None
-    latest_commit: Optional[str] = None
-
-    telemetry = _catalog_telemetry(root)
-    telemetry["workspace_id"] = hashlib.sha256(root.encode("utf-8")).hexdigest()
-
-    # 4. Live Mutation Artifact (never hardcode demo percentage when absent)
-    mutant_path = os.path.join(root, "reports", "mutant_baseline.json")
-    mutant_data = _read_json_file(mutant_path)
-    if mutant_data is not None and isinstance(mutant_data.get("kill_rate_pct"), (int, float)):
-        telemetry["mutation_score"] = float(mutant_data["kill_rate_pct"])
-        provenance_sources.append("reports/mutant_baseline.json")
-        latest_timestamp = str(mutant_data.get("generated_at") or latest_timestamp or "") or None
-        latest_commit = str(mutant_data.get("commit") or latest_commit or "") or None
-
-    # 5. Live Performance Artifact
-    for perf_rel in ("reports/perf_metrics.json", "reports/perf/perf_metrics.json"):
-        perf_data = _read_json_file(os.path.join(root, perf_rel))
-        if perf_data is not None and isinstance(perf_data.get("p95_ms"), (int, float)):
-            telemetry["test_suite_summary"]["sla_p95_ms"] = float(perf_data["p95_ms"])
-            provenance_sources.append(perf_rel)
-            latest_timestamp = str(perf_data.get("generated_at") or latest_timestamp or "") or None
-            break
-
+def _collect_test_results(
+    root: str, telemetry: Dict[str, Any], provenance_sources: List[str], latest_timestamp: Optional[str],
+) -> Optional[str]:
+    """Select the freshest suite artifact and bind its counts to the corresponding report."""
     # 6. Live Pytest Execution Summary Artifact
     pytest_summary_path = os.path.join(root, "reports", "pytest_summary.json")
     pytest_data = _read_json_file(pytest_summary_path)
@@ -651,6 +627,41 @@ def collect_hub_telemetry(repo_root: Optional[str] = None, *, include_roi: bool 
         provenance_sources.append(pytest_source)
         latest_timestamp = str(pytest_data.get("generated_at") or latest_timestamp or "") or None
 
+    if pytest_source == source and isinstance(metrics, dict):
+        telemetry["test_suite_summary"]["skip_groups"] = _skip_groups(Path(root), metrics, source)
+    return latest_timestamp
+
+
+def collect_hub_telemetry(repo_root: Optional[str] = None, *, include_roi: bool = True) -> Dict[str, Any]:
+    """Collect operational metrics, catalogs, and 11 quality gates with explicit artifact provenance."""
+    root = os.path.abspath(repo_root) if repo_root else _REPO_ROOT
+    provenance_sources: List[str] = []
+    latest_timestamp: Optional[str] = None
+    latest_commit: Optional[str] = None
+
+    telemetry = _catalog_telemetry(root)
+    telemetry["workspace_id"] = hashlib.sha256(root.encode("utf-8")).hexdigest()
+
+    # 4. Live Mutation Artifact (never hardcode demo percentage when absent)
+    mutant_path = os.path.join(root, "reports", "mutant_baseline.json")
+    mutant_data = _read_json_file(mutant_path)
+    if mutant_data is not None and isinstance(mutant_data.get("kill_rate_pct"), (int, float)):
+        telemetry["mutation_score"] = float(mutant_data["kill_rate_pct"])
+        provenance_sources.append("reports/mutant_baseline.json")
+        latest_timestamp = str(mutant_data.get("generated_at") or latest_timestamp or "") or None
+        latest_commit = str(mutant_data.get("commit") or latest_commit or "") or None
+
+    # 5. Live Performance Artifact
+    for perf_rel in ("reports/perf_metrics.json", "reports/perf/perf_metrics.json"):
+        perf_data = _read_json_file(os.path.join(root, perf_rel))
+        if perf_data is not None and isinstance(perf_data.get("p95_ms"), (int, float)):
+            telemetry["test_suite_summary"]["sla_p95_ms"] = float(perf_data["p95_ms"])
+            provenance_sources.append(perf_rel)
+            latest_timestamp = str(perf_data.get("generated_at") or latest_timestamp or "") or None
+            break
+
+    latest_timestamp = _collect_test_results(root, telemetry, provenance_sources, latest_timestamp)
+
     # 7. 11 DoD Quality Gates (artifact-backed or UNVERIFIED)
     gate_dtos = load_gate_statuses_from_artifacts(
         root,
@@ -678,8 +689,6 @@ def collect_hub_telemetry(repo_root: Optional[str] = None, *, include_roi: bool 
         if telemetry["test_suite_summary"]["status"] == "UNVERIFIED" and telemetry["test_suite_summary"]["sla_p95_ms"] is not None:
             telemetry["test_suite_summary"]["status"] = "PARTIAL_ARTIFACT"
 
-    if pytest_source == source and isinstance(metrics, dict):
-        telemetry["test_suite_summary"]["skip_groups"] = _skip_groups(Path(root), metrics, source)
     if include_roi:
         panel = asdict(_live_roi(root))
         telemetry["roi_evidence"] = {key: panel.pop(key) for key in ("weekly_trend", "examples", "window_days")}

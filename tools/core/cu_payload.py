@@ -280,7 +280,8 @@ def _embed_portal_art(bundle: Path, metadata: Dict[str, Any]) -> None:
     """Ship the original New Chat illustrations offline within the npm size budget."""
     script = bundle.parents[2] / "tools/portal.js"
     if script.is_file():
-        packed = gzip.compress(script.read_bytes(), compresslevel=9, mtime=0)
+        source = script.read_text(encoding="utf-8").encode("utf-8")
+        packed = gzip.compress(source, compresslevel=9, mtime=0)
         metadata["portalScriptGzip"] = base64.b64encode(packed).decode("ascii")
     for mode in ("dark", "light"):
         art = bundle.with_name(f"verify-{mode}.svg")

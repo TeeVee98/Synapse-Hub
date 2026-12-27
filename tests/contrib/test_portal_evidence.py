@@ -128,3 +128,39 @@ def test_swift_program_preserves_utf8_instructions():
 
     assert "tiếng Việt" in answers._SWIFT
     assert "\\u1ebf" not in answers._SWIFT
+
+
+def test_gate_report_roundtrip_preserves_latest_and_last_full_suite(tmp_path, monkeypatch):
+    from tools.core.verify_all import _persist_gate_report
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setenv("SYNAPSE_VERIFY_TIER", "full")
+    full = dict(mode="HUB", timestamp="2026-12-27T10:00:00",
+                pytest_metrics=dict(passed=9, failed=1, errors=2, skipped=1))
+    partial = dict(mode="HUB", timestamp="2026-12-27T11:00:00",
+                   pytest_metrics=dict(passed=3, failed=0, errors=0, skipped=0))
+    root = str(tmp_path)
+    _persist_gate_report(root, full, None, scoped=False)
+    _persist_gate_report(root, partial, None, scoped=True)
+    result = portal.collect_hub_telemetry(root, include_roi=False)
+    assert result["verification_scope"] == "scoped"
+    assert result["test_suite_summary"]["total_passed"] == 3
+    assert result["report_time"] == partial["timestamp"]
+    assert result["quality_series"] == [
+        {"timestamp": full["timestamp"], "passed": 9, "failed": 3, "skipped": 1}]
+    assert result["daily"] == result["quality_series"]
+
+
+def test_custom_report_and_missing_suite_do_not_seed_history(tmp_path, monkeypatch):
+    from tools.core.verify_all import _persist_gate_report
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setenv("SYNAPSE_VERIFY_TIER", "full")
+    output = tmp_path / "custom.json"
+    data = dict(mode="HUB", timestamp="2026-12-27T10:00:00",
+                pytest_metrics=dict(passed=8, failed=0, errors=0, skipped=0))
+    _persist_gate_report(str(tmp_path), data, str(output), scoped=False)
+    assert json.loads(output.read_text())["verification_scope"] == "full"
+    telemetry = {"test_suite_summary": {}}
+    assert portal._collect_test_results(str(tmp_path), telemetry, [], "prior") == "prior"
+    assert telemetry["quality_series"] == [] and telemetry["daily"] == []

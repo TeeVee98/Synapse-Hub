@@ -144,3 +144,18 @@ def test_codex_rate_limits_show_remaining_only():
         {"group": "Codex", "remaining": 97, "window": "weekly"}]
     for invalid in (None, False, -1, 110):
         assert providers._codex_windows({"primary": {"usedPercent": invalid, "windowDurationMins": 300}}) == []
+
+
+def test_windows_portal_script_roundtrip(tmp_path):
+    script = tmp_path / "tools/portal.js"
+    script.parent.mkdir()
+    script.write_bytes(b"const a = 1;\r\nconst b = 2;\r\n")
+    expected = views.load_script(tmp_path)
+    bundle = tmp_path / "assets/theme/theme-bundle.json"
+    bundle.parent.mkdir(parents=True)
+    manifest = {}
+    cu_payload._embed_portal_art(bundle, manifest)
+    bundle.write_text(json.dumps(manifest), encoding="utf-8")
+    script.rename(tmp_path / "source.js")
+    assert expected == "const a = 1;\nconst b = 2;\n"
+    assert views.load_script(tmp_path) == expected
