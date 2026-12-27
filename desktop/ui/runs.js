@@ -208,7 +208,7 @@
         label("chooseRunCases", target),
         label("activeBuild", buildField),
         label("environment", envField),
-        hint(`${format(runUI.approvedCases.length)} ${t("caseApproved").toLowerCase()}`),
+        hint(`${t("testRunCount")}: ${format(runUI.approvedCases.length)}`),
       ],
       "actionRun",
       async () => {
@@ -297,7 +297,7 @@
         t("exportSummary"),
         [
           el("div", "scopeNote", chip(`${t("buildLabel")} ${buildId || "?"}`, "badgeMuted"), evChip),
-          hint(`${t("pass")}: ${res.passed ?? 0} · ${t("fail")}: ${res.failed ?? 0} · ${t("markBlocked")}: ${res.blocked ?? 0} · ${t("markSkipped")}: ${res.skipped ?? 0} · ${t("pending")}: ${res.pending ?? 0} · ${ratioText}`),
+          hint(`${t("pass")}: ${res.passed ?? 0} · ${t("fail")}: ${res.failed ?? 0} · ${t("markBlocked")}: ${res.blocked ?? 0} · ${t("markSkipped")}: ${res.skipped ?? 0} · ${t("pendingRun")}: ${res.pending ?? 0} · ${t("runInProgress")}: ${res.running ?? 0} · ${ratioText}`),
           el("pre", "", text),
           copyBtn,
         ],
@@ -315,7 +315,8 @@
     if (v === "failed") return t("markFailed");
     if (v === "blocked") return t("markBlocked");
     if (v === "skipped") return t("markSkipped");
-    return t("pending");
+    if (v === "running") return t("runInProgress");
+    return t(v === "pending" ? "pendingRun" : "unknown");
   }
 
   function renderRegressionSubview() {
@@ -449,7 +450,7 @@
           el("div", "scopeNote",
             chip(`${t("activeProject")}: ${runUI.regRoot}`, "badgeMuted"),
             chip(`${t("regFilesCount").replace("{count}", format(filesSnap.length))}`, "badgeMuted"),
-            chip(`digest: ${String(planSnap.selection_digest || "").slice(0, 12)}`, "badgeMuted")
+            chip(`${t("regDigest")}: ${String(planSnap.selection_digest || "").slice(0, 12)}`, "badgeMuted")
           ),
           el("pre", "", filesSnap.join("\n"))
         ],
@@ -497,9 +498,9 @@
       "div",
       "card panel",
       el("div", "stateBanner warning", icon("shield"), el("span", "", t("projectGrantHint"))),
-      el("div", "line", chip(runUI.regRoot || t("permissionRequired"), "badgeMuted"), bindBtn),
+      el("div", "line", chip(runUI.regRoot || t("noProjectFolder"), "badgeMuted"), bindBtn),
       scopeGroup,
-      el("label", "blockField", el("span", "", t("testCases")), pathsInput),
+      el("label", "blockField", el("span", "", t("regFile")), pathsInput),
       el("div", "line", previewBtn, execBtn, stopBtn)
     );
     card.style.overflowY = "auto";
@@ -536,7 +537,7 @@
       const fmtReason = (r) => (reasonMap[r] ? t(reasonMap[r]) : r);
       preview.append(
         el("div", "scopeNote",
-          chip(runUI.regPlan.runtime_ready ? t("offlineReady") : t("stateError")),
+          chip(runUI.regPlan.runtime_ready ? t("regReady") : t("regUnavailable")),
           chip(`${t("digestLabel")}: ${String(runUI.regPlan.selection_digest || "").slice(0, 12)}`, "badgeMuted"),
           chip(`${t("buildLabel")}: ${buildTag}`, "badgeMuted"),
           chip(t("regFilesCount").replace("{count}", format(files.length)), "badgeMuted"),
@@ -544,7 +545,7 @@
           chip(t("regEstimate").replace("{ms}", format(estMs)), "badgeMuted")
         ),
         table(
-          ["code", "stepReason"],
+          ["regFile", "stepReason"],
           pageFiles.map((f) => [
             el("code", "", f),
             el("span", "muted", Array.isArray(reasonsMap[f]) && reasonsMap[f].length ? reasonsMap[f].map(fmtReason).join(", ") : "—"),
@@ -583,7 +584,7 @@
           ? shadow.shadow_order.join(", ")
           : "—";
         shadowBox.append(
-          chip(`shadow: ${shadow.mode || "deterministic_fallback"}`, "badgeMuted"),
+          chip(`${t("shadowLabel")}: ${shadow.mode || "deterministic_fallback"}`, "badgeMuted"),
           el("span", "muted", shadowOrder)
         );
         preview.append(shadowBox);
@@ -592,7 +593,7 @@
     if (runUI.regResult) {
       const outcome = runUI.regResult;
       preview.append(chip(outcome.ok ? t("pass") : outcome.error || t("fail"), outcome.ok ? "" : "fail"));
-      if (Number.isInteger(outcome.exit_code)) preview.append(chip("exit " + outcome.exit_code));
+      if (Number.isInteger(outcome.exit_code)) preview.append(chip(t("exitLabel")+" " + outcome.exit_code));
     }
     return card;
   }
@@ -739,7 +740,7 @@
           "span",
           "line",
           chip(verdictLabel(item.result), item.result === "failed" ? "fail" : item.result === "passed" ? "" : "badgeMuted"),
-          chip(item.parent_id ? "retest:" + (item.build_id || "?") : item.build_id || run.build_id, "badgeMuted"),
+          chip(item.parent_id ? t("retestLabel").replace("{build}",()=>item.build_id || "?") : item.build_id || run.build_id, "badgeMuted"),
           item.reason ? el("span", "muted", item.reason) : null
         )
       );
@@ -785,7 +786,7 @@
             renderRunsView();
           });
         });
-        sb.append(`${t("stepOrdinal")} ${s.ordinal} · ${verdictLabel(s.verdict)}`);
+        sb.append(`${t("stepOrdinal")} ${s.ordinal} · ${s.verdict==="pending"?t("pendingStep"):verdictLabel(s.verdict)}`);
         if (activeStep && s.ordinal === activeStep.ordinal) sb.setAttribute("aria-current", "page");
         stepTabs.append(sb);
       }
@@ -825,7 +826,7 @@
       }
 
       const finalized = ["passed", "failed", "blocked", "skipped"].includes(att.result);
-      const saveStepBtn = button("saveChanges", async () => {
+      const saveStepBtn = button("saveStepResult", async () => {
         if (!activeStep) return;
         try {
           await invoke({
@@ -890,7 +891,7 @@
       }
       updateActions();
 
-      const pauseBtn = button(run.status === "paused" ? "resume" : "pause", () => {
+      const pauseBtn = button(run.status === "paused" ? "resumeRun" : "pause", () => {
         confirmLeaveManualDraft(async () => {
           await invoke({ op: run.status === "paused" ? "qc_run_resume" : "qc_run_pause", run_id: run.run_id });
           await refreshRunsData(runUI.projectId);

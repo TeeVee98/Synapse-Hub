@@ -284,7 +284,10 @@
 
   function openNewProjectModal(importAfter = false) {
     const field = input("text", { maxLength: 80, placeholder: t("project") });
-    dialog(t("createLocalProject"), [label("project", field)], "apply", async () => {
+    const fields = [label("projectName", field)];
+    if (importAfter === true) fields.unshift(hint(t("importProjectHint")));
+    const action = importAfter === true ? "createImportAction" : "createProjectAction";
+    dialog(t("createLocalProject"), fields, action, async () => {
       const name = field.value.trim();
       if (!name) return;
       try {
@@ -307,8 +310,8 @@
     const bodyField = Object.assign(el("textarea"), { rows: 3, maxLength: 4000, required: true });
     dialog(
       t("newRequirement"),
-      [label("code", extId), label("requirementTitle", titleField), label("expectedResult", bodyField)],
-      "apply",
+      [label("requirementId", extId), label("requirementTitle", titleField), label("requirementBody", bodyField)],
+      "saveRequirement",
       async () => {
         try {
           const savedExtId = extId.value.trim();
@@ -694,7 +697,7 @@
         el("div", "line", label("caseName", titleInput), label("priorityLabel", prioSelect)),
         titleErrNode,
         el("div", "line", label("preconditions", preInput), label("testData", dataInput)),
-        label("requirements", refInput),
+        label("caseReference", refInput),
         el("h3", "", t("steps")),
         stepsBox,
         controls
@@ -767,7 +770,7 @@
       el("code", "", r.external_id),
       truncate(r.title || r.external_id),
       r.doc_version,
-      r.conflict_flag ? chip(t("stateError"), "fail") : chip(t("offlineReady")),
+      r.conflict_flag ? chip(t("gapRequirementConflict"), "fail") : chip(t("requirementClear")),
       r.source_anchor,
     ]);
     return el(
@@ -810,8 +813,8 @@
     const picker = el("div", "suitePicker", ...(checks.length ? checks.map((x) => x.row) : [hint(t("stateEmpty"))]));
     dialog(
       existing ? t("editSuiteMembers") : t("newSuite"),
-      [label("code", sid), label("caseName", sname), el("div", "between", el("strong", "", t("suiteMembers")), countChip), picker],
-      "apply",
+      [label("suiteId", sid), label("suiteName", sname), el("div", "between", el("strong", "", t("suiteMembers")), countChip), picker],
+      "saveSuite",
       async () => {
         const savedName = sname.value.trim();
         const members = checks
@@ -848,7 +851,7 @@
         editBtn,
       ];
     });
-    return el("div", "info", el("div", "between", el("h3", "", t("testSuites")), addSuite), table(["code", "caseName", "collected", "status", ""], rows, "stateEmpty"));
+    return el("div", "info", el("div", "between", el("h3", "", t("testSuites")), addSuite), table(["suiteId", "suiteName", "suiteSize", "status", ""], rows, "stateEmpty"));
   }
 
   function coverageStateChip(r) {
@@ -878,7 +881,7 @@
       const linked = r.linked_cases || [];
       const hasVerified = Boolean(r.verified_evidence_ref || r.evidence_verified === true);
       const oracleCell = r.missing_oracle
-        ? chip(t("evidenceMissing"), "fail")
+        ? chip(t("missingExpected"), "fail")
         : linked.length
           ? chip(t("oraclePresent"), "badgeMuted")
           : chip(t("noLinkedCases"), "badgeMuted");

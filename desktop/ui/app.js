@@ -228,7 +228,7 @@ function renderReportsEvidencePanel(){
     select.id="qcReportBuild";
     let all="__all__";
     while(builds.includes(all))all+="_";
-    options(select,[["",t("activeBuild")],[all,t("allBuilds")],...builds.map(b=>[b,b])],build===null?all:build||"");
+    options(select,[["",t("previewBuild")],[all,t("allBuilds")],...builds.map(b=>[b,b])],build===null?all:build||"");
     select.onchange=()=>{
       selectQCBuild(select.value===all?null:select.value||undefined);
       renderReportsEvidencePanel();
@@ -240,8 +240,8 @@ function renderReportsEvidencePanel(){
     if(!current())return;
     if(sum.project_id!==pid||sum.build_id!==build||!sum.snapshot_id)throw Error("scope");
     const projName=(projects.find(p=>p.project_id===pid)?.name||pid);
-    const buildLabel=build===null?t("allBuilds"):build;
-    const scopeText=`${projName} · ${t("buildLabel")} ${buildLabel}`;
+    const buildLabel=build===null?t("allBuilds"):`${t("buildLabel")} ${build}`;
+    const scopeText=`${projName} · ${buildLabel}`;
     async function exportSnapshot(format){
       if(!current())throw Error("stale");
       const result=await invoke({op:"qc_report_export",...scopeInput,format,snapshot_id:sum.snapshot_id});
@@ -292,7 +292,7 @@ function renderReportsEvidencePanel(){
         const xlsxBtn=saveButton("xlsx","qcExportXlsxBtn");
         const mdBtn=saveButton("md","qcSaveMarkdownBtn");
         dialog(t("reportsAnalytics"),[
-          el("div","scopeNote",chip(scopeText,"badgeMuted"),chip(`snapshot: ${String(sum.snapshot_id).slice(0,12)}`,"badgeMuted"),chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||t("unavailable")),"badgeMuted")),
+          el("div","scopeNote",chip(scopeText,"badgeMuted"),chip(`${t("snapshotLabel")}: ${String(sum.snapshot_id).slice(0,12)}`,"badgeMuted"),chip(exp.excel_capability?.supported?t("offlineReady")+" (.xlsx)":(exp.excel_capability?.reason||t("unavailable")),"badgeMuted")),
           el("pre","",exp.markdown),
           el("div","line",copyBtn,mdBtn,exp.excel_capability?.supported?xlsxBtn:null)
         ],null,null,true);
@@ -301,15 +301,18 @@ function renderReportsEvidencePanel(){
     exportBtn.id="qcExportReportBtn";
     const scopeStrip=el("div","scopeNote",chip(scopeText,"badgeMuted"),chip(sum.manual.verified_evidence===true?t("evidenceVerified"):t("evidenceUnconfirmed"),"badgeMuted"));
     const kpis=el("div","queueGrid",
-      el("div","queueCard",el("div","queueHead",el("span","",t("manualTesting")),chip(t("sourceManual"),"badgeMuted")),
+      el("div","queueCard",el("div","queueHead",el("span","",t("manualRate")),chip(t("sourceManual"),"badgeMuted")),
         el("strong","",sum.manual.pass_ratio==="unknown"?t("zeroDenominator"):sum.manual.pass_ratio),
-        el("p","",`${t("totalCountLabel")}: ${sum.manual.denominator} · ${t("markPassed")}=${sum.manual.passed??0} · ${t("markFailed")}=${sum.manual.failed??0} · ${t("markBlocked")}=${sum.manual.blocked} · ${t("markSkipped")}=${sum.manual.skipped}`)),
-      el("div","queueCard",el("div","queueHead",el("span","",t("localQA")),chip(t("sourceVault"),"badgeMuted")),
+        el("p","",[
+          ["markPassed",sum.manual.passed],["markFailed",sum.manual.failed],
+          ["markBlocked",sum.manual.blocked],["markSkipped",sum.manual.skipped],
+        ].map(([label,value])=>t(label)+" "+format(value??0)).join(" · "))),
+      el("div","queueCard",el("div","queueHead",el("span","",t("autoResultCount")),chip(t("sourceVault"),"badgeMuted")),
         el("strong","",sum.vault.attached?format(sum.vault.observations):"—"),
-        el("p","",`${t("recentLimit")}: ${sum.vault.sample_limit}`)),
-      el("div","queueCard",el("div","queueHead",el("span","",t("performance")),chip(t("sourcePerf"),"badgeMuted")),
+        el("p","",t("recentLimit").replace("{count}",format(sum.vault.sample_limit)))),
+      el("div","queueCard",el("div","queueHead",el("span","",t("loadSamples")),chip(t("sourcePerf"),"badgeMuted")),
         el("strong","",sum.performance.attached?format(sum.performance.samples):"—"),
-        el("p","",t("reportHint"))));
+        el("p","",t(sum.performance.attached?"loadAttached":"loadAbsent"))));
     const gapLabels=new Map([
       ["No M23S vault snapshot attached","vaultGap"],
       ["No trusted Hub project projection attached","projectGap"],
@@ -452,7 +455,7 @@ function renderReviewOriginStrip(){
     host.prepend(strip);
   }
   strip.hidden=false;
-  const vaultBadge=chip(t("localQA")+" (vault)");
+  const vaultBadge=chip(t("reviewSource"));
   const manualBtn=button("manualTesting",()=>switchTab("runs"),"quiet","runs");
   manualBtn.id="reviewOpenManual";
   strip.replaceChildren(vaultBadge,manualBtn,hint(t("noAutoPublish")));
@@ -509,11 +512,11 @@ function choose(row){
     b.setAttribute("aria-current",String(chosen));
     if(chosen)b.scrollIntoView({block:"nearest"});
   }
-  const meta=el("div","meta",chip(row.outcome.toUpperCase(),"fail"),truncate(project(row.source)), [origin(row),date(row.day),ms(row.duration)].join(" · "),
+  const meta=el("div","meta",chip(language==="vi"?t(row.outcome):row.outcome.toUpperCase(),"fail"),truncate(project(row.source)), [origin(row),date(row.day),ms(row.duration)].join(" · "),
     el("span","spacer"),row.label==="pending"?null:el("b","positive",t(row.label)));
   const headline=el("h1","",title(row));headline.id="caseTitle";headline.title=title(row);
   const retry=row.retry?t("retry")+" · "+t(row.retry):t("noRetry");
-  const sub=el("div","meta",el("span",row.retry==="pass"?"positive":"",retry),"· "+t("occurrences")+" "+row.occurrences,
+  const sub=el("div","meta",el("span",row.retry==="pass"?"positive":"",retry),"· "+t("failureCount").replace("{count}",format(Number(row.occurrences)||0)),
     el("span","spacer"),el("span","muted","#"+row.token));
   const error=row.detail?.message||t("noMessage");
   const expand=button("details",()=>dialog(t("failure"),[el("h3","",title(row)),hint([project(row.source),origin(row),date(row.day),row.id.slice(0,5)+"/"+(row.position+1),row.token].join(" · ")),el("pre","",error),hint(t("errorHint"))],null,null,true),"quiet","expand");
@@ -656,7 +659,7 @@ function renderTables(){
       ? table(["project","format","origin","requests","failed","average","P95","date"],
         perfRows.map(row=>[truncate(project(row.source)),el("div","",row.framework,el("small","",row.format)),origin(row),
           row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),"noPerf",12)
-      : el("div","card empty",icon("performance"),el("h3","",t("noPerf")),hint(t("emptyHintAddSource")),emptyActions);
+      : el("div","card empty",icon("performance"),el("h3","",t("noPerf")),hint(t("loadReportHint")),button("add",addDialog,"primary","add"));
     const perfWrap=el("div","sectionBlock",titleBar,kpis,content);
     perfWrap.id="performanceContent";
     $("reports").replaceChildren(repSubnav,perfWrap);
@@ -668,7 +671,7 @@ function renderTables(){
       ? table(["project","format","origin","requests","failed","average","P95","date"],
         data.reports.map(row=>[truncate(project(row.source)),el("div","",row.framework,el("small","",row.format)),origin(row),
           row.requests==null?"—":format(row.requests),row.failures??"—",ms(row.avg),ms(row.p95),date(row.day)]),"emptyReports",12)
-      : el("div","card empty",icon("reports"),el("h3","",t("emptyReports")),hint(t("emptyHintAddSource")),button("add",addDialog,"primary","add"));
+      : el("div","card empty",icon("reports"),el("h3","",t("emptyReports")),hint(t("autoReportHint")),button("add",addDialog,"primary","add"));
     collector.replaceChildren(titleBar,content);
     const existingBar=$("qcReportsBar");
     if(existingBar)$("reports").replaceChildren(repSubnav,existingBar,collector);

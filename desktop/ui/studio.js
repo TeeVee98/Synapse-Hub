@@ -237,12 +237,12 @@ window.qcSyncReceiptView=function(){
   };
 };
 function syncStatusLabel(s){
-  if(s==="approval_required")return m33Text("Approval required","Ch\u1edd ph\u00ea duy\u1ec7t");
-  if(s==="pending_lookup")return m33Text("Pending lookup","Ch\u1edd \u0111\u1ed1i chi\u1ebfu");
-  if(s==="conflict")return m33Text("Conflict","Xung \u0111\u1ed9t");
-  if(s==="confirmed_remote")return m33Text("Confirmed remote","\u0110\u00e3 x\u00e1c nh\u1eadn t\u1eeb xa");
-  if(s==="blocked_sandbox")return m33Text("BLOCKED sandbox","B\u1ecb ch\u1eb7n sandbox");
-  return m33Text("Offline draft","B\u1ea3n nh\u00e1p ngo\u1ea1i tuy\u1ebfn");
+  if(s==="approval_required")return t("syncApproval");
+  if(s==="pending_lookup")return t("syncLookup");
+  if(s==="conflict")return t("syncConflict");
+  if(s==="confirmed_remote")return t("syncConfirmed");
+  if(s==="blocked_sandbox")return t("syncBlocked");
+  return t("syncDraft");
 }
 function renderSyncControlCard(host,project,current){
   host.querySelectorAll("#qcSyncControlCard").forEach(node=>node.remove());
@@ -254,12 +254,12 @@ function renderSyncControlCard(host,project,current){
   card.style.gridColumn="1 / -1";
   const statusChip=chip("", "badgeMuted");
   statusChip.id="qcSyncStatusChip";
-  const withheldChip=chip(`${m33Text("Withheld","T\u1ec7p \u1ea9n")}: private_attachments`,"badgeMuted");
+  const withheldChip=chip(t("privateAttachments"),"badgeMuted");
   withheldChip.id="qcSyncWithheldChip";
-  const head=el("div","queueHead",el("b","",m33Text("Human-Controlled Sync","\u0110\u1ed3ng b\u1ed9 do con ng\u01b0\u1eddi ki\u1ec3m so\u00e1t")),statusChip);
+  const head=el("div","queueHead",el("b","",t("syncHeading")),statusChip);
   const destSelect=el("select");
   destSelect.id="qcSyncDestSelect";
-  destSelect.setAttribute("aria-label",m33Text("Destination","\u0110\u00edch nh\u1eadn"));
+  destSelect.setAttribute("aria-label",t("syncDestination"));
   for(const [val,lbl] of [["jira","Jira"],["github","GitHub Issues"],["gitlab","GitLab Issues"]]){
     const opt=el("option","",lbl);opt.value=val;destSelect.append(opt);
   }
@@ -275,31 +275,31 @@ function renderSyncControlCard(host,project,current){
   };
   const info=hint("");
   info.id="qcSyncCardHint";
-  const previewBtn=el("button","",m33Text("Preview","Xem tr\u01b0\u1edbc"));
+  const previewBtn=el("button","",t("syncPreview"));
   previewBtn.id="qcSyncPreviewBtn";previewBtn.type="button";
-  const approveBtn=el("button","primary",m33Text("Approve & Queue","Ph\u00ea duy\u1ec7t & g\u1eedi"));
+  const approveBtn=el("button","primary",t("syncQueue"));
   approveBtn.id="qcSyncApproveBtn";approveBtn.type="button";
-  const declineBtn=el("button","",m33Text("Decline","T\u1eeb ch\u1ed1i"));
+  const declineBtn=el("button","",t("syncDecline"));
   declineBtn.id="qcSyncDeclineBtn";declineBtn.type="button";
-  const withdrawBtn=el("button","quiet",m33Text("Withdraw","R\u00fat y\u00eau c\u1ea7u"));
+  const withdrawBtn=el("button","quiet",t("syncWithdraw"));
   withdrawBtn.id="qcSyncWithdrawBtn";withdrawBtn.type="button";
-  const resumeBtn=el("button","quiet",m33Text("Resume Lookup","\u0110\u1ed1i chi\u1ebfu l\u1ea1i"));
+  const resumeBtn=el("button","quiet",t("syncResume"));
   resumeBtn.id="qcSyncResumeBtn";resumeBtn.type="button";
   const syncUI=()=>{
     statusChip.textContent=syncStatusLabel(syncControlState.status);
     statusChip.dataset.state=syncControlState.status;
     if(syncControlState.status==="blocked_sandbox"){
-      info.textContent=m33Text("BLOCKED: destination sandbox unprovisioned. Portable export retained.","BLOCKED: ch\u01b0a c\u1ea5p sandbox \u0111\u00edch. Gi\u1eef nguy\u00ean xu\u1ea5t t\u1ec7p portable.");
+      info.textContent=t("syncBlockedHint");
     }else if(syncControlState.status==="pending_lookup"){
-      info.textContent=m33Text("Pending lookup — resume checks status before retrying.","Ch\u1edd \u0111\u1ed1i chi\u1ebfu — ki\u1ec3m tra tr\u1ea1ng th\u00e1i tr\u01b0\u1edbc khi g\u1eedi l\u1ea1i.");
+      info.textContent=t("syncLookupHint");
     }else if(syncControlState.status==="conflict"){
-      info.textContent=m33Text("Conflict detected — remote reopen wins over stale close.","Ph\u00e1t hi\u1ec7n xung \u0111\u1ed9t — m\u1edf l\u1ea1i t\u1eeb xa \u01b0u ti\u00ean h\u01a1n \u0111\u00f3ng c\u0169.");
+      info.textContent=t("syncConflictHint");
     }else if(syncControlState.status==="confirmed_remote"){
-      info.textContent=`${m33Text("Confirmed","\u0110\u00e3 x\u00e1c nh\u1eadn")}: ${syncControlState.remoteId||syncControlState.destination}`;
+      info.textContent=`${t("syncReceipt")}: ${syncControlState.remoteId||syncControlState.destination}`;
     }else if(syncControlState.status==="approval_required"){
-      info.textContent=`${m33Text("Preview ready","\u0110\u00e3 s\u1eb5n s\u00e0ng xem tr\u01b0\u1edbc")}: ${syncControlState.destination} (${syncControlState.payloadDigest.slice(0,12)})`;
+      info.textContent=`${t("syncPreviewReady")}: ${syncControlState.destination} (${syncControlState.payloadDigest.slice(0,12)})`;
     }else{
-      info.textContent=m33Text("Offline draft — zero requests sent without approval.","B\u1ea3n nh\u00e1p ngo\u1ea1i tuy\u1ebfn — kh\u00f4ng g\u1eedi y\u00eau c\u1ea7u khi ch\u01b0a duy\u1ec7t.");
+      info.textContent=t("syncDraftHint");
     }
     approveBtn.disabled=syncControlState.status!=="approval_required";
     declineBtn.disabled=syncControlState.status!=="approval_required";
@@ -317,7 +317,8 @@ function renderSyncControlCard(host,project,current){
       account:"qa-bot",
       payload:bodyPayload(),
     });
-    if(!current()||!res)return;
+    if(!current())return;
+    if(!res||res.ok===false)return toast(t("previewUnavailable"),true);
     syncControlState.preview=bodyPayload();
     syncControlState.payloadDigest=String(res.payload_digest||"");
     syncControlState.candidateSha=String(res.candidate_sha||"");
@@ -379,7 +380,7 @@ function renderSyncControlCard(host,project,current){
     syncControlState.disputed=syncControlState.status==="conflict"?1:0;
     syncUI();
   };
-  const controls=el("div","actionsRow",destSelect,previewBtn,approveBtn,declineBtn,resumeBtn,withdrawBtn);
+  const controls=el("div","line actionsRow",destSelect,previewBtn,approveBtn,declineBtn,resumeBtn,withdrawBtn);
   card.append(head,el("div","line",withheldChip),info,controls);
   syncUI();
   governanceRow(card,"link");
@@ -402,10 +403,10 @@ window.qcNetworkDecisionView=function(){
   };
 };
 function networkStatusLabel(s){
-  if(s==="pending")return m33Text("Pending review","Ch\u1edd r\u00e0 so\u00e1t");
-  if(s==="approved")return m33Text("Approved","\u0110\u00e3 ph\u00ea duy\u1ec7t");
-  if(s==="revoked")return m33Text("Revoked","\u0110\u00e3 thu h\u1ed3i");
-  return m33Text("Disabled","\u0110\u00e3 t\u1eaft");
+  if(s==="pending")return t("sharePending");
+  if(s==="approved")return t("shareApproved");
+  if(s==="revoked")return t("shareRevoked");
+  return t("shareDisabled");
 }
 function renderNetworkDecisionCard(host,project,current){
   host.querySelectorAll("#qcNetworkDecisionCard").forEach(node=>node.remove());
@@ -418,27 +419,31 @@ function renderNetworkDecisionCard(host,project,current){
   statusChip.id="qcNetworkStatusChip";
   const provChip=chip("","badgeMuted");
   provChip.id="qcNetworkProvenanceChip";
-  const head=el("div","queueHead",el("b","",m33Text("Knowledge Network Governance","Qu\u1ea3n tr\u1ecb m\u1ea1ng tri th\u1ee9c")),statusChip);
+  const head=el("div","queueHead",el("b","",t("shareHeading")),statusChip);
   const info=hint("");
   info.id="qcNetworkDecisionHint";
-  const previewBtn=el("button","",m33Text("Preview Lesson","Xem tr\u01b0\u1edbc b\u00e0i h\u1ecdc"));
+  const previewBtn=el("button","",t("sharePreview"));
   previewBtn.id="qcNetworkPreviewBtn";previewBtn.type="button";
-  const withdrawBtn=el("button","quiet",m33Text("Withdraw","Thu h\u1ed3i"));
+  const withdrawBtn=el("button","quiet",t("shareWithdraw"));
   withdrawBtn.id="qcNetworkWithdrawBtn";withdrawBtn.type="button";
-  const disableBtn=el("button","quiet",m33Text("Disable Sharing","T\u1eaft chia s\u1ebb"));
+  const disableBtn=el("button","quiet",t("shareDisable"));
   disableBtn.id="qcNetworkDisableBtn";disableBtn.type="button";
   const syncNetUI=()=>{
     statusChip.textContent=networkStatusLabel(networkDecisionState.status);
     statusChip.dataset.state=networkDecisionState.status;
-    provChip.textContent=`${m33Text("Provenance","Ngu\u1ed3n g\u1ed1c")}: ${networkDecisionState.provenance||"offline"} | ${networkDecisionState.verdict}`;
+    const source=networkDecisionState.provenance||"offline";
+    const originLabel=source==="offline"?t("localOffline"):source==="local_synthetic"?t("localPreview"):source;
+    const verdict=networkDecisionState.verdict;
+    const decision=verdict==="HOLD"?t("shareOnHold"):verdict==="ALLOW"?t("shareAllowed"):verdict;
+    provChip.textContent=`${t("shareOrigin")}: ${originLabel} · ${decision}`;
     if(networkDecisionState.status==="approved"&&networkDecisionState.verdict==="ALLOW"){
-      info.textContent=m33Text("Approved for scoped pilot — zero background upload.","\u0110\u00e3 ph\u00ea duy\u1ec7t th\u00ed \u0111i\u1ec3m c\u00f3 ph\u1ea1m vi — kh\u00f4ng t\u1ea3i ng\u1ea7m.");
+      info.textContent=t("shareApprovedHint");
     }else if(networkDecisionState.status==="revoked"){
-      info.textContent=m33Text("Revoked — excluded from future suggestions; receipts preserved.","\u0110\u00e3 thu h\u1ed3i — lo\u1ea1i kh\u1ecfi g\u1ee3i \u00fd ti\u1ebfp theo; gi\u1eef nguy\u00ean bi\u00ean lai.");
+      info.textContent=t("shareRevokedHint");
     }else if(networkDecisionState.status==="pending"){
-      info.textContent=m33Text("Pending review — live sharing remains off while trial verdict is HOLD.","Ch\u1edd r\u00e0 so\u00e1t — chia s\u1ebb tr\u1ef1c ti\u1ebfp v\u1eabn t\u1eaft khi ph\u00e1n quy\u1ebft l\u00e0 HOLD.");
+      info.textContent=t("sharePendingHint");
     }else{
-      info.textContent=m33Text("Sharing disabled — offline local learning remains active.","Chia s\u1ebb \u0111\u00e3 t\u1eaft — h\u1ecdc c\u1ee5c b\u1ed9 ngo\u1ea1i tuy\u1ebfn v\u1eabn ho\u1ea1t \u0111\u1ed9ng.");
+      info.textContent=t("shareDisabledHint");
     }
     withdrawBtn.disabled=!["pending","approved"].includes(networkDecisionState.status);
     disableBtn.disabled=networkDecisionState.status==="disabled";
@@ -446,7 +451,8 @@ function renderNetworkDecisionCard(host,project,current){
   previewBtn.onclick=async()=>{
     if(!current())return;
     const res=await invokeProjectCycle({op:"project-network-review",project_id:pid});
-    if(!current()||!res)return;
+    if(!current())return;
+    if(!res||res.ok===false)return toast(t("previewUnavailable"),true);
     networkDecisionState.status=String(res.status||"pending");
     networkDecisionState.verdict=String(res.verdict||"HOLD");
     networkDecisionState.candidateSha=String(res.candidate_sha||"");
@@ -470,7 +476,7 @@ function renderNetworkDecisionCard(host,project,current){
     networkDecisionState.verdict="HOLD";
     syncNetUI();
   };
-  const controls=el("div","actionsRow",previewBtn,withdrawBtn,disableBtn);
+  const controls=el("div","line actionsRow",previewBtn,withdrawBtn,disableBtn);
   card.append(head,el("div","line",provChip),info,controls);
   syncNetUI();
   governanceRow(card,"shield");
@@ -530,7 +536,7 @@ function renderOfflineHelpBar(){
   const setOpen=open=>{
     panel.hidden=!open;
     btn.setAttribute("aria-expanded",open?"true":"false");
-    window.qcAnnounceStatus(open?m33Text("Offline help opened","\u0110\u00e3 m\u1edf h\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn"):m33Text("Offline help closed","\u0110\u00e3 \u0111\u00f3ng h\u01b0\u1edbng d\u1eabn ngo\u1ea1i tuy\u1ebfn"));
+    window.qcAnnounceStatus(open?t("helpOpened"):t("helpClosed"));
   };
   btn.onclick=()=>setOpen(panel.hidden);
   document.addEventListener("pointerdown",event=>{
@@ -546,7 +552,6 @@ function renderOfflineHelpBar(){
   });
 }
 
-function m33Text(en,vi){return language==="vi"?vi:en;}
 function guidedCycleStorageKey(pid){return pid?`synapse.guidedCycle.${pid}`:"";}
 function readGuidedCycleDraft(pid){
   const key=guidedCycleStorageKey(pid);
@@ -594,12 +599,12 @@ function renderGuidedCycleCard(host,project,runs,current){
   statusChip.id="qcCycleStatusChip";
   const nextChip=chip("", "badgeMuted");
   nextChip.id="qcCycleNextStep";
-  const evChip=chip(`${m33Text("Retained evidence","B\u1eb1ng ch\u1ee9ng l\u01b0u gi\u1eef")}: ${retainedCount}`,"badgeMuted");
+  const evChip=chip(`${t("retainedEvidence")}: ${retainedCount}`,"badgeMuted");
   evChip.id="qcCycleEvidenceCount";
-  const head=el("div","queueHead",el("b","",m33Text("Guided Cycle","Chu tr\u00ecnh c\u00f3 h\u01b0\u1edbng d\u1eabn")),statusChip);
-  const goal=hint(`${m33Text("Goal","M\u1ee5c ti\u00eau")}: ${project?.name||m33Text("Offline manual verification","Ki\u1ec3m th\u1eed th\u1ee7 c\u00f4ng ngo\u1ea1i tuy\u1ebfn")}`);
+  const head=el("div","queueHead",el("b","",t("cycleHeading")),statusChip);
+  const goal=hint(`${t("cycleGoal")}: ${project?.name||t("cycleManual")}`);
   const meta=el("div","line",nextChip,evChip);
-  const recovery=hint(m33Text("Cycle interrupted — review saved preview and resume safely.","Chu tr\u00ecnh b\u1ecb gi\u00e1n \u0111o\u1ea1n — ki\u1ec3m tra b\u1ea3n xem tr\u01b0\u1edbc v\u00e0 ti\u1ebfp t\u1ee5c an to\u00e0n."));
+  const recovery=hint(t("cycleRecovery"));
   recovery.id="qcCycleRecoveryBanner";
   recovery.style.display="none";
   const previewInput=Object.assign(el("textarea"),{
@@ -607,7 +612,7 @@ function renderGuidedCycleCard(host,project,runs,current){
     rows:2,
     maxLength:4000,
     value:state.preview,
-    placeholder:m33Text("Editable cycle preview and review notes","B\u1ea3n xem tr\u01b0\u1edbc chu tr\u00ecnh c\u00f3 th\u1ec3 ch\u1ec9nh s\u1eeda"),
+    placeholder:t("cyclePreview"),
   });
   previewInput.style.width="100%";
   previewInput.style.boxSizing="border-box";
@@ -621,21 +626,21 @@ function renderGuidedCycleCard(host,project,runs,current){
     persist({preview:state.preview});
   };
   const statusLabel=s=>{
-    if(s==="escalated_to_human")return m33Text("Escalated to human","Chuy\u1ec3n ng\u01b0\u1eddi x\u1eed l\u00fd");
+    if(s==="escalated_to_human")return t("cycleStatusEscalated");
     if(s==="blocked")return t("markBlocked");
-    if(s==="uncertain_effect")return m33Text("Uncertain effect","K\u1ebft qu\u1ea3 ch\u01b0a ch\u1eafc ch\u1eafn");
-    if(s==="interrupted")return m33Text("Interrupted","B\u1ecb gi\u00e1n \u0111o\u1ea1n");
-    if(s==="paused")return m33Text("Paused","T\u1ea1m d\u1eebng");
-    if(s==="running")return m33Text("Running","\u0110ang ch\u1ea1y");
-    return m33Text("Offline ready","S\u1eb5n s\u00e0ng ngo\u1ea1i tuy\u1ebfn");
+    if(s==="uncertain_effect")return t("cycleStatusUncertain");
+    if(s==="interrupted")return t("cycleStatusInterrupted");
+    if(s==="paused")return t("cycleStatusPaused");
+    if(s==="running")return t("cycleStatusRunning");
+    return t("cycleStatusOfflineReady");
   };
-  const approveBtn=el("button","primary",m33Text("Approve Next Step","Ph\u00ea duy\u1ec7t b\u01b0\u1edbc ti\u1ebfp"));
+  const approveBtn=el("button","primary",t("cycleApprove"));
   approveBtn.id="qcCycleApproveBtn";
   approveBtn.type="button";
-  const declineBtn=el("button","",m33Text("Decline Next Step","T\u1eeb ch\u1ed1i b\u01b0\u1edbc ti\u1ebfp"));
+  const declineBtn=el("button","",t("cycleDecline"));
   declineBtn.id="qcCycleDeclineBtn";
   declineBtn.type="button";
-  const escalateBtn=el("button","quiet",m33Text("Escalate to Human","Chuy\u1ec3n ng\u01b0\u1eddi x\u1eed l\u00fd"));
+  const escalateBtn=el("button","quiet",t("cycleEscalate"));
   escalateBtn.id="qcCycleEscalateBtn";
   escalateBtn.type="button";
   const syncUI=()=>{
@@ -644,7 +649,7 @@ function renderGuidedCycleCard(host,project,runs,current){
     statusChip.textContent=statusLabel(state.status);
     const stages={plan:"cycleStagePlan",execute:"cycleStageExecute",review:"cycleStageReview",evaluate_gate:"cycleStageGate"};
     const stage=Object.hasOwn(stages,state.stage)?t(stages[state.stage]):state.stage;
-    nextChip.textContent=`${m33Text("Next step","B\u01b0\u1edbc ti\u1ebfp")}: ${stage}`;
+    nextChip.textContent=`${t("cycleNext")}: ${stage}`;
     const showRecovery=["interrupted","paused","uncertain_effect"].includes(state.status);
     recovery.style.display=showRecovery?"":"none";
     escalateBtn.style.display=["uncertain_effect","blocked","interrupted"].includes(state.status)?"":"none";
@@ -657,8 +662,9 @@ function renderGuidedCycleCard(host,project,runs,current){
       request_id:`ui-${pid}-${Date.now()}`,
     });
     if(!current())return;
-    state.status=res?.ok?String(res.status||"running"):"running";
-    state.stage=res?.ok?String(res.stage||"review"):"review";
+    if(!res?.ok)return toast(t("cycleUnavailable"),true);
+    state.status=String(res.status||state.status);
+    state.stage=String(res.stage||state.stage);
     persist({status:state.status,stage:state.stage,preview:previewInput.value});
     syncUI();
   };
@@ -674,7 +680,7 @@ function renderGuidedCycleCard(host,project,runs,current){
     persist({status:state.status,stage:state.stage,preview:previewInput.value});
     syncUI();
   };
-  const actions=el("div","actionsRow",approveBtn,declineBtn,escalateBtn);
+  const actions=el("div","line actionsRow",approveBtn,declineBtn,escalateBtn);
   card.append(head,goal,meta,recovery,previewInput,saveError,actions);
   syncUI();
   governanceRow(card,"runs");
@@ -724,14 +730,28 @@ async function refreshBusinessReview(projectId,buildId="B1",fallbackName=""){
 window.qcRefreshBusinessReview=refreshBusinessReview;
 
 function renderBusinessReviewData(data){
-  const kindLabels={missing_case:"gapMissingCase",requirement_conflict:"gapRequirementConflict"};
-  const fmtKind=k=>kindLabels[k]?t(kindLabels[k]):k;
+  const kindLabels={
+    missing_case:"gapMissingCase",missing_role:"gapRole",unknown_requirement:"gapUnknown",
+    requirement_conflict:"gapRequirementConflict",evidence_outcome_conflict:"gapEvidence",
+    revoked_role_effect:"gapRevoked",visibility_effect_mismatch:"gapVisibility",
+  };
+  const fmtKind=k=>Object.hasOwn(kindLabels,k)?t(kindLabels[k]):k||t("pendingReview");
+  const stageLabels={before_revoke:"roleBeforeRevoke",after_revoke:"roleAfterRevoke"};
   const gapsBox=$("qcBusinessGaps");
   const histBox=$("qcDecisionHistory");
   if(gapsBox){
     const items=[];
-    for(const g of data.gaps||[]){
-      const row=el("div","line",chip(fmtKind(g.kind),"badgeMuted"),el("code","",g.requirement_id||""),el("span","",g.detail||""));
+    const gaps=Array.isArray(data.gaps)?data.gaps:[];
+    const contradictions=Array.isArray(data.contradictions)?data.contradictions:[];
+    const unlinked=[];
+    for(const g of gaps){
+      if(g.kind==="missing_case"&&g.requirement_id&&!g.case_id&&(!g.detail||g.detail==="No linked case")){
+        unlinked.push(g.requirement_id);
+        continue;
+      }
+      const detail=g.detail;
+      const roles=Array.isArray(g.missing_roles)?g.missing_roles.join(", "):"";
+      const row=el("div","line",chip(fmtKind(g.kind),"badgeMuted"),el("code","",g.requirement_id||""),el("span","",detail||roles||g.case_id||""));
       if(g.case_id){
         row.append(button("open",()=>{
           if(window.qcRunDirty?.()||window.qcCasesState?.dirty)return toast(t("discardEdits"),true);
@@ -741,23 +761,29 @@ function renderBusinessReviewData(data){
       }
       items.push(row);
     }
-    for(const c of data.contradictions||[]){
-      items.push(el("div","line",chip(fmtKind(c.kind),"fail"),el("code","",c.requirement_id||c.role||""),el("span","",c.doc_version||c.stage||"")));
+    if(unlinked.length){
+      const ids=unlinked.sort((a,b)=>String(a).localeCompare(String(b),locale(),{numeric:true}));
+      items.unshift(el("div","line",chip(t("gapMissingCase"),"badgeMuted"),...ids.map(id=>el("code","",id))));
+    }
+    for(const c of contradictions){
+      const stage=Object.hasOwn(stageLabels,c.stage)?t(stageLabels[c.stage]):c.stage;
+      const detail=c.doc_version?t("version")+" "+c.doc_version:c.build_id?t("buildLabel")+" "+c.build_id:stage;
+      items.push(el("div","line",chip(fmtKind(c.kind),"fail"),el("code","",c.requirement_id||c.role||""),el("span","",detail||"")));
     }
     const count=$("qcGapCount");
     if(count){
       count.hidden=!items.length;
-      count.textContent=t("pending")+" · "+format(items.length);
+      count.textContent=t("pendingReview")+" · "+format(gaps.length+contradictions.length);
     }
-    gapsBox.replaceChildren(...(items.length?items:[hint(t("stateEmpty"))]));
+    gapsBox.replaceChildren(...(items.length?items:[hint(t("noReviewGaps"))]));
   }
   if(histBox){
     const rows=(data.decisions||[]).map(d=>el("div","line",
       chip(d.requirement_id||"","badgeMuted"),
       el("span","decisionText",d.decision||""),
-      el("span","muted",d.reviewer||"")
+      el("span","muted",d.reviewer==="local-reviewer"?t("reviewerLocal"):d.reviewer||"")
     ));
-    histBox.replaceChildren(...(rows.length?rows:[hint(t("stateEmpty"))]));
+    histBox.replaceChildren(...(rows.length?rows:[hint(t("noDecisions"))]));
   }
 }
 
@@ -773,11 +799,11 @@ function renderBusinessReviewPanel(parent,projectId,buildId,fallbackName=""){
   scopeChip.id="qcBusinessScopeChip";
   const gapsBox=el("div","info");gapsBox.id="qcBusinessGaps";
   const histBox=el("div","info");histBox.id="qcDecisionHistory";
-  const reqInput=input("text",{maxLength:80,placeholder:"AC-20",required:false});
+  const reqInput=input("text",{maxLength:80,placeholder:t("requirementId"),required:false});
   reqInput.id="qcResolveReqInput";
   const decInput=input("text",{maxLength:300,placeholder:t("businessDecisionPlaceholder"),required:false});
   decInput.id="qcResolveDecisionInput";
-  const resolveBtn=button("apply",async()=>{
+  const resolveBtn=button("saveDecision",async()=>{
     const pid=bizReviewState.projectId;
     const reqId=reqInput.value.trim();
     const dec=decInput.value.trim();
@@ -800,7 +826,7 @@ function renderBusinessReviewPanel(parent,projectId,buildId,fallbackName=""){
   const explainInput=input("text",{maxLength:400,placeholder:t("businessQuestionPlaceholder"),required:false});
   explainInput.id="qcExplainInput";
   const explainResult=el("div","info");explainResult.id="qcExplainResult";
-  const explainBtn=button("askAI",async()=>{
+  const explainBtn=button("lookupRequirement",async()=>{
     const pid=bizReviewState.projectId;
     const q=explainInput.value.trim();
     if(!pid||!q)return;
@@ -808,15 +834,17 @@ function renderBusinessReviewPanel(parent,projectId,buildId,fallbackName=""){
     try{
       const ans=await invoke({op:"qc_business_explain",project_id:pid,question:q,build_id:bizReviewState.buildId,allow_ai:false});
       if(seq!==bizReviewState.seq||bizReviewState.projectId!==pid)return;
-      const statusChip=ans.abstained?chip(ans.status,"fail"):chip(t("evidenceVerified"));
+      const conflict=ans.status==="needs_clarification";
+      const statusChip=ans.abstained?chip(t(conflict?"lookupConflict":"lookupMissing"),"fail"):chip(t("lookupFound"));
+      const answer=ans.abstained?t(conflict?"lookupConflictHint":"lookupMissingHint"):ans.answer;
       const cites=(ans.citations||[]).map(c=>chip(`${c.doc_id}@${c.doc_version} ${c.source_anchor}`,"badgeMuted"));
-      const nodes=[el("div","badgeRow",statusChip,...cites),el("p","",ans.answer||"")];
+      const nodes=[el("div","badgeRow",statusChip,...cites),el("p","",answer||"")];
       if((ans.refused_instructions||[]).length){
         nodes.push(chip(t("refusedDirective"),"fail"));
       }
       explainResult.replaceChildren(...nodes);
     }catch(_){toast(t("unavailable"),true);}
-  },"quiet","chat");
+  },"quiet","search");
   explainBtn.id="qcExplainBtn";
   explainBtn.disabled=!ops.includes("qc_business_explain");
 

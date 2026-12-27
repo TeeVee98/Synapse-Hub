@@ -1168,7 +1168,7 @@ try {
  await s4Page.locator("#qcSubCoverage").click();
  for(const [langBtn,verifiedLabel,noLinkLabel,unconfirmedLabel,buildToken] of [
    ["#en","Verified evidence","No linked cases","Passed (evidence unconfirmed)","Build B1"],
-   ["#vi","Bằng chứng đã xác minh","Chưa có ca liên kết","Đạt (bằng chứng chưa xác nhận)","Bản dựng B1"],
+   ["#vi","Bằng chứng đã xác minh","Chưa liên kết test case","Đạt (bằng chứng chưa xác nhận)","Bản build B1"],
  ]){
    await s4Page.locator(langBtn).click();
    await s4Page.locator("#qcSubCoverage").click();
@@ -1259,7 +1259,7 @@ try {
  const repB1=await s5Page.locator("#qcReportsBar").innerText();
  assert.match(repB1,/ReportProj/);
  assert.match(repB1,/B1/);
- assert.match(repB1,/Failed=1|Không đạt=1/i);
+ assert.ok(repB1.includes("Passed 0 · Failed 1 · Blocked 0 · Skipped 0"),repB1);
  await s5Page.locator("#qcExportReportBtn").click();
  await s5Page.locator("dialog[open]").waitFor({state:"visible"});
  assert.match(await s5Page.locator("dialog[open]").innerText(),/ReportProj.*B1|B1/);
@@ -1671,7 +1671,7 @@ try {
  await s11Page.locator("#qcFinishAttemptBtn").waitFor({state:"visible"});
  await checkS11State("active-failed-en","Finish attempt");
  await s11Page.locator("#vi").click();
- await checkS11State("active-failed-vi","Kết thúc lượt thử");
+ await checkS11State("active-failed-vi","Chốt kết quả");
  await s11Page.locator("#en").click();
  // Retest attempt in active run
  await s11Page.locator("#runs aside button.item").nth(1).click();
@@ -1846,6 +1846,20 @@ try {
  const histText=await m20Page.locator("#qcDecisionHistory").innerText();
  assert.match(histText,/Initial threshold 100/);
  assert.match(histText,/Escalate above 100 USD/);
+ // Verify translated system messages without rewriting project evidence.
+ await m20Page.locator("#vi").click();
+ await m20Page.waitForFunction(()=>document.documentElement.lang==="vi"&&document.getElementById("qcBusinessGaps")?.textContent.includes("AC-21"));
+ await openGovernance(m20Page,"qcBusinessReview");
+ assert.equal(await m20Page.locator("#qcExplainBtn").innerText(),await m20Page.evaluate(()=>VI.lookupRequirement));
+ const gapsVi=await m20Page.locator("#qcBusinessGaps").innerText();
+ assert.ok(gapsVi.includes(await m20Page.evaluate(()=>VI.gapMissingCase)));
+ assert.doesNotMatch(gapsVi,/No linked case|missing_case/);
+ assert.match(await m20Page.locator("#qcDecisionHistory").innerText(),/Escalate above 100 USD/);
+ assert.doesNotMatch(await m20Page.locator("#qcDecisionHistory").innerText(),/local-reviewer/);
+ await m20Page.locator("#qcExplainInput").fill("AC-999");
+ await m20Page.locator("#qcExplainBtn").click();
+ await m20Page.waitForFunction(()=>document.getElementById("qcExplainResult")?.innerText.includes(VI.lookupMissingHint));
+ assert.doesNotMatch(await m20Page.locator("#qcExplainResult").innerText(),/insufficient_evidence|Insufficient evidence|doc_a/);
  // Clear selection wipes all prior project data
  await m20Page.evaluate(()=>window.qcClearBusinessReview?.());
  assert.equal(await m20Page.locator("#qcExplainInput").inputValue(),"");
@@ -2017,6 +2031,10 @@ try {
  assert.match(await m33Page.locator("#qcCycleEvidenceCount").innerText(),/1/);
  await m33Page.locator("#qcCyclePreviewInput").fill("Offline manual note");
  assert.equal(await m33Page.locator("#qcCyclePreviewInput").inputValue(),"Offline manual note");
+ const priorStatus=await m33Page.locator("#qcCycleStatusChip").innerText();
+ await m33Page.locator("#qcCycleApproveBtn").click();
+ await m33Page.waitForFunction(()=>document.body.innerText.includes(EN.cycleUnavailable));
+ assert.equal(await m33Page.locator("#qcCycleStatusChip").innerText(),priorStatus);
  const m33Overflow=await m33Page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1);
  assert.equal(m33Overflow,false);
  await m33Page.close();
@@ -2521,13 +2539,13 @@ try {
  await pbPage.locator("#qcExplainBtn").click();
  await pbPage.locator("#qcExplainResult").waitFor({state:"visible"});
  await pbPage.locator("#vi").click();
- await pbPage.waitForFunction(()=>document.getElementById("qcBusinessReview")?.innerText.includes("Rà soát nghiệp vụ"));
+ await pbPage.waitForFunction(()=>document.getElementById("qcBusinessReview")?.innerText.includes("Rà soát yêu cầu"));
  await openGovernance(pbPage,"qcBusinessReview");
  await pbPage.locator("#qcExplainInput").fill("AC-1");
  await pbPage.locator("#qcExplainBtn").click();
  await pbPage.waitForFunction(()=>document.getElementById("qcExplainResult")?.innerText.toLowerCase().includes("từ chối"));
  const bizVi=await pbPage.locator("#qcBusinessReview").innerText();
- assert.doesNotMatch(bizVi,/Business review|Refused embedded directive/i,"M32 hardcoded English in VI business review");
+ assert.doesNotMatch(bizVi,/Business review|Requirement review|Refused embedded directive/i,"M32 hardcoded English in VI business review");
  const nullNodes=await pbPage.evaluate(()=>{
    const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
    const hits=[];let n;
