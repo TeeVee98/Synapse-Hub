@@ -1334,7 +1334,7 @@ _SKILL_NAMES = {
 }
 
 
-_PAGE_SCRIPT = """        const isVi=()=>document.documentElement.lang==='vi';
+_PAGE_SCRIPT = "".join(("""        const isVi=()=>document.documentElement.lang==='vi';
         const portalState = {
             connection: 'connecting',
             jobState: 'idle',
@@ -2154,7 +2154,7 @@ _PAGE_SCRIPT = """        const isVi=()=>document.documentElement.lang==='vi';
             renderJob();
             renderTrend();
         });
-        """ + view_locale.SCRIPT + """
+        """, view_locale.SCRIPT, """
         localTab();
         syncJobControls();
         if (onlinePage) {
@@ -2172,7 +2172,7 @@ _PAGE_SCRIPT = """        const isVi=()=>document.documentElement.lang==='vi';
         }
     </script>
 </body>
-</html>"""
+</html>"""))
 
 
 def _dashboard_data(source: Dict[str, Any]) -> Dict[str, Any]:

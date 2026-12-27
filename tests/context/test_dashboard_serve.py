@@ -24,6 +24,7 @@ from pathlib import Path
 from tests.helpers.cli_harness import run_cli_inprocess
 
 from tools.hub.check_version_sync import extract_versions
+from tools.report import view_locale
 from tools.dashboard.serve_dashboard import collect_hub_telemetry, generate_dashboard_html
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -152,6 +153,10 @@ def test_boundary_generate_dashboard_html(tmp_path: Path) -> None:
     telemetry = collect_hub_telemetry(repo_root=str(tmp_path))
     html = generate_dashboard_html(telemetry)
 
+    assert html.count(view_locale.SCRIPT) == 1
+    before_locale, after_locale = html.split(view_locale.SCRIPT)
+    assert "const isVi=" in before_locale
+    assert "localTab();" in after_locale.split("</script>", 1)[0]
     assert "<!DOCTYPE html>" in html
     assert "Synapse Hub - Enterprise QA Observability Dashboard" in html
     assert "Thế Vị (@TeeVee98)" in html
