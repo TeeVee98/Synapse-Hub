@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [10.3.1] - 2026-12-27
+
+### Fixed
+- Render the Portal before Git history analysis finishes. Load the ROI panel and the estimated hours separately for the current workspace.
+- Prevent the dashboard and chat artwork from widening the page on small WebKit screens.
+- Validate history timestamps and preserve typed telemetry across the Portal and its server.
+
 ## [10.3.0] - 2026-12-27
 
 ### Added
