@@ -600,3 +600,92 @@ def test_portal_tool_catalog_pack_is_lossless(tmp_path):
     finally:
         cu_payload.restore_pack(tmp_path)
     assert catalog.read_bytes() == compact
+
+
+@pytest.fixture
+def pack_readers(tmp_path):
+    spec = tmp_path / "tools/core/cli_specs.json"
+    spec.parent.mkdir(parents=True)
+    package = tmp_path / "package.json"
+    spec.write_bytes(b'{ "commands": [] }\r\n')
+    package.write_bytes('{ "name": "pack-fixture", "description": "\u2603" }\n'.encode("utf-8"))
+    return tmp_path, (spec, package)
+
+
+def test_pack_readers_positive_keep_original_snapshot(pack_readers):
+    from tools.core import cu_payload
+
+    root, files = pack_readers
+    snapshots = [root / ("before-" + file.name) for file in files]
+    for snapshot, file in zip(snapshots, files):
+        os.link(file, snapshot)
+    original = [file.read_bytes() for file in files]
+    cu_payload.stage_pack(root)
+    try:
+        assert [snapshot.read_bytes() for snapshot in snapshots] == original
+        assert files[0].read_bytes() == b'{"commands":[]}'
+        assert "synapseCuPayload" in json.loads(files[1].read_bytes())
+        assert chr(0x2603).encode("utf-8") in files[1].read_bytes()
+    finally:
+        cu_payload.restore_pack(root)
+    assert [file.read_bytes() for file in files] == original
+
+
+def test_pack_readers_boundary_last_holder_restores_without_truncating(pack_readers):
+    from tools.core import cu_payload
+
+    root, files = pack_readers
+    original = [file.read_bytes() for file in files]
+    cu_payload.stage_pack(root)
+    compact = [file.read_bytes() for file in files]
+    snapshots = [root / ("during-" + file.name) for file in files]
+    for snapshot, file in zip(snapshots, files):
+        os.link(file, snapshot)
+    cu_payload.stage_pack(root)
+    cu_payload.restore_pack(root)
+    assert [file.read_bytes() for file in files] == compact
+    cu_payload.restore_pack(root)
+    assert [file.read_bytes() for file in files] == original
+    assert [snapshot.read_bytes() for snapshot in snapshots] == compact
+
+
+@pytest.mark.parametrize("busy", [False, True], ids=["negative", "resilience"])
+def test_pack_readers_negative_and_resilience_on_replace(pack_readers, monkeypatch, busy):
+    from unittest.mock import Mock, call
+    from tools.core import cu_payload
+
+    root, (spec, _) = pack_readers
+    original = spec.read_bytes()
+    os.utime(spec, (1600000000, 1600000000))
+    attempts = []
+    timer = Mock()
+    pending = []
+    replace = os.replace
+
+    def contend(src, dst):
+        if Path(dst) == spec:
+            pending.append(Path(src))
+            assert Path(src).read_bytes() == b'{"commands":[]}'
+            assert Path(src).stat().st_mtime_ns == spec.stat().st_mtime_ns
+            assert Path(src).stat().st_mode == spec.stat().st_mode
+            attempts.append(spec.read_bytes())
+            if not busy or len(attempts) < 5:
+                raise PermissionError("file held by another reader")
+        return replace(src, dst)
+
+    with monkeypatch.context() as context:
+        context.setattr(os, "replace", contend)
+        context.setattr(cu_payload, "Event", lambda: timer)
+        if busy:
+            cu_payload.stage_pack(root)
+            assert spec.read_bytes() == b'{"commands":[]}'
+        else:
+            with pytest.raises(PermissionError, match="another reader"):
+                cu_payload.stage_pack(root)
+            assert spec.read_bytes() == original
+    assert attempts == [original] * 5
+    assert timer.wait.call_args_list == [call(0.01), call(0.02), call(0.03), call(0.04)]
+    assert all(not temp.exists() for temp in pending)
+    cu_payload.restore_pack(root)
+    assert spec.read_bytes() == original
+    assert list(spec.parent.iterdir()) == [spec]

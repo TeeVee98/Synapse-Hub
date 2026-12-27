@@ -20,6 +20,7 @@ import shutil
 import sys
 import tarfile
 import tempfile
+from threading import Event
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -238,6 +239,23 @@ def ensure_cu_runtime_materialized(
     return ResolvedAssets(origin="materialized", digest=expected_sha, cache_dir=str(target_dir), files=expected_files)
 
 
+def _publish_json(target: Path, data: bytes, metadata: Path) -> None:
+    """Switch complete snapshots without truncating files held by CLI readers."""
+    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+        temp = Path(folder) / "snapshot"
+        temp.write_bytes(data)
+        shutil.copystat(metadata, temp)
+        for attempt in range(5):
+            try:
+                os.replace(temp, target)
+                return
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                # A Windows reader can temporarily deny file replacement.
+                Event().wait(0.01 * (attempt + 1))
+
+
 def _restore_pack_unlocked(root: Path, stage_dir: Path) -> None:
     """Restore original pretty JSON files and remove staged transient archive (caller holds lock)."""
     saved_manifest = stage_dir / "saved_files.json"
@@ -245,7 +263,7 @@ def _restore_pack_unlocked(root: Path, stage_dir: Path) -> None:
         for rel in json.loads(saved_manifest.read_text(encoding="utf-8")):
             backup = stage_dir / rel
             if backup.is_file():
-                shutil.copy2(backup, root / rel)
+                _publish_json(root / rel, backup.read_bytes(), backup)
     payload_file = root / PAYLOAD_REL
     if payload_file.exists():
         payload_file.unlink()
@@ -331,7 +349,7 @@ def stage_pack(repo_root: Path) -> None:
             if rel == THEME_BUNDLE:
                 _embed_portal_art(src, parsed)
             compact = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
-            src.write_text(compact, encoding="utf-8")
+            _publish_json(src, compact.encode("utf-8"), src)
 
         runtime_info = build_cu_payload_archive(root, root / PAYLOAD_REL)
         pkg_path = root / "package.json"
@@ -341,7 +359,7 @@ def stage_pack(repo_root: Path) -> None:
             "sha256": runtime_info.integrity,
             "files": runtime_info.files,
         }
-        pkg_path.write_text(json.dumps(pkg_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        _publish_json(pkg_path, json.dumps(pkg_data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), pkg_path)
         ref_file.write_text(json.dumps({"count": 1, "updated_at": time.time()}), encoding="utf-8")
 
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [10.4.1] - 2026-12-27
+
+### Fixed
+- Normalize Windows line endings before compressing the Portal script so the packaged dashboard loads the same JavaScript as the source checkout.
+- Separate test telemetry collection and verification report persistence to meet the CI function-length limits. Regression tests cover scoped reports, custom output paths and the last full run.
+- Replace JSON files atomically during npm packaging and restoration so concurrent CLI readers always see a complete file.
+
 ## [10.4.0] - 2026-12-27
 
 ### Added
