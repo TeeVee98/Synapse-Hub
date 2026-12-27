@@ -641,6 +641,27 @@ svg[data-hub-icon] {
 }
 /* hub:end */"""
 
+def _hub_wallpaper(svg: str, mode: str) -> str:
+    """Center the Hub emblem in the shared orbit without changing the IDE artwork."""
+    # The two logo groups and their connecting paths follow the orbit in both assets.
+    backdrop, separator, marks = svg.partition('<ellipse cx="-132" cy="-30"')
+    _, emblem, tail = marks.partition('<g id="synapse-mark"')
+    if not separator or not emblem:
+        raise ValueError("Unrecognized home artwork")
+    backdrop = backdrop.replace("Synapse Hub × Antigravity", "Synapse Hub").replace(
+        "Antigravity silhouette from Google Antigravity IDE. ", ""
+    )
+    backdrop = re.sub(r"#antigravity-mark[^{}]*[{][^{}]*[}]", "", backdrop)
+    surface = "#0b162b" if mode == "dark" else "#f6f9fd"
+    center = (
+        '<g id="hub-emblem" transform="translate(0 0)">'
+        '<circle r="106" fill="url(#c)" opacity=".24"/>'
+        f'<circle r="69" fill="{surface}" stroke="url(#synapseGrad)" stroke-width="1.6"/>'
+        '<circle r="63" fill="url(#c)" opacity=".12"/>'
+    )
+    return (backdrop + center + emblem + tail).replace(" infinite", " 1")
+
+
 @lru_cache(maxsize=2)
 def _home_art(mode: str) -> str:
     """Bundle New Chat artwork offline and stop repeating its idle animations."""
@@ -659,7 +680,7 @@ def _home_art(mode: str) -> str:
             if len(raw) > 512_000:
                 return "none"
             svg = raw.decode("utf-8")
-        svg = svg.replace(" infinite", " 1")
+        svg = _hub_wallpaper(svg, mode)
     except (OSError, EOFError, ValueError, zlib.error):
         return "none"
     return "url(data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode("ascii") + ")"

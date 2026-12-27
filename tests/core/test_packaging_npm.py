@@ -543,6 +543,7 @@ def test_m58_empty_client_offline_install_bin_npx_mcp_and_corrupt_refusal():
 
 def test_portal_theme_offline_round_trip_and_restoration(tmp_path, monkeypatch):
     import base64
+    import gzip
     from tools.core import cu_payload
     from tools.dashboard import serve_dashboard as portal
 
@@ -563,12 +564,16 @@ def test_portal_theme_offline_round_trip_and_restoration(tmp_path, monkeypatch):
     finally:
         cu_payload.restore_pack(tmp_path)
     assert bundle.read_bytes() == b'{"themes": {}}'
+    local = {mode: portal._home_art.__wrapped__(mode) for mode in ("dark", "light")}
+    packed = json.loads(dest.read_bytes())["portalHomeGzip"]
     monkeypatch.setattr(portal, "_REPO_ROOT", str(client))
     for mode in ("dark", "light"):
         value = portal._home_art.__wrapped__(mode)
         assert value.startswith("url(data:image/svg+xml;base64,")
         raw = base64.b64decode(value.split(",", 1)[1][:-1])
-        assert raw == (theme / f"verify-{mode}.svg").read_bytes().replace(b" infinite", b" 1")
+        assert gzip.decompress(base64.b64decode(packed[mode])) == (theme / f"verify-{mode}.svg").read_bytes()
+        assert value == local[mode]
+        assert b'antigravity' not in raw.lower() and raw.count(b'id="synapse-mark"') == 1
     for bad in (None, [], {"dark": "broken"}, {"dark": "dGVzdA=="}):
         dest.write_text(json.dumps({"portalHomeGzip": bad}), encoding="utf-8")
         assert portal._home_art.__wrapped__("dark") == "none"

@@ -137,6 +137,17 @@ def test_positive_new_chat_offline_art_and_preview():
     assert len(images) == 2
     for mode, encoded in zip(("dark", "light"), images):
         original = (Path(portal.__file__).parents[2] / f"assets/theme/verify-{mode}.svg").read_text(encoding="utf-8")
-        assert base64.b64decode(encoded).decode() == original.replace(" infinite", " 1")
+        from xml.etree import ElementTree
+
+        rendered = base64.b64decode(encoded).decode()
+        art = ElementTree.fromstring(rendered)
+        assert "antigravity" not in rendered.lower()
+        assert " infinite" not in rendered
+        assert "MIT License" in rendered and "@TeeVee98" in rendered
+        assert len(art.findall('.//*[@id="synapse-mark"]')) == 1
+        assert art.find('.//*[@id="synapse-mark"]').get("transform") == "scale(2.24) translate(-38 -38)"
+        assert art.find('.//*[@id="hub-emblem"]').get("transform") == "translate(0 0)"
+        assert art.find('.//*[@id="orbit"]') is not None
+        assert original.split('<g id="synapse-mark"', 1)[1].replace(" infinite", " 1") == rendered.split('<g id="synapse-mark"', 1)[1]
     assert 'id="quick-request"' in page and 'for="quick-request"' in page
     assert 'id="chat-input"' in page and "preview:true" in page
