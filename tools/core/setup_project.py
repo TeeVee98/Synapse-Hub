@@ -2,24 +2,7 @@
 # SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 # SPDX-License-Identifier: MIT
 
-"""
-Enterprise QA Autonomous Project Setup & Bootstrap Engine
-----------------------------------------------------------
-Transforms any target test project into an AI-Ready Enterprise Suite in 1-click.
-Dispatched automatically by AI Agents (Zero-Command Protocol) or via 'agent-qa setup'.
-
-Automated actions:
-  1. Detects project tech stack (Katalon, Playwright, Cypress, Pytest).
-  2. Generates tailored 'PROJECT_AI_GUIDE.md' if missing.
-  3. Deploys Universal AI Bridges (.cursor/rules, CLAUDE.md, .github/copilot-instructions.md, .windsurfrules).
-  4. Injects Antigravity Global Plugin (~/.gemini/config/plugins/synapse-hub).
-  5. Installs automated Git Pre-Push Hook (.git/hooks/pre-push) for zero-leakage protection.
-  6. Triggers 5-in-1 Health Audit (tools/analyze_project.py):
-     - Maps AST method signatures (repo_map.txt).
-     - Scans fake passes (infer_linter).
-     - Audits database teardown hygiene (trace_data_flow).
-     - Generates in-project health report (PROJECT_HEALTH_REPORT.md).
-"""
+"""Enterprise QA autonomous project setup, AI bridge deployment, and plugin sync engine."""
 import ast
 import os
 import io
@@ -36,9 +19,7 @@ except ImportError:
     pass
 
 
-import os
 import re
-import sys
 import hashlib
 import json
 import shutil
@@ -303,10 +284,7 @@ def _upsert_git_hook_block(
     hook_snippet: str,
     legacy_markers: tuple[Any, ...] = (),
 ) -> str:
-    """Installs, appends, or upgrades a delimited Synapse hook block in place.
-
-    Returns one of: 'created', 'appended', 'updated', 'unchanged', 'skipped_legacy'.
-    """
+    """Install, append, or upgrade a delimited Synapse hook block in place."""
     snippet_clean = hook_snippet.strip("\n")
     if os.path.exists(hook_file):
         with open(hook_file, "r", encoding="utf-8", errors="ignore") as f:
@@ -394,10 +372,7 @@ def _git_hooks_dir(target_dir: Any) -> Any:
 
 
 def install_git_pre_push_hook(target_dir: Any) -> Any:
-    """
-    Installs, appends, or upgrades an automated pre-push hook into target project's .git repository.
-    Safely backs up any existing pre-push hook (e.g. Husky, Lefthook) to prevent side-effects.
-    """
+    """Install, append, or upgrade the pre-push hook (backing up any existing hook)."""
     hooks_dir = _git_hooks_dir(target_dir)
     if not hooks_dir:
         print("  [SKIP] Not a Git repository root (.git folder not found). Skipped Git Hook installation.")
@@ -472,11 +447,7 @@ fi
 
 
 def install_git_post_merge_hook(target_dir: Any) -> Any:
-    """
-    Installs, appends, or upgrades an automated post-merge hook into target project's .git repository.
-    When a developer pulls code via 'git pull', this triggers first-run welcome once and
-    silently refreshes stale managed Codex skills if available.
-    """
+    """Install, append, or upgrade the post-merge hook to refresh managed assets on pull."""
     hooks_dir = _git_hooks_dir(target_dir)
     if not hooks_dir:
         return False
@@ -531,22 +502,27 @@ def register_session_hook(settings: Path, host: str) -> None:
 _THEME_TRUSTED_URL_PREFIXES = ("https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/",)
 _THEME_MAX_SVG_BYTES = 524_288
 _THEME_MAX_RASTER_BYTES = 4_194_304
+ANTIGRAVITY_THEME_PLUGIN_DIR = "synapse-neural-qa"
 
 
 def _plugin_package_files(root: Path) -> dict[str, Path]:
-    """Collect distributed plugin files, excluding transient repository maps."""
+    """Collect distributed plugin files, excluding transient repository maps and split theme assets."""
     files: dict[str, Path] = {}
-    for name in ("skills", "ai-agents", "commands", "tools", "assets", "themes"):
+    for name in ("skills", "ai-agents", "commands", "tools", "assets"):
         source = root / name
         if name == "skills" and not source.is_dir():
             source = root / ".agents/skills"
         for path in _iter_skill_package_files(str(source)):
+            rel = path.relative_to(source)
             # The repository indexer creates and releases these files during host sync.
             if name == "tools" and path.name in {
                 "repo_map.txt", "repo_map.json", "repo_map.txt.lock", "repo_map.json.lock",
             }:
                 continue
-            files[(Path(name) / path.relative_to(source)).as_posix()] = path
+            # Theme assets ship in the standalone synapse-neural-qa plugin bundle.
+            if name == "assets" and rel.parts[:1] == ("theme",):
+                continue
+            files[(Path(name) / rel).as_posix()] = path
     return files
 
 
@@ -723,16 +699,42 @@ def _theme_auto_download_enabled(explicit: Optional[bool]) -> bool:
     return True
 
 
-def inject_antigravity_global_plugin(
-    session_hook: bool = False,
-    home_dir: Optional[Path] = None,
-    *,
-    allow_theme_download: Optional[bool] = None,
-    theme_fetcher: Optional[Any] = None,
-) -> Any:
-    root = Path(HUB_ROOT).resolve()
-    base_home = Path(home_dir).resolve() if home_dir is not None else Path(os.path.expanduser("~"))
-    dest = base_home / ".gemini" / "config" / "plugins" / "synapse-hub"
+def _build_antigravity_theme_manifest(bundle: Optional[dict[str, Any]]) -> bytes:
+    ver = str((bundle or {}).get("themeVersion") or _resolve_hub_pkg_version())
+    manifest = {
+        "name": ANTIGRAVITY_THEME_PLUGIN_DIR,
+        "displayName": "Synapse Neural QA Theme",
+        "version": ver,
+        "description": "Standalone Antigravity UI theme bundle from Synapse Hub.",
+        "logo": "assets/logo.svg",
+        "author": {"name": "Thế Vị (@TeeVee98)", "url": "https://github.com/TeeVee98"},
+        "homepage": "https://github.com/TeeVee98/Synapse-Hub#readme",
+        "repository": {"type": "git", "url": "https://github.com/TeeVee98/Synapse-Hub.git"},
+        "license": "MIT",
+        "keywords": ["theme", "synapse-hub", "antigravity", "dark", "light"],
+    }
+    return (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _theme_plugin_local_files(root: Path) -> dict[str, Path]:
+    files: dict[str, Path] = {}
+    for rel in ("LICENSE", "NOTICE", "assets/logo.svg"):
+        c = root / rel
+        if c.is_file() and not c.is_symlink():
+            files[rel] = c
+    for sub, pat in (("themes", "*.json"), ("assets/theme", "*")):
+        d = root / sub
+        if d.is_dir():
+            for p in sorted(d.glob(pat)):
+                if p.is_file() and not p.is_symlink() and p.name != "theme-bundle.json":
+                    files[f"{sub}/{p.name}"] = p
+    return files
+
+
+def _apply_owned_plugin(
+    dest: Path, root: Path, file_bytes: dict[str, bytes], label: str,
+    *, prune: tuple[str, ...] = (), session_hook: bool = False, extra_meta: Optional[dict[str, Any]] = None,
+) -> bool:
     if dest == root or dest.is_symlink() or (dest / ".git").exists():
         return False
     try:
@@ -740,38 +742,74 @@ def inject_antigravity_global_plugin(
             owned = _OwnedAssets(dest, ".synapse-owner.json")
             if owned.data.get("owner", str(root)) != str(root):
                 return False
-            files = {key: root / key for key in ("plugin.json", "LICENSE", "NOTICE", "README.md", "agents_manifest.json")}
-            if not files["plugin.json"].is_file():
-                raise ValueError("Installed distribution is missing plugin.json")
-            files.update(_plugin_package_files(root))
-            rules = root / "templates/ai_bridges/CLAUDE.md"
-            files["rules/AGENTS.md"] = rules if rules.exists() else root / "AGENTS.md"
-            file_bytes: dict[str, bytes] = {
-                name: path.read_bytes() for name, path in files.items() if path.is_file()
-            }
-            _hydrate_antigravity_theme_payloads(
-                root,
-                dest,
-                file_bytes,
-                allow_download=_theme_auto_download_enabled(allow_theme_download),
-                fetcher=theme_fetcher or _fetch_trusted_theme_bytes,
-            )
-            desired = set(file_bytes.keys())
-            for name in sorted(set(owned.baselines) | desired):
-                owned.apply(name, file_bytes[name] if name in desired else None)
-            owned.save(
-                owner=str(root),
-                version=json.loads(file_bytes["plugin.json"])["version"],
-                theme_digest=compute_antigravity_theme_digest(root),
-            )
+            for name in sorted(set(owned.baselines) | set(file_bytes)):
+                owned.apply(name, file_bytes.get(name))
+            for rel in prune:
+                t = dest / rel
+                if t.is_dir() and not t.is_symlink() and not any(t.iterdir()):
+                    t.rmdir()
+            meta = {"owner": str(root), "version": json.loads(file_bytes["plugin.json"])["version"]}
+            if extra_meta:
+                meta.update(extra_meta)
+            owned.save(**meta)
             if session_hook:
                 register_session_hook(dest / "hooks.json", "antigravity")
             if owned.conflicts:
-                print(f"Preserved customized plugin assets: {', '.join(owned.conflicts)}", file=sys.stderr)
+                print(f"Preserved customized {label} assets: {', '.join(owned.conflicts)}", file=sys.stderr)
             return not owned.conflicts
     except (OSError, ValueError, TypeError, KeyError) as exc:
-        print(f"Antigravity plugin installation failed: {exc}", file=sys.stderr)
+        print(f"Antigravity {label} installation failed: {exc}", file=sys.stderr)
         return False
+
+
+def inject_antigravity_theme_plugin(
+    home_dir: Optional[Path] = None,
+    *,
+    allow_theme_download: Optional[bool] = None,
+    theme_fetcher: Optional[Any] = None,
+) -> bool:
+    root = Path(HUB_ROOT).resolve()
+    digest = compute_antigravity_theme_digest(root)
+    if not digest:
+        return True
+    home = Path(home_dir).resolve() if home_dir is not None else Path(os.path.expanduser("~"))
+    dest = home / ".gemini" / "config" / "plugins" / ANTIGRAVITY_THEME_PLUGIN_DIR
+    fb: dict[str, bytes] = {"plugin.json": _build_antigravity_theme_manifest(_read_theme_bundle(root))}
+    for rel, path in _theme_plugin_local_files(root).items():
+        fb[rel] = path.read_bytes()
+    _hydrate_antigravity_theme_payloads(
+        root, dest, fb,
+        allow_download=_theme_auto_download_enabled(allow_theme_download),
+        fetcher=theme_fetcher or _fetch_trusted_theme_bytes,
+    )
+    return _apply_owned_plugin(dest, root, fb, "theme plugin", extra_meta={"theme_digest": digest})
+
+
+def inject_antigravity_global_plugin(
+    session_hook: bool = False,
+    home_dir: Optional[Path] = None,
+    *,
+    allow_theme_download: Optional[bool] = None,
+    theme_fetcher: Optional[Any] = None,
+    sync_theme_plugin: bool = True,
+) -> Any:
+    root = Path(HUB_ROOT).resolve()
+    home = Path(home_dir).resolve() if home_dir is not None else Path(os.path.expanduser("~"))
+    dest = home / ".gemini" / "config" / "plugins" / "synapse-hub"
+    files = {k: root / k for k in ("plugin.json", "LICENSE", "NOTICE", "README.md", "agents_manifest.json")}
+    if not files["plugin.json"].is_file():
+        print("Antigravity plugin installation failed: Installed distribution is missing plugin.json", file=sys.stderr)
+        return False
+    files.update(_plugin_package_files(root))
+    rules = root / "templates/ai_bridges/CLAUDE.md"
+    files["rules/AGENTS.md"] = rules if rules.exists() else root / "AGENTS.md"
+    fb = {n: p.read_bytes() for n, p in files.items() if p.is_file()}
+    ok = _apply_owned_plugin(dest, root, fb, "plugin", prune=("themes", "assets/theme"), session_hook=session_hook)
+    if not ok or not sync_theme_plugin:
+        return ok
+    return inject_antigravity_theme_plugin(
+        home_dir=home, allow_theme_download=allow_theme_download, theme_fetcher=theme_fetcher
+    )
 
 
 @dataclass(frozen=True)
@@ -1381,18 +1419,7 @@ def _cleanup_bridge_file(
 
 
 def install_universal_ai_bridges(target_dir: Any, ide: str="all") -> Any:
-    """
-    Deploys Universal AI Bridge configuration files into the target project workspace
-    for seamless integration with Codex, Cursor, Claude Code, GitHub Copilot, and Windsurf.
-    Supports IDE-selective deployment to save 1,500-2,500 prompt tokens per turn:
-      - 'all' / 'auto': deploys standard bridges (Codex, Cursor modern, Claude, Copilot, Windsurf)
-      - 'codex': deploys AGENTS.md and .codex/config.toml
-      - 'cursor': deploys only .cursor/rules/synapse-qa.mdc (avoids legacy .cursorrules redundancy)
-      - 'cursor-legacy': deploys only .cursorrules
-      - 'windsurf': deploys only .windsurfrules
-      - 'claude': deploys only CLAUDE.md
-      - 'copilot': deploys only .github/copilot-instructions.md
-    """
+    """Deploy IDE-selective Universal AI Bridge configuration files into target_dir."""
     target_dir = os.path.realpath(target_dir)
     bridges_dir = os.path.join(TEMPLATES_DIR, "ai_bridges")
     if not os.path.exists(bridges_dir):
@@ -1613,9 +1640,7 @@ def _bridge_refresh_targets(bridges_dir: str, resolved_target: str) -> tuple[tup
 
 
 def _refresh_assets(target_dir: str, hub_version: str = "") -> ClientAssetRefreshResultDTO:
-    """Upgrades Synapse-managed bridge blocks, workflows, git hooks, and Codex skills in target_dir
-    while strictly preserving user-authored content outside Synapse-Hub delimiters.
-    """
+    """Upgrade Synapse-managed bridges, workflows, hooks, and skills, preserving user edits."""
     resolved_target = os.path.realpath(target_dir or os.getcwd())
     if not os.path.isdir(resolved_target) or resolved_target.lower() == HUB_ROOT.lower():
         return ClientAssetRefreshResultDTO(target_dir=resolved_target, hub_version=hub_version)

@@ -898,18 +898,48 @@ def test_positive_antigravity_theme_git_clone_and_existing_user_upgrade(tmp_path
 
     plugin_dir = home / ".gemini" / "config" / "plugins" / "synapse-hub"
     plugin_dir.mkdir(parents=True)
+    legacy_theme_path = plugin_dir / "themes" / "synapse-neural-qa-dark.json"
+    legacy_theme_path.parent.mkdir(parents=True, exist_ok=True)
+    legacy_theme_bytes = (hub / "themes" / "synapse-neural-qa-dark.json").read_bytes()
+    legacy_theme_path.write_bytes(legacy_theme_bytes)
+    legacy_svg_path = plugin_dir / "assets" / "theme" / "verify-dark.svg"
+    legacy_svg_path.parent.mkdir(parents=True, exist_ok=True)
+    legacy_svg_bytes = (hub / "assets" / "theme" / "verify-dark.svg").read_bytes()
+    legacy_svg_path.write_bytes(legacy_svg_bytes)
     (plugin_dir / ".synapse-owner.json").write_text(
-        json.dumps({"owner": str(hub.resolve()), "version": "10.1.0", "baselines": {}}),
+        json.dumps(
+            {
+                "owner": str(hub.resolve()),
+                "version": "10.1.0",
+                "baselines": {
+                    "themes/synapse-neural-qa-dark.json": hashlib.sha256(legacy_theme_bytes).hexdigest(),
+                    "assets/theme/verify-dark.svg": hashlib.sha256(legacy_svg_bytes).hexdigest(),
+                },
+            }
+        ),
         encoding="utf-8",
     )
 
     check_report = hs.sync_global_hosts(home_dir=home, hosts=["antigravity"], dry_run=True)
     assert len(check_report.hosts) == 1
     assert check_report.hosts[0].status == "would_sync"
+    assert ".gemini/config/plugins/synapse-hub" in check_report.hosts[0].changed
+    assert ".gemini/config/plugins/synapse-neural-qa" in check_report.hosts[0].changed
 
     sync_report = hs.sync_global_hosts(home_dir=home, hosts=["antigravity"], dry_run=False)
     assert sync_report.hosts[0].status == "synced"
+    theme_dir = home / ".gemini" / "config" / "plugins" / "synapse-neural-qa"
+    theme_manifest = json.loads((theme_dir / "plugin.json").read_text(encoding="utf-8"))
+    assert theme_manifest["name"] == "synapse-neural-qa"
+    assert theme_manifest["displayName"] == "Synapse Neural QA Theme"
+    assert theme_manifest["version"] == "6.1.0"
+    assert theme_manifest["logo"] == "assets/logo.svg"
     for fname in (
+        "plugin.json",
+        "LICENSE",
+        "NOTICE",
+        "assets/logo.svg",
+        ".synapse-owner.json",
         "themes/synapse-neural-qa-dark.json",
         "themes/synapse-neural-qa-light.json",
         "themes/synapse-neural-qa-focus-dark.json",
@@ -921,14 +951,34 @@ def test_positive_antigravity_theme_git_clone_and_existing_user_upgrade(tmp_path
         "assets/theme/margin-dark.svg",
         "assets/theme/margin-light.svg",
     ):
-        assert (plugin_dir / fname).is_file(), f"Missing installed theme file: {fname}"
+        assert (theme_dir / fname).is_file(), f"Missing installed theme file: {fname}"
+    for forbidden in ("skills", "agents", "rules", "hooks.json", "mcp_config.json"):
+        assert not (theme_dir / forbidden).exists(), f"Unexpected non-theme entry: {forbidden}"
 
-    dark_cfg = json.loads((plugin_dir / "themes" / "synapse-neural-qa-dark.json").read_text(encoding="utf-8"))
+    assert not (plugin_dir / "themes").exists()
+    assert not (plugin_dir / "assets" / "theme").exists()
+    assert (plugin_dir / "plugin.json").is_file()
+    assert (plugin_dir / "assets" / "logo.svg").is_file()
+
+    dark_cfg = json.loads((theme_dir / "themes" / "synapse-neural-qa-dark.json").read_text(encoding="utf-8"))
     assert set(dark_cfg["wallpapers"].keys()) == {"home", "chat", "chatColumn"}
     assert dark_cfg["wallpapers"]["home"]["src"] == "assets/theme/verify-dark.svg"
 
     second_report = hs.sync_global_hosts(home_dir=home, hosts=["antigravity"], dry_run=False)
     assert second_report.hosts[0].status == "up_to_date"
+
+    preview_rm = hs._uninstall_antigravity(home, dry_run=True)
+    assert preview_rm.status == "would_uninstall"
+    assert ".gemini/config/plugins/synapse-hub" in preview_rm.changed
+    assert ".gemini/config/plugins/synapse-neural-qa" in preview_rm.changed
+    assert plugin_dir.is_dir() and theme_dir.is_dir()
+
+    done_rm = hs._uninstall_antigravity(home, dry_run=False)
+    assert done_rm.status == "uninstalled"
+    assert ".gemini/config/plugins/synapse-hub" in done_rm.changed
+    assert ".gemini/config/plugins/synapse-neural-qa" in done_rm.changed
+    assert not plugin_dir.exists() and not theme_dir.exists()
+    assert hs._uninstall_antigravity(home, dry_run=False).status == "skipped"
 
 
 def test_boundary_antigravity_theme_npm_offline_fallback_and_sha256_hydration(tmp_path: Path, monkeypatch):
@@ -945,8 +995,10 @@ def test_boundary_antigravity_theme_npm_offline_fallback_and_sha256_hydration(tm
     ok_offline = setup_project.inject_antigravity_global_plugin(home_dir=home)
     assert ok_offline is True
     plugin_dir = home / ".gemini" / "config" / "plugins" / "synapse-hub"
-    assert (plugin_dir / "themes" / "synapse-neural-qa-dark.json").is_file()
-    dark_offline = json.loads((plugin_dir / "themes" / "synapse-neural-qa-dark.json").read_text(encoding="utf-8"))
+    theme_dir = home / ".gemini" / "config" / "plugins" / "synapse-neural-qa"
+    assert not (plugin_dir / "themes").exists()
+    assert (theme_dir / "themes" / "synapse-neural-qa-dark.json").is_file()
+    dark_offline = json.loads((theme_dir / "themes" / "synapse-neural-qa-dark.json").read_text(encoding="utf-8"))
     assert dark_offline["seeds"]["primary"] == "#51F0CE"
     assert "wallpapers" not in dark_offline
 
@@ -957,9 +1009,9 @@ def test_boundary_antigravity_theme_npm_offline_fallback_and_sha256_hydration(tm
         theme_fetcher=lambda url, timeout=8.0: media_blobs[url.rsplit("/", 1)[-1]],
     )
     assert ok_online is True
-    dark_online = json.loads((plugin_dir / "themes" / "synapse-neural-qa-dark.json").read_text(encoding="utf-8"))
+    dark_online = json.loads((theme_dir / "themes" / "synapse-neural-qa-dark.json").read_text(encoding="utf-8"))
     assert set(dark_online["wallpapers"].keys()) == {"home", "chat", "chatColumn"}
-    assert (plugin_dir / "assets" / "theme" / "verify-dark.svg").read_bytes() == media_blobs["verify-dark.svg"]
+    assert (theme_dir / "assets" / "theme" / "verify-dark.svg").read_bytes() == media_blobs["verify-dark.svg"]
 
 
 def test_negative_antigravity_theme_rejects_tampered_sha256_and_untrusted_url(tmp_path: Path, monkeypatch):
@@ -979,7 +1031,9 @@ def test_negative_antigravity_theme_rejects_tampered_sha256_and_untrusted_url(tm
     )
     assert ok is True
     plugin_dir = home / ".gemini" / "config" / "plugins" / "synapse-hub"
-    assert not (plugin_dir / "assets" / "theme" / "verify-dark.svg").exists()
+    theme_dir = home / ".gemini" / "config" / "plugins" / "synapse-neural-qa"
+    assert not (plugin_dir / "themes").exists()
+    assert not (theme_dir / "assets" / "theme" / "verify-dark.svg").exists()
 
     hub_evil = tmp_path / "hub_evil"
     home_evil = tmp_path / "home_evil"

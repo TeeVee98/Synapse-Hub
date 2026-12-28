@@ -3,21 +3,7 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-"""
-tools/core/host_sync.py — Zero-Touch Multi-Host Global AI Sync Engine
----------------------------------------------------------------------
-Auto-detects installed AI coding hosts on the user's machine (OpenAI Codex,
-Google Antigravity, Claude Code, Cursor IDE, Windsurf) and non-destructively
-synchronizes Synapse Hub global rules, skills, slash workflows, and MCP server
-entries so every new workspace inherits Synapse Hub automatically.
-
-Usage:
-  python tools/core/host_sync.py                     # Auto-detect & sync all hosts
-  python tools/core/host_sync.py --check             # Read-only drift check (exit 1 on drift)
-  python tools/core/host_sync.py --dry-run           # Preview changes without modifying disk
-  python tools/core/host_sync.py --hosts codex,claude --mcp-source local
-  python tools/core/host_sync.py --uninstall         # Remove Synapse-managed global assets
-"""
+"""Zero-touch multi-host global AI sync engine (Codex, Antigravity, Claude, Cursor, Windsurf)."""
 
 from __future__ import annotations
 
@@ -718,59 +704,65 @@ def _uninstall_codex(home: Path, *, dry_run: bool) -> HostSyncOutcome:
     return HostSyncOutcome("codex", True, status, tuple(changed), plan.conflicts)
 
 
+def _antigravity_sync_targets(home: Path) -> List[str]:
+    pr = home / ".gemini" / "config" / "plugins"
+    tn = setup_project.ANTIGRAVITY_THEME_PLUGIN_DIR
+    cur_v = setup_project._resolve_hub_pkg_version()
+    cur_td = setup_project.compute_antigravity_theme_digest()
+    targets: List[str] = []
+    hub_ok = False
+    try:
+        od = json.loads((pr / "synapse-hub" / ".synapse-owner.json").read_text("utf-8"))
+        legacy = any(k.startswith(("themes/", "assets/theme/")) for k in (od.get("baselines") or {}) if isinstance(k, str))
+        hub_ok = od.get("version") == cur_v and not legacy
+    except (OSError, json.JSONDecodeError):
+        hub_ok = False
+    if not hub_ok:
+        targets.append(".gemini/config/plugins/synapse-hub")
+    if cur_td:
+        try:
+            td = json.loads((pr / tn / ".synapse-owner.json").read_text("utf-8"))
+            theme_ok = td.get("theme_digest", "") == cur_td
+        except (OSError, json.JSONDecodeError):
+            theme_ok = False
+        if not theme_ok:
+            targets.append(f".gemini/config/plugins/{tn}")
+    return targets
+
+
 def _sync_antigravity(
     home: Path,
     *,
     dry_run: bool,
     session_hooks: bool,
 ) -> HostSyncOutcome:
-    plugin_dir = home / ".gemini" / "config" / "plugins" / "synapse-hub"
-    owner_file = plugin_dir / ".synapse-owner.json"
-    current_ver = setup_project._resolve_hub_pkg_version()
-    current_theme_digest = setup_project.compute_antigravity_theme_digest()
-
+    targets = _antigravity_sync_targets(home)
     if dry_run:
-        needs_sync = True
-        if owner_file.is_file():
-            try:
-                odata = json.loads(owner_file.read_text(encoding="utf-8"))
-                needs_sync = (
-                    odata.get("version") != current_ver
-                    or odata.get("theme_digest", "") != current_theme_digest
-                )
-            except (OSError, json.JSONDecodeError):
-                needs_sync = True
-        if needs_sync:
-            return HostSyncOutcome("antigravity", True, "would_sync", (".gemini/config/plugins/synapse-hub",))
+        if targets:
+            return HostSyncOutcome("antigravity", True, "would_sync", tuple(targets))
         return HostSyncOutcome("antigravity", True, "up_to_date")
 
-    before_ver = None
-    before_theme_digest = None
-    if owner_file.is_file():
-        try:
-            odata = json.loads(owner_file.read_text(encoding="utf-8"))
-            before_ver = odata.get("version")
-            before_theme_digest = odata.get("theme_digest", "")
-        except (OSError, json.JSONDecodeError):
-            before_ver = None
-            before_theme_digest = None
     ok = setup_project.inject_antigravity_global_plugin(session_hook=session_hooks, home_dir=home)
     if not ok:
         return HostSyncOutcome("antigravity", True, "error", details="Global Antigravity plugin sync reported conflicts or error")
-    if before_ver == current_ver and before_theme_digest == current_theme_digest:
+    if not targets:
         return HostSyncOutcome("antigravity", True, "up_to_date")
-    return HostSyncOutcome("antigravity", True, "synced", (".gemini/config/plugins/synapse-hub",))
+    return HostSyncOutcome("antigravity", True, "synced", tuple(targets))
 
 
 def _uninstall_antigravity(home: Path, *, dry_run: bool) -> HostSyncOutcome:
-    plugin_dir = home / ".gemini" / "config" / "plugins" / "synapse-hub"
-    owner_file = plugin_dir / ".synapse-owner.json"
-    if not owner_file.is_file():
+    plugins_root = home / ".gemini" / "config" / "plugins"
+    changed: List[str] = []
+    for plugin_name in ("synapse-hub", setup_project.ANTIGRAVITY_THEME_PLUGIN_DIR):
+        plugin_dir = plugins_root / plugin_name
+        if (plugin_dir / ".synapse-owner.json").is_file():
+            if not dry_run:
+                shutil.rmtree(plugin_dir)
+            changed.append(f".gemini/config/plugins/{plugin_name}")
+    if not changed:
         return HostSyncOutcome("antigravity", True, "skipped")
-    if not dry_run:
-        shutil.rmtree(plugin_dir)
     status = "would_uninstall" if dry_run else "uninstalled"
-    return HostSyncOutcome("antigravity", True, status, (".gemini/config/plugins/synapse-hub",))
+    return HostSyncOutcome("antigravity", True, status, tuple(changed))
 
 
 def _sync_claude(
@@ -1036,7 +1028,7 @@ def auto_sync_global_hosts_if_stale(
         if isinstance(state, dict) and state.get("hub_digest") == current_digest:
             covered = state.get("hosts")
             if isinstance(covered, list) and all(isinstance(h, str) for h in covered):
-                if set(hosts).issubset(covered):
+                if set(hosts).issubset(covered) and not ("antigravity" in hosts and _antigravity_sync_targets(home)):
                     return "up_to_date"
         return None
 
