@@ -230,15 +230,16 @@ class TestNpmPackageBudgetSentinel:
             with pytest.raises(RuntimeError):
                 inspect_npm_pack_payload(tmp_path)
 
-    def test_budget_p2_full_feature_800_ceiling_and_hub_isolation(self):
+    def test_budget_p2_full_feature_ceiling_and_hub_isolation(self):
         p0 = BUDGET_PROFILES["p0"]
         p1 = BUDGET_PROFILES["p1"]
         p2 = BUDGET_PROFILES["p2"]
 
-        # Positive: monotonic ratchet order and 800-file full-feature P2 ceilings
-        assert p2.max_file_count == 800
-        assert p2.max_tarball_bytes == 3_500_000
-        assert p2.max_unpacked_bytes == 12_000_000
+        # Positive: all profiles cover the full package under the same ceilings
+        for profile in (p0, p1, p2):
+            assert profile.max_file_count == 1_200
+            assert profile.max_tarball_bytes == 5_000_000
+            assert profile.max_unpacked_bytes == 20_000_000
         assert p0.max_file_count >= p1.max_file_count >= p2.max_file_count
         assert p0.max_tarball_bytes >= p1.max_tarball_bytes >= p2.max_tarball_bytes
         assert p0.max_unpacked_bytes >= p1.max_unpacked_bytes >= p2.max_unpacked_bytes
@@ -255,8 +256,8 @@ class TestNpmPackageBudgetSentinel:
         ok_report = evaluate_package_budget(
             package_name="@teevee98/synapse-hub",
             version="5.9.5",
-            tarball_bytes=3_500_000,
-            unpacked_bytes=12_000_000,
+            tarball_bytes=5_000_000,
+            unpacked_bytes=20_000_000,
             entries=feature_entries,
             budget=p2,
         )
@@ -275,14 +276,14 @@ class TestNpmPackageBudgetSentinel:
         assert hub_report.passed is False
         assert "tools/hub/hub_publisher.py" in hub_report.forbidden_matches
 
-        # Boundary: 800 files passes, 801 files fails closed
+        # Boundary: accept exactly 1,200 files and reject the next file
         base = _sample_clean_entries()
-        pad_exact = [TarballFileEntry(f"tools/mod_{i}.py", 100) for i in range(800 - len(base))]
+        pad_exact = [TarballFileEntry(f"tools/mod_{i}.py", 100) for i in range(1_200 - len(base))]
         exact_report = evaluate_package_budget(
             package_name="@teevee98/synapse-hub",
             version="5.9.5",
-            tarball_bytes=3_500_000,
-            unpacked_bytes=12_000_000,
+            tarball_bytes=5_000_000,
+            unpacked_bytes=20_000_000,
             entries=base + pad_exact,
             budget=p2,
         )
@@ -290,13 +291,25 @@ class TestNpmPackageBudgetSentinel:
         over_report = evaluate_package_budget(
             package_name="@teevee98/synapse-hub",
             version="5.9.5",
-            tarball_bytes=3_500_000,
-            unpacked_bytes=12_000_000,
+            tarball_bytes=5_000_000,
+            unpacked_bytes=20_000_000,
             entries=base + pad_exact + [TarballFileEntry("tools/mod_overflow.py", 100)],
             budget=p2,
         )
         assert over_report.passed is False
         assert any("file_count" in v for v in over_report.violations)
+
+    @pytest.mark.parametrize("field", ["tarball_bytes", "unpacked_bytes"])
+    def test_budget_p2_negative_rejects_one_extra_byte(self, field):
+        sizes = {"tarball_bytes": 5_000_000, "unpacked_bytes": 20_000_000}
+        sizes[field] += 1
+        report = evaluate_package_budget(
+            package_name="@teevee98/synapse-hub", version="1.0.0",
+            entries=_sample_clean_entries(), budget=BUDGET_PROFILES["p2"], **sizes,
+        )
+        assert not report.passed
+        assert len(report.violations) == 1
+        assert report.violations[0].startswith(field + " ")
 
     def test_budget_cli_resilience_live_repo_check_and_boundary_audit(self, capsys):
         # Live dry-run check against worktree package.json under p1 profile

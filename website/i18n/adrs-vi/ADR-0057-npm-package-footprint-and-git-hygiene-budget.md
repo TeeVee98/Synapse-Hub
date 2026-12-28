@@ -15,6 +15,18 @@
 
 ---
 
+## Giới hạn hiện hành của gói npm (2026-12-28)
+
+Ở commit `b532f500`, gói đã có đủ 800 tệp và chỉ còn dư 637 byte so với giới hạn sau giải nén. Các mức dưới đây thay thế các mức cũ được ghi lại trong phần lịch sử và áp dụng cho cả ba cấu hình P0, P1 và P2 của Synapse Hub.
+
+| Chỉ số | Mức tối đa cho phép |
+|---|---:|
+| Dung lượng gói nén | 5 MB (5.000.000 byte) |
+| Dung lượng sau giải nén | 20 MB (20.000.000 byte) |
+| Số tệp | 1.200 |
+
+CI và quy trình phát hành chạy `python3 tools/lint/npm_package_budget_sentinel.py --check --profile p2 --json`. Chỉ cần vượt một trong ba mức là kiểm tra thất bại. Mỗi cấu hình giữ nguyên danh sách đường dẫn bắt buộc và đường dẫn bị loại trừ. P2 vẫn loại các công cụ dành riêng cho Hub, thư mục danh mục nội bộ và tệp sinh tự động. Mục tiêu về thời gian cài đặt và khởi động CLI vẫn giữ nguyên.
+
 ## 1. Bối cảnh và tiến trình thực nghiệm (Đường cơ sở -> P0+P1 -> P2+P3 10/10)
 
 Đợt kiểm toán kỹ thuật đóng gói thực nghiệm trên `@teevee98/synapse-hub@5.5.1` (`HEAD` `187cc6a`) đạt `5.5/10` do có 77 tệp artifact Playwright vendored bị theo dõi trong Git, đóng gói nguyên khối `examples/` và `docs/`, nạp sớm (eager import) toàn bộ 13 gói con `tools/*`, và thiếu ngân sách dung lượng/độ trễ trên CI.

@@ -41,4 +41,4 @@ Loại bỏ hai mẫu HTML trùng lặp, các mục tương ứng trong `sync_de
 
 Cả 11 cổng dùng chung nguồn dữ liệu. Trạng thái `LIVE_ARTIFACT` cho biết có bằng chứng từ báo cáo, còn `UNVERIFIED` cho biết chưa xác minh được. Người dùng có thể xem ROI ngay trong Portal. Nhóm bảo trì tiếp tục duy trì các điểm vào tương thích trong một chu kỳ phát hành lớn.
 
-Kiểm tra vòng phụ thuộc bằng `arch_boundary_guard.py`, giới hạn 800 tệp bằng `npm_package_budget_sentinel.py`, độ khớp lược đồ bằng `cli_schema_sentinel.py` và phiên bản bằng `check_version_sync.py`. Chạy thêm `sync_design.py --check`, `sync_icons.py --check` và kiểm thử đột biến thực trên `tools/contrib/roi_history_analyzer.py` với ngưỡng tối thiểu 80%.
+Kiểm tra vòng phụ thuộc bằng `arch_boundary_guard.py`, giới hạn P2 theo ADR-0057 (tối đa 1.200 tệp) bằng `npm_package_budget_sentinel.py`, độ khớp lược đồ bằng `cli_schema_sentinel.py` và phiên bản bằng `check_version_sync.py`. Chạy thêm `sync_design.py --check`, `sync_icons.py --check` và kiểm thử đột biến thực trên `tools/contrib/roi_history_analyzer.py` với ngưỡng tối thiểu 80%.

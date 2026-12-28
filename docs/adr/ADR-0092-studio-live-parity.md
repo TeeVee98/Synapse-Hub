@@ -56,7 +56,7 @@ Adopt **Branch C: Reuse Synapse Hub with a Persistent Native macOS Helper (`Live
   - Original Studio v1 plan SHA-256: `86efd2115c57cf6ea5586a85eeb75fc5ffb23340d37ea1f3deb33346168d8251` (M1-M38 preserved; M38 recorded as `HOLD` in `.synapse/runtime/live-parity/acceptance.json`).
   - Continuation plan SHA-256: `c7666fc44ea23b225228800d96355e67fb8bd9731e5c2e444312158341d766ba` (M39-M61 tracked separately under `.synapse/runtime/hub-cu-live/`).
   - Extension baseline commit: `222b984777074d131eb8bf8a27415ede7b2715ea`.
-- **Authorization & Defaults:** Default `computer_use.enabled = false`, MCP live tools opt-in only, `/solo` never infers desktop authority from plans or titles, and npm packaging stays strictly inside existing P2 limits (`3,500,000` packed, `12,000,000` unpacked, `800` files) with zero new dependencies.
+- **Authorization & Defaults:** Default `computer_use.enabled = false`, MCP live tools opt-in only, `/solo` never infers desktop authority from plans or titles, and npm packaging stays strictly inside the P2 limits in ADR-0057 (5 MB packed, 20 MB unpacked, 1,200 files) with zero new dependencies.
 - **Inherited Gaps Verified at M39:** `cli_desktop_uses_freefall`, `mcp_observe_uses_freefall`, `solo_surface_unwired`, `npm_missing_cu_runtime`, and `m38_verdict_hold`. Routing success alone cannot clear gaps without independent effect verification.
 - **Closure Status (M39-M61):** All 23 extension milestones are implemented under `.synapse/runtime/hub-cu-live/` with:
   - Shared runtime contract (`tools/computer_use/runtime.py`), scoped lease registry, Studio/CLI/MCP/explicit-`/solo` convergence, and `cu-live` v2.0.0 skill.

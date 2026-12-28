@@ -112,28 +112,34 @@ DEFAULT_REQUIRED_PREFIXES: Tuple[str, ...] = (
     "examples/playwright-crm-suite/",
 )
 
+# All profiles use decimal MB. Their artifact and runtime path policies differ.
+_MB = 1_000_000
+_MAX_TARBALL_BYTES = 5 * _MB
+_MAX_UNPACKED_BYTES = 20 * _MB
+_MAX_FILES = 1_200
+
 BUDGET_PROFILES: Dict[str, PackageBudgetConfig] = {
     "p0": PackageBudgetConfig(
         profile="p0",
-        max_tarball_bytes=3_984_588,
-        max_unpacked_bytes=13_631_488,
-        max_file_count=920,
+        max_tarball_bytes=_MAX_TARBALL_BYTES,
+        max_unpacked_bytes=_MAX_UNPACKED_BYTES,
+        max_file_count=_MAX_FILES,
         forbidden_substrings=("node_modules/", "playwright-report/", "test-results/", "__pycache__/", ".DS_Store"),
         required_prefixes=("bin/", "tools/", "skills/"),
     ),
     "p1": PackageBudgetConfig(
         profile="p1",
-        max_tarball_bytes=3_670_016,
-        max_unpacked_bytes=12_582_912,
-        max_file_count=850,
+        max_tarball_bytes=_MAX_TARBALL_BYTES,
+        max_unpacked_bytes=_MAX_UNPACKED_BYTES,
+        max_file_count=_MAX_FILES,
         forbidden_substrings=DEFAULT_FORBIDDEN_SUBSTRINGS,
         required_prefixes=DEFAULT_REQUIRED_PREFIXES,
     ),
     "p2": PackageBudgetConfig(
         profile="p2",
-        max_tarball_bytes=3_500_000,
-        max_unpacked_bytes=12_000_000,
-        max_file_count=800,
+        max_tarball_bytes=_MAX_TARBALL_BYTES,
+        max_unpacked_bytes=_MAX_UNPACKED_BYTES,
+        max_file_count=_MAX_FILES,
         forbidden_substrings=DEFAULT_FORBIDDEN_SUBSTRINGS + (
             "tools/catalogs/",
             "tools/hub/",

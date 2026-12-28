@@ -2,8 +2,8 @@
 
 Accepted for the current source tree. MIT © Thế Vị (@TeeVee98).
 
-The npm archive must stay within 800 files, 3.5 MB compressed and 12 MB
-unpacked. Its MCP entry point needs to work outside the checkout with a
+Under ADR-0057, the npm archive may contain up to 1,200 files and must
+stay within 5 MB compressed and 20 MB unpacked. Its MCP entry point needs to work outside the checkout with a
 standard Python installation. Include the server, path checks and lint
 runtime. Load optional providers on demand and omit unavailable tools from
 discovery. Keep the Cursor bridge, hooks and native skills. Leave the seven

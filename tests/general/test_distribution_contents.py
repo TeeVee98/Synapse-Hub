@@ -14,6 +14,7 @@ from zipfile import ZipFile
 import pytest
 
 from test_packaged_mcp import exercise_stdio
+from tools.lint.npm_package_budget_sentinel import BUDGET_PROFILES
 
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA = ("synapse/media/synapse-demo.webp", "synapse/media/synapse-demo.vi.webp")
@@ -26,8 +27,10 @@ def package(tmp_path_factory):
                              "--json", "--ignore-scripts", "--pack-destination", str(folder)],
                             cwd=ROOT, capture_output=True, encoding="utf-8", timeout=90, check=True)
     record = json.loads(result.stdout)[0]
-    assert record["entryCount"] <= 800 and record["size"] <= 3_500_000
-    assert record["unpackedSize"] <= 12_000_000
+    budget = BUDGET_PROFILES["p2"]
+    assert record["entryCount"] <= budget.max_file_count
+    assert record["size"] <= budget.max_tarball_bytes
+    assert record["unpackedSize"] <= budget.max_unpacked_bytes
     with tarfile.open(folder / record["filename"]) as archive:
         for member in archive.getmembers():
             assert member.isfile() and (folder / member.name).resolve().is_relative_to(folder)

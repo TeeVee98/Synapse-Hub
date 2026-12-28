@@ -25,7 +25,7 @@ Trước đây Synapse Hub chỉ có script pairwise tham lam tối giản 179 d
 Các ràng buộc đóng gói cứng của Hub cũng được áp dụng:
 - Không có phụ thuộc runtime bên ngoài (`pyproject.toml` `dependencies = []`).
 - Ngân sách `tools/TOOL_INDEX.json` là `< 12,288` byte (hiện `11,807` byte — chỉ còn `481` byte dư).
-- Ngân sách gói NPM `p2` là `<= 800` tệp (trước khi thêm là `793 / 800` — chỉ còn `7` slot dư).
+- Khi đưa ra quyết định này, gói npm đã có 793 tệp trên mức tối đa 800 tệp. Theo ADR-0057, giới hạn P2 hiện là 1.200 tệp.
 - `tests/core/test_cli_dx_namespaces.py` cố định số lượng alias CLI cũ là `77`.
 
 ---

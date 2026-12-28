@@ -25,7 +25,7 @@ Synapse Hub previously shipped a minimal 179-line greedy pairwise script (`tools
 Hard Hub packaging constraints also applied:
 - Zero external runtime dependencies (`pyproject.toml` `dependencies = []`).
 - `tools/TOOL_INDEX.json` budget is `< 12,288` bytes (currently `11,807` bytes — only `481` bytes headroom).
-- NPM `p2` package budget is `<= 800` files (currently `793 / 800` — only `7` slots headroom).
+- At the time of this decision, the npm package used 793 of 800 file slots. ADR-0057 now sets the P2 limit at 1,200 files.
 - `tests/core/test_cli_dx_namespaces.py` pins legacy CLI alias count at `77`.
 
 ---

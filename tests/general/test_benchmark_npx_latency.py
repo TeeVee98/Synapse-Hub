@@ -19,6 +19,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import scripts.benchmark_npx_latency as bench
+from tools.lint.npm_package_budget_sentinel import BUDGET_PROFILES
 from scripts.benchmark_npx_latency import (
     LatencyStats,
     compute_percentile,
@@ -103,11 +104,11 @@ class TestNpxLatencyBenchmark:
             evaluate_slo("@teevee98/synapse-hub", 1000, [1.0], [0.5], [0.1], [0.2], warm_p50_budget_sec=-1.0)
 
     def test_benchmark_cli_resilience_deterministic_slo_and_live_json(self, capsys, tmp_path, monkeypatch):
-        # 1. Live single-run benchmark verifies real tarball size <= 3.5 MB and valid telemetry JSON
+        # 1. Live single-run benchmark verifies the P2 tarball limit and valid telemetry JSON
         rc = main(["--repo-root", str(REPO_ROOT), "--runs", "1", "--json"])
         payload = json.loads(capsys.readouterr().out)
         assert rc == 0, f"Single-run benchmark failed: {payload}"
-        assert payload["tarball_bytes"] <= 3_500_000
+        assert payload["tarball_bytes"] <= BUDGET_PROFILES["p2"].max_tarball_bytes
         assert payload["runs"] == 1
         assert payload["cold_install"]["p50_sec"] > 0.0
         assert payload["warm_install"]["p50_sec"] > 0.0

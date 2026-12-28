@@ -15,6 +15,18 @@
 
 ---
 
+## Current npm package limits (2026-12-28)
+
+The package at `b532f500` used all 800 file slots and had only 637 bytes left under the unpacked limit. The following limits supersede the historical ceilings below. They apply to all three Synapse Hub profiles (P0, P1 and P2).
+
+| Metric | Inclusive limit |
+|---|---:|
+| Compressed tarball | 5 MB (5,000,000 bytes) |
+| Unpacked contents | 20 MB (20,000,000 bytes) |
+| Files | 1,200 |
+
+CI and release checks run `python3 tools/lint/npm_package_budget_sentinel.py --check --profile p2 --json`. Exceeding any limit fails the check. Each profile retains its required paths and exclusions. P2 still excludes Hub-only tools, catalogs and generated artifacts. Install and CLI latency targets are unchanged.
+
 ## 1. Context & Empirical Progression (Baseline -> P0+P1 -> P2+P3 10/10)
 
 An empirical package engineering audit of `@teevee98/synapse-hub@5.5.1` (`HEAD` `187cc6a`) scored `5.5/10` due to 77 tracked vendored Playwright artifacts, wholesale inclusion of `examples/` and `docs/`, eager imports across all 13 `tools/*` subpackages, and no CI byte/latency budget.

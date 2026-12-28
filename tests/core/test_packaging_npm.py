@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from packaging_support import (
+    P2_MAX_FILES, P2_MAX_PACKED_BYTES, P2_MAX_UNPACKED_BYTES,
     REPO_ROOT, WORKFLOW_DIR, CATALOG_SKILLS, _resolve_npm_bin, _resolve_local_cli_bin, _pack_npm_tarball, _install_npm_tarball_locked,
 )
 
@@ -156,14 +157,14 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir, tempfile.TemporaryDirectory() as scaffold_dir:
         tarball = _pack_npm_tarball(pack_dir)
         tarball_size = os.path.getsize(tarball)
-        assert tarball_size <= 3_500_000, f"Packed npm tarball exceeded 3.5 MB P2 ceiling: {tarball_size}"
+        assert tarball_size <= P2_MAX_PACKED_BYTES, f"Packed npm tarball exceeded {P2_MAX_PACKED_BYTES} bytes: {tarball_size}"
 
         with tarfile.open(tarball, "r:gz") as tf:
             members = [m for m in tf.getmembers() if m.isfile()]
             names = [m.name for m in members]
             unpacked_size = sum(m.size for m in members)
-        assert unpacked_size <= 12_000_000, f"Unpacked npm tarball exceeded 12.0 MB P2 ceiling: {unpacked_size}"
-        assert len(names) <= 800, f"Packed npm tarball exceeded 800-file P2 ceiling: {len(names)}"
+        assert unpacked_size <= P2_MAX_UNPACKED_BYTES, f"Unpacked npm tarball exceeded {P2_MAX_UNPACKED_BYTES} bytes: {unpacked_size}"
+        assert len(names) <= P2_MAX_FILES, f"Packed npm tarball exceeded {P2_MAX_FILES} files: {len(names)}"
         profile = json.loads((Path(REPO_ROOT) / "tools/TOOL_CORE_PROFILE.json").read_text(encoding="utf-8"))
         required = {"package/" + cmd.removeprefix("python ") for cmd in profile["categories"]["cli"]}
         required.add("package/tools/contrib/md_to_xlsx.py")
@@ -314,9 +315,6 @@ def test_m54_package_budget_and_staged_cu_payload_fit():
     from dataclasses import FrozenInstanceError
     import pytest
     from packaging_support import (
-        P2_MAX_FILES,
-        P2_MAX_PACKED_BYTES,
-        P2_MAX_UNPACKED_BYTES,
         PackageBudget,
         _install_npm_tarball_isolated,
         measure_npm_tarball_budget,
@@ -383,9 +381,6 @@ def test_m55_positive_negative_boundary_resilience_cu_payload_tarball():
     from dataclasses import FrozenInstanceError
     import pytest
     from packaging_support import (
-        P2_MAX_FILES,
-        P2_MAX_PACKED_BYTES,
-        P2_MAX_UNPACKED_BYTES,
         measure_npm_tarball_budget,
     )
     from tools.core import cu_payload

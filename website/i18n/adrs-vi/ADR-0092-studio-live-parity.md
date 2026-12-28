@@ -52,6 +52,6 @@
 ## Phần tiếp nối M39-M61: Runtime Computer Use dùng chung của Hub
 
 - **Phạm vi:** Thực hiện tuần tự theo `/solo` trên nhánh `feat/studio-live-parity` trong worktree riêng trước khi tích hợp về `main`.
-- **Mặc định & giới hạn:** Mặc định `computer_use.enabled = false`, công cụ MCP trực tiếp chỉ bật khi chọn tham gia, `/solo` không tự suy diễn quyền desktop từ kế hoạch hoặc tiêu đề, và gói npm giữ nghiêm trong ngân sách P2 (`3.500.000` byte nén, `12.000.000` byte giải nén, `800` tệp).
+- **Mặc định & giới hạn:** Mặc định `computer_use.enabled = false`, công cụ MCP trực tiếp chỉ bật khi chọn tham gia, `/solo` không tự suy diễn quyền desktop từ kế hoạch hoặc tiêu đề, và gói npm tuân thủ giới hạn P2 theo ADR-0057 (5 MB khi nén, 20 MB sau giải nén, 1.200 tệp) mà không thêm phụ thuộc mới.
 - **Trạng thái hoàn tất (M39-M61):** Đã triển khai đủ 23 mốc mở rộng với runtime dùng chung (`tools/computer_use/runtime.py`), sổ phiên thuê theo phạm vi, hội tụ Studio/CLI/MCP/`/solo`, kỹ năng `cu-live` v2.0.0, kết nối trợ lý macOS Swift (`observe_ax`, `latest_frame`, `action`, `panel`, `stop`), gói ngoại tuyến `tools/core/cu_runtime.tar.xz` kèm nén khoảng trắng JSON không mất mát trong `prepack`/`postpack`.
 - **Biên bản nghiệm thu chung:** Giữ trung thực ở mức **`HOLD`** cho tới khi đủ bộ holdout 11.200 cặp trên máy Mac dùng một lần, quyền TCC và hạn mức thật cho Codex/Antigravity.

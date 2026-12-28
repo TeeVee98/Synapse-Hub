@@ -14,10 +14,11 @@ import tempfile
 import subprocess
 import shutil
 from tools.core.file_lock import FileLock
+from tools.lint.npm_package_budget_sentinel import BUDGET_PROFILES
 
-P2_MAX_PACKED_BYTES = 3_500_000
-P2_MAX_UNPACKED_BYTES = 12_000_000
-P2_MAX_FILES = 800
+P2_MAX_PACKED_BYTES = BUDGET_PROFILES["p2"].max_tarball_bytes
+P2_MAX_UNPACKED_BYTES = BUDGET_PROFILES["p2"].max_unpacked_bytes
+P2_MAX_FILES = BUDGET_PROFILES["p2"].max_file_count
 
 
 @dataclass(frozen=True)

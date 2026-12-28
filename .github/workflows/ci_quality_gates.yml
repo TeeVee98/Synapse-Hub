@@ -847,7 +847,7 @@ jobs:
     if: >-
       needs.scope.outputs.benchmark == 'true' ||
       (github.event_name == 'workflow_dispatch' && inputs.benchmark_only && !inputs.release_candidate)
-    name: Enforce P2 Size Budget (<=3.5MB/<=12MB/<=800 files) & CLI Startup p50/p90 SLO
+    name: Enforce npm P2 limits (5 MB packed, 20 MB unpacked, 1,200 files) & CLI startup p50/p90 SLO
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
