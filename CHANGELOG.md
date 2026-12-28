@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [10.4.2] - 2026-12-28
+
+### Fixed
+- Prevent false Antigravity theme sync prompts when switching between npm and Git installations or packaging the Hub.
+- Keep Portal artwork isolated from the standalone theme and improve Windows packaging checks.
+
+### Changed
+- Ship Synapse Neural QA 7.4.4 as a standalone Antigravity theme plugin with responsive chat artwork, refined layouts and improved contrast.
+- Align npm package checks across all profiles at 5 MB packed, 20 MB unpacked and 1,200 files.
+
 ## [10.4.1] - 2026-12-27
 
 ### Fixed
