@@ -526,14 +526,13 @@ def _plugin_package_files(root: Path) -> dict[str, Path]:
     return files
 
 
+_THEME_BUNDLE = "assets/theme/theme-bundle.json"
+
+
 def _read_theme_bundle(root: Path) -> Optional[dict[str, Any]]:
-    bundle_path = root / "assets" / "theme" / "theme-bundle.json"
-    if not bundle_path.is_file():
-        return None
     try:
-        parsed = json.loads(bundle_path.read_text(encoding="utf-8"))
-        return parsed if isinstance(parsed, dict) else None
-    except (OSError, ValueError):
+        return _sync_json_object((root / _THEME_BUNDLE).read_bytes())
+    except OSError:
         return None
 
 
@@ -561,42 +560,42 @@ def _sync_json_object(raw: bytes) -> Optional[dict[str, Any]]:
 
 
 def sync_index_bytes(root: Path, path: Path) -> bytes:
-    """Ignore npm JSON compaction while preserving invalid inputs for drift detection."""
     raw = sync_source_bytes(root, path)
     index = _sync_json_object(raw)
-    return raw if index is None else json.dumps(index, sort_keys=True).encode("utf-8")
+    return raw if index is None else json.dumps(index, sort_keys=True).encode()
+
+
+def _theme_files(root: Path) -> dict[str, Path]:
+    """Use the same ordered local overrides for hashing and installation."""
+    return {
+        path.relative_to(root).as_posix(): path
+        for pattern in ("themes/*.json", "assets/theme/*")
+        for path in sorted(root.glob(pattern))
+        if path.name != "theme-bundle.json" and path.is_file() and not path.is_symlink()
+    }
 
 
 def compute_antigravity_theme_digest(root: Optional[Path] = None) -> str:
     """Hash the common theme bundle plus any checkout-only additions or overrides."""
     base = Path(root or HUB_ROOT).resolve()
     hasher = hashlib.sha256()
-    watched: list[Path] = []
-    bundle = base / "assets" / "theme" / "theme-bundle.json"
+    files = _theme_files(base)
+    bundle = base / _THEME_BUNDLE
     manifest: dict[str, Any] = {}
-    has_bundle = bundle.is_file()
-    if has_bundle:
+    if bundle.is_file():
         raw = sync_source_bytes(base, bundle)
         parsed = _sync_json_object(raw)
         if parsed is not None:
             manifest = parsed
-            # These fields are added by npm pack for the Portal only.
             manifest.pop("portalHomeGzip", None)
             manifest.pop("portalScriptGzip", None)
-            raw = json.dumps(manifest, sort_keys=True).encode("utf-8")
-        hasher.update(b"assets/theme/theme-bundle.json\0" + raw + b"\0")
-    themes_dir = base / "themes"
-    if themes_dir.is_dir():
-        watched.extend(sorted(themes_dir.glob("*.json")))
-    assets_theme = base / "assets" / "theme"
-    if assets_theme.is_dir():
-        watched.extend(sorted(p for p in assets_theme.iterdir() if p.is_file() and p.name != "theme-bundle.json"))
-    if not watched and not has_bundle:
+            raw = json.dumps(manifest, sort_keys=True).encode()
+        hasher.update(_THEME_BUNDLE.encode() + b"\0" + raw + b"\0")
+    elif not files:
         return ""
     themes = manifest.get("themes")
     media = manifest.get("media")
-    for path in watched:
-        rel = path.relative_to(base).as_posix()
+    for rel, path in files.items():
         raw = path.read_bytes()
         bundled = themes.get(rel) if isinstance(themes, dict) else None
         if isinstance(bundled, dict):
@@ -606,10 +605,7 @@ def compute_antigravity_theme_digest(root: Optional[Path] = None) -> str:
         asset = media.get(rel) if isinstance(media, dict) else None
         if isinstance(asset, dict) and asset.get("sha256") == hashlib.sha256(raw).hexdigest():
             continue
-        hasher.update(rel.encode("utf-8"))
-        hasher.update(b"\0")
-        hasher.update(raw)
-        hasher.update(b"\0")
+        hasher.update(rel.encode() + b"\0" + raw + b"\0")
     return hasher.hexdigest()
 
 
@@ -627,11 +623,8 @@ def _fetch_trusted_theme_bytes(url: str, timeout: float = 8.0) -> bytes:
 
 def _sanitize_theme_json_bytes(raw_bytes: bytes, available_rel_paths: set[str]) -> bytes:
     """Drop wallpaper entries whose relative assets are unavailable on disk so Antigravity loads cleanly."""
-    try:
-        parsed = json.loads(raw_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        return raw_bytes
-    if not isinstance(parsed, dict):
+    parsed = _sync_json_object(raw_bytes)
+    if parsed is None:
         return raw_bytes
     wallpapers = parsed.get("wallpapers")
     if isinstance(wallpapers, dict):
@@ -768,21 +761,6 @@ def _build_antigravity_theme_manifest(bundle: Optional[dict[str, Any]]) -> bytes
     return (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def _theme_plugin_local_files(root: Path) -> dict[str, Path]:
-    files: dict[str, Path] = {}
-    for rel in ("LICENSE", "NOTICE", "assets/logo.svg"):
-        c = root / rel
-        if c.is_file() and not c.is_symlink():
-            files[rel] = c
-    for sub, pat in (("themes", "*.json"), ("assets/theme", "*")):
-        d = root / sub
-        if d.is_dir():
-            for p in sorted(d.glob(pat)):
-                if p.is_file() and not p.is_symlink() and p.name != "theme-bundle.json":
-                    files[f"{sub}/{p.name}"] = p
-    return files
-
-
 def _apply_owned_plugin(
     dest: Path, root: Path, file_bytes: dict[str, bytes], label: str,
     *, prune: tuple[str, ...] = (), session_hook: bool = False, extra_meta: Optional[dict[str, Any]] = None,
@@ -827,8 +805,11 @@ def inject_antigravity_theme_plugin(
     home = Path(home_dir).resolve() if home_dir is not None else Path(os.path.expanduser("~"))
     dest = home / ".gemini" / "config" / "plugins" / ANTIGRAVITY_THEME_PLUGIN_DIR
     fb: dict[str, bytes] = {"plugin.json": _build_antigravity_theme_manifest(_read_theme_bundle(root))}
-    for rel, path in _theme_plugin_local_files(root).items():
-        fb[rel] = path.read_bytes()
+    for rel in ("LICENSE", "NOTICE", "assets/logo.svg"):
+        path = root / rel
+        if path.is_file() and not path.is_symlink():
+            fb[rel] = path.read_bytes()
+    fb.update({rel: path.read_bytes() for rel, path in _theme_files(root).items()})
     _hydrate_antigravity_theme_payloads(
         root, dest, fb,
         allow_download=_theme_auto_download_enabled(allow_theme_download),

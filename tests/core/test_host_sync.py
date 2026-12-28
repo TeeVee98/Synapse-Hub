@@ -1073,6 +1073,9 @@ def _npm_theme_digests(root: Path) -> tuple[str, str]:
 def test_positive_npm_theme_matches_checkout_and_global_digest(tmp_path: Path):
     source, npm = _npm_theme_pair(tmp_path)
     assert _npm_theme_digests(source) == _npm_theme_digests(npm)
+    (source / "skills_index.json").write_bytes(b'{"skills": [], "version": 1}')
+    (npm / "skills_index.json").write_bytes(b'{"version":1,"skills":[]}')
+    assert _npm_theme_digests(source) == _npm_theme_digests(npm)
     (npm / "skills_index.json").write_bytes(b'{"skills":["new"]}')
     assert _npm_theme_digests(source)[1] != _npm_theme_digests(npm)[1]
 
@@ -1084,6 +1087,7 @@ def test_negative_npm_theme_preserves_local_overrides_and_bundle_changes(tmp_pat
         (source, "themes/synapse-neural-qa-dark.json", b'{"mode":"light"}'),
         (source, "themes/custom.json", b'{"label":"extra"}'),
         (source, "assets/theme/extra.svg", b"<svg/>"),
+        (source, "assets/theme/extra.svg", b"<svg><path/></svg>"),
         (npm, "assets/theme/theme-bundle.json", b'{"themeVersion":"next"}'),
     ):
         before = _npm_theme_digests(root)
@@ -1091,6 +1095,29 @@ def test_negative_npm_theme_preserves_local_overrides_and_bundle_changes(tmp_pat
         after = _npm_theme_digests(root)
         assert before[0] != after[0], rel
         assert before[1] != after[1], rel
+
+
+def test_npm_theme_local_files_match_plugin_inputs(tmp_path: Path):
+    from tools.core import setup_project
+
+    source, npm = _npm_theme_pair(tmp_path)
+    home = tmp_path / "home"
+    theme = source / "assets/theme"
+    (theme / "nested.svg").mkdir()
+    (source / "themes/folder.json").mkdir()
+    assert _npm_theme_digests(source) == _npm_theme_digests(npm)
+    extra = theme / "custom.svg"
+    extra.write_bytes(b"<svg/>")
+    before = _npm_theme_digests(source)
+    extra.rename(theme / "renamed.svg")
+    assert _npm_theme_digests(source)[0] != before[0]
+    with patch.object(setup_project, "HUB_ROOT", str(source)):
+        assert setup_project.inject_antigravity_theme_plugin(home, allow_theme_download=False)
+    plugin = home / ".gemini/config/plugins" / setup_project.ANTIGRAVITY_THEME_PLUGIN_DIR
+    assert (plugin / "assets/theme/renamed.svg").read_bytes() == b"<svg/>"
+    assert not (plugin / "assets/theme/theme-bundle.json").exists()
+    for name in ("LICENSE", "NOTICE", "assets/logo.svg"):
+        assert (plugin / name).read_bytes() == (source / name).read_bytes()
 
 
 def test_boundary_npm_theme_empty_and_invalid_metadata(tmp_path: Path):

@@ -148,36 +148,21 @@ def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
     hasher = hashlib.sha256()
     hasher.update(setup_project._resolve_hub_pkg_version().encode("utf-8"))
 
-    watched = [
-        root / "plugin.json",
-        root / "assets" / "logo.svg",
-        root / "skills_index.json",
-        root / "templates" / "ai_bridges" / "AGENTS.md",
-        root / "templates" / "ai_bridges" / "CLAUDE.md",
-        root / "templates" / "ai_bridges" / "windsurfrules",
-    ]
     theme_digest = setup_project.compute_antigravity_theme_digest(root)
     if theme_digest:
         hasher.update(b"theme\0" + theme_digest.encode("ascii") + b"\0")
-    wf_dir = root / ".agent" / "skills"
-    if wf_dir.is_dir():
-        watched.extend(sorted(wf_dir.glob("*/SKILL.md")))
-        watched.extend(sorted(wf_dir.glob("*/agents/openai.yaml")))
-    watched.extend(sorted((root / "skills").glob("*/*/agents/openai.yaml")))
-    watched.append(root / "tools/core/sync_agent_rules.py")
-    claude_cmds = root / ".claude" / "commands"
-    if claude_cmds.is_dir():
-        watched.extend(sorted(claude_cmds.glob("*.md")))
-
-    for path in watched:
-        if path.is_file():
-            hasher.update(path.relative_to(root).as_posix().encode("utf-8"))
-            hasher.update(b"\0")
-            if path.name == "skills_index.json":
-                hasher.update(setup_project.sync_index_bytes(root, path))
-            else:
-                hasher.update(path.read_bytes())
-            hasher.update(b"\0")
+    # Preserve group order across platforms and sort within each glob.
+    for pattern in (
+        "plugin.json", "assets/logo.svg", "skills_index.json",
+        "templates/ai_bridges/AGENTS.md", "templates/ai_bridges/CLAUDE.md",
+        "templates/ai_bridges/windsurfrules", ".agent/skills/*/SKILL.md",
+        ".agent/skills/*/agents/openai.yaml", "skills/*/*/agents/openai.yaml",
+        "tools/core/sync_agent_rules.py", ".claude/commands/*.md",
+    ):
+        for path in sorted(root.glob(pattern)):
+            if path.is_file():
+                data = setup_project.sync_index_bytes(root, path) if pattern == "skills_index.json" else path.read_bytes()
+                hasher.update(path.relative_to(root).as_posix().encode() + b"\0" + data + b"\0")
     return hasher.hexdigest()
 
 
