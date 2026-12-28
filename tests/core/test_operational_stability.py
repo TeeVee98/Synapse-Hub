@@ -74,6 +74,9 @@ def test_windows_latency_suites_run_once_outside_parallel_workers():
     step = next(s for s in jobs["skills-matrix"]["steps"] if "SHARD_TOTAL" in s.get("env", {}))
     script = step["run"]
     assert '"$RUNNER_OS" == "Windows"' in script
+    windows = script.split('"$RUNNER_OS" == "Windows"', 1)[1].split("\nfi\n", 1)[0]
+    assert windows.split("serial_suites=(", 1)[1].split(")", 1)[0].count("tests/core/test_gate_11_all_15_tiers.py") == 1
+    assert '[[ "$SHARD_INDEX" != "1" ]] || python -m pytest -n 0 -q "${serial_suites[@]}"' in windows
     for suite in ("core/test_cli_execution_speed", "core/test_cli_startup_latency", "general/test_benchmark_npx_latency"):
         assert script.count(f"tests/{suite}.py") == 1
     assert 'python -m pytest -n 0 -q "${serial_suites[@]}"' in script

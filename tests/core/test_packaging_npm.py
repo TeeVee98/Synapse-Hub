@@ -579,6 +579,33 @@ def test_portal_theme_offline_round_trip_and_restoration(tmp_path, monkeypatch):
         assert portal._home_art.__wrapped__("dark") == "none"
 
 
+def test_pack_compacts_reference_json_and_restores_original_bytes(tmp_path):
+    from tools.core import cu_payload
+
+    (tmp_path / "package.json").write_bytes(b'{"name":"pack-fixture"}')
+    paths = [
+        tmp_path / "playbooks/standards/reasoning/atomic_modules.json",
+        tmp_path / "playbooks/standards/reasoning/graph-memory-sleep-consolidation/examples/sample_graph.json",
+        tmp_path / "playbooks/standards/reasoning/prover-verifier-games/examples/debate_sample.json",
+    ]
+    locked = tmp_path / "skills/02-test-design/gherkin-to-suite/examples/suite_report_sample.json"
+    raw = b'{\r\n    "entries": [ "two  spaces", null, {}, 1 ]\r\n}\r\n'
+    for path in [*paths, locked]:
+        path.parent.mkdir(parents=True)
+        path.write_bytes(raw)
+    cu_payload.stage_pack(tmp_path)
+    try:
+        # Gate 9 can hash skill content while another worker is packing the CLI.
+        assert locked.read_bytes() == raw
+        assert all(not name.startswith("skills/") for name in cu_payload.COMPACT_JSON_FILES)
+        for path in paths:
+            assert json.loads(path.read_bytes()) == json.loads(raw)
+            assert len(path.read_bytes()) < len(raw)
+    finally:
+        cu_payload.restore_pack(tmp_path)
+    assert all(path.read_bytes() == raw for path in [*paths, locked])
+
+
 def test_portal_tool_catalog_pack_is_lossless(tmp_path):
     from tools.core import cu_payload
 

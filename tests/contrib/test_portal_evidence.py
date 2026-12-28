@@ -3,6 +3,7 @@
 """Evidence handling for portal summaries, follow-up questions and full runs."""
 
 import json
+import os
 
 from tools.dashboard import serve_dashboard as portal
 
@@ -29,6 +30,27 @@ def test_junit_skip_categories_are_private_and_match_the_report(tmp_path):
     assert portal._skip_groups(tmp_path, dict(metrics, junit_report_path="../unsafe"), report) == {}
     xml.write_text("<broken>")
     assert portal._skip_groups(tmp_path, metrics, report) == {}
+
+
+def test_junit_rewrite_with_same_timestamp_and_length(tmp_path):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    xml = reports / "junit_test_report.xml"
+    report = "reports/verify_all_report.json"
+    metrics = {"junit_report_path": "reports/junit_test_report.xml", "skipped": 1}
+    data = b'<testsuite><skipped message="Docker daemon"/></testsuite>'
+    xml.write_bytes(data)
+    (tmp_path / report).write_text("{}", encoding="utf-8")
+    stamp = xml.stat().st_mtime_ns
+    assert portal._skip_groups(tmp_path, metrics, report) == {"Docker": 1}
+    for content, expected in (
+        (data.replace(b"Docker daemon", b"private issue"), {"other": 1}),
+        (b"<broken>".ljust(len(data)), {}),
+    ):
+        xml.write_bytes(content)
+        os.utime(xml, ns=(stamp, stamp))
+        assert xml.stat().st_size == len(data)
+        assert portal._skip_groups(tmp_path, metrics, report) == expected
 
 
 def test_fast_report_is_not_a_zero_failure_suite(tmp_path):

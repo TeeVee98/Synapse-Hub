@@ -293,11 +293,12 @@ jobs:
               extra_args+=("--ignore=$suite")
             done
           elif [[ "$RUNNER_OS" == "Windows" ]]; then
-            # Measure cold startup without concurrent xdist processes on the same runner.
+            # Measure startup and Gate 11 latency without competing xdist workers.
             serial_suites=(
               tests/core/test_cli_execution_speed.py
               tests/core/test_cli_startup_latency.py
               tests/general/test_benchmark_npx_latency.py
+              tests/core/test_gate_11_all_15_tiers.py
             )
             [[ "$SHARD_INDEX" != "1" ]] || python -m pytest -n 0 -q "${serial_suites[@]}" --durations=15
             for suite in "${serial_suites[@]}"; do

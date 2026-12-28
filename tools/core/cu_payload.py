@@ -34,6 +34,9 @@ COMPACT_JSON_FILES: Tuple[str, ...] = (
     "skills_manifest.json",
     "skills_index.json",
     "models_manifest.json",
+    "playbooks/standards/reasoning/atomic_modules.json",
+    "playbooks/standards/reasoning/graph-memory-sleep-consolidation/examples/sample_graph.json",
+    "playbooks/standards/reasoning/prover-verifier-games/examples/debate_sample.json",
 )
 _STAGE_DIR_REL = Path(".synapse/runtime/cu_pack_stage")
 
@@ -308,10 +311,24 @@ def _embed_portal_art(bundle: Path, metadata: Dict[str, Any]) -> None:
             metadata.setdefault("portalHomeGzip", {})[mode] = base64.b64encode(encoded).decode("ascii")
 
 
+def _pack_stage_dir(root: Path) -> Path:
+    """Keep nested backup paths usable in deep Windows checkouts."""
+    stage = root / _STAGE_DIR_REL
+    if os.name != "nt":
+        return stage
+    path = os.path.abspath(stage)
+    prefix = "\\\\?\\"
+    if path.startswith(prefix):
+        return Path(path)
+    if path.startswith("\\\\"):
+        return Path(prefix + "UNC" + path[1:])
+    return Path(prefix + path)
+
+
 def stage_pack(repo_root: Path) -> None:
     """Temporarily compact JSON metadata and stage cu_runtime.tar.xz for npm pack (ref-counted, silent stdout)."""
     root = Path(repo_root)
-    stage_dir = root / _STAGE_DIR_REL
+    stage_dir = _pack_stage_dir(root)
     lock_cls = _import_file_lock()
     lock_path = root / ".synapse" / "runtime" / "cu_pack_stage.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -366,7 +383,7 @@ def stage_pack(repo_root: Path) -> None:
 def restore_pack(repo_root: Path) -> None:
     """Restore original pretty JSON files and remove staged transient archive when last holder exits."""
     root = Path(repo_root)
-    stage_dir = root / _STAGE_DIR_REL
+    stage_dir = _pack_stage_dir(root)
     lock_cls = _import_file_lock()
     lock_path = root / ".synapse" / "runtime" / "cu_pack_stage.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)

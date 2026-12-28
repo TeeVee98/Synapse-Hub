@@ -248,8 +248,8 @@
       "url": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/assets/theme/verify-dark.svg"
     },
     "assets/theme/verify-light.svg": {
-      "sha256": "d6d58c7d4b4f6b0560f4e193ad1e80fb93be74ae479f33d66e35bb0dd36a7669",
-      "bytes": 119250,
+      "sha256": "901d0e97abcde1bace12c387262d36a4550b55850e6665cc24207bcc53519457",
+      "bytes": 119285,
       "url": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/assets/theme/verify-light.svg"
     }
   }

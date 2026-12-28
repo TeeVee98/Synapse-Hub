@@ -549,9 +549,8 @@ def _catalog_telemetry(root: str) -> Dict[str, Any]:
     return telemetry
 
 
-@lru_cache(maxsize=4)
-def _skip_counts(path: Path, modified: int) -> Dict[str, int]:
-    """Classify a local JUnit file without exposing paths, names or free-form logs."""
+def _skip_counts(path: Path) -> Dict[str, int]:
+    """Read current JUnit evidence even when a rewrite preserves the file timestamp."""
     from tools.core.safe_xml import safe_fromstring
 
     groups: Dict[str, int] = {}
@@ -576,7 +575,7 @@ def _skip_groups(root: Path, metrics: Dict[str, Any], source: Optional[str]) -> 
         modified = path.stat().st_mtime_ns
         if not 0 <= (root / source).stat().st_mtime_ns - modified <= 600_000_000_000:
             return {}
-        groups = _skip_counts(path, modified)
+        groups = _skip_counts(path)
         return dict(groups) if sum(groups.values()) == metrics["skipped"] else {}
     except (OSError, ValueError, ParseError):
         return {}
