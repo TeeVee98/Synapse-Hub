@@ -1076,3 +1076,38 @@ def test_contract_antigravity_theme_digest_and_postinstall_guards(tmp_path: Path
     res_no_ag = _sp.run(["node", str(launcher), "--postinstall"], env=env_no_ag, capture_output=True, text=True, timeout=15)
     assert res_no_ag.returncode == 0
     assert not (tmp_path / ".gemini").exists()
+
+
+def test_responsive_chat_theme_svgs_and_bundle_checksums():
+    """Verify bundled chat/margin theme SVGs stay XML-valid, checksum-matched, and responsive on smaller screens."""
+    import xml.etree.ElementTree as ET
+
+    bundle = json.loads((REPO_ROOT / "assets" / "theme" / "theme-bundle.json").read_text(encoding="utf-8"))
+    for rel, meta in bundle["media"].items():
+        fp = REPO_ROOT / rel
+        assert fp.is_file(), f"Missing theme media: {rel}"
+        raw = fp.read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf"), f"BOM found in {rel}"
+        assert len(raw) <= 524_288, f"SVG exceeds 512 KiB limit: {rel}"
+        text = raw.decode("utf-8")
+        assert "<!DOCTYPE" not in text.upper(), f"Forbidden DOCTYPE in {rel}"
+        root = ET.fromstring(text)
+        assert root.tag == "{http://www.w3.org/2000/svg}svg"
+        assert hashlib.sha256(raw).hexdigest() == meta["sha256"]
+        assert len(raw) == meta["bytes"]
+
+    for fname in ("field-dark.svg", "field-light.svg"):
+        text = (REPO_ROOT / "assets" / "theme" / fname).read_text(encoding="utf-8")
+        assert "@media(max-width:1199px){.outer{display:none}" not in text
+        assert "max(68px, 50% - 380px)" in text
+        assert "@media(max-width:679px)" in text
+
+    ns = "{http://www.w3.org/2000/svg}"
+    for fname in ("margin-dark.svg", "margin-light.svg"):
+        root = ET.fromstring((REPO_ROOT / "assets" / "theme" / fname).read_text(encoding="utf-8"))
+        assert root.attrib.get("width") == "100%"
+        assert root.attrib.get("height") == "100%"
+        nested = [el for el in root.iter(f"{ns}svg") if el is not root]
+        meet_svgs = [el for el in nested if el.attrib.get("preserveAspectRatio") == "xMidYMid meet"]
+        ids = {el.attrib.get("id") for svg in meet_svgs for el in svg.iter() if el.attrib.get("id")}
+        assert {"antigravity-thread", "synapse-thread"}.issubset(ids)

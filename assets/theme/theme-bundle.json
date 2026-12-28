@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "themeVersion": "7.1.6",
+  "themeVersion": "7.1.7",
   "themeName": "Synapse Neural QA",
   "description": "Synapse Hub × Antigravity · Precision Refined. Subtle looping logos on New Chat, brief accents elsewhere. Focus presets omit wallpaper.",
   "author": "Thế Vị (@TeeVee98)",
@@ -223,23 +223,23 @@
   },
   "media": {
     "assets/theme/field-dark.svg": {
-      "sha256": "f2f974a9b0557fee5520d143022aa630dafe58e70ee5f002cdcb505158a0a8f0",
-      "bytes": 93673,
+      "sha256": "dc7ae0fd9989678645b45540c5c75cad2fbd494503cb294586ea2c98006a498b",
+      "bytes": 93802,
       "url": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/assets/theme/field-dark.svg"
     },
     "assets/theme/field-light.svg": {
-      "sha256": "e2a035f63e84517cba9ba2fcf32a3258a6e0deff7eeebb3e84c809f74d7935aa",
-      "bytes": 93669,
+      "sha256": "649d2f9c4aa0f2b95396435400e4809ea74b7ef00e45475c9757a5ffd5798dbb",
+      "bytes": 93798,
       "url": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/assets/theme/field-light.svg"
     },
     "assets/theme/margin-dark.svg": {
-      "sha256": "d3b089341e5a61a4f88a38456ddd8a4aa9a63cecffa69634c8439213d7152f2c",
-      "bytes": 7952,
+      "sha256": "507a33f6da15e4f3e98abcd9fcbbedec1593fdf46a2898180ccddf9dcc1858df",
+      "bytes": 8439,
       "url": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/assets/theme/margin-dark.svg"
     },
     "assets/theme/margin-light.svg": {
-      "sha256": "100ce6e188eeb6a45ac6ad8bf57e766c22e1741ee4ef580232e39de3accd74e6",
-      "bytes": 7952,
+      "sha256": "16775007b0755a3a87e40e67ba734c83fc10f583e002246b7bcaebb05a096ed7",
+      "bytes": 8439,
       "url": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/assets/theme/margin-light.svg"
     },
     "assets/theme/verify-dark.svg": {
