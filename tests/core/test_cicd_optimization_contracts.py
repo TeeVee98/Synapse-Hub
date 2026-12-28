@@ -467,9 +467,15 @@ def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
         "tests/lint/test_v5_ten_of_ten_hardening.py",
         "tests/core/test_bilingual_cognitive_parity.py",
         "tests/general/test_support_claims.py",
+        "tests/computer_use/test_instant_launcher.py",
+        "tests/computer_use/test_solo_and_mcp_wiring.py",
+        "tests/context/test_pom_assertion_indexer.py",
+        "tests/core/test_vietnamese_nlp_and_hybrid_router.py",
     ):
         assert (REPO_ROOT / path).is_file()
         assert macos.count(path) == 1
+        assert path in macos.split("serial_suites=(", 1)[1].split(")", 1)[0].split()
+    assert '[[ "$SHARD_INDEX" != "1" ]] || python -m pytest -n 0 -q "${serial_suites[@]}"' in macos
     assert 'python -m pytest -n 0 -q "${serial_suites[@]}"' in macos
     assert 'for suite in "${serial_suites[@]}"' in macos
     assert 'extra_args+=("--ignore=$suite")' in macos

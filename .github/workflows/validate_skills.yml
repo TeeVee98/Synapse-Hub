@@ -286,6 +286,10 @@ jobs:
               tests/lint/test_v5_ten_of_ten_hardening.py
               tests/core/test_bilingual_cognitive_parity.py
               tests/general/test_support_claims.py
+              tests/computer_use/test_instant_launcher.py
+              tests/computer_use/test_solo_and_mcp_wiring.py
+              tests/context/test_pom_assertion_indexer.py
+              tests/core/test_vietnamese_nlp_and_hybrid_router.py
             )
             [[ "$SHARD_INDEX" != "1" ]] || python -m pytest -n 0 -q "${serial_suites[@]}" --durations=15 --junitxml=reports/mac-serial.xml
             extra_args+=(--durations=15 "--junitxml=reports/mac-parallel-$SHARD_INDEX.xml")
