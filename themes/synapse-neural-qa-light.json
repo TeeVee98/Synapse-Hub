@@ -4,26 +4,26 @@
   "mode": "light",
   "seeds": {
     "background": "#F6F9FD",
-    "foreground": "#0E2139",
+    "foreground": "#081A30",
     "primary": "#006C6A",
     "primaryForeground": "#FFFFFF",
     "codeForeground": "#075878",
-    "sidebar": "#E4EBF9",
-    "sidebarStrong": "#D7E5F8",
-    "card": "#E3EBF1",
-    "cardStrong": "#DEE8F0",
+    "sidebar": "#E1EBF6",
+    "sidebarStrong": "#D4E3F3",
+    "card": "#DCE8F6",
+    "cardStrong": "#D0E2F4",
     "homeGlow": "#318FDF19",
-    "border": "#345478A7",
-    "cardBorder": "#315D70AF",
-    "borderStrong": "#304F74C0",
-    "cardBorderStrong": "#0E596CC4",
+    "border": "#36577695",
+    "cardBorder": "#315E7DB8",
+    "borderStrong": "#245777BB",
+    "cardBorderStrong": "#086E76CB",
     "link": "#2058BD",
     "success": "#00633A",
     "warning": "#874B00",
     "error": "#AF173B"
   },
   "syntax": {
-    "comment": "#526479",
+    "comment": "#4C6076",
     "punctuation": "#42566F",
     "property": "#39469B",
     "deleted": "#AF173B",
@@ -51,7 +51,7 @@
     "chat": {
       "src": "assets/theme/field-light.svg",
       "rendering": "auto",
-      "opacity": 0.68
+      "opacity": 1
     },
     "chatColumn": {
       "src": "assets/theme/margin-light.svg",

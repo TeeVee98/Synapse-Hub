@@ -1080,6 +1080,7 @@ def test_contract_antigravity_theme_digest_and_postinstall_guards(tmp_path: Path
 
 def test_responsive_chat_theme_svgs_and_bundle_checksums():
     """Verify bundled chat/margin theme SVGs stay XML-valid, checksum-matched, and responsive on smaller screens."""
+    import re
     import xml.etree.ElementTree as ET
 
     bundle = json.loads((REPO_ROOT / "assets" / "theme" / "theme-bundle.json").read_text(encoding="utf-8"))
@@ -1096,18 +1097,457 @@ def test_responsive_chat_theme_svgs_and_bundle_checksums():
         assert hashlib.sha256(raw).hexdigest() == meta["sha256"]
         assert len(raw) == meta["bytes"]
 
+    ns = "{http://www.w3.org/2000/svg}"
     for fname in ("field-dark.svg", "field-light.svg"):
         text = (REPO_ROOT / "assets" / "theme" / fname).read_text(encoding="utf-8")
-        assert "@media(max-width:1199px){.outer{display:none}" not in text
-        assert "max(68px, 50% - 380px)" in text
+        root = ET.fromstring(text)
+        rails = [el for el in root.iter("{http://www.w3.org/2000/svg}svg") if "outer" in el.get("class", "").split()]
+        assert len(rails) == 4
+        width = "min(240px, 16%, max(16px, 50% - 472px))"
+        assert all(el.get("width") == width for el in rails)
+        assert sorted(el.get("x") for el in rails) == ["0", "0", f"calc(100% - {width})", f"calc(100% - {width})"]
+        assert "display:none" not in "".join(text.split())
         assert "@media(max-width:679px)" in text
+        accents = [el for el in root.iter("{http://www.w3.org/2000/svg}svg") if el.get("class") == "compact"]
+        assert [el.get("x") for el in accents] == ["max(0px, 50% - 492px)", "min(100% - 16px, 50% + 476px)"]
+        assert all(el.get("width") == "16" for el in accents)
+        emblems = [el for el in rails if el.get("preserveAspectRatio") == "xMidYMid meet"]
+        assert [el.get("y") for el in emblems] == ["31.3%", "31.3%"]
+        for pair, ref in ((rails[:2], "#ribbons"), (emblems, "#pearl"), (accents, "#threads")):
+            uses = [next(el for el in side.iter() if el.get("href") == ref) for side in pair]
+            assert len(uses) == 2
+            assert not uses[0].get("transform")
+            assert uses[1].get("transform", "").endswith("scale(-1 1)")
+            motif = next(el for el in root.iter() if el.get("id") == ref[1:])
+            assert any("C" in el.get("d", "") for el in motif.iter())
+        links = [el for el in root.iter() if "connector" in el.get("class", "").split()]
+        assert len(links) == 2
+        assert links[0].get("width") == links[1].get("width")
+        assert [el.get("y") for el in links] == ["25.3%", "25.3%"]
+        assert [el.get("height") for el in links] == ["18%", "18%"]
+        assert [el.get("height") for el in emblems] == ["24%", "24%"]
+        for emblem, link in zip(emblems, links):
+            top = float(emblem.attrib["y"].removesuffix("%"))
+            height = float(emblem.attrib["height"].removesuffix("%"))
+            logo_y = float(link.attrib["y"].removesuffix("%"))
+            offset = round(top + height / 2 - logo_y, 6)
+            assert offset == float(link.attrib["height"].removesuffix("%"))
+            # Bound the uppermost luminous tip against the 32px logo at short heights.
+            motif = next(el for el in root.iter() if el.get("id") == "pearl")
+            reach = max(
+                float(el.attrib["r"]) - float(el.get("cy", "0"))
+                for el in motif.iter() if el.get("r") and el.get("fill") != "url(#bloom)" and el.get("cy")
+            )
+            box = float(emblem.attrib["viewBox"].split()[-1])
+            for pane_height in (320, 400, 620):
+                gap = pane_height * (offset - reach * height / box) / 100 - 16
+                assert gap >= 4, (fname, pane_height, gap)
+        assert [el[0].get("href") for el in links] == ["#link", "#link"]
+        assert links[1][0].get("transform") == "translate(100 0) scale(-1 1)"
+        node = next(el for el in root.iter() if el.get("id") == "pearl")
+        assert not any(el.tag.endswith("}ellipse") for el in node.iter())
+        assert sum(el.get("class") == "branch" for el in node.iter()) >= 3
+        wire = next(el for el in root.iter() if el.get("id") == "link")
+        assert "mask" not in wire.attrib
+        assert all(el.get("d", "").startswith("M0 100 C") and el.get("d").endswith("100 0") for el in wire)
+        threads = next(el for el in root.iter() if el.get("id") == "threads")
+        assert any("8 100 C" in el.get("d", "") and "8 200" in el.get("d", "") for el in threads.iter())
+        for accent in accents:
+            # The compact wires reach the logo at 25% and the spark at 50% of their own height.
+            assert accent.get("y") == "3.6%" and accent.get("height") == "86.8%"
+            assert any(el.get("href") == "#spark" for el in accent.iter())
+            assert any(el.get("class") == "network" for el in accent.iter())
+        assert "@media(prefers-reduced-motion:reduce){.signal{animation:none" in text
 
-    ns = "{http://www.w3.org/2000/svg}"
-    for fname in ("margin-dark.svg", "margin-light.svg"):
-        root = ET.fromstring((REPO_ROOT / "assets" / "theme" / fname).read_text(encoding="utf-8"))
-        assert root.attrib.get("width") == "100%"
-        assert root.attrib.get("height") == "100%"
-        nested = [el for el in root.iter(f"{ns}svg") if el is not root]
-        meet_svgs = [el for el in nested if el.attrib.get("preserveAspectRatio") == "xMidYMid meet"]
+        meet_svgs = [el for el in root.iter() if "logo-anchor" in el.get("class", "").split()]
+        assert [el.get("x") for el in meet_svgs] == ["max(8px, 50% - 484px)", "min(100% - 8px, 50% + 484px)"]
+        assert all(el.get("preserveAspectRatio") == "xMidYMid meet" for el in meet_svgs)
         ids = {el.attrib.get("id") for svg in meet_svgs for el in svg.iter() if el.attrib.get("id")}
         assert {"antigravity-thread", "synapse-thread"}.issubset(ids)
+        assert all("calc(" not in el.get("y", "") for el in meet_svgs)
+        # The split wires and both glyphs share a center and stay clear of the edges.
+        scales = re.findall(r"@media\(max-width:(\d+)px\)\{\s*\.glyph\{transform:scale\(([\d.]+)\)", text)
+        assert scales == [("1008", ".75")]
+        compact_css = text.split("@media(max-width:1008px){", 1)[1].split("</style>", 1)[0]
+        assert "#synapse-thread{transform-origin:center;transform-box:view-box;transform:scale(1.11)}" in compact_css
+        assert "#synapse-thread line{stroke-width:2.55;opacity:1}" in compact_css
+        assert '#synapse-thread circle[fill="#0F172E"]{stroke-width:2.85' in compact_css
+        assert "#split-wire ellipse:first-child{rx:17px;ry:32px}" in compact_css
+        for width in range(320, 2561):
+            scale = next((float(s) for limit, s in reversed(scales) if width <= int(limit)), 1.0)
+            center = max(8, width / 2 - 484)
+            assert center == max(0, width / 2 - 492) + 8
+            assert 32 * scale >= 24, (fname, width, scale)
+            if width <= 991:
+                # The transparent viewBox can cross the pane edge. Check the painted outline.
+                assert "#split-wire{transform:scaleX(.66)}" in compact_css
+                assert "scale(.55) translate(-48px,-48px)" in compact_css
+                assert "#synapse-thread{transform:scale(.90)}" in compact_css
+                radius = max(15.625 * 0.66 * scale, 16 * scale * 0.55, 24.25 * 32 / 76 * scale * 0.90)
+                assert radius <= center and center + radius <= max(16, width / 2 - 448)
+            elif width == 992:
+                assert 32 * scale <= 2 * center and center + 16 * scale <= 24
+            else:
+                # Even the 896px table must leave a gutter outside both 32px logo boxes.
+                assert width / 2 - center - 16 * scale >= 448 + 20, (fname, width)
+            if width > 1008:
+                assert scale == 1 and center == width / 2 - 484
+        # The wires split around the artwork. Neither mark gets a square tile.
+        for logo in meet_svgs:
+            assert not any(el.get("class") == "terminal" for el in logo.iter())
+            assert logo.get("width") == logo.get("height") == "32"
+            assert not list(logo.iter(f"{ns}rect"))
+            assert logo.get("overflow") == "visible"
+            assert logo[0][0].get("href") == "#split-wire"
+        split = next(el for el in root.iter() if el.get("id") == "split-wire")
+        assert split[0].get("fill") == "url(#wire-clearance)"
+        halves = [el for el in split if el.get("href") == "#wire-arc"]
+        assert [el.get("transform") for el in halves] == [None, "scale(-1 1)"]
+        # Both branches stay lit around the logo, including the midpoint and rail junctions.
+        arc = next(el for el in root.iter() if el.get("id") == "wire-arc")
+        assert arc.get("stroke") == "currentColor" and arc.get("mask") == "url(#wire-taper)"
+        assert [el.get("href") for el in arc] == ["#wire-curve", "#wire-curve"]
+        assert arc[0].get("filter") == "url(#wire-diffusion)" and not arc[1].get("filter")
+        taper = next(el for el in root.iter() if el.get("id") == "wire-taper")
+        assert taper[0].get("fill") == "url(#wire-tips)"
+        tips = next(el for el in root.iter() if el.get("id") == "wire-tips")
+        stops = [(float(el.get("offset", "0")), float(el.attrib["stop-opacity"])) for el in tips]
+        assert any(at == 0.5 for at, _ in stops)
+        assert min(alpha for at, alpha in stops if 0.15 <= at <= 0.85) >= 0.5
+        assert all((round(1 - at, 4), alpha) in stops for at, alpha in stops)
+        glow = next(el for el in split if el.get("mask") == "url(#wire-glow)")
+        assert glow.get("fill") == "currentColor" and float(glow.attrib["ry"]) >= 40
+        # A single soft falloff must extend beyond both ends of the fork.
+        halo = next(el for el in root.iter() if el.get("id") == "wire-halo")
+        glow_mask = next(el for el in root.iter() if el.get("id") == "wire-glow")
+        assert glow_mask[0].get("fill") == "url(#wire-halo)"
+        assert all(glow_mask[0].get(dim) == glow.get(dim) for dim in ("rx", "ry"))
+        assert float(glow.attrib["ry"]) > float(taper[0].attrib["height"]) / 2
+        alphas = [float(el.get("stop-opacity", "1")) for el in halo]
+        assert alphas[0] == 1 and alphas[-1] == 0
+        assert all(0 < a - b <= 0.35 for a, b in zip(alphas, alphas[1:]))
+        original = ET.parse(REPO_ROOT / "assets" / "logo.svg").getroot()
+        mark = next(el for el in meet_svgs[1].iter() if el.get("id") == "synapse-thread")
+        assert meet_svgs[1].get("viewBox") == original.get("viewBox")
+        artwork = [el for el in original if el.tag != f"{ns}rect"]
+        assert len(artwork) == len(original) - 1
+        assert [ET.tostring(el).strip() for el in mark] == [ET.tostring(el).strip() for el in artwork]
+        home = ET.parse(REPO_ROOT / "assets" / "theme" / fname.replace("field-", "verify-")).getroot()
+        arch = next(el for el in home.iter() if el.get("id") == "antigravity-mark")
+        silhouette = next(arch.iter(f"{ns}path")).attrib["d"]
+        shapes = list(meet_svgs[0].iter(f"{ns}path"))
+        assert shapes and all(el.get("d") == silhouette for el in shapes)
+        assert [el.get("y") for el in meet_svgs] == ["25.3%", "25.3%"]
+
+        # The 864px text column cannot position the rails outside a wider table.
+        bed = next(el for el in root if el.get("id") == "wire-bed")
+        assert (bed.get("x"), bed.get("width")) == ("calc(50% - 502px)", "1004")
+        assert float(bed.attrib["width"]) / 2 - 18 == 484
+        assert root.attrib.get("width") == "100%"
+        assert root.attrib.get("height") == "100%"
+        nested = [el for el in bed.iter(f"{ns}svg") if el is not bed]
+        right = next(el for el in nested if el.get("class") == "edge-right")
+        assert right.get("x") == "100%" and right.get("width") == "36"
+        assert [el.get("x") for el in right] == ["0"]
+        assert not any("logo-anchor" in el.get("class", "") for el in nested)
+        rails = [el for el in nested if "rail" in el.get("class", "").split()]
+        assert [el.get("y") for el in rails] == ["0%", "0%"]
+        # The rail mask must leave a fixed pixel opening even in a tall window.
+        cutout = next(el for el in root.iter() if el.get("id") == "logo-clearance")
+        assert cutout.get("maskUnits") == cutout.get("maskContentUnits") == "userSpaceOnUse"
+        gap = next(el for el in cutout if el.get("fill") == "url(#wire-fade)")
+        # The straight rail should taper off where the two curved paths begin.
+        assert (gap.get("y"), gap.get("height"), gap.get("transform")) == ("25.3%", "64", "translate(0 -32)")
+        fade = next(el for el in root.iter() if el.get("id") == "wire-fade")
+        assert [el.get("offset") for el in fade if el.get("stop-color") == "black"] == [".1", ".9"]
+        masked = next(el for el in bed if el.get("mask") == "url(#logo-clearance)")
+        assert all(rail in list(masked.iter()) for rail in rails)
+        # Only the straight wires may fade out at this horizontal cutout.
+        # Clipping a halo here leaves a dark band above and below the logo.
+        assert not list(masked.iter(f"{ns}ellipse"))
+        filaments = next(el for el in root.iter() if el.get("id") == "filaments")
+        assert all("18 253 C" in el.get("d", "") for el in filaments)
+        for rail in rails:
+            assert rail.get("viewBox") == "0 0 36 560" and rail.get("height") == "56%"
+            assert any(el.get("href") == "#filaments" for el in rail.iter())
+        assert len({el.get("id") for el in root.iter() if el.get("id")}) == sum(
+            "id" in el.attrib for el in root.iter()
+        )
+
+    for rel, theme in bundle["themes"].items():
+        assert json.loads((REPO_ROOT / rel).read_bytes()) == theme
+
+
+def _wcag_contrast_ratio(fg_hex: str, bg_hex: str) -> float:
+    def _rgba(h: str):
+        h = h.lstrip("#")
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        a = int(h[6:8], 16) / 255.0 if len(h) == 8 else 1.0
+        return r, g, b, a
+
+    fr, fg, fb, fa = _rgba(fg_hex)
+    br, bg, bb, _ = _rgba(bg_hex)
+    blended = (round(fr * fa + br * (1 - fa)), round(fg * fa + bg * (1 - fa)), round(fb * fa + bb * (1 - fa)))
+
+    def _lum(rgb):
+        def _c(v: int) -> float:
+            s = v / 255.0
+            return s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4
+
+        return 0.2126 * _c(rgb[0]) + 0.7152 * _c(rgb[1]) + 0.0722 * _c(rgb[2])
+
+    l1, l2 = _lum(blended), _lum((br, bg, bb))
+    return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+
+def test_theme_v744_visual_contracts_wcag_and_motion():
+    """Verify v7.4.4 responsive, lighting, motion, consistency, and WCAG 2.1 contrast contracts."""
+    import xml.etree.ElementTree as ET
+
+    ns = "{http://www.w3.org/2000/svg}"
+    bundle = json.loads((REPO_ROOT / "assets" / "theme" / "theme-bundle.json").read_text(encoding="utf-8"))
+    assert bundle["themeVersion"] == "7.4.4"
+
+    # M1: Margin rail hygiene (zero dead CSS) and clear margins for long tables.
+    for fname in ("margin-dark.svg", "margin-light.svg"):
+        text = (REPO_ROOT / "assets" / "theme" / fname).read_text(encoding="utf-8")
+        assert ".intro" not in text, f"Dead .intro CSS left in {fname}"
+        assert ".logo-anchor" not in text, f"Dead .logo-anchor CSS left in {fname}"
+        margin = ET.fromstring(text)
+        assert not any(el.tag in {f"{ns}path", f"{ns}use"} for el in margin.iter())
+        assert margin[-1].attrib["x"] == "24" and margin[-1].attrib["width"] == "calc(100% - 48px)"
+
+    # M2: In-Chat field contracts: frame clearance <=1008px, docked connector clearance,
+    # desktop one-shot intro pulse with reduced-motion guard, short-height spark alignment,
+    # and Light Mode base-style Synapse Hub node fill override.
+    for fname in ("field-dark.svg", "field-light.svg"):
+        text = (REPO_ROOT / "assets" / "theme" / fname).read_text(encoding="utf-8")
+        root = ET.fromstring(text)
+        compact_css = text.split("@media(max-width:1008px){", 1)[1].split("</style>", 1)[0]
+        assert "#chat-frame{opacity:0}" in compact_css, f"#chat-frame slices split-wire at <=1008px in {fname}"
+        split = next(el for el in root.iter() if el.get("id") == "split-wire")
+        assert float(split[0].attrib["ry"]) <= 27.0, f"Desktop wire-clearance ry too tall in {fname}"
+        link_group = next(el for el in root.iter() if el.get("id") == "link")
+        pulses = [el for el in link_group if "connector-pulse" in el.get("class", "").split()]
+        assert len(pulses) == 1, f"Missing desktop one-shot connector pulse in {fname}"
+        assert "1 forwards" in text and ".connector-pulse" in text
+        rm_block = text.split("@media(prefers-reduced-motion:reduce){", 1)[1].split("}\n", 1)[0]
+        assert ".connector-pulse{animation:none;opacity:0}" in rm_block, f"Missing reduced-motion guard on desktop pulse in {fname}"
+        assert "@media(max-height:500px)" in text and ".compact-spark{transform:translateY" not in text
+        assert "@media(max-width:1039px){.rail{opacity:0}}" in text
+        assert "@media(max-width:1039px){.connector{opacity:0}.compact{opacity:.84}" in text
+        assert text.count("50% - 484px - min(") == 2
+        assert ".intro" not in text
+
+    light_field_text = (REPO_ROOT / "assets" / "theme" / "field-light.svg").read_text(encoding="utf-8")
+    base_style_before_media = light_field_text.split("@media(max-width:1008px){", 1)[0]
+    assert '#synapse-thread circle[fill="#0F172E"]{fill:#' in base_style_before_media
+
+    # M3: New Chat responsive clearance (670px / 520px / 460px), 320px coverage,
+    # ultrawide signature restraint, and Synapse Hub outer dashed ring parity.
+    for fname in ("verify-dark.svg", "verify-light.svg"):
+        text = (REPO_ROOT / "assets" / "theme" / fname).read_text(encoding="utf-8")
+        root = ET.fromstring(text)
+        flow = next(el for el in root if el.get("id") == "flow")
+        assert flow.attrib["height"] == (
+            "min(44.6667%, max(84px, 67% - 187px), "
+            "max(60px, 90% - 318px + clamp(0px, 100vw - 360px, 24px)))"
+        )
+        assert flow.attrib["viewBox"] == "118 0 1364 402"
+        assert "@media(max-height:700px)" in text
+        for rule in text.split("#flow{")[1:]:
+            assert "transform:" not in rule.split("}", 1)[0]
+        for height in range(420, 1441):
+            slot = min(0.446667 * height, max(84, 0.67 * height - 187))
+            # Orbit extends at most 118 units below the center of the 402-unit viewBox.
+            assert slot * (0.5 + 118 / 402) <= height / 2 - 119, (fname, height)
+        assert "translate:0 clamp(-28px, max(16vh - 107px, 41.9px - 13.4vh, 70.8px - 19vh - clamp(0px, 20vw - 72px, 4.8px)), 0px)" in text
+        assert "28vw - 184.8px" in text
+        # Bound both ends of the orbit including the centered 3-line greeting.
+        for width in (320, 340, 359, 360, 361, 380, 384, 420, 500, 559, 560):
+            for height in range(420, 721):
+                slot = min(0.446667 * height, max(84, 0.67 * height - 187),
+                           max(60, 0.9 * height - 318 + min(24, max(0, width - 360))))
+                shift = max(-28, min(0, max(0.16 * height - 107, 41.9 - 0.134 * height,
+                            70.8 - 0.19 * height - min(4.8, max(0, 0.2 * width - 72)))))
+                radius = 118 * min(width / 1364, slot / 402)
+                center = slot / 2 + shift
+                greeting = height / 2 - (152 if width <= 360 else 136)
+                assert center - 122 * min(width / 1364, slot / 402) > 2, (fname, width, height)
+                assert greeting - center - radius >= 18, (fname, width, height)
+        endpoint = next(el for el in flow.iter() if el.get("class") == "qa-check")
+        assert endpoint.attrib["transform"] == "translate(606 0)"
+        assert ".qa-check{transform:translate(606px,0) scale(var(--qa))}" in text
+        assert "--qa:1.42" in text and 606 + 21 * 1.42 < 1364 / 2
+        assert "@media(max-height:560px)" in text
+        assert "@media(max-width:380px)" in text and "@media(max-width:310px)" not in text
+        assert "@media(max-width:560px)" in text
+        assert "@media(min-width:1700px)" in text
+        syn_mark = next(el for el in root.iter() if el.get("id") == "synapse-mark")
+        assert any(
+            el.tag == f"{ns}circle" and el.get("r") == "26" and el.get("stroke-dasharray") == "3 4"
+            for el in syn_mark.iter()
+        ), f"Missing Synapse Hub outer dashed ring in {fname}"
+
+    # M4: WCAG 2.1 >= 4.5:1 across all 4 presets + upgraded Dark sidebar and Light card separation.
+    for rel, theme in bundle["themes"].items():
+        seeds = theme["seeds"]
+        bg, card = seeds["background"], seeds["card"]
+        for tok in ("foreground", "codeForeground", "link", "success", "warning", "error"):
+            assert _wcag_contrast_ratio(seeds[tok], bg) >= 4.5, (rel, tok, "bg")
+            assert _wcag_contrast_ratio(seeds[tok], card) >= 4.5, (rel, tok, "card")
+        assert _wcag_contrast_ratio(seeds["primaryForeground"], seeds["primary"]) >= 4.5, (rel, "primary")
+        for syn_tok, col in theme["syntax"].items():
+            assert _wcag_contrast_ratio(col, bg) >= 4.5, (rel, syn_tok, "bg")
+            assert _wcag_contrast_ratio(col, card) >= 4.5, (rel, syn_tok, "card")
+
+    dark_seeds = bundle["themes"]["themes/synapse-neural-qa-dark.json"]["seeds"]
+    assert _wcag_contrast_ratio(dark_seeds["sidebar"], dark_seeds["background"]) >= 1.12
+    assert 2.6 <= _wcag_contrast_ratio(dark_seeds["cardBorder"], dark_seeds["card"]) <= 3.55
+
+    light_seeds = bundle["themes"]["themes/synapse-neural-qa-light.json"]["seeds"]
+    assert _wcag_contrast_ratio(light_seeds["card"], light_seeds["background"]) >= 1.08
+
+
+def test_theme_compact_junctions_and_list_gutter():
+    """Trace the actual strand intersections into the 16px gutter on each side."""
+    import xml.etree.ElementTree as ET
+
+    for mode in ("dark", "light"):
+        raw = (REPO_ROOT / "assets/theme" / f"field-{mode}.svg").read_text(encoding="utf-8")
+        root = ET.fromstring(raw)
+        strands = root.find(".//*[@id='threads']")
+        paths = [el.get("d") for el in strands.iter() if el.get("d")]
+        assert len(paths) >= 3
+        assert all("8 100 C" in path and "8 200 S" in path for path in paths)
+        for rail in root.findall(".//*[@class='compact']"):
+            spark = rail.find("./*[@href='#spark']")
+            network = rail.find("./*[@class='network']")
+            assert network.get("viewBox") == "0 0 16 400"
+            assert (spark.get("x"), spark.get("y")) == ("8", "50%")
+            assert "transform" not in spark.attrib
+            for height in (420, 460, 500, 501, 670, 1080):
+                top = float(rail.get("y").rstrip("%")) * height / 100
+                span = float(rail.get("height").rstrip("%")) * height / 100
+                assert abs(top + span / 4 - 0.253 * height) < 0.01
+                assert abs(top + span / 2 - 0.47 * height) < 0.01
+                assert span / 4 > 90
+        assert "transform-origin:8px 50%;transform:scale(.88)" in raw
+        assert ".network{transform-origin:8px 50%;transform:scaleX(.84)}" in raw
+        assert "translateY(" not in raw.split(".compact-spark{", 1)[1].split("}", 1)[0]
+
+
+def test_theme_reading_surfaces_and_secondary_ink():
+    """Measure source colors. Label alpha is a proxy, not a claim about host text rendering."""
+    for mode in ("dark", "light"):
+        theme = json.loads((REPO_ROOT / "themes" / f"synapse-neural-qa-{mode}.json").read_bytes())
+        seeds = theme["seeds"]
+        ratio = _wcag_contrast_ratio
+        assert ratio(seeds["card"], seeds["background"]) >= 1.14
+        assert 3 <= ratio(seeds["cardBorder"], seeds["card"]) <= 3.55
+        assert ratio(seeds["foreground"], seeds["background"]) >= (18.5 if mode == "dark" else 16.4)
+        for surface in ("card", "sidebar"):
+            assert ratio(seeds["foreground"] + "80", seeds[surface]) >= (4.8 if mode == "dark" else 3.2)
+        assert min(ratio(token, seeds["card"]) for token in theme["syntax"].values()) >= 5
+
+
+def test_theme_horizon_and_motion_preferences():
+    """Keep the atmospheric arc clear of the deep fade and animations opt-in."""
+    import xml.etree.ElementTree as ET
+
+    for mode in ("dark", "light"):
+        artwork = REPO_ROOT / "assets/theme"
+        home = (artwork / f"verify-{mode}.svg").read_text(encoding="utf-8")
+        field = (artwork / f"field-{mode}.svg").read_text(encoding="utf-8")
+        root = ET.fromstring(home)
+        horizon = root.find(".//*[@id='horizon']")
+        links = root.find(".//*[@id='links']")
+        assert horizon.get("transform") == links.get("transform") == "translate(0 -72)"
+        assert "@media(max-height:490px)" not in home
+        assert "#horizon,#links{transform:translateY(clamp(-72px, 65px - 16vw, -38px))}" in home
+        assert "#links{opacity:.20}" in home
+        assert "#horizon{opacity:" + (".69" if mode == "dark" else ".76") + "}" in home
+        assert "#horizon{opacity:" + (".71" if mode == "dark" else ".80") + "}" in home
+        for text in (home, field):
+            assert "@media(prefers-reduced-motion:no-preference)" in text
+            assert "@media(prefers-reduced-motion:reduce)" in text
+            assert not any(tag.tag.endswith(("}animate", "}animateMotion", "}animateTransform"))
+                           for tag in ET.fromstring(text).iter())
+        assert ".signal{animation:drift" in field.split("@media(prefers-reduced-motion:no-preference)", 1)[1]
+        assert ".connector-pulse{animation:connectFlow" in field.split("@media(prefers-reduced-motion:no-preference)", 1)[1]
+
+
+def test_theme_dark_dashed_ring_and_branch_balance():
+    """Keep the dashed outline separate from the QA glow at each scale."""
+    import xml.etree.ElementTree as ET
+
+    folder = REPO_ROOT / "assets/theme"
+    home = (folder / "verify-dark.svg").read_text(encoding="utf-8")
+    field = (folder / "field-dark.svg").read_text(encoding="utf-8")
+    ring = ET.fromstring(home).find(".//*[@id='synapse-mark']/*[@stroke-dasharray='3 4']")
+    assert ring.get("stroke") == "#83BEDD" and ring.get("r") == "26"
+    assert 0.60 <= float(ring.get("opacity")) <= 0.70
+    assert '#synapse-thread circle[stroke-dasharray]{stroke:#83BEDD;stroke-width:1.45;opacity:.64}' in field
+    assert '#synapse-thread circle[stroke-dasharray]{opacity:.46}' in field
+    compact = home.partition("@media(max-width:560px),(max-height:520px){")[2].split("\n }", 1)[0]
+    assert ".qa-code path,.qa-test path,.qa-matrix path{stroke-width:2.35;stroke:#A6F6FF}" in compact
+    assert ".qa-code circle,.qa-test circle,.qa-matrix circle{stroke-width:1.65}" in compact
+    assert ".qa-check ellipse{opacity:.12}" in home.split("@media(max-width:380px){")[-1]
+    light = (folder / "verify-light.svg").read_text(encoding="utf-8")
+    desktop = light.split("@media(min-width:561px){")[-1].split("@media", 1)[0]
+    assert 'path[stroke="url(#out)"][stroke-width="1.47"]{stroke-width:1.82}' in desktop
+    assert '.qa-code,.qa-test,.qa-matrix,.qa-check{opacity:.95}' in desktop
+
+
+def test_theme_signature_pair_and_light_core():
+    """Preserve the original glyphs and match the center and node palette across surfaces."""
+    import xml.etree.ElementTree as ET
+
+    folder = REPO_ROOT / "assets/theme"
+    for mode in ("dark", "light"):
+        home = (folder / f"verify-{mode}.svg").read_text(encoding="utf-8")
+        pair = "#synapse-hub-signature,#teevee98-signature"
+        assert pair + "{" in home
+        assert "--baseline:calc(50% - 10px - (2% + 24px) * var(--space))" in home
+        assert "--space:clamp(0,(100vw - 800px) / 140px,1)" in home
+        assert home.count("var(--baseline)") == 2
+        assert 'clamp(.58,.58 + (100vw - 340px) / 2000px,.86)' in home
+        assert '#horizon path[stroke-width="1.8"]{stroke-width:2.4}' in home
+        assert "opacity:.94;stroke-width:2.16" in home
+        assert "stroke-width:2.72;opacity:1" in home
+        assert "translate(160px,-34px)" in home and "translate(-273px,-34px)" in home
+
+    mark = ET.parse(folder / "verify-light.svg").find(".//*[@id='synapse-mark']")
+    field = (folder / "field-light.svg").read_text(encoding="utf-8")
+    gradient = ET.fromstring(field).find(".//*[@id='light-core']")
+    assert gradient is not None and len(gradient) == 2
+    center = mark.find(".//*[@class='hub-core']")
+    rim, dot = [e for e in center.iter() if e.tag.endswith("}circle")]
+    assert dot.get("fill") == "#fff" and gradient[0].get("stop-color") == "#FFFFFF"
+    assert gradient[1].get("stop-color").lower() == rim.get("fill")
+    fraction = float(dot.get("r")) / float(rim.get("r"))
+    assert all(abs(float(stop.get("offset").rstrip("%")) / 100 - fraction) < 0.0001 for stop in gradient)
+    assert 'fill:url(#light-core);stroke:#0084AC;stroke-width:.82' in field
+    nodes = mark.findall("./*[@fill='#f8fbff']")
+    assert len(nodes) == 4 and 'circle[fill="#0F172E"]{fill:#F8FBFF}' in field
+    for node in nodes:
+        selector = f'circle[fill="#0F172E"][cx="{node.get("cx")}"]'
+        assert selector + "{stroke:" + node.get("stroke").upper() + "}" in field
+
+
+def test_theme_small_mark_and_light_depth():
+    """Keep node rims visible without increasing the compact logo footprint."""
+    folder = REPO_ROOT / "assets/theme"
+    for mode in ("dark", "light"):
+        field = (folder / f"field-{mode}.svg").read_text(encoding="utf-8")
+        compact = field.partition("@media(max-width:384px){")[2].split("</style>", 1)[0]
+        assert 'circle[fill="#0F172E"]{stroke-width:3.05}' in compact
+        assert "stroke-width:3.1;opacity:1" in compact and "scale(" not in compact
+        assert (19 + 4.8 + 3.05 / 2) * 32 / 76 * .75 * .90 < 8
+        home = (folder / f"verify-{mode}.svg").read_text(encoding="utf-8")
+        assert '#synapse-mark circle[stroke-width="1.48"]{stroke-width:1.78}' in home
+    seeds = json.loads((REPO_ROOT / "themes/synapse-neural-qa-light.json").read_bytes())["seeds"]
+    assert _wcag_contrast_ratio(seeds["sidebar"], seeds["background"]) >= 1.14
+    assert _wcag_contrast_ratio(seeds["card"], seeds["background"]) >= 1.17
