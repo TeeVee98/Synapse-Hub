@@ -1050,6 +1050,37 @@ def test_negative_antigravity_theme_rejects_tampered_sha256_and_untrusted_url(tm
     assert called == []
 
 
+def test_host_sync_digests_stay_stable_across_npm_staging(tmp_path: Path, monkeypatch):
+    from tools.core import cu_payload, host_sync, setup_project
+
+    hub = tmp_path / "hub"
+    _make_theme_hub_fixture(hub)
+    (hub / "package.json").write_bytes(b'{"name":"fixture","version":"1.0.0"}')
+    index = hub / "skills_index.json"
+    index.write_bytes(b'{"skills": []}')
+    monkeypatch.setattr(setup_project, "HUB_ROOT", str(hub))
+    home = tmp_path / "home"
+    assert setup_project.inject_antigravity_theme_plugin(home, allow_theme_download=False)
+    theme = setup_project.compute_antigravity_theme_digest(hub)
+    global_digest = host_sync.compute_global_sync_digest(hub)
+    targets = host_sync._antigravity_sync_targets(home)
+    assert not any(name.endswith(setup_project.ANTIGRAVITY_THEME_PLUGIN_DIR) for name in targets)
+    cu_payload.stage_pack(hub)
+    try:
+        assert index.read_bytes() == b'{"skills":[]}'
+        assert b"portalHomeGzip" in (hub / "assets/theme/theme-bundle.json").read_bytes()
+        assert host_sync._antigravity_sync_targets(home) == targets
+        assert setup_project.compute_antigravity_theme_digest(hub) == theme
+        assert host_sync.compute_global_sync_digest(hub) == global_digest
+    finally:
+        cu_payload.restore_pack(hub)
+    assert host_sync.compute_global_sync_digest(hub) == global_digest
+    index.write_bytes(b'{"skills": ["new"]}')
+    assert host_sync.compute_global_sync_digest(hub) != global_digest
+    (hub / "assets/theme/verify-light.svg").write_bytes(b"<svg/>")
+    assert setup_project.compute_antigravity_theme_digest(hub) != theme
+
+
 def test_contract_antigravity_theme_digest_and_postinstall_guards(tmp_path: Path):
     """Contract: digest tracks theme-bundle changes and --postinstall honors CI/no-Antigravity guards."""
     import subprocess as _sp

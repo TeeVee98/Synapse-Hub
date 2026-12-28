@@ -177,7 +177,7 @@ def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
         if path.is_file():
             hasher.update(path.relative_to(root).as_posix().encode("utf-8"))
             hasher.update(b"\0")
-            hasher.update(path.read_bytes())
+            hasher.update(setup_project.sync_source_bytes(root, path))
             hasher.update(b"\0")
     return hasher.hexdigest()
 

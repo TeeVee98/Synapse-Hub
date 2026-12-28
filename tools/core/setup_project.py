@@ -537,6 +537,21 @@ def _read_theme_bundle(root: Path) -> Optional[dict[str, Any]]:
         return None
 
 
+def sync_source_bytes(root: Path, path: Path) -> bytes:
+    """Hash the original inputs while npm temporarily compacts JSON in place."""
+    if path.name not in ("theme-bundle.json", "skills_index.json"):
+        return path.read_bytes()
+    runtime = root / ".synapse/runtime"
+    if not runtime.is_dir():
+        return path.read_bytes()
+    with FileLock(str(runtime / "cu_pack_stage.lock"), timeout=30, shared=True):
+        stage = runtime / "cu_pack_stage"
+        saved = stage / path.relative_to(root)
+        if (stage / "saved_files.json").is_file() and saved.is_file():
+            return saved.read_bytes()
+        return path.read_bytes()
+
+
 def compute_antigravity_theme_digest(root: Optional[Path] = None) -> str:
     """Deterministic SHA-256 digest of bundled Antigravity theme manifests and assets."""
     base = Path(root or HUB_ROOT).resolve()
@@ -556,7 +571,7 @@ def compute_antigravity_theme_digest(root: Optional[Path] = None) -> str:
     for path in watched:
         hasher.update(path.relative_to(base).as_posix().encode("utf-8"))
         hasher.update(b"\0")
-        hasher.update(path.read_bytes())
+        hasher.update(sync_source_bytes(base, path))
         hasher.update(b"\0")
     return hasher.hexdigest()
 
