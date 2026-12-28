@@ -151,18 +151,14 @@ def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
     watched = [
         root / "plugin.json",
         root / "assets" / "logo.svg",
-        root / "assets" / "theme" / "theme-bundle.json",
         root / "skills_index.json",
         root / "templates" / "ai_bridges" / "AGENTS.md",
         root / "templates" / "ai_bridges" / "CLAUDE.md",
         root / "templates" / "ai_bridges" / "windsurfrules",
     ]
-    themes_dir = root / "themes"
-    if themes_dir.is_dir():
-        watched.extend(sorted(themes_dir.glob("*.json")))
-    theme_assets = root / "assets" / "theme"
-    if theme_assets.is_dir():
-        watched.extend(sorted(theme_assets.glob("*.svg")))
+    theme_digest = setup_project.compute_antigravity_theme_digest(root)
+    if theme_digest:
+        hasher.update(b"theme\0" + theme_digest.encode("ascii") + b"\0")
     wf_dir = root / ".agent" / "skills"
     if wf_dir.is_dir():
         watched.extend(sorted(wf_dir.glob("*/SKILL.md")))
@@ -177,7 +173,10 @@ def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
         if path.is_file():
             hasher.update(path.relative_to(root).as_posix().encode("utf-8"))
             hasher.update(b"\0")
-            hasher.update(setup_project.sync_source_bytes(root, path))
+            if path.name == "skills_index.json":
+                hasher.update(setup_project.sync_index_bytes(root, path))
+            else:
+                hasher.update(path.read_bytes())
             hasher.update(b"\0")
     return hasher.hexdigest()
 

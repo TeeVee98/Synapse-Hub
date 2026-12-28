@@ -552,26 +552,63 @@ def sync_source_bytes(root: Path, path: Path) -> bytes:
         return path.read_bytes()
 
 
+def _sync_json_object(raw: bytes) -> Optional[dict[str, Any]]:
+    try:
+        value = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def sync_index_bytes(root: Path, path: Path) -> bytes:
+    """Ignore npm JSON compaction while preserving invalid inputs for drift detection."""
+    raw = sync_source_bytes(root, path)
+    index = _sync_json_object(raw)
+    return raw if index is None else json.dumps(index, sort_keys=True).encode("utf-8")
+
+
 def compute_antigravity_theme_digest(root: Optional[Path] = None) -> str:
-    """Deterministic SHA-256 digest of bundled Antigravity theme manifests and assets."""
+    """Hash the common theme bundle plus any checkout-only additions or overrides."""
     base = Path(root or HUB_ROOT).resolve()
     hasher = hashlib.sha256()
     watched: list[Path] = []
     bundle = base / "assets" / "theme" / "theme-bundle.json"
-    if bundle.is_file():
-        watched.append(bundle)
+    manifest: dict[str, Any] = {}
+    has_bundle = bundle.is_file()
+    if has_bundle:
+        raw = sync_source_bytes(base, bundle)
+        parsed = _sync_json_object(raw)
+        if parsed is not None:
+            manifest = parsed
+            # These fields are added by npm pack for the Portal only.
+            manifest.pop("portalHomeGzip", None)
+            manifest.pop("portalScriptGzip", None)
+            raw = json.dumps(manifest, sort_keys=True).encode("utf-8")
+        hasher.update(b"assets/theme/theme-bundle.json\0" + raw + b"\0")
     themes_dir = base / "themes"
     if themes_dir.is_dir():
         watched.extend(sorted(themes_dir.glob("*.json")))
     assets_theme = base / "assets" / "theme"
     if assets_theme.is_dir():
         watched.extend(sorted(p for p in assets_theme.iterdir() if p.is_file() and p.name != "theme-bundle.json"))
-    if not watched:
+    if not watched and not has_bundle:
         return ""
+    themes = manifest.get("themes")
+    media = manifest.get("media")
     for path in watched:
-        hasher.update(path.relative_to(base).as_posix().encode("utf-8"))
+        rel = path.relative_to(base).as_posix()
+        raw = path.read_bytes()
+        bundled = themes.get(rel) if isinstance(themes, dict) else None
+        if isinstance(bundled, dict):
+            local = _sync_json_object(raw)
+            if json.dumps(local, sort_keys=True) == json.dumps(bundled, sort_keys=True):
+                continue
+        asset = media.get(rel) if isinstance(media, dict) else None
+        if isinstance(asset, dict) and asset.get("sha256") == hashlib.sha256(raw).hexdigest():
+            continue
+        hasher.update(rel.encode("utf-8"))
         hasher.update(b"\0")
-        hasher.update(sync_source_bytes(base, path))
+        hasher.update(raw)
         hasher.update(b"\0")
     return hasher.hexdigest()
 

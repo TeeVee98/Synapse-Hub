@@ -1050,6 +1050,87 @@ def test_negative_antigravity_theme_rejects_tampered_sha256_and_untrusted_url(tm
     assert called == []
 
 
+def _npm_theme_pair(tmp_path: Path) -> tuple[Path, Path]:
+    """Model the installed tarball without the checkout's npm staging backups."""
+    source, npm = tmp_path / "source", tmp_path / "npm"
+    _make_theme_hub_fixture(source)
+    _make_theme_hub_fixture(npm, include_local_theme_files=False)
+    (source / "skills_index.json").write_bytes(b'{\n  "skills": []\n}')
+    (npm / "skills_index.json").write_bytes(b'{"skills":[]}')
+    bundle = npm / "assets/theme/theme-bundle.json"
+    data = json.loads(bundle.read_bytes())
+    data.update(portalScriptGzip="script", portalHomeGzip={"dark": "home"})
+    bundle.write_text(json.dumps(data, separators=(",", ":"), sort_keys=True), encoding="utf-8")
+    return source, npm
+
+
+def _npm_theme_digests(root: Path) -> tuple[str, str]:
+    from tools.core import host_sync, setup_project
+
+    return setup_project.compute_antigravity_theme_digest(root), host_sync.compute_global_sync_digest(root)
+
+
+def test_positive_npm_theme_matches_checkout_and_global_digest(tmp_path: Path):
+    source, npm = _npm_theme_pair(tmp_path)
+    assert _npm_theme_digests(source) == _npm_theme_digests(npm)
+    (npm / "skills_index.json").write_bytes(b'{"skills":["new"]}')
+    assert _npm_theme_digests(source)[1] != _npm_theme_digests(npm)[1]
+
+
+def test_negative_npm_theme_preserves_local_overrides_and_bundle_changes(tmp_path: Path):
+    source, npm = _npm_theme_pair(tmp_path)
+    for root, rel, replacement in (
+        (source, "assets/theme/field-dark.svg", b"<svg/>"),
+        (source, "themes/synapse-neural-qa-dark.json", b'{"mode":"light"}'),
+        (source, "themes/custom.json", b'{"label":"extra"}'),
+        (source, "assets/theme/extra.svg", b"<svg/>"),
+        (npm, "assets/theme/theme-bundle.json", b'{"themeVersion":"next"}'),
+    ):
+        before = _npm_theme_digests(root)
+        (root / rel).write_bytes(replacement)
+        after = _npm_theme_digests(root)
+        assert before[0] != after[0], rel
+        assert before[1] != after[1], rel
+
+
+def test_boundary_npm_theme_empty_and_invalid_metadata(tmp_path: Path):
+    theme = tmp_path / "assets/theme"
+    theme.mkdir(parents=True)
+    assert _npm_theme_digests(tmp_path)[0] == ""
+    digests = set()
+    for raw in (b"", b"null", b"[]", b"{", b"\\xff", b'{"themes":null,"media":[]}'):
+        (theme / "theme-bundle.json").write_bytes(raw)
+        (tmp_path / "skills_index.json").write_bytes(raw)
+        pair = _npm_theme_digests(tmp_path)
+        assert pair[0] and pair not in digests
+        digests.add(pair)
+    (theme / "extra.svg").write_bytes(b"<svg/>")
+    (tmp_path / "themes").mkdir()
+    (tmp_path / "themes/broken.json").write_bytes(b"{")
+    assert _npm_theme_digests(tmp_path) not in digests
+
+
+def test_cli_npm_theme_check_across_installs(tmp_path: Path, monkeypatch):
+    from tools.core import host_sync, setup_project
+
+    source, npm = _npm_theme_pair(tmp_path)
+    home = tmp_path / "home"
+    (home / ".gemini").mkdir(parents=True)
+    monkeypatch.setattr(setup_project, "HUB_ROOT", str(source))
+    assert setup_project.inject_antigravity_global_plugin(home_dir=home, allow_theme_download=False)
+    monkeypatch.setattr(setup_project, "HUB_ROOT", str(npm))
+    report = host_sync.sync_global_hosts(home_dir=home, hosts=["antigravity"], dry_run=True)
+    assert report.hosts[0].status == "up_to_date"
+    assert not report.hosts[0].changed
+    bundle = npm / "assets/theme/theme-bundle.json"
+    data = json.loads(bundle.read_bytes())
+    data["media"]["assets/theme/field-dark.svg"]["sha256"] = "0" * 64
+    bundle.write_text(json.dumps(data), encoding="utf-8")
+    report = host_sync.sync_global_hosts(home_dir=home, hosts=["antigravity"], dry_run=True)
+    assert report.hosts[0].status == "would_sync"
+    assert report.hosts[0].changed == (".gemini/config/plugins/synapse-neural-qa",)
+
+
 def test_host_sync_digests_stay_stable_across_npm_staging(tmp_path: Path, monkeypatch):
     from tools.core import cu_payload, host_sync, setup_project
 
