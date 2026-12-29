@@ -79,7 +79,8 @@ Verify before emitting your final response:
    - Always reply naturally in the user's language using complete, clear sentences (e.g., natural Vietnamese when the user writes in Vietnamese). Avoid clipped/terse terminal replies and do not mix raw English rule jargon from `AGENTS.md` into non-English explanations.
    - Reserve English strictly for code, identifiers, file paths, CLI commands, Page Classes, docstrings, and commits; explain reasoning clearly in the user's language.
    - Restrict status badges and risk notes to audit/DoD runs (`npx @teevee98/synapse-hub verify`).
-5. **Scratchpad Sandbox:** Files inside `scratch/` are exempt from Clean POM and Author headers for rapid prototyping; never promote unreviewed code from `scratch/` to `tests/`.
+5. **Universal Humanize Gate (Chat + 2-Pass Deliverables):** Apply `humanize_linter.py` anti-AI slop rules (EN & VI; zero sycophancy, chatbot fluff, cliches, negative parallelism, or vague QA claims) to every chat reply and generated output; on every authored/exported `.md`/`.docx`/`.xlsx`/`.csv`/`.feature`/TC/doc/spec, auto-run `humanize_linter.py --file <out> --min-severity warning --lang auto` (Pass 1), fix all flagged slop, then re-run and self-check (Pass 2) before handoff.
+6. **Scratchpad Sandbox:** Files inside `scratch/` are exempt from Clean POM and Author headers for rapid prototyping; never promote unreviewed code from `scratch/` to `tests/`.
 
 ---
 

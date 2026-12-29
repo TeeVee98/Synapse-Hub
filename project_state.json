@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-28 22:35:52",
+  "last_sync": "2026-12-29 13:55:51 UTC",
   "overall_status": "READY",
   "active_goal": "v5.11.0 Released - Core-First Hardening & Real-World Validation",
   "tasks": [
@@ -37,7 +37,14 @@
   ],
   "quality_verification": {
     "ten_quality_gates": "11 PASS / 0 HEURISTIC / 0 SKIPPED",
-    "clean_pom_integrity": "VERIFIED"
+    "clean_pom_integrity": "VERIFIED",
+    "universal_invariants_count": 17,
+    "rule_prefix_tokens": 2785,
+    "rule_total_tokens": 3288,
+    "rule_prefix_hash": "72345b09701519a6c51ef0d11ee1bd10d34d05c39c1e269f41b1d1a156a21b17",
+    "kv_cache_min_pct": 85.0,
+    "kv_cache_baseline_pct": 84.7,
+    "kv_cache_baseline_passed": false
   },
   "shift_change_metadata": {
     "state_anchor_version": "1.1.0",

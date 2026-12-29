@@ -776,6 +776,35 @@ class _ManualRules:
                 else:
                     self.warnings.append(s3_finding)
 
+    def check_humanize(self) -> None:
+        """Auto-audit Test Title, Test Steps, and Expected Result for AI slop and vague QA phrasing."""
+        try:
+            from tools.lint.humanize_linter import HumanizeLinter
+        except ImportError:
+            return
+        linter = HumanizeLinter(check_pileup=False, profile="balanced", lang="auto")
+        for row in self.all_rows:
+            line_no = row.get("__line_number__", 0)
+            tc_id = _extract_canonical_field(row, "case_id") or f"ROW_{line_no}"
+            for label, field_key in (("Title", "title"), ("Steps", "steps"), ("Expected", "expected")):
+                value = _extract_canonical_field(row, field_key)
+                if not value:
+                    continue
+                for issue in linter.lint_text(value, source_label=self.file_path, min_severity="warning"):
+                    entry = {
+                        "line": line_no,
+                        "tc_id": tc_id,
+                        "type": "HUMANIZE_SLOP_ERROR" if issue.severity == "error" else "HUMANIZE_SLOP",
+                        "message": (
+                            f"[{'HUMANIZE_SLOP_ERROR' if issue.severity == 'error' else 'HUMANIZE_SLOP'}] "
+                            f"{label} contains '{issue.matched_text}': {issue.suggestion}"
+                        ),
+                    }
+                    if issue.severity == "error":
+                        self.defects.append(entry)
+                    else:
+                        self.warnings.append(entry)
+
     def report(self) -> Dict[str, Any]:
         passed = len(self.defects) == 0
 
@@ -895,6 +924,7 @@ def lint_test_case_file(file_path: str, profile: Optional[str] = None, strict_se
     rules.check_duplicates()
     rules.check_ratios()
     rules.check_semantics()
+    rules.check_humanize()
     return rules.report()
 
 

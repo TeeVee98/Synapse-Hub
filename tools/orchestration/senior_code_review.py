@@ -119,6 +119,57 @@ from tools.orchestration.review_ast_analyzer import (  # noqa: E402, F401
 
 
 _CODE_EXTENSIONS = (".py", ".ts", ".js", ".java", ".groovy", ".go", ".rs", ".cs", ".sh", ".ps1", ".mjs", ".cjs")
+_HUMANIZE_REVIEW_TYPES = ("buzzword", "cliche", "structural", "qa_slop")
+
+
+def _collect_added_md_slop_findings(
+    humanizer: HumanizeLinter,
+    path: str,
+    added_lines: List[Tuple[int, str]],
+    repo_dir: str,
+) -> List[Finding]:
+    """Run context-aware HumanizeLinter on a Markdown file and return bounded added-line findings."""
+    added_line_numbers = {ln for ln, _ in added_lines}
+    full_md_path = os.path.join(repo_dir, path)
+    slop_targets: List[Tuple[int, Any]] = []
+    used_full_file = False
+
+    if os.path.isfile(full_md_path):
+        try:
+            with open(full_md_path, "r", encoding="utf-8", errors="ignore") as md_fp:
+                full_md = md_fp.read()
+            used_full_file = True
+            slop_targets = [
+                (issue.line_number, issue)
+                for issue in humanizer.lint_text(full_md, source_label=path, min_severity="warning")
+                if issue.issue_type in _HUMANIZE_REVIEW_TYPES
+                and issue.severity in ("error", "warning")
+                and issue.line_number in added_line_numbers
+            ]
+        except OSError:
+            used_full_file = False
+
+    if not used_full_file:
+        added_md = "\n".join(content for _, content in added_lines)
+        for issue in humanizer.lint_text(added_md, source_label=path, min_severity="warning"):
+            if issue.issue_type not in _HUMANIZE_REVIEW_TYPES or issue.severity not in ("error", "warning"):
+                continue
+            idx = min(max(issue.line_number - 1, 0), len(added_lines) - 1)
+            slop_targets.append((added_lines[idx][0], issue))
+
+    return [
+        Finding(
+            severity="Should fix" if issue.severity == "error" else "Nice to have",
+            title=f"AI writing slop detected ('{issue.matched_text}')",
+            file_path=path,
+            line_no=real_ln,
+            what_is=f"Stock AI {issue.issue_type} '{issue.matched_text}' in added Markdown text.",
+            problem="Robotic filler weakens technical clarity.",
+            fix=f"Rewrite plainly: {issue.suggestion}.",
+            if_skipped="Documentation retains noisy AI-sounding phrasing.",
+        )
+        for real_ln, issue in slop_targets[:5]
+    ]
 
 
 def analyze_diff(files: List[Dict[str, Any]], repo_dir: str) -> Tuple[List[Finding], int]:
@@ -249,23 +300,9 @@ def analyze_diff(files: List[Dict[str, Any]], repo_dir: str) -> Tuple[List[Findi
         if path_lower.endswith(".py") and f["added_lines"]:
             findings.extend(_analyze_python_ast_added(path, f["added_lines"], repo_dir, swallowed_lines_seen))
 
-        # 8. Optional AI-slop / humanize check on added markdown prose (bounded)
+        # 8. Optional AI-slop / humanize check on added markdown prose (full-file context, bounded)
         if path_lower.endswith(".md") and f["added_lines"]:
-            added_md = "\n".join(content for _, content in f["added_lines"])
-            slop_issues = [i for i in humanizer.lint_text(added_md, source_label=path) if i.issue_type in ("buzzword", "cliche")]
-            for issue in slop_issues[:3]:
-                idx = min(max(issue.line_number - 1, 0), len(f["added_lines"]) - 1)
-                real_ln = f["added_lines"][idx][0]
-                findings.append(Finding(
-                    severity="Nice to have",
-                    title=f"AI writing slop detected ('{issue.matched_text}')",
-                    file_path=path,
-                    line_no=real_ln,
-                    what_is=f"Stock AI {issue.issue_type} '{issue.matched_text}' in added Markdown text.",
-                    problem="Robotic filler weakens technical clarity.",
-                    fix=f"Rewrite plainly: {issue.suggestion}.",
-                    if_skipped="Documentation retains noisy AI-sounding phrasing.",
-                ))
+            findings.extend(_collect_added_md_slop_findings(humanizer, path, f["added_lines"], repo_dir))
 
     # 9. Completeness: Non-trivial logic without any test
     if has_new_business_code and not has_new_test:

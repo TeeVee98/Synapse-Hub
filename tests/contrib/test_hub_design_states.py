@@ -154,3 +154,53 @@ def test_benchmark_column_selection_and_invalid_measurements(tmp_path):
     assert data["resolution_rate"] == "81.5%" and data["mttr"] == "1.5s"
     assert data["firewall"] == "99%"
     assert data["mutation_score"] == data["avg_tokens"] == "—"
+
+
+def test_hub_design_tokens_match_antigravity_theme_bundle():
+    import json
+    import re
+    from scripts.sync_design import compile_css
+
+    css = (ROOT / "assets/design/hub.css").read_text(encoding="utf-8")
+    bundle = json.loads((ROOT / "assets/theme/theme-bundle.json").read_text(encoding="utf-8"))
+    dark_css, _, light_css = css.partition("@media (prefers-color-scheme: light)")
+    token_map = {
+        "bg": ("seeds", "background"),
+        "panel": ("seeds", "sidebar"),
+        "rail": ("seeds", "sidebarStrong"),
+        "card": ("seeds", "card"),
+        "text": ("seeds", "foreground"),
+        "muted": ("syntax", "punctuation"),
+        "sim": ("syntax", "punctuation"),
+        "brand": ("seeds", "primary"),
+        "on-brand": ("seeds", "primaryForeground"),
+        "code": ("seeds", "codeForeground"),
+        "pass": ("seeds", "success"),
+        "fail": ("seeds", "error"),
+        "warn": ("seeds", "warning"),
+        "active": ("seeds", "link"),
+        "ai": ("syntax", "keyword"),
+    }
+    for mode, block in (("dark", dark_css), ("light", light_css)):
+        theme = bundle["themes"][f"themes/synapse-neural-qa-{mode}.json"]
+        parsed = dict(re.findall(r"--hub-([a-z-]+): (#[0-9A-Fa-f]{6})", block))
+        for hub_key, (section, src_key) in token_map.items():
+            assert parsed.get(hub_key, "").upper() == theme[section][src_key].upper(), (
+                f"{mode} --hub-{hub_key} drifted from theme-bundle {section}.{src_key}"
+            )
+
+    assert compile_css(css, "auto-format").format() == compile_css(css, "auto")
+
+    stale_hexes = ("#0F172E", "#0A1125", "#14212E", "#EDF5FF", "#0E2139", "#E4EBF9", "#E3EBF1")
+    for rel in (
+        "tools/contrib/slide_deck_exporter.py",
+        "tools/contrib/vpat_exporter.py",
+        "tools/api/_compat_io.py",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "/* hub:start */" in text, rel
+        assert "--hub-bg" in text and "--hub-pass" in text and "--hub-fail" in text, rel
+        upper = text.upper()
+        for stale in stale_hexes:
+            assert stale not in upper, f"stale {stale} still present in {rel}"
+

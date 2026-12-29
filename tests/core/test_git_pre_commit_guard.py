@@ -404,5 +404,40 @@ def test_vscode_unit_rejects_linked_or_invalid_files(tmp_path, monkeypatch):
         assert git_pre_commit_guard.find_hub_polluting_files([unit]) == [unit]
 
 
+def test_check_high_confidence_slop_blocks_error_only_and_exempts_fixtures():
+    """High-confidence slop guard blocks severity=='error' on added .md lines and skips warnings/exemptions."""
+    diff_error = (
+        "diff --git a/docs/guide.md b/docs/guide.md\n"
+        "--- a/docs/guide.md\n"
+        "+++ b/docs/guide.md\n"
+        "@@ -1,1 +1,3 @@\n"
+        " # Guide\n"
+        "+Great question! As an AI language model, I can help.\n"
+        "+We leverage tools to optimize queries.\n"
+    )
+    violations = git_pre_commit_guard.check_high_confidence_slop(["docs/guide.md"], diff_text=diff_error)
+    assert len(violations) >= 1
+    assert all(v[0] == "docs/guide.md" and v[1] == 2 for v in violations)
+
+    # Warning-only and info-only prose must NOT block commits
+    diff_warn = (
+        "diff --git a/docs/warn.md b/docs/warn.md\n"
+        "--- a/docs/warn.md\n"
+        "+++ b/docs/warn.md\n"
+        "@@ -1,0 +1,1 @@\n"
+        "+We leverage tools to optimize queries.\n"
+    )
+    assert git_pre_commit_guard.check_high_confidence_slop(["docs/warn.md"], diff_text=diff_warn) == []
+
+    # Exempt files and non-markdown files must NOT block
+    assert (
+        git_pre_commit_guard.check_high_confidence_slop(
+            [".synapse/plans/draft.md", "tests/lint/test_humanize_linter.py", "src/app.py"],
+            diff_text=diff_error.replace("docs/guide.md", ".synapse/plans/draft.md"),
+        )
+        == []
+    )
+
+
 if __name__ == "__main__":
     unittest.main()

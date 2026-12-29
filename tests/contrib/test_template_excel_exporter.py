@@ -387,3 +387,22 @@ def test_markdown_export_keeps_badge_colors_and_dynamic_width(tmp_path):
         assert sheet.column_dimensions["C"].width == len("A longer line to size") + 3
     finally:
         wb.close()
+
+
+def test_template_excel_exporter_runs_humanize_auto_audit(tmp_path, monkeypatch, capsys):
+    import json as _json
+    import sys
+
+    src = tmp_path / "cases.md"
+    src.write_text(
+        "| TC ID | Title | Expected Result |\n"
+        "| --- | --- | --- |\n"
+        "| TC-01 | Submit order | System works properly and handles all edge cases. |\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "out.xlsx"
+    monkeypatch.setattr(sys, "argv", ["export-excel", str(src), "-o", str(out), "--json"])
+    assert tee.main() == 0
+    payload = _json.loads(capsys.readouterr().out)
+    assert payload["humanize_audit"]["clean"] is False
+    assert payload["humanize_audit"]["issue_count"] >= 2

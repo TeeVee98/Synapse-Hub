@@ -65,8 +65,8 @@
     </style>
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#080D17"/>
-      <stop offset="55%" stop-color="#0F172E"/>
-      <stop offset="100%" stop-color="#0A1125"/>
+      <stop offset="55%" stop-color="#101D30"/>
+      <stop offset="100%" stop-color="#0A1220"/>
     </linearGradient>
     <linearGradient id="synapseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#51F0CE"/>
@@ -113,7 +113,7 @@
     <g transform="translate(26, 28)">
       <rect x="0" y="0" width="64" height="64" rx="15" fill="#080D17" stroke="url(#synapseGrad)" stroke-width="1.6"/>
       <g transform="scale(0.8421)">
-        <circle class="orbit-ring" cx="38" cy="38" r="26" fill="none" stroke="#243454" stroke-width="1.1" stroke-dasharray="3 4"/>
+        <circle class="orbit-ring" cx="38" cy="38" r="26" fill="none" stroke="#2F435A" stroke-width="1.1" stroke-dasharray="3 4"/>
         <path d="M 20 23 C 29 17, 45 18, 55 24" fill="none" stroke="#51F0CE" stroke-width="2.1" stroke-linecap="round" opacity="0.85"/>
         <path d="M 21 52 C 31 58, 47 59, 56 53" fill="none" stroke="#A88BFF" stroke-width="2.1" stroke-linecap="round" opacity="0.85"/>
         <path d="M 20 23 C 22 36, 31 37, 38 38 C 45 39, 54 40, 56 53" fill="none" stroke="url(#synapseGrad)" stroke-width="2.8" stroke-linecap="round"/>
@@ -128,39 +128,39 @@
         <circle cx="38" cy="38" r="4.8" fill="#EDF5FF" stroke="#51F0CE" stroke-width="1.8"/>
       </g>
 
-      <text x="80" y="31" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" fill="#EDF5FF" letter-spacing="-0.5">Synapse Hub</text>
-      <text x="80" y="52" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8493A7">Nền tảng QA Agentic · SARIF v2.1.0</text>
+      <text x="80" y="31" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" fill="#F8FBFF" letter-spacing="-0.5">Synapse Hub</text>
+      <text x="80" y="52" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#A1B1C9">Nền tảng QA Agentic · SARIF v2.1.0</text>
     </g>
 
     <!-- 3 Feature Pills matching README hero-banner.vi.svg -->
     <g transform="translate(26, 108)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" font-weight="600">
-      <rect x="0" y="0" width="128" height="30" rx="8" fill="#0F172E" stroke="#243454" stroke-width="1.2"/>
+      <rect x="0" y="0" width="128" height="30" rx="8" fill="#101D30" stroke="#2F435A" stroke-width="1.2"/>
       <circle class="pill-dot-1" cx="14" cy="15" r="3.8" fill="#51F0CE"/>
-      <text x="25" y="19" fill="#EDF5FF">52 kỹ năng QA</text>
+      <text x="25" y="19" fill="#F8FBFF">52 kỹ năng QA</text>
 
-      <rect x="136" y="0" width="144" height="30" rx="8" fill="#0F172E" stroke="#243454" stroke-width="1.2"/>
+      <rect x="136" y="0" width="144" height="30" rx="8" fill="#101D30" stroke="#2F435A" stroke-width="1.2"/>
       <circle class="pill-dot-2" cx="150" cy="15" r="3.8" fill="#84C4FF"/>
-      <text x="161" y="19" fill="#EDF5FF">7 quy trình Agent</text>
+      <text x="161" y="19" fill="#F8FBFF">7 quy trình Agent</text>
 
-      <rect x="288" y="0" width="120" height="30" rx="8" fill="#0F172E" stroke="#243454" stroke-width="1.2"/>
+      <rect x="288" y="0" width="120" height="30" rx="8" fill="#101D30" stroke="#2F435A" stroke-width="1.2"/>
       <circle class="pill-dot-3" cx="302" cy="15" r="3.8" fill="#64E59A"/>
-      <text x="313" y="19" fill="#EDF5FF">11 cổng DoD</text>
+      <text x="313" y="19" fill="#F8FBFF">11 cổng DoD</text>
     </g>
 
     <!-- Terminal Card matching README hero-banner.vi.svg -->
     <g transform="translate(26, 152)">
-      <rect x="0" y="0" width="408" height="184" rx="12" fill="#080D17" stroke="#243454" stroke-width="1.2"/>
-      <rect x="0" y="0" width="408" height="28" rx="12" fill="#0F172E"/>
-      <rect x="0" y="16" width="408" height="12" fill="#0F172E"/>
-      <line x1="0" y1="28" x2="408" y2="28" stroke="#243454" stroke-width="1"/>
+      <rect x="0" y="0" width="408" height="184" rx="12" fill="#080D17" stroke="#2F435A" stroke-width="1.2"/>
+      <rect x="0" y="0" width="408" height="28" rx="12" fill="#101D30"/>
+      <rect x="0" y="16" width="408" height="12" fill="#101D30"/>
+      <line x1="0" y1="28" x2="408" y2="28" stroke="#2F435A" stroke-width="1"/>
       <circle cx="16" cy="14" r="4" fill="#FF91A0" opacity="0.9"/>
       <circle cx="30" cy="14" r="4" fill="#FFD16B" opacity="0.9"/>
       <circle cx="44" cy="14" r="4" fill="#64E59A" opacity="0.9"/>
-      <text x="204" y="18" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#8493A7">synapse-hub — workspace</text>
+      <text x="204" y="18" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#A1B1C9">synapse-hub — workspace</text>
 
       <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.2">
         <text x="16" y="51" fill="#51F0CE">$</text>
-        <text x="29" y="51" fill="#EDF5FF">synapse verify --sarif-out quality.sarif</text>
+        <text x="29" y="51" fill="#F8FBFF">synapse verify --sarif-out quality.sarif</text>
         <rect class="term-cursor" x="304" y="40.5" width="6.5" height="12.5" rx="1.2" fill="#51F0CE"/>
 
         <g class="term-line-1">
@@ -178,11 +178,11 @@
           <text x="102" y="126" fill="#C4D4EC">/super-plan · /solo · /review</text>
         </g>
 
-        <line x1="16" y1="143" x2="392" y2="143" stroke="#243454" stroke-width="1"/>
+        <line x1="16" y1="143" x2="392" y2="143" stroke="#2F435A" stroke-width="1"/>
         <g class="term-pass">
-          <rect class="pass-glow" x="16" y="153" width="44" height="20" rx="5" fill="#14212E" stroke="#51F0CE" stroke-width="1.1"/>
+          <rect class="pass-glow" x="16" y="153" width="44" height="20" rx="5" fill="#142336" stroke="#51F0CE" stroke-width="1.1"/>
           <text x="38" y="167" text-anchor="middle" fill="#51F0CE" font-size="10.5" font-weight="700">PASS</text>
-          <text x="70" y="167" fill="#8493A7">11 cổng DoD · Kiểm tra cục bộ</text>
+          <text x="70" y="167" fill="#A1B1C9">11 cổng DoD · Kiểm tra cục bộ</text>
         </g>
       </g>
     </g>

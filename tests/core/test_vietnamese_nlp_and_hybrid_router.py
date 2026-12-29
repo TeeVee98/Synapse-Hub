@@ -46,8 +46,11 @@ def test_positive_phonotactic_and_tone_canonicalization():
         is_valid_vietnamese_syllable,
     )
 
-    # Valid Vietnamese syllables (accented and unaccented, including standalone 'gì' and valid stop-coda tones)
-    for syl in ("sua", "gium", "cho", "thanh", "toan", "bi", "treo", "kiểm", "đăng", "người", "được", "quá", "giỏ", "gì", "bát"):
+    # Valid Vietnamese syllables (accented and unaccented, including gi-, qu- fused rules, and stop-coda tones)
+    for syl in (
+        "sua", "gium", "cho", "thanh", "toan", "bi", "treo", "kiểm", "đăng", "người", "được", "quá", "giỏ", "gì", "bát",
+        "gìn", "giếng", "giềng", "giếc", "quýt", "quỵt", "quỳnh", "quynh", "quyn",
+    ):
         assert is_valid_vietnamese_syllable(syl) is True, f"Expected valid Vietnamese syllable: {syl}"
 
     # Invalid English / non-Vietnamese consonant clusters, forbidden letters, and Vietnamese orthography violations
@@ -67,13 +70,16 @@ def test_positive_phonotactic_and_tone_canonicalization():
     assert analysis.valid_vi_syllable_count >= 6
     assert analysis.vi_syllable_ratio >= 0.6
 
-    # VnCoreNLP old-vs-new tone placement canonicalization (oa/oe/uy) + NFC
+    # VnCoreNLP old-vs-new tone placement canonicalization (oa/oe/uy, incl. ALL-CAPS) + NFC
+    from tools.core.vietnamese_nlp_utils import canonicalize_tone_placement
     old_style = canonicalize_vietnamese_orthography("hòa giải thỏa thuận khỏe mạnh thủy thủ")
     new_style = canonicalize_vietnamese_orthography("hoà giải thoả thuận khoẻ mạnh thuỷ thủ")
     assert old_style.canonical_nfc_text == new_style.canonical_nfc_text
     assert "hoà" in old_style.canonical_nfc_text
     assert "khoẻ" in old_style.canonical_nfc_text
     assert "thuỷ" in old_style.canonical_nfc_text
+    assert canonicalize_tone_placement("TÙY HÒA KHỎE TỐI ƯU HÓA") == "TUỲ HOÀ KHOẺ TỐI ƯU HOÁ"
+    assert canonicalize_tone_placement("THỦY HỎA HÒE") == "THUỶ HOẢ HOÈ"
 
 
 def test_negative_telex_safelist_preserves_english_tech_tokens():
@@ -93,13 +99,35 @@ def test_negative_telex_safelist_preserves_english_tech_tokens():
     assert en_plurals_res.canonical_nfc_text == en_plurals
     assert en_plurals_res.had_telex_or_shorthand is False
 
-    # Real Vietnamese Telex and shorthand expand accurately
+    # Real Vietnamese Telex and shorthand expand accurately (incl. uaw/uwa, uy[frxj], accented shorthand)
     telex_vi = "ddawng nhaapj bi looxi xacs thuwcj"
     telex_res = canonicalize_vietnamese_orthography(telex_vi)
     assert telex_res.had_telex_or_shorthand is True
     assert "đăng" in telex_res.canonical_nfc_text
     assert "nhập" in telex_res.canonical_nfc_text
     assert "lỗi" in telex_res.canonical_nfc_text
+
+    telex_v2 = canonicalize_vietnamese_orthography("suawr chuaw dduowcj truowngf tuyf ddanhs gias")
+    assert telex_v2.had_telex_or_shorthand is True
+    assert "sửa" in telex_v2.canonical_nfc_text
+    assert "chưa" in telex_v2.canonical_nfc_text
+    assert "được" in telex_v2.canonical_nfc_text
+    assert "trường" in telex_v2.canonical_nfc_text
+    assert "tuỳ" in telex_v2.canonical_nfc_text
+    assert "đánh giá" in telex_v2.canonical_nfc_text
+
+    accented_short = canonicalize_vietnamese_orthography("chạy đc chưa đk")
+    assert accented_short.had_telex_or_shorthand is True
+    assert accented_short.canonical_nfc_text == "chạy được chưa được"
+
+    ctx_short = canonicalize_vietnamese_orthography("ktra mk tk sp của hệ thống")
+    assert "mật khẩu" in ctx_short.canonical_nfc_text
+    assert "tài khoản" in ctx_short.canonical_nfc_text
+    assert "sản phẩm" in ctx_short.canonical_nfc_text
+
+    en_dev_safe = "Check brief proof near year grpc otel mcp rag test list rest"
+    assert canonicalize_vietnamese_orthography(en_dev_safe).canonical_nfc_text == en_dev_safe
+    assert canonicalize_vietnamese_orthography(en_dev_safe).had_telex_or_shorthand is False
 
     shorthand_vi = "ktra lai thanh toan ko dc nhu trc"
     short_res = canonicalize_vietnamese_orthography(shorthand_vi)
@@ -145,6 +173,14 @@ def test_positive_viterbi_diacritics_and_code_path_bypass():
     assert " 2 " in restored_num
     assert "lần" in restored_num
     assert "trừ tiền" in restored_num
+
+    # Expanded v2.0 QA corpus (RAG, observability, Computer Use, anti-slop)
+    modern_restored = restore_qa_vietnamese_diacritics(
+        "danh gia mo hinh ngon ngu kiem tra ao giac va giam sat he thong"
+    )
+    assert "đánh giá" in modern_restored
+    assert "ảo giác" in modern_restored
+    assert "giám sát hệ thống" in modern_restored
 
 
 def test_positive_and_negative_rdr_longest_match_resolution():
@@ -411,7 +447,7 @@ def test_positive_and_negative_score_calibrator_isotonic_platt_and_ece():
 
 
 def test_positive_skill_utterances_registry_covers_all_60_skills():
-    """Positive (TC-04): SKILL_ROUTE_SPECS covers all 57 indexed skills + 7 local .agent/skills (64 total)."""
+    """Positive (TC-04): SKILL_ROUTE_SPECS covers all 52 indexed skills + 8 local .agent/skills (60 total)."""
     from tools.core.skill_utterances_registry import (
         SKILL_ROUTE_SPECS,
         SkillRouteSpec,
@@ -420,7 +456,7 @@ def test_positive_skill_utterances_registry_covers_all_60_skills():
 
     with open(os.path.join(REPO_ROOT, "skills_index.json"), "r", encoding="utf-8") as fp:
         indexed_ids = {s["id"] for s in json.load(fp)["skills"]}
-    expected_ids = indexed_ids | {"solo", "super-plan", "review", "debug", "manual", "ship", "teamwork"}
+    expected_ids = indexed_ids | {"solo", "super-plan", "review", "debug", "manual", "ship", "teamwork", "cu-live"}
 
     assert isinstance(SKILL_ROUTE_SPECS, tuple)
     spec_ids = {spec.skill_id for spec in SKILL_ROUTE_SPECS}

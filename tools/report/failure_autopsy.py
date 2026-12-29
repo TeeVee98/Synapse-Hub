@@ -115,8 +115,8 @@ _REPORT_STYLE = f"""
   --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
   --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
-  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
-  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-bg: #080D17; --hub-panel: #101D30; --hub-rail: #0A1220; --hub-card: #142336;
+  --hub-text: #F8FBFF; --hub-muted: #A1B1C9; --hub-line: #2F435A; --hub-border: #678DB2;
   --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
   --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
   --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
@@ -198,7 +198,7 @@ svg[data-hub-icon] {{
         .badge {{ font-size: 0.75rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px; }}
         .tc-time {{ color: var(--text-sub); font-size: 0.85rem; margin-left: auto; }}
         .rca-box {{
-            background: #14212E;
+            background: var(--hub-card);
             border-left: 4px solid var(--primary);
             border-radius: 6px;
             padding: 1rem;
@@ -214,14 +214,14 @@ svg[data-hub-icon] {{
         }}
         .raw-cause code {{ color: var(--hub-fail); font-family: monospace; }}
         .code-frame-box {{
-            background: #080D17;
+            background: var(--hub-bg);
             border: 1px solid var(--border);
             border-radius: var(--hub-control);
             margin-bottom: 1rem;
             overflow-x: auto;
         }}
         .code-frame-header {{
-            background: #0F172E;
+            background: var(--hub-panel);
             padding: 0.4rem 0.8rem;
             font-size: 0.8rem;
             color: var(--text-sub);
@@ -275,7 +275,7 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
             rows = []
             for row in code_frame:
                 line_bg = "background: #FF91A022; border-left: 3px solid #FF91A0;" if row["is_target"] else ""
-                num_color = "#FF91A0" if row["is_target"] else "#7E91B3"
+                num_color = "#FF91A0" if row["is_target"] else "#A1B1C9"
                 escaped_text = html_lib.escape(row["text"])
                 rows.append(f"""
                 <tr style="{line_bg}">
@@ -301,10 +301,10 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
             </div>
 
             <div class="rca-box">
-                <div style="font-weight: 700; margin-bottom: 0.25rem; color: #EDF5FF;"><svg data-hub-icon="idea" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4"/></svg> <span data-vi="Nguyên nhân">Root cause</span></div>
+                <div style="font-weight: 700; margin-bottom: 0.25rem; color: var(--hub-text);"><svg data-hub-icon="idea" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4"/></svg> <span data-vi="Nguyên nhân">Root cause</span></div>
                 <div data-only="vi" lang="vi" style="color:var(--hub-text);margin-bottom:8px">{classification['rca_vi']}</div>
                 <div data-only="en" lang="en" style="color:var(--hub-text);margin-bottom:8px">{classification['rca_en']}</div>
-                <div style="font-size: 0.85rem; color: #9EDFFF; background: #0A1125; padding: 0.5rem 0.75rem; border-radius: 6px;">
+                <div style="font-size: 0.85rem; color: var(--hub-code); background: var(--hub-rail); padding: 0.5rem 0.75rem; border-radius: 6px;">
                     <svg data-hub-icon="settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z"/></svg> <span data-only="vi" lang="vi"><b>Cách xử lý:</b> {classification['action_vi']}</span>
                     <span data-only="en" lang="en"><b>Suggested fix:</b> {classification['action_en']}</span>
                 </div>

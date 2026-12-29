@@ -300,21 +300,21 @@ def export_vpat_html(vpat_data: Dict[str, Any]) -> str:
 
     rows_html = []
     for c in vpat_data["criteria"]:
-        bg_col = "#E6F7F4" if c["conformance"] == "Supports" else ("#FEF9E7" if c["conformance"] == "Partially Supports" else "#FFF1F2")
+        row_cls = "row-supports" if c["conformance"] == "Supports" else ("row-partial" if c["conformance"] == "Partially Supports" else "row-none")
         badge_col = "#00633A" if c["conformance"] == "Supports" else ("#874B00" if c["conformance"] == "Partially Supports" else "#AF173B")
 
         rows_html.append(f"""
-        <tr style="background-color: {bg_col};">
-            <td style="padding: 10px; border: 1px solid #D3DFF0;"><strong>{c['wcag_id']} {c['name']}</strong></td>
-            <td style="padding: 10px; border: 1px solid #D3DFF0; text-align: center;">Level {c['level']}</td>
-            <td style="padding: 10px; border: 1px solid #D3DFF0; font-size: 13px;">{c['section_508']}</td>
-            <td style="padding: 10px; border: 1px solid #D3DFF0; font-size: 13px;">{c['en_301_549']}</td>
-            <td style="padding: 10px; border: 1px solid #D3DFF0; text-align: center;">
+        <tr class="{row_cls}">
+            <td style="padding: 10px;"><strong>{c['wcag_id']} {c['name']}</strong></td>
+            <td style="padding: 10px; text-align: center;">Level {c['level']}</td>
+            <td style="padding: 10px; font-size: 13px;">{c['section_508']}</td>
+            <td style="padding: 10px; font-size: 13px;">{c['en_301_549']}</td>
+            <td style="padding: 10px; text-align: center;">
                 <span style="display: inline-block; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; color: #FFFFFF; background-color: {badge_col};">
                     {c['conformance']}
                 </span>
             </td>
-            <td style="padding: 10px; border: 1px solid #D3DFF0; font-size: 13px;">{c['remarks']}</td>
+            <td style="padding: 10px; font-size: 13px;">{c['remarks']}</td>
         </tr>
         """)
 
@@ -324,12 +324,45 @@ def export_vpat_html(vpat_data: Dict[str, Any]) -> str:
     <meta charset="UTF-8">
     <title>VPAT® 2.5 - {vpat_data['product_name']}</title>
     <style>
-        body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; margin: 30px; background: #F6F9FD; color: #0E2139; }}
-        h1 {{ color: #0E2139; }}
-        .meta-box {{ background: #E4EBF9; border: 1px solid #34547844; border-radius: 8px; padding: 15px 20px; margin-bottom: 25px; }}
+/* hub:start */
+/* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
+:root {{
+  --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
+  --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
+  --hub-bg: #080D17; --hub-panel: #101D30; --hub-rail: #0A1220; --hub-card: #142336;
+  --hub-text: #F8FBFF; --hub-muted: #A1B1C9; --hub-line: #2F435A; --hub-border: #678DB2;
+  --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
+  --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
+  --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
+  --hub-fail-bg: #351A29; --hub-warn-bg: #2E2415; --hub-pass-bg: #10352C;
+}}
+svg[data-hub-icon] {{
+  width: 1.125em; height: 1.125em; display: inline-block; flex: none;
+  vertical-align: -.18em; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}}
+@media (prefers-color-scheme: light) {{
+  :root {{
+    --hub-bg: #F6F9FD; --hub-panel: #E1EBF6; --hub-rail: #D4E3F3; --hub-card: #DCE8F6;
+    --hub-text: #081A30; --hub-muted: #42566F; --hub-line: #C3D4E6; --hub-border: #5C829B;
+    --hub-brand: #006C6A; --hub-on-brand: #FFFFFF; --hub-code: #075878;
+    --hub-pass: #00633A; --hub-fail: #AF173B; --hub-warn: #874B00;
+    --hub-active: #2058BD; --hub-ai: #6035A2; --hub-sim: #42566F;
+    --hub-fail-bg: #FFF0F3; --hub-warn-bg: #FFF4D8; --hub-pass-bg: #E0F6EA;
+  }}
+}}
+/* hub:end */
+        body {{ font-family: var(--hub-sans); line-height: 1.5; margin: 30px; background: var(--hub-bg); color: var(--hub-text); }}
+        h1 {{ color: var(--hub-text); }}
+        .meta-box {{ background: var(--hub-panel); border: 1px solid var(--hub-line); border-radius: 8px; padding: 15px 20px; margin-bottom: 25px; }}
         .scorecard {{ display: inline-block; font-size: 28px; font-weight: bold; color: {rate_color}; }}
         table {{ width: 100%; border-collapse: collapse; margin-top: 20px; }}
-        th {{ background: #0F172E; color: #EDF5FF; padding: 12px; text-align: left; font-size: 14px; border: 1px solid #0F172E; }}
+        th {{ background: var(--hub-rail); color: var(--hub-text); padding: 12px; text-align: left; font-size: 14px; border: 1px solid var(--hub-line); }}
+        td {{ border: 1px solid var(--hub-line); }}
+        .row-supports {{ background-color: var(--hub-pass-bg); }}
+        .row-partial {{ background-color: var(--hub-warn-bg); }}
+        .row-none {{ background-color: var(--hub-fail-bg); }}
     </style>
 </head>
 <body>

@@ -5,15 +5,15 @@
     </marker>
   </defs>
 
-  <text x="450" y="35" text-anchor="middle" fill="#EDF5FF" font-size="16" font-weight="bold">CLEAN POM / FLAT ARCHITECTURE INVARIANT</text>
+  <text x="450" y="35" text-anchor="middle" fill="#F8FBFF" font-size="16" font-weight="bold">CLEAN POM / FLAT ARCHITECTURE INVARIANT</text>
 
   <!-- Box 1: Test Scripts -->
   <g transform="translate(40, 70)">
-    <rect width="240" height="160" rx="8" fill="#0F172E" stroke="#FF91A0" stroke-width="2"/>
+    <rect width="240" height="160" rx="8" fill="#101D30" stroke="#FF91A0" stroke-width="2"/>
     <text x="120" y="35" text-anchor="middle" fill="#FF91A0" font-size="14" font-weight="bold">Test Scripts (tests/)</text>
-    <line x1="20" y1="50" x2="220" y2="50" stroke="#243454"/>
-    <text x="25" y="75" fill="#EDF5FF" font-size="12">✅ Business actions only</text>
-    <text x="25" y="100" fill="#EDF5FF" font-size="12">✅ loginPage.login(u, p)</text>
+    <line x1="20" y1="50" x2="220" y2="50" stroke="#2F435A"/>
+    <text x="25" y="75" fill="#F8FBFF" font-size="12">✅ Business actions only</text>
+    <text x="25" y="100" fill="#F8FBFF" font-size="12">✅ loginPage.login(u, p)</text>
     <text x="25" y="125" fill="#FF91A0" font-size="12">❌ ZERO Raw XPaths / CSS</text>
     <text x="25" y="145" fill="#FF91A0" font-size="12">❌ ZERO findTestObject</text>
   </g>
@@ -23,13 +23,13 @@
 
   <!-- Box 2: Page Classes -->
   <g transform="translate(340, 70)">
-    <rect width="240" height="160" rx="8" fill="#14212E" stroke="#51F0CE" stroke-width="2"/>
+    <rect width="240" height="160" rx="8" fill="#142336" stroke="#51F0CE" stroke-width="2"/>
     <text x="120" y="35" text-anchor="middle" fill="#51F0CE" font-size="14" font-weight="bold">Page Classes (pages/)</text>
-    <line x1="20" y1="50" x2="220" y2="50" stroke="#243454"/>
-    <text x="25" y="75" fill="#EDF5FF" font-size="12">✅ Encapsulated Locators</text>
-    <text x="25" y="100" fill="#EDF5FF" font-size="12">✅ extends BasePage</text>
-    <text x="25" y="125" fill="#EDF5FF" font-size="12">✅ Semantic action methods</text>
-    <text x="25" y="145" fill="#EDF5FF" font-size="12">✅ Smart Wait integration</text>
+    <line x1="20" y1="50" x2="220" y2="50" stroke="#2F435A"/>
+    <text x="25" y="75" fill="#F8FBFF" font-size="12">✅ Encapsulated Locators</text>
+    <text x="25" y="100" fill="#F8FBFF" font-size="12">✅ extends BasePage</text>
+    <text x="25" y="125" fill="#F8FBFF" font-size="12">✅ Semantic action methods</text>
+    <text x="25" y="145" fill="#F8FBFF" font-size="12">✅ Smart Wait integration</text>
   </g>
 
   <!-- Arrow 2 -> 3 -->
@@ -37,12 +37,12 @@
 
   <!-- Box 3: BasePage / Framework -->
   <g transform="translate(640, 70)">
-    <rect width="220" height="160" rx="8" fill="#0F172E" stroke="#64E59A" stroke-width="2"/>
+    <rect width="220" height="160" rx="8" fill="#101D30" stroke="#64E59A" stroke-width="2"/>
     <text x="110" y="35" text-anchor="middle" fill="#64E59A" font-size="14" font-weight="bold">BasePage &amp; Helpers</text>
-    <line x1="20" y1="50" x2="200" y2="50" stroke="#243454"/>
-    <text x="25" y="75" fill="#EDF5FF" font-size="12">✅ uniqueCode("AUTO_")</text>
-    <text x="25" y="100" fill="#EDF5FF" font-size="12">✅ Dynamic Smart Waits</text>
-    <text x="25" y="125" fill="#EDF5FF" font-size="12">✅ Spinner detachment</text>
-    <text x="25" y="145" fill="#EDF5FF" font-size="12">✅ 100% UTF-8 No BOM</text>
+    <line x1="20" y1="50" x2="200" y2="50" stroke="#2F435A"/>
+    <text x="25" y="75" fill="#F8FBFF" font-size="12">✅ uniqueCode("AUTO_")</text>
+    <text x="25" y="100" fill="#F8FBFF" font-size="12">✅ Dynamic Smart Waits</text>
+    <text x="25" y="125" fill="#F8FBFF" font-size="12">✅ Spinner detachment</text>
+    <text x="25" y="145" fill="#F8FBFF" font-size="12">✅ 100% UTF-8 No BOM</text>
   </g>
 </svg>

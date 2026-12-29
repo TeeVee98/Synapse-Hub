@@ -61,6 +61,7 @@ policies:
 3. **Stage 3 — Bilingual CAO Spec-Mutation (`>= 80%`), OpenAPI Cross-Check, Excel Export & Zero-Trust Manual Review:**
    - Run bilingual Condition-Action-Outcome fault injection, OpenAPI reconciliation (`--openapi`), dynamic Excel export (`--export-xlsx` with optional `--template`), and signed manual review (`--run-review`) in one command via `agent-qa manual --mode full --spec <brd_spec.md|.docx|.xlsx|.pdf> --target <tc_suite.md> --openapi <openapi.json> --export-xlsx <out.xlsx> --run-review --milestone M1 --threshold 80 --strict-semantic --json` (`tools/manual/manual_pipeline_adapter.py`).
    - Or close separately with `tools/orchestration/senior_code_review.py --profile manual --plan <plan_path> --strict-solo --json`.
+   - **Mandatory 2-Pass Humanize Deliverable Gate:** Whenever producing or exporting any `.md`, `.docx`, or `.xlsx` test suite/spec, automatically run `python3 tools/lint/humanize_linter.py --file <deliverable> --min-severity warning --lang auto` (Pass 1), fix every flagged AI slop or vague QA phrase, then re-run and self-check (Pass 2) before handing off to the user.
 
 ---
 
@@ -69,6 +70,7 @@ policies:
 1. `goldfish_review.py --mode brd` passes and all Dev/BA ambiguities are logged with deterministic temporary assumptions (`@qa-xx`).
 2. `manual_tc_linter.py` passes with zero vague oracles, zero compound test cases, and Golden Ratio compliance.
 3. `manual_pipeline_adapter.py` certifies 100% REQ/AC RTM coverage, zero orphan TCs, Spec-Mutation kill score `>= 80.0%`, and `APPROVED` manual `/review` receipt.
+4. Every delivered `.md`, `.docx`, and `.xlsx` artifact passes the 2-Pass `humanize_linter.py --file <deliverable> --min-severity warning --lang auto` gate (Pass 1 -> Fix -> Pass 2 self-check).
 
 ---
 

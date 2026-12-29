@@ -5,7 +5,7 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 
 """
-tools/core/vietnamese_nlp_utils.py — Pure-Stdlib Vietnamese NLP Core (v1.0)
+tools/core/vietnamese_nlp_utils.py — Pure-Stdlib Vietnamese NLP Core (v2.0)
 ---------------------------------------------------------------------------
 Zero-dependency algorithmic distillation of Vietnamese NLP primitives:
   1. VnCoreNLP tone-placement canonicalizer (oa/oe/uy) + Unicode NFC.
@@ -66,6 +66,9 @@ _TONE_CANONICAL_MAP: Tuple[Tuple[str, str], ...] = (
     ("Òa", "Oà"), ("Óa", "Oá"), ("Ỏa", "Oả"), ("Õa", "Oã"), ("Ọa", "Oạ"),
     ("Òe", "Oè"), ("Óe", "Oé"), ("Ỏe", "Oẻ"), ("Õe", "Oẽ"), ("Ọe", "Oẹ"),
     ("Ùy", "Uỳ"), ("Úy", "Uý"), ("Ủy", "Uỷ"), ("Ũy", "Uỹ"), ("Ụy", "Uỵ"),
+    ("ÒA", "OÀ"), ("ÓA", "OÁ"), ("ỎA", "OẢ"), ("ÕA", "OÃ"), ("ỌA", "OẠ"),
+    ("ÒE", "OÈ"), ("ÓE", "OÉ"), ("ỎE", "OẺ"), ("ÕE", "OẼ"), ("ỌE", "OẸ"),
+    ("ÙY", "UỲ"), ("ÚY", "UÝ"), ("ỦY", "UỶ"), ("ŨY", "UỸ"), ("ỤY", "UỴ"),
 )
 
 _VI_DIACRITIC_RE = re.compile(
@@ -105,13 +108,18 @@ def _strip_tone_only(token: str) -> Tuple[str, Optional[str]]:
     return unicodedata.normalize("NFC", "".join(out)), tone
 
 
-def _canonicalize_tone_placement(text: str) -> str:
-    """Applies Unicode NFC and VnCoreNLP old-to-new tone placement normalization."""
+def canonicalize_tone_placement(text: str) -> str:
+    """Applies Unicode NFC and VnCoreNLP old-to-new tone placement normalization (incl. ALL-CAPS)."""
     nfc = unicodedata.normalize("NFC", text)
     for old_seq, new_seq in _TONE_CANONICAL_MAP:
         if old_seq in nfc:
             nfc = nfc.replace(old_seq, new_seq)
     return nfc
+
+
+def _canonicalize_tone_placement(text: str) -> str:
+    """Internal alias delegating to canonicalize_tone_placement."""
+    return canonicalize_tone_placement(text)
 
 
 # ------------------------------------------------------------------------------
@@ -127,6 +135,8 @@ _FRONT_VOWEL_ONSETS: frozenset[str] = frozenset({"k", "gh", "ngh"})
 _BACK_VOWEL_ONSETS: frozenset[str] = frozenset({"c", "g", "ng"})
 _FRONT_VOWELS: frozenset[str] = frozenset({"e", "ê", "i", "y"})
 _STOP_CODAS: Tuple[str, ...] = ("ch", "c", "p", "t")
+_VI_CODAS: frozenset[str] = frozenset({"c", "ch", "m", "n", "ng", "nh", "p", "t"})
+_QU_EXTRA_RHYMES: frozenset[str] = frozenset({"ya", "ych", "ym", "yn", "ynh", "yp", "yt", "yu"})
 
 # Exact Vietnamese rhymes (base vowels without tone + valid codas)
 _BASE_VI_RHYMES: frozenset[str] = frozenset({
@@ -170,6 +180,8 @@ def _split_vi_onset(base_token: str) -> Tuple[str, str]:
             rem = base_token[len(onset):]
             if onset == "gi" and not rem:
                 return "gi", "i"
+            if onset == "gi" and (rem in _VI_CODAS or rem.startswith("ê")):
+                return "gi", "i" + rem
             if rem:
                 return onset, rem
     return "", base_token
@@ -198,7 +210,7 @@ def _is_valid_vi_syllable_cached(token: str) -> bool:
         return False
 
     rhyme_table = _BASE_VI_RHYMES if has_diacritics else _ASCII_VI_RHYMES
-    if rhyme not in rhyme_table:
+    if rhyme not in rhyme_table and not (onset == "qu" and rhyme in _QU_EXTRA_RHYMES):
         return False
 
     if has_diacritics and tone is not None and rhyme.endswith(_STOP_CODAS):
@@ -243,6 +255,14 @@ _EN_TELEX_SAFELIST: frozenset[str] = frozenset({
     "wcag", "aria", "a11y", "lcp", "cls", "inp", "cwv", "sla", "slo", "rca", "pom", "dom",
     "aom", "ast", "dag", "fsm", "adr", "cli", "sdk", "api", "url", "uri", "sql", "csv", "pdf",
     "xml", "utf", "bom", "lru", "idf", "sif", "ece", "pav", "rdr", "nlp", "llm", "dto", "fpr",
+    # Common dev/QA English words safe from weak/strong Telex collisions
+    "brief", "chief", "grief", "thief", "beef", "reef", "roof", "leaf", "loaf", "near", "year",
+    "clear", "pair", "fair", "four", "hour", "tour", "tier", "pier", "grpc", "otel", "mcp", "rag",
+    "rest", "list", "test", "fast", "last", "past", "best", "host", "post", "most", "cost", "must",
+    "just", "rust", "text", "next", "exit", "unit", "wait", "edit", "init", "lint", "diff", "path",
+    "auth", "hash", "mock", "stub", "spec", "step", "plan", "ship", "eval", "form", "html", "http",
+    "json", "yaml", "toml", "xlsx", "docx", "curl", "bash", "node", "java", "ruby", "dart", "helm",
+    "vite", "pnpm", "yarn", "query", "queue", "proxy", "oauth",
 })
 
 # Shorthand mappings (len(token) <= 6)
@@ -258,6 +278,11 @@ _UNAMBIGUOUS_VI_SHORTHAND: Mapping[str, str] = {
     "tks": "cảm ơn",
 }
 
+_ACCENTED_VI_SHORTHAND: Mapping[str, str] = {
+    "đc": "được",
+    "đk": "được",
+}
+
 _CONTEXT_VI_SHORTHAND: Mapping[str, str] = {
     "dc": "được",
     "dk": "được",
@@ -266,6 +291,12 @@ _CONTEXT_VI_SHORTHAND: Mapping[str, str] = {
     "kh": "khách hàng",
     "gd": "giao dịch",
     "tt": "thanh toán",
+    "mk": "mật khẩu",
+    "tk": "tài khoản",
+    "sp": "sản phẩm",
+    "nv": "nhân viên",
+    "mn": "mọi người",
+    "bt": "bình thường",
 }
 
 _TELEX_TONE_MAP: Mapping[str, str] = {
@@ -278,6 +309,8 @@ _TELEX_TONE_MAP: Mapping[str, str] = {
 
 _TELEX_VOWEL_MODS: Tuple[Tuple[str, str], ...] = (
     ("uow", "ươ"),
+    ("uaw", "ưa"),
+    ("uwa", "ưa"),
     ("aa", "â"),
     ("aw", "ă"),
     ("ee", "ê"),
@@ -288,7 +321,7 @@ _TELEX_VOWEL_MODS: Tuple[Tuple[str, str], ...] = (
 
 _VI_DIGRAPH_ONSETS: Tuple[str, ...] = ("ngh", "ng", "nh", "kh", "th", "tr", "ch", "ph", "gh", "gi", "qu")
 # Unmistakable Vietnamese Telex patterns that never occur in normal English words/plurals
-_STRONG_TELEX_RE = re.compile(r"(?:^dd|aa|uw|uow|[aeo][aeo][a-z]*[frxj]|[a-z]{2,}j$)")
+_STRONG_TELEX_RE = re.compile(r"(?:^dd|aa|uw|uow|uaw|uy[frxj]$|[aeo][aeo][a-z]*[frxj]|[a-z]{2,}j$)")
 _VOWEL_PRIORITY = "êôơăâeoaùyiu"
 _VOWEL_CHARS = set("aăâeêioôơuưy")
 
@@ -396,6 +429,22 @@ _QA_VI_CORPUS: Tuple[str, ...] = (
     "nó cứ giật giật khó chịu quá không chạy được như trước",
     "xuất báo cáo và tập tin dữ liệu cùng lúc không bị lỗi",
     "sửa lỗi thanh toán trong mã nguồn theo tài liệu hướng dẫn",
+    "điều khiển trình duyệt trực tiếp và bấm nút đăng nhập trên màn hình",
+    "mở phiên kiểm thử tự động thao tác trực tiếp trên giao diện máy tính",
+    "đánh giá mô hình ngôn ngữ kiểm tra ảo giác truy xuất và độ trung thực",
+    "giám sát hệ thống thu thập nhật ký cảnh báo sự cố và thời gian phục hồi",
+    "kiểm thử hỗn loạn xác minh dấu vết phân tán và khả năng tự phục hồi",
+    "kiểm tra truy vấn dữ liệu rỗng và độ tương thích lược đồ giữa các dịch vụ",
+    "kiểm tra máy chủ cầu nối ngăn chặn lỗ hổng vượt thư mục và quá thời gian chờ",
+    "kiểm thử đa ngôn ngữ định dạng ngày giờ tiền tệ và bố cục giao diện",
+    "chỉnh văn phong tự nhiên hơn loại bỏ giọng điệu máy móc khi kiểm duyệt tài liệu",
+    "tối ưu hoá báo cáo kiểm thử dựa trên kết quả thực tế thay vì nhận xét chung chung",
+    "tuỳ backend xử lý dữ liệu nhưng kết quả kiểm tra phải có bằng chứng cụ thể",
+    "viết câu văn rõ ràng trực diện tránh lặp lại từ ngữ toàn diện liền mạch",
+    "áp dụng kiểm tra điều kiện tiên đề điều kiện hậu đề và bất biến trạng thái",
+    "so sánh kết quả kiểm thử tự động trên nhiều nhánh làm việc độc lập",
+    "kiểm duyệt thay đổi mã nguồn đối chiếu biên lai và hàm gọi xuôi dòng",
+    "phân tích bán kính ảnh hưởng và chia nhỏ kế hoạch thành các cột mốc",
 )
 
 _VITERBI_UNIGRAMS: Counter[str] = Counter()
@@ -567,6 +616,28 @@ def _has_vietnamese_context(tokens: Sequence[str]) -> bool:
 _ALPHA_VI_TOKEN_RE = re.compile(r"[A-Za-zÀ-ỹà-ỹđĐ]+")
 
 
+def _normalize_single_token(
+    piece: str,
+    expand_shorthand: bool,
+    expand_guarded_telex: bool,
+    vi_context: bool,
+) -> Optional[str]:
+    """Normalizes a single lowercase token via accented/ASCII shorthand or guarded Telex."""
+    if len(piece) > 9 or not piece.isalpha() or not piece.islower():
+        return None
+    if expand_shorthand and len(piece) <= 6:
+        mapped = _ACCENTED_VI_SHORTHAND.get(piece) or (
+            _UNAMBIGUOUS_VI_SHORTHAND.get(piece) if piece.isascii() else None
+        )
+        if mapped is None and vi_context and piece.isascii():
+            mapped = _CONTEXT_VI_SHORTHAND.get(piece)
+        if mapped is not None:
+            return mapped
+    if expand_guarded_telex and piece.isascii():
+        return _decode_telex_token(piece, allow_weak_tone=vi_context)
+    return None
+
+
 def _normalize_unprotected_segment(
     segment: str,
     expand_shorthand: bool,
@@ -579,21 +650,10 @@ def _normalize_unprotected_segment(
     pieces = _WORD_OR_SEP_RE.findall(segment)
     changed = False
     for i, piece in enumerate(pieces):
-        if len(piece) > 9 or not piece.isascii() or not piece.isalpha() or not piece.islower():
-            continue
-        if expand_shorthand and len(piece) <= 6:
-            mapped = _UNAMBIGUOUS_VI_SHORTHAND.get(piece)
-            if mapped is None and vi_context:
-                mapped = _CONTEXT_VI_SHORTHAND.get(piece)
-            if mapped is not None:
-                pieces[i] = mapped
-                changed = True
-                continue
-        if expand_guarded_telex:
-            decoded = _decode_telex_token(piece, allow_weak_tone=vi_context)
-            if decoded is not None:
-                pieces[i] = decoded
-                changed = True
+        replacement = _normalize_single_token(piece, expand_shorthand, expand_guarded_telex, vi_context)
+        if replacement is not None:
+            pieces[i] = replacement
+            changed = True
     return ("".join(pieces), True) if changed else (segment, False)
 
 

@@ -710,6 +710,99 @@ def _install_git_hooks() -> None:
     print(f"   - Pre-push:   {pre_push_path} (Auto-runs cache_resolver.py sync on git push)")
 
 
+_SLOP_EXEMPT_PATHS = frozenset({
+    "tools/lint/humanize_linter.py",
+    "tests/lint/test_humanize_linter.py",
+    "tests/lint/test_adversarial_m3_challenger.py",
+})
+
+
+def _parse_added_md_lines(diff_text: str) -> dict[str, list[tuple[int, str]]]:
+    """Parse added lines per Markdown file from unified git diff output."""
+    added_by_file: dict[str, list[tuple[int, str]]] = {}
+    current_file: str | None = None
+    new_line_no = 0
+    for raw_line in diff_text.splitlines():
+        if raw_line.startswith("+++ b/"):
+            candidate = raw_line[6:].strip()
+            current_file = candidate if candidate.lower().endswith(".md") else None
+            new_line_no = 0
+            continue
+        if raw_line.startswith("diff --git "):
+            current_file = None
+            new_line_no = 0
+            continue
+        if current_file is None:
+            continue
+        if raw_line.startswith("@@ "):
+            m_hunk = re.search(r"\+(\d+)", raw_line)
+            new_line_no = int(m_hunk.group(1)) if m_hunk else 1
+            continue
+        if raw_line.startswith("+") and not raw_line.startswith("+++"):
+            added_by_file.setdefault(current_file, []).append((new_line_no, raw_line[1:]))
+            new_line_no += 1
+        elif raw_line.startswith(" "):
+            new_line_no += 1
+    return added_by_file
+
+
+def _collect_file_slop_violations(
+    linter: Any,
+    norm_path: str,
+    entries: List[tuple[int, str]],
+) -> List[tuple[str, int, str]]:
+    """Collect high-confidence error-level slop issues on added lines of one Markdown file."""
+    if os.path.isfile(norm_path):
+        added_nums = {ln for ln, _ in entries}
+        try:
+            with open(norm_path, "r", encoding="utf-8", errors="ignore") as fp:
+                full_text = fp.read()
+            return [
+                (norm_path, issue.line_number, f"{issue.matched_text}: {issue.suggestion}")
+                for issue in linter.lint_text(full_text, source_label=norm_path)
+                if issue.severity == "error" and issue.line_number in added_nums
+            ]
+        except OSError as exc:
+            sys.stderr.write(f"[WARN] Falling back to diff snippet for {norm_path}: {exc}\n")
+
+    snippet = "\n".join(text for _, text in entries)
+    results: List[tuple[str, int, str]] = []
+    for issue in linter.lint_text(snippet, source_label=norm_path):
+        if issue.severity != "error":
+            continue
+        idx = min(max(issue.line_number - 1, 0), len(entries) - 1)
+        results.append((norm_path, entries[idx][0], f"{issue.matched_text}: {issue.suggestion}"))
+    return results
+
+
+def check_high_confidence_slop(staged_files: List[str], diff_text: str = "") -> List[tuple[str, int, str]]:
+    """Checks added lines of staged .md files with profile='high_confidence' (severity=='error' only)."""
+    if not diff_text:
+        return []
+    eligible = {
+        f.replace("\\", "/")
+        for f in staged_files
+        if f.replace("\\", "/").lower().endswith(".md")
+        and f.replace("\\", "/") not in _SLOP_EXEMPT_PATHS
+        and not f.replace("\\", "/").startswith(".synapse/")
+    }
+    if not eligible:
+        return []
+    try:
+        from tools.lint.humanize_linter import HumanizeLinter
+    except ImportError:
+        return []
+
+    linter = HumanizeLinter(check_pileup=False, profile="high_confidence")
+    added_by_file = _parse_added_md_lines(diff_text)
+    violations: List[tuple[str, int, str]] = []
+    for norm_path in sorted(eligible):
+        entries = added_by_file.get(norm_path)
+        if entries:
+            violations.extend(_collect_file_slop_violations(linter, norm_path, entries))
+    return violations
+
+
 def _check_staged_hygiene(staged_files: List[str]) -> bool:
     errors_found = False
     is_hub = os.path.exists("skills_manifest.json") and os.path.isdir(".agents")
@@ -758,6 +851,13 @@ def _check_staged_hygiene(staged_files: List[str]) -> bool:
                 print("❌ [PRE-COMMIT BLOCKED] AI Documentation Linter detected drift:")
                 print(res.stdout.strip())
                 errors_found = True
+
+    slop_violations = check_high_confidence_slop(staged_files, diff_text=diff_res.stdout)
+    if slop_violations:
+        print("❌ [PRE-COMMIT BLOCKED] High-confidence AI writing slop detected in staged Markdown:")
+        for f, line_no, desc in slop_violations:
+            print(f"   - {f}:{line_no} ({desc})")
+        errors_found = True
 
     if any(f.startswith("Keywords/") and f.endswith(".groovy") for f in staged_files):
         repo_map_script = os.path.join(os.path.dirname(__file__), "repo_map.py")

@@ -20,8 +20,8 @@ if (capability) sessionStorage.setItem('ui',capability);
   --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
   --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
-  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
-  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-bg: #080D17; --hub-panel: #101D30; --hub-rail: #0A1220; --hub-card: #142336;
+  --hub-text: #F8FBFF; --hub-muted: #A1B1C9; --hub-line: #2F435A; --hub-border: #678DB2;
   --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
   --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
   --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
@@ -34,11 +34,11 @@ svg[data-hub-icon] {
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --hub-bg: #F6F9FD; --hub-panel: #FFFFFF; --hub-rail: #E4EBF9; --hub-card: #E3EBF1;
-    --hub-text: #0E2139; --hub-muted: #465D75; --hub-line: #CEDAEA; --hub-border: #667C94;
+    --hub-bg: #F6F9FD; --hub-panel: #E1EBF6; --hub-rail: #D4E3F3; --hub-card: #DCE8F6;
+    --hub-text: #081A30; --hub-muted: #42566F; --hub-line: #C3D4E6; --hub-border: #5C829B;
     --hub-brand: #006C6A; --hub-on-brand: #FFFFFF; --hub-code: #075878;
     --hub-pass: #00633A; --hub-fail: #AF173B; --hub-warn: #874B00;
-    --hub-active: #2058BD; --hub-ai: #6035A2; --hub-sim: #465D75;
+    --hub-active: #2058BD; --hub-ai: #6035A2; --hub-sim: #42566F;
     --hub-fail-bg: #FFF0F3; --hub-warn-bg: #FFF4D8; --hub-pass-bg: #E0F6EA;
   }
 }
@@ -54,7 +54,7 @@ svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 button,input,select,textarea{font:inherit;color:inherit}
 button,select{cursor:pointer}
 button{border:0;border-radius:9px;background:none;padding:7px 10px;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:.16s}
-button:hover{background:#91B2DA1A}
+button:hover{background:#81A8CC24}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 [hidden]{display:none!important}
@@ -82,7 +82,7 @@ option{background:var(--panel)}
 #stop:hover,#stop.active{color:#FFFFFF;background:#AF173B;border-color:#FF91A0}
 #stop svg{width:12px;fill:currentColor;stroke:none}
 main{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
-#welcome{margin:auto;padding:26px 22px 34px;text-align:center;width:100%;background:radial-gradient(ellipse 220px 140px at 50% 21%,#43DAD926,transparent)}
+#welcome{margin:auto;padding:26px 22px 34px;text-align:center;width:100%;background:radial-gradient(ellipse 220px 140px at 50% 21%,#43DAD921,transparent)}
 .orbit{width:116px;height:94px;color:var(--accent);overflow:visible}
 h1{font-size:24px;letter-spacing:-.85px;font-weight:580;line-height:1.25;margin:15px 0 8px}
 p{margin:0}

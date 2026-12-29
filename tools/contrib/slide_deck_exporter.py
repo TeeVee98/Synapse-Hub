@@ -47,16 +47,35 @@ SLIDE_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{deck_title}</title>
 <style>
+/* hub:start */
+/* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
 :root {{
-  --bg-color: #080D17;
-  --slide-bg: #0F172E;
-  --card-bg: #14212E;
-  --accent-cyan: #51F0CE;
-  --accent-green: #64E59A;
-  --accent-pink: #C8B9FF;
-  --text-main: #EDF5FF;
-  --text-muted: #8493A7;
-  --border-color: rgba(145, 178, 218, 0.32);
+  --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
+  --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
+  --hub-bg: #080D17; --hub-panel: #101D30; --hub-rail: #0A1220; --hub-card: #142336;
+  --hub-text: #F8FBFF; --hub-muted: #A1B1C9; --hub-line: #2F435A; --hub-border: #678DB2;
+  --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
+  --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
+  --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
+  --hub-fail-bg: #351A29; --hub-warn-bg: #2E2415; --hub-pass-bg: #10352C;
+}}
+svg[data-hub-icon] {{
+  width: 1.125em; height: 1.125em; display: inline-block; flex: none;
+  vertical-align: -.18em; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}}
+/* hub:end */
+:root {{
+  --bg-color: var(--hub-bg);
+  --slide-bg: var(--hub-panel);
+  --card-bg: var(--hub-card);
+  --accent-cyan: var(--hub-brand);
+  --accent-green: var(--hub-pass);
+  --accent-pink: var(--hub-ai);
+  --text-main: var(--hub-text);
+  --text-muted: var(--hub-muted);
+  --border-color: #81A8CC75;
 }}
 
 * {{
@@ -203,7 +222,7 @@ body {{
 
 .nav-btn:hover {{
   background: var(--accent-cyan);
-  color: #04201C;
+  color: var(--hub-on-brand);
 }}
 
 @media print {{

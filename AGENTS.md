@@ -77,21 +77,21 @@ Verify before emitting any token in final response across 3 Cognitive Pillars:
 
 ## 2. RECOMMENDED — Best Practices
 
-1. **POM & Lean:** `BasePage` workflows (<=1 inheritance), no raw selectors *(Manual QA exempt)*; reuse-first ladder (`Need->Repo->Stdlib->Native->Dep->Min`).
-2. **Reply Style & Ceremonies:** Reply naturally in user's language with complete sentences—avoid clipped/terse replies or raw English jargon mixing (English for code/IDs/CLI/commits; `*.en.md` preferred). Use `Ruling: <decision> — <rationale> — <cost>`.
-3. **Hygiene & Context:** Purge dead fixtures; contain runtime artifacts in `.synapse/runtime/` (`workspace_hygiene.py`, ADR-0071); sync `project_state.json`; `/compact` >50k; `scratch/` exempt. Prefer `context_search`/`offset` over >16 KB reads; `OutputOffloader` indexes large logs.
+1. **POM & Lean:** `BasePage` (<=1 inheritance), no raw selectors *(Manual exempt)*; `Need->Repo->Stdlib->Native->Dep->Min`.
+2. **Reply & Style:** Reply naturally in user's language (no clipped/terse text, jargon mixing, or AI slop/sycophancy/cliches/vague QA in chat or outputs, EN/VI); English code/IDs/CLI/commits (`*.en.md`). `Ruling: <d> — <r> — <cost>`.
+3. **Hygiene:** Purge dead fixtures; `.synapse/runtime/` (ADR-0071); `project_state.json`; `/compact` >50k; `scratch/` exempt.
+4. **Humanize Gate (Chat + 2-Pass):** Apply `humanize_linter.py` to every reply/generated output; on `.md`/`.docx`/`.xlsx`/`.csv`/`.feature`/TC/spec, run `--file <out> --min-severity warning --lang auto` (Pass 1), fix slop, re-run (Pass 2).
 
 ## 3. SYNAPSE-HUB-ONLY
 
-Current catalog (supersedes cached counts above) — 52 Modular Skills in `skills_index.json`.
-
-- **Client (`SYNAPSE_MODE=client`):** Native runners (`npm test`, `pytest`) or `npx @teevee98/synapse-hub`; no `./tools/`.
-- **Hub (`SYNAPSE_MODE=hub`):** Release via `bump_version.py` + `hub_publisher.py -y` (no `git push`). Gates: `verify_all.py --mode hub`, `infer_linter.py`, `sync_agent_rules.py`.
+52 Skills (`skills_index.json`).
+- **Client:** Native runners or `npx @teevee98/synapse-hub`; no `./tools/`.
+- **Hub:** `bump_version.py` + `hub_publisher.py -y` (no `git push`). Gates: `verify_all.py --mode hub`, `infer_linter.py`, `sync_agent_rules.py`.
 
 ## 4. EXECUTION: /solo vs /teamwork
 
-Phase 0->1 (`skills_index.json` + `SKILL.md`)->2: `/solo` sequential `Red->Blue->Purple` (FORBIDDEN to spawn `swarm` unless `/teamwork`); workflows in `.agent/skills/{teamwork,debug,manual,ship}/SKILL.md`.
+`skills_index.json`+`SKILL.md` -> `/solo` `Red->Blue->Purple` (FORBIDDEN to spawn `swarm` unless `/teamwork`); `.agent/skills/{teamwork,debug,manual,ship}/SKILL.md`.
 
 ## 5. SPEC-DRIVEN PLANNING (/plan & /super-plan)
 
-`.agent/skills/super-plan/SKILL.md` (`super_plan_engine.py`): **Tier 0** (<=2), **Tier 1** (3-5), **Tier 2** (>=6 + `docs/adr/`). Blast Radius (`::Symbol`), Interfaces, Atomic DAG (`<=3`/milestone, Rollback), Matrix; `/solo` default; `.synapse/plans/<slug>.md`, `agent-qa worktree create`, clean post-DoD.
+`super_plan_engine.py`: **T0**(<=2), **T1**(3-5), **T2**(>=6+ADR); Blast Radius, DAG(<=3/m), Rollback, Matrix; `/solo` default; `.synapse/plans/<slug>.md`, clean post-DoD.

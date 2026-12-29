@@ -33,8 +33,8 @@ _REPORT_STYLE = f"""
   --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
   --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
-  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
-  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-bg: #080D17; --hub-panel: #101D30; --hub-rail: #0A1220; --hub-card: #142336;
+  --hub-text: #F8FBFF; --hub-muted: #A1B1C9; --hub-line: #2F435A; --hub-border: #678DB2;
   --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
   --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
   --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
@@ -96,8 +96,8 @@ svg[data-hub-icon] {{
         }}
         .brand-title {{ font-size: 1.5rem; font-weight: 800; display: flex; align-items: center; gap: 0.5rem; }}
         .badge-ver {{
-            background: #14212E; color: var(--hub-code); font-size: 0.8rem;
-            padding: 0.2rem 0.6rem; border-radius: 9999px; border: 1px solid #80B9BF86;
+            background: var(--hub-card); color: var(--hub-code); font-size: 0.8rem;
+            padding: 0.2rem 0.6rem; border-radius: 9999px; border: 1px solid #81B9DB88;
         }}
         .meta-info {{ color: var(--text-sub); font-size: 0.85rem; text-align: right; }}
 
@@ -153,7 +153,7 @@ svg[data-hub-icon] {{
         }}
         .dimension-bar {{ margin-bottom: 0.85rem; }}
         .dim-label {{ display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 0.3rem; }}
-        .dim-track {{ height: 8px; background: #243454; border-radius: 4px; overflow: hidden; }}
+        .dim-track {{ height: 8px; background: #1A3045; border-radius: 4px; overflow: hidden; }}
         .dim-fill {{ height: 100%; border-radius: 4px; transition: width 0.4s ease; }}
 
         /* Defects Section */
@@ -180,8 +180,8 @@ svg[data-hub-icon] {{
         .defect-loc {{ color: var(--text-sub); font-size: 0.85rem; }}
         .defect-msg {{ font-size: 0.9rem; margin-bottom: 0.6rem; color: var(--hub-text); }}
         .defect-hint {{
-            font-size: 0.82rem; background: #14212E; padding: 0.5rem 0.75rem;
-            border-radius: 6px; border-left: 3px solid var(--primary); color: #C4D4EC;
+            font-size: 0.82rem; background: var(--hub-card); padding: 0.5rem 0.75rem;
+            border-radius: 6px; border-left: 3px solid var(--primary); color: var(--hub-text);
         }}
         .defect-hint code {{ color: var(--hub-code); font-weight: 600; }}
 
@@ -343,23 +343,23 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
                 <div class="radar-title"><span data-vi="Năm tiêu chí chất lượng">Quality profile</span></div>
                 <svg width="240" height="240" viewBox="0 0 300 300">
                     <!-- Circular guide grids -->
-                    <circle cx="150" cy="150" r="95" fill="none" stroke="#243454" stroke-width="1" stroke-dasharray="3 3"/>
-                    <circle cx="150" cy="150" r="65" fill="none" stroke="#243454" stroke-width="1" stroke-dasharray="3 3"/>
-                    <circle cx="150" cy="150" r="35" fill="none" stroke="#243454" stroke-width="1" stroke-dasharray="3 3"/>
+                    <circle cx="150" cy="150" r="95" fill="none" stroke="#2F435A" stroke-width="1" stroke-dasharray="3 3"/>
+                    <circle cx="150" cy="150" r="65" fill="none" stroke="#2F435A" stroke-width="1" stroke-dasharray="3 3"/>
+                    <circle cx="150" cy="150" r="35" fill="none" stroke="#2F435A" stroke-width="1" stroke-dasharray="3 3"/>
                     <!-- Axis lines -->
-                    <line x1="150" y1="150" x2="150" y2="55" stroke="#2B4269" stroke-width="1"/>
-                    <line x1="150" y1="150" x2="240" y2="120" stroke="#2B4269" stroke-width="1"/>
-                    <line x1="150" y1="150" x2="205" y2="225" stroke="#2B4269" stroke-width="1"/>
-                    <line x1="150" y1="150" x2="95" y2="225" stroke="#2B4269" stroke-width="1"/>
-                    <line x1="150" y1="150" x2="60" y2="120" stroke="#2B4269" stroke-width="1"/>
+                    <line x1="150" y1="150" x2="150" y2="55" stroke="#445D78" stroke-width="1"/>
+                    <line x1="150" y1="150" x2="240" y2="120" stroke="#445D78" stroke-width="1"/>
+                    <line x1="150" y1="150" x2="205" y2="225" stroke="#445D78" stroke-width="1"/>
+                    <line x1="150" y1="150" x2="95" y2="225" stroke="#445D78" stroke-width="1"/>
+                    <line x1="150" y1="150" x2="60" y2="120" stroke="#445D78" stroke-width="1"/>
                     <!-- Radar Polygon -->
                     <polygon points="{points_str}" fill="#51F0CE33" stroke="#51F0CE" stroke-width="2.5"/>
                     <!-- Corner labels -->
-                    <text x="150" y="45" fill="#8493A7" font-size="11" text-anchor="middle" data-vi="Kiểm tra">Assertions</text>
-                    <text x="250" y="120" fill="#8493A7" font-size="11" text-anchor="start" data-vi="Chờ">Smart Waits</text>
-                    <text x="215" y="240" fill="#8493A7" font-size="11" text-anchor="middle" data-vi="Ngoại lệ">Exception Safety</text>
-                    <text x="85" y="240" fill="#8493A7" font-size="11" text-anchor="middle" data-vi="Bất đồng bộ">Async Await</text>
-                    <text x="50" y="120" fill="#8493A7" font-size="11" text-anchor="end" data-vi="Đạt">Clean Script</text>
+                    <text x="150" y="45" fill="#A1B1C9" font-size="11" text-anchor="middle" data-vi="Kiểm tra">Assertions</text>
+                    <text x="250" y="120" fill="#A1B1C9" font-size="11" text-anchor="start" data-vi="Chờ">Smart Waits</text>
+                    <text x="215" y="240" fill="#A1B1C9" font-size="11" text-anchor="middle" data-vi="Ngoại lệ">Exception Safety</text>
+                    <text x="85" y="240" fill="#A1B1C9" font-size="11" text-anchor="middle" data-vi="Bất đồng bộ">Async Await</text>
+                    <text x="50" y="120" fill="#A1B1C9" font-size="11" text-anchor="end" data-vi="Đạt">Clean Script</text>
                 </svg>
             </div>
 

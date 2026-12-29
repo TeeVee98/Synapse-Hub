@@ -72,6 +72,7 @@ upstream_refs:
    - Activate conditional **Concurrency/Race Matrix**, **ISTQB Decision/State/Pairwise Tables**, and **Data Integrity Checklist** from [references/field-validation-25.md](references/field-validation-25.md) when transactional, multi-condition, or stateful logic applies.
 6. **Stage 6 — Template Mapping, Excel Export & Zero-Review Trust:**
    - Apply the 12/13-column ISO 29119-3 table specification, styled `.xlsx` export (`agent-qa export-excel`), Triple-Filter Linter Gate, Auto-Sanity check, and TMMi Level 3+ gate (`agent-qa tmmi --gate-level 3`) documented in [references/field-validation-25.md](references/field-validation-25.md).
+   - **Mandatory 2-Pass Humanize Deliverable Gate:** On every authored or exported `.md`, `.docx`, or `.xlsx` TC deliverable, auto-run `python3 tools/lint/humanize_linter.py --file <deliverable> --min-severity warning --lang auto` (Pass 1), rewrite any flagged AI slop or vague QA text, then re-run and self-check (Pass 2) before delivery.
 
 ---
 
@@ -92,6 +93,7 @@ upstream_refs:
 3. Deliverable includes the mandatory `## Ambiguity & Assumptions Log` table across both QUICK and FULL modes.
 4. Conforms to ISO/IEC/IEEE 29119-2/3, Golden Ratio (40% Happy / 40% Negative / 20% Security & Resilience), and TMMi Level 3+ (`agent-qa tmmi --gate-level 3`).
 5. Exports cleanly to styled Excel (`.xlsx`), CSV, or Markdown.
+6. Every `.md`, `.docx`, and `.xlsx` deliverable completes the 2-Pass `humanize_linter.py --file <deliverable> --min-severity warning --lang auto` gate (Pass 1 -> Fix -> Pass 2 re-check).
 
 ---
 

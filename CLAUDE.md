@@ -60,6 +60,7 @@ Verify before emitting any token in final response across 3 Cognitive Pillars:
 1. **Clean Page Object Model (POM) Flat Architecture:** Test scripts (`tests/`, `Scripts/`) call business workflows on `BasePage` subclasses (<=1 level inheritance), zero raw CSS/XPath selectors *(Manual QA exempt)*.
 2. **Lean Senior Dev:** 7-rung reuse-first ladder (`Need->Repo->Stdlib->Native->Dep->1-liner->Min`); tag deliberate shortcuts `shortcut: <limit>, <upgrade>`.
 3. **Ceremonies & Style:** `Ruling: <decision> — <rationale> — <cost>`; 3-scenario checks; reply naturally in user's language, English for code/IDs/commits (`*.en.md` preferred); status badge only for `/synapse-audit, /synapse-review, verify_all.py`. `scratch/` exempt from POM/header rules (never promote unreviewed).
+4. **Universal Humanize Gate (Chat + 2-Pass Deliverables):** Apply `humanize_linter.py` anti-AI slop rules (EN & VI; zero sycophancy, chatbot fluff, cliches, negative parallelism, or vague QA claims) to every chat reply and generated output; on every authored/exported `.md`/`.docx`/`.xlsx`/`.csv`/`.feature`/TC/doc/spec, auto-run `humanize_linter.py --file <out> --min-severity warning --lang auto` (Pass 1), fix all flagged slop, then re-run and self-check (Pass 2) before handoff.
 
 ## 3. SYNAPSE-HUB-ONLY
 - Hub checkout only: `verify_all.py --mode hub`, `bump_version.py` + `hub_publisher.py -y` (no `git push`), `sync_agent_rules.py`, `tools/tools_schema.json`. Target projects use native runners (`npm test`, `pytest`).

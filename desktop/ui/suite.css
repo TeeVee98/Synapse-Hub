@@ -153,11 +153,11 @@ body.rail-collapsed .railHead{flex-direction:column;justify-content:center;gap:2
 .badgeMuted{background:var(--wash);color:var(--muted);border:1px solid var(--line)}
 .highContrastRing:focus-visible,#assistantDrawer button:focus-visible,#globalScope select:focus-visible,.queueCard button:focus-visible,.subnav button:focus-visible,#toggleRail:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 @media(prefers-contrast:more){
- :root{--line:#335988;--border:#0E2139;--card-border:#005B69BE}
+ :root{--line:#335988;--border:#081A30;--card-border:#086E76CB}
  button,.card,textarea,input,select{border-width:1.5px}
 }
 @media(prefers-contrast:more) and (prefers-color-scheme:dark){
- :root{--line:#A4CAFF;--border:#A4CAFF;--card-border:#81E8D4AF}
+ :root{--line:#91C3F1;--border:#91C3F1;--card-border:#70DCD6}
 }
 @media(prefers-reduced-motion:reduce){
  #assistantDrawer,.splitResizer{transition:none!important;animation:none!important}

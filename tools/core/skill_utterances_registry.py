@@ -5,12 +5,12 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 
 """
-tools/core/skill_utterances_registry.py — 59-Route Bilingual Utterance Registry
+tools/core/skill_utterances_registry.py — 60-Route Bilingual Utterance Registry
 -------------------------------------------------------------------------------
 Immutable semantic-router style Route specifications covering all 52 indexed skills
-in skills_index.json plus 7 local .agent/skills workflows (super-plan, solo, review,
-debug, manual, ship, teamwork) with curated English and natural Vietnamese utterances
-and calibrated confidence thresholds.
+in skills_index.json plus 8 local .agent/skills workflows (super-plan, solo, review,
+debug, manual, ship, teamwork, cu-live) with curated English and natural Vietnamese
+utterances and calibrated confidence thresholds.
 """
 
 from __future__ import annotations
@@ -1067,6 +1067,24 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "chia các cột mốc PARALLEL_OK độc lập cho nhiều worker qua autogen_qa_broker",
             "phân mảnh bộ test lớn chạy song song và gộp nhánh kiểm duyệt lại",
             "chạy đa tác tử song song có kiểm soát xung đột tập file ghi",
+        ),
+        confidence_threshold=0.40,
+    ),
+    SkillRouteSpec(
+        skill_id="cu-live",
+        domain="10-agent-orchestration",
+        utterances_en=(
+            "run /cu-live autonomous in-chat Computer Use QA driving visible Chrome browser",
+            "control live desktop and browser UI with synapse_cu_browser MCP tools",
+            "execute Computer Use session clicking buttons and verifying screen state directly",
+            "launch cu-session to test live user flows on browser and desktop",
+        ),
+        utterances_vi=(
+            "chạy cu-live kiểm tra trình duyệt trực tiếp",
+            "dùng computer use bấm nút đăng nhập trên màn hình",
+            "điều khiển trình duyệt Chrome trực tiếp bằng synapse_cu_browser",
+            "thao tác trực tiếp trên giao diện máy tính và xác minh kết quả",
+            "mở phiên computer use kiểm thử luồng người dùng trên desktop",
         ),
         confidence_threshold=0.40,
     ),

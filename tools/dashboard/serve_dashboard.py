@@ -702,8 +702,8 @@ _HUB_CSS = """/* hub:start */
   --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
   --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
-  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
-  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-bg: #080D17; --hub-panel: #101D30; --hub-rail: #0A1220; --hub-card: #142336;
+  --hub-text: #F8FBFF; --hub-muted: #A1B1C9; --hub-line: #2F435A; --hub-border: #678DB2;
   --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
   --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
   --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
@@ -729,7 +729,7 @@ def _hub_wallpaper(svg: str, mode: str) -> str:
         "Antigravity silhouette from Google Antigravity IDE. ", ""
     )
     palette = re.sub(r"#antigravity-mark[^{}]*[{][^{}]*[}]", "", palette)
-    surface = "#0b162b" if mode == "dark" else "#f6f9fd"
+    surface = "#0a1220" if mode == "dark" else "#f6f9fd"
     # Keep the original attribution, but hide the IDE frame and corner lettering.
     header = (
         '<style>:root > g, #dock-edge { display:none } #orbit { opacity:.5; transform:scale(.29,.45) }</style>'
@@ -964,7 +964,7 @@ footer { margin-top: 40px; text-align: center; color: var(--text-muted); font-si
         """, view_locale.PAGE_STYLE, """
 /* neural:palette */
 html[data-theme="light"] {
-    --hub-line:#BBCDE2; --hub-border:#758BA5;
+    --hub-line:#C3D4E6; --hub-border:#5C829B;
     --hub-pass-bg:#D8F4E5; --hub-fail-bg:#FBE5EA; --hub-warn-bg:#FFF3CF;
 }
 body {--side:218px; padding:0; background:var(--hub-bg); overflow-wrap:anywhere}

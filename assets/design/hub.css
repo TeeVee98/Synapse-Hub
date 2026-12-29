@@ -3,8 +3,8 @@
   --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
   --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
-  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
-  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-bg: #080D17; --hub-panel: #101D30; --hub-rail: #0A1220; --hub-card: #142336;
+  --hub-text: #F8FBFF; --hub-muted: #A1B1C9; --hub-line: #2F435A; --hub-border: #678DB2;
   --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
   --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
   --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
@@ -17,11 +17,11 @@ svg[data-hub-icon] {
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --hub-bg: #F6F9FD; --hub-panel: #FFFFFF; --hub-rail: #E4EBF9; --hub-card: #E3EBF1;
-    --hub-text: #0E2139; --hub-muted: #465D75; --hub-line: #CEDAEA; --hub-border: #667C94;
+    --hub-bg: #F6F9FD; --hub-panel: #E1EBF6; --hub-rail: #D4E3F3; --hub-card: #DCE8F6;
+    --hub-text: #081A30; --hub-muted: #42566F; --hub-line: #C3D4E6; --hub-border: #5C829B;
     --hub-brand: #006C6A; --hub-on-brand: #FFFFFF; --hub-code: #075878;
     --hub-pass: #00633A; --hub-fail: #AF173B; --hub-warn: #874B00;
-    --hub-active: #2058BD; --hub-ai: #6035A2; --hub-sim: #465D75;
+    --hub-active: #2058BD; --hub-ai: #6035A2; --hub-sim: #42566F;
     --hub-fail-bg: #FFF0F3; --hub-warn-bg: #FFF4D8; --hub-pass-bg: #E0F6EA;
   }
 }

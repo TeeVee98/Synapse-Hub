@@ -358,13 +358,15 @@ ACTION_PATTERNS = [
         r"tách|chấm\s+điểm|ghi|lập|định\s+vị|khóa|cách\s+ly|so\s+sánh|mở|rút\s+gọn|thu\s+hẹp|đóng|lưu|"
         r"gom|soạn|biên\s+dịch|biến|chặn|tổng\s+hợp|áp\s+dụng|điều\s+phối|đồng\s+bộ|nạp|bật|thiết\s+lập|"
         r"phân\s+(?:shard|mảnh|bổ|tách|chia)|chia|khởi\s+động|tái\s+hiện|thu\s+dọn|phục\s+hồi|khoanh\s+vùng|"
+        r"(?:dùng|sử\s+dụng)\s+(?:computer[\s-]use|cu-live|trình\s+duyệt)|lọc\s+văn\s+phong|"
         r"thuc\s+hien|thuc\s+thi|viet|sua|tao|nang\s+cap|trien\s+khai|chay|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|tai\s+cau\s+truc|"
         r"xay\s+dung|quan\s+ly|cau\s+hinh|lam\s+lai|lam\s+gium|sua\s+gium|sua\s+giup|chinh\s+giup|xu\s+ly|khac\s+phuc|toi\s+uu|"
         r"tach|cham\s+diem|ghi|lap\s+(?:bao\s+cao|ke\s+hoach|kich\s+ban|bang|so|ma\s+tran|gia\s+thuyet)|"
         r"dinh\s+vi|khoa|cach\s+ly|so\s+sanh|mo\s+(?:cua\s+so|trinh\s+duyet|file|tep|ma\s+nguon)|"
         r"gom|soan|bien\s+dich|chan\s+(?:request|mang|xac\s+nhan|ban\s+giao)|tong\s+hop|ap\s+dung|dieu\s+phoi|dong\s+bo|nap\s+(?:du\s+lieu|ban\s+ghi)|thiet\s+lap|"
         r"rut\s+gon|thu\s+hep|dong\s+(?:cong\s+viec|chu\s+trinh|tac\s+vu|nhanh|worktree)|luu|"
-        r"phan\s+(?:shard|manh|bo|tach|chia)|chia|khoi\s+dong|tai\s+hien|thu\s+don|phuc\s+hoi|khoanh\s+vung)\b",
+        r"phan\s+(?:shard|manh|bo|tach|chia)|chia|khoi\s+dong|tai\s+hien|thu\s+don|phuc\s+hoi|khoanh\s+vung|"
+        r"(?:dung|su\s+dung)\s+(?:computer[\s-]use|cu-live|trinh\s+duyet)|loc\s+van\s+phong)\b",
         re.IGNORECASE,
     ),
 ]
@@ -380,12 +382,14 @@ IMPERATIVE_ACTION_LEAD = re.compile(
     r"tách|chấm\s+điểm|ghi|lập|định\s+vị|khóa|cách\s+ly|so\s+sánh|mở|rút\s+gọn|thu\s+hẹp|đóng|lưu|"
     r"gom|soạn|biên\s+dịch|biến|chặn|tổng\s+hợp|áp\s+dụng|điều\s+phối|đồng\s+bộ|nạp|bật|thiết\s+lập|"
     r"phân\s+(?:shard|mảnh|bổ|tách|chia)|chia|khởi\s+động|tái\s+hiện|thu\s+dọn|phục\s+hồi|khoanh\s+vùng|"
+    r"(?:dùng|sử\s+dụng)\s+(?:computer[\s-]use|cu-live|trình\s+duyệt)|lọc\s+văn\s+phong|"
     r"thuc\s+hien|thuc\s+thi|viet|sua|tao|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|tai\s+cau\s+truc|lam\s+lai|lam\s+gium|xu\s+ly|khac\s+phuc|toi\s+uu|"
     r"tach|cham\s+diem|ghi|lap\s+(?:bao\s+cao|ke\s+hoach|kich\s+ban|bang|so|ma\s+tran|gia\s+thuyet)|"
     r"dinh\s+vi|khoa|cach\s+ly|so\s+sanh|mo\s+(?:cua\s+so|trinh\s+duyet|file|tep|ma\s+nguon)|"
     r"gom|soan|bien\s+dich|chan\s+(?:request|mang|xac\s+nhan|ban\s+giao)|tong\s+hop|ap\s+dung|dieu\s+phoi|dong\s+bo|nap\s+(?:du\s+lieu|ban\s+ghi)|thiet\s+lap|"
     r"rut\s+gon|thu\s+hep|dong\s+(?:cong\s+viec|chu\s+trinh|tac\s+vu|nhanh|worktree)|luu|"
-    r"phan\s+(?:shard|manh|bo|tach|chia)|chia|khoi\s+dong|tai\s+hien|thu\s+don|phuc\s+hoi|khoanh\s+vung)\b",
+    r"phan\s+(?:shard|manh|bo|tach|chia)|chia|khoi\s+dong|tai\s+hien|thu\s+don|phuc\s+hoi|khoanh\s+vung|"
+    r"(?:dung|su\s+dung)\s+(?:computer[\s-]use|cu-live|trinh\s+duyet)|loc\s+van\s+phong)\b",
     re.IGNORECASE,
 )
 
@@ -897,6 +901,10 @@ _PR_QUALITY_RE = re.compile(
     r"\b(?:coverage|concurrency|race conditions?|edge cases?|source lines?|ma nguon|do phu)\b",
     re.IGNORECASE,
 )
+_CU_LIVE_INTENT_RE = re.compile(
+    r"(?:(?:^|\s)/cu-live\b|\bcu[-_\s]live\b|\bcomputer[-_\s]use\b|\bsynapse_cu_browser\b|\bcu[-_\s]session\b)",
+    re.IGNORECASE,
+)
 _REVIEW_CONTRACT_RE = re.compile(r"(?:/review\b|--plan\b|--strict-solo\b|\breceipts?\b)", re.IGNORECASE)
 
 
@@ -906,7 +914,7 @@ def _detect_meta_workflow_skill(
     intent: str,
     repo_root: str = _REPO_ROOT,
 ) -> Optional[Dict[str, Any]]:
-    """Detects explicit or scope-triggered /super-plan, /solo, and /review meta-skills."""
+    """Detects explicit or scope-triggered /super-plan, /solo, /review, and /cu-live meta-skills."""
     p = prompt or ""
     by_id = {s["id"]: s for s in META_WORKFLOW_SKILLS}
     if _TEAMWORK_BEFORE_REVIEW_RE.search(p):
@@ -920,6 +928,8 @@ def _detect_meta_workflow_skill(
         return by_id["super-plan"]
     if re.search(r"(?:^|\s)/review(?!-)\b", p, re.IGNORECASE):
         return by_id["review"]
+    if _CU_LIVE_INTENT_RE.search(p):
+        return by_id["cu-live"]
     if _REVIEW_INTENT_RE.search(p) and not _REVIEW_SPEC_GUARD_RE.search(p) and not _SENIOR_REVIEW_GUARD_RE.search(p):
         return by_id["review"]
     if _SOLO_INTENT_RE.search(p):

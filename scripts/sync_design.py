@@ -21,6 +21,9 @@ SURFACES = {
     "tools/report/failure_autopsy.py": "format",
     "tools/report/health_scorecard.py": "format",
     "editors/vscode/src/dashboard.js": "editor",
+    "tools/contrib/slide_deck_exporter.py": "format",
+    "tools/contrib/vpat_exporter.py": "auto-format",
+    "tools/api/_compat_io.py": "auto",
 }
 
 
@@ -42,6 +45,8 @@ def compile_css(source: str, mode: str) -> str:
         return dark + light.strip()[1:-1].strip().replace(":root", selector)
     if mode == "format":
         return dark.rstrip().replace("{", "{{").replace("}", "}}")
+    if mode == "auto-format":
+        return source.strip().replace("{", "{{").replace("}", "}}")
     if mode != "dark":
         raise ValueError("Unknown theme mode")
     return dark.rstrip()

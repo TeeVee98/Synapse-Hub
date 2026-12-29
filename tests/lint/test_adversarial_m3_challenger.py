@@ -25,6 +25,7 @@ from tools.orchestration.synapse_observer import (
 from tools.lint.humanize_linter import (
     HumanizeLinter,
 )
+import tools
 
 
 class TestSynapseObserverAdversarial(unittest.TestCase):
@@ -176,7 +177,7 @@ class TestHumanizeLinterAdversarial(unittest.TestCase):
 
     def setUp(self):
         self.linter = HumanizeLinter(check_pileup=True)
-        self.script_path = ROOT / "tools" / "humanize_linter.py"
+        self.script_path = tools.resolve_tool_path("humanize_linter.py")
 
     # --- Category 6: Markdown Masking & Code Fences ---
 
@@ -256,6 +257,50 @@ class TestHumanizeLinterAdversarial(unittest.TestCase):
         text = paragraph + "Finally, we leverage one tool; all done.\n"
         issues = self.linter.lint_text(text)
         self.assertGreaterEqual(len(issues), 1)
+
+    def test_unmatched_backticks_do_not_mask_next_paragraph(self):
+        """Unmatched single backtick must not swallow prose across paragraph boundaries."""
+        text = (
+            "Press the ` key to open console.\n\n"
+            "Now we leverage a vibrant tapestry to revolutionize the model.\n\n"
+            "End with another ` key."
+        )
+        issues = self.linter.lint_text(text)
+        matched = [i.matched_text.lower() for i in issues]
+        self.assertIn("leverage", matched)
+        self.assertIn("vibrant tapestry", matched)
+
+    def test_yaml_frontmatter_masked(self):
+        """YAML frontmatter metadata should not emit prose slop warnings."""
+        text = (
+            "---\n"
+            "name: comprehensive-skill\n"
+            "description: Optimize and streamline workflows; leverage robust tools.\n"
+            "---\n"
+            "Clean body content here.\n"
+        )
+        self.assertEqual(self.linter.lint_text(text), [])
+
+    def test_heading_cliche_and_em_dash_detected(self):
+        """Markdown headings should scan cliches and punctuation, not just buzzwords."""
+        text = "# In Conclusion — A Testament to Speed — Fast\nBody."
+        issues = self.linter.lint_text(text)
+        types = {i.issue_type for i in issues}
+        self.assertIn("cliche", types)
+        self.assertIn("punctuation", types)
+
+    def test_three_segment_hyphen_slop_not_hidden(self):
+        """Alphabetic 3-segment hyphenated slop must still be detected."""
+        text = "We built an ever-evolving-landscape and game-changing-tapestry."
+        issues = self.linter.lint_text(text)
+        matched = [i.matched_text.lower() for i in issues]
+        self.assertTrue(any("ever-evolving" in m for m in matched))
+        self.assertTrue(any("game-changing" in m for m in matched))
+
+    def test_html_comment_masked_without_errors(self):
+        """Regular HTML comments should not trigger prose warnings."""
+        text = "<!-- leverage vibrant tapestry; note -->\nClean visible text.\n"
+        self.assertEqual(self.linter.lint_text(text), [])
 
 
 if __name__ == "__main__":

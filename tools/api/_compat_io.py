@@ -666,15 +666,15 @@ def render_report_markdown(report: MatrixReportDTO) -> str:
 def render_report_html(report: MatrixReportDTO) -> str:
     """Render an opt-in standalone, XSS-escaped, WCAG AA contrast HTML heatmap."""
     color_map = {
-        "PASS": ("#0d5c2b", "#ffffff"),
-        "FAIL": ("#8f1d1d", "#ffffff"),
-        "FLAKY": ("#7a4b00", "#ffffff"),
-        "SKIPPED": ("#3b4252", "#ffffff"),
-        "MISSING": ("#4a5568", "#ffffff"),
+        "PASS": ("#00633A", "#FFFFFF"),
+        "FAIL": ("#AF173B", "#FFFFFF"),
+        "FLAKY": ("#874B00", "#FFFFFF"),
+        "SKIPPED": ("#42566F", "#FFFFFF"),
+        "MISSING": ("#4C6076", "#FFFFFF"),
     }
     rows_html: List[str] = []
     for c in report.cells:
-        bg, fg = color_map.get(c.status, ("#3b4252", "#ffffff"))
+        bg, fg = color_map.get(c.status, ("#42566F", "#FFFFFF"))
         fail_text = "; ".join(html.escape(f, quote=True) for f in c.top_failures)
         rows_html.append(
             "<tr>"
@@ -692,12 +692,41 @@ def render_report_html(report: MatrixReportDTO) -> str:
         "<meta charset=\"utf-8\">\n"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
         f"<title>{title}</title>\n"
-        "<style>"
-        "body{font-family:system-ui,sans-serif;background:#ffffff;color:#111827;margin:20px;font-size:14px;}"
-        "table{border-collapse:collapse;width:100%;}"
-        "th,td{border:1px solid #d1d5db;padding:8px;text-align:left;}"
-        "th{background:#111827;color:#ffffff;}"
-        "</style>\n</head>\n<body>\n"
+        """<style>
+/* hub:start */
+/* Synapse Hub by Thế Vị (@TeeVee98) | MIT */
+:root {
+  --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
+  --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
+  --hub-bg: #080D17; --hub-panel: #101D30; --hub-rail: #0A1220; --hub-card: #142336;
+  --hub-text: #F8FBFF; --hub-muted: #A1B1C9; --hub-line: #2F435A; --hub-border: #678DB2;
+  --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
+  --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
+  --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
+  --hub-fail-bg: #351A29; --hub-warn-bg: #2E2415; --hub-pass-bg: #10352C;
+}
+svg[data-hub-icon] {
+  width: 1.125em; height: 1.125em; display: inline-block; flex: none;
+  vertical-align: -.18em; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --hub-bg: #F6F9FD; --hub-panel: #E1EBF6; --hub-rail: #D4E3F3; --hub-card: #DCE8F6;
+    --hub-text: #081A30; --hub-muted: #42566F; --hub-line: #C3D4E6; --hub-border: #5C829B;
+    --hub-brand: #006C6A; --hub-on-brand: #FFFFFF; --hub-code: #075878;
+    --hub-pass: #00633A; --hub-fail: #AF173B; --hub-warn: #874B00;
+    --hub-active: #2058BD; --hub-ai: #6035A2; --hub-sim: #42566F;
+    --hub-fail-bg: #FFF0F3; --hub-warn-bg: #FFF4D8; --hub-pass-bg: #E0F6EA;
+  }
+}
+/* hub:end */
+body{font-family:var(--hub-sans);background:var(--hub-bg);color:var(--hub-text);margin:20px;font-size:14px;}
+table{border-collapse:collapse;width:100%;}
+th,td{border:1px solid var(--hub-line);padding:8px;text-align:left;}
+th{background:var(--hub-panel);color:var(--hub-text);}
+</style>\n</head>\n<body>\n"""
         f"<h1>{title}</h1>\n"
         f"<p>Executed: {report.executed_cells}/{report.total_cells} | Tier-1: {report.tier1_pass_rate}% | Overall: {report.overall_pass_rate}%</p>\n"
         "<table><thead><tr><th>Cell</th><th>Platform</th><th>Tier</th><th>Status</th>"

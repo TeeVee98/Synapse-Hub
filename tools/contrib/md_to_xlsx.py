@@ -344,6 +344,18 @@ def main() -> None:
     try:
         total = convert_markdown_to_xlsx(args.input, output_path, args.sheet_name)
         print(f"✅ Successfully converted {total} test case(s) to styled Excel: {output_path}")
+        try:
+            from tools.lint.humanize_linter import auto_audit_deliverable
+            audit = auto_audit_deliverable(output_path, min_severity="warning", lang="auto")
+            if audit["clean"]:
+                print("[HUMANIZE AUTO-AUDIT] Clean (0 issues)")
+            else:
+                print(
+                    f"[HUMANIZE AUTO-AUDIT] Found {audit['issue_count']} issue(s) in '{output_path}'. "
+                    "Fix flagged slop/vague QA phrasing and re-run Pass 2 before delivery."
+                )
+        except ImportError as exc:
+            print(f"[HUMANIZE AUTO-AUDIT] Skipped (linter unavailable: {exc})", file=sys.stderr)
     except ValueError as e:
         print(f"❌ Error: {e}", file=sys.stderr)
         sys.exit(1)

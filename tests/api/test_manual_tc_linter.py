@@ -1266,3 +1266,19 @@ def test_manual_slice_locations_and_counts(tmp_path):
             "100.0%", "0.0%", "0.0%",
         ]
         assert [stats[key] for key in ("speculative_oracles", "vague_preconditions", "compound_cases")] == [0, 0, 0]
+
+
+def test_manual_tc_linter_auto_humanize_slop_and_error(tmp_path):
+    """Error-level chatbot chatter blocks as defect; warning-level QA slop emits warning."""
+    path = tmp_path / "slop_cases.md"
+    row_err = ["TC-01", "REQ-01", "Auth", "Great question! Login flow", "Signed out", "Submit form", "id=1",
+               "HTTP 200 redirect to /dashboard", "High", "1", "Yes", "@Happy"]
+    row_warn = ["TC-02", "REQ-02", "Auth", "Invalid login", "Signed out", "Submit bad pass", "pw=bad",
+                "System works properly across various scenarios", "Medium", "2", "Yes", "@Negative"]
+    path.write_text(
+        _build_markdown_table(CANONICAL_12_HEADERS, [row_err, row_warn], ambiguity_log=True),
+        encoding="utf8",
+    )
+    result = lint_test_case_file(str(path))
+    assert any(d["type"] == "HUMANIZE_SLOP_ERROR" and d.get("tc_id") == "TC-01" for d in result["defects"])
+    assert any(w["type"] == "HUMANIZE_SLOP" and w.get("tc_id") == "TC-02" for w in result["warnings"])

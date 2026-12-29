@@ -46,10 +46,8 @@ def test_cli_json_and_idempotent_generated_assets():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "in sync" in result.stdout
-    for file in ("desktop/ui/app.css", "website/.vitepress/theme/custom.css",
-                 "tools/computer_use/chat_window.py", "tools/dashboard/serve_dashboard.py",
-                 "tools/contrib/dashboard_html_renderer.py", "tools/report/health_scorecard.py",
-                 "tools/report/failure_autopsy.py", "editors/vscode/src/dashboard.js"):
+    from scripts.sync_design import SURFACES
+    for file in SURFACES:
         source = (ROOT / file).read_text(encoding="utf-8")
         assert "--hub-pass" in source and "--hub-fail" in source, file
     count = len(json.loads((ROOT / "skills_index.json").read_text(encoding="utf-8"))["skills"])

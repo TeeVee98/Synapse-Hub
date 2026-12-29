@@ -1485,3 +1485,48 @@ def test_review_ast_analyzer_optional_import_guard_positive_negative_and_boundar
         swallowed = [f for f in findings if f.severity == "Must fix" and ("swallow" in f.title.lower() or "exception" in f.title.lower())]
         assert len(swallowed) == 1, f"Case {idx} must flag swallowed exception: {lines}"
 
+
+def test_senior_code_review_humanize_full_context_and_severities(tmp_path):
+    """Lines added inside an existing fenced code block must not trigger slop warnings,
+    while added error/warning structural and QA slop map to Should fix / Nice to have."""
+    md_fence = tmp_path / "guide.md"
+    md_fence.write_text(
+        "# Guide\n"
+        "```python\n"
+        "const res = leverage(data)\n"
+        "return delve(res)\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    fence_files = [
+        {
+            "path": "guide.md",
+            "added_lines": [(3, "const res = leverage(data)"), (4, "return delve(res)")],
+        }
+    ]
+    fence_findings, _ = analyze_diff(fence_files, str(tmp_path))
+    assert [f for f in fence_findings if "AI writing slop" in f.title] == []
+
+    md_slop = tmp_path / "notes.md"
+    md_slop.write_text(
+        "# Notes\n"
+        "Great question! Let's break this down.\n"
+        "Verify checkout works properly across various scenarios.\n",
+        encoding="utf-8",
+    )
+    slop_files = [
+        {
+            "path": "notes.md",
+            "added_lines": [
+                (2, "Great question! Let's break this down."),
+                (3, "Verify checkout works properly across various scenarios."),
+            ],
+        }
+    ]
+    slop_findings, _ = analyze_diff(slop_files, str(tmp_path))
+    ai_findings = [f for f in slop_findings if "AI writing slop" in f.title]
+    assert len(ai_findings) >= 3
+    assert any(f.severity == "Should fix" for f in ai_findings)
+    assert any(f.severity == "Nice to have" for f in ai_findings)
+    assert len(ai_findings) <= 5
+

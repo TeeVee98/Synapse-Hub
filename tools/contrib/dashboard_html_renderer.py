@@ -107,10 +107,10 @@ def render_executive_roi_html(
 <title>Synapse-Hub Executive ROI Dashboard — {repo_name}</title>
 <style>
 {_HUB_CSS}
-:root{{--ink:#0E2139;--muted:#526479;--line:rgba(52,84,120,0.28);--bg:#F6F9FD;--card:#FFFFFF;--surface:#E3EBF1;--th-bg:#E4EBF9;--code-bg:#E4EBF9;--code:#075878;--blue:#006C6A;--link:#2058BD;--green:#00633A;--amber:#874B00;--red:#AF173B}}
+:root{{--ink:#081A30;--muted:#42566F;--line:#C3D4E6;--bg:#F6F9FD;--card:#E1EBF6;--surface:#DCE8F6;--th-bg:#D4E3F3;--code-bg:#D4E3F3;--code:#075878;--blue:#006C6A;--link:#2058BD;--green:#00633A;--amber:#874B00;--red:#AF173B}}
 @media(prefers-color-scheme:dark){{:root{{--ink:var(--hub-text);--muted:var(--hub-muted);--line:var(--hub-line);--bg:var(--hub-bg);--card:var(--hub-panel);--surface:var(--hub-card);--th-bg:var(--hub-rail);--code-bg:var(--hub-rail);--code:var(--hub-code);--blue:var(--hub-brand);--link:var(--hub-active);--green:var(--hub-pass);--amber:var(--hub-warn);--red:var(--hub-fail)}}}}
 *{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--hub-sans);font-variant-numeric:tabular-nums}}
-.wrap{{max-width:1100px;margin:auto;padding:24px}}.hero{{background:linear-gradient(125deg,#080D17,#0F172E 58%,#14212E);color:#EDF5FF;padding:32px 24px;border-radius:16px;border-top:3px solid #51F0CE;margin-bottom:20px}}
+.wrap{{max-width:1100px;margin:auto;padding:24px}}.hero{{background:linear-gradient(125deg,#080D17,#101D30 58%,#142336);color:#F8FBFF;padding:32px 24px;border-radius:16px;border-top:3px solid #51F0CE;margin-bottom:20px}}
 .hero h1 svg{{color:var(--hub-brand);margin-right:6px}}.hero h1{{margin:0 0 8px;font-size:1.9rem}}.hero p{{margin:0;color:var(--hub-muted)}}.grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}}
 .kpi,.card{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}}.kpi strong{{display:block;font-size:2rem;line-height:1.1;margin-bottom:4px}}
 .kpi span{{color:var(--muted);font-size:.85rem}}.card{{margin-bottom:18px}}.card h2{{margin:0 0 12px;font-size:1.15rem}}
@@ -118,7 +118,7 @@ table{{width:100%;border-collapse:collapse;font-size:.9rem}}th,td{{padding:9px 1
 th{{font-size:.75rem;text-transform:uppercase;color:var(--muted);background:var(--th-bg)}}code{{background:var(--code-bg);color:var(--code);padding:2px 5px;border-radius:4px;font-size:.88em}}
 .pill{{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.75rem;font-weight:700;background:var(--surface);color:var(--blue)}}.muted{{color:var(--muted)}}
 .toolbar{{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-top:12px}}
-.btn{{white-space:nowrap;border:1px solid #80B9BF86;background:#14212E;color:#51F0CE;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600}}
+.btn{{white-space:nowrap;border:1px solid #81B9DB88;background:#142336;color:#51F0CE;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600}}
 .card{{overflow-x:auto}}:focus-visible{{outline:2px solid var(--link);outline-offset:3px}}
 @media(max-width:780px){{.wrap{{padding:12px}}.grid{{grid-template-columns:repeat(2,1fr)}}}}
 {view_locale.STYLE}
@@ -329,8 +329,8 @@ _HUB_CSS = """/* hub:start */
   --hub-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --hub-mono: ui-monospace,SFMono-Regular,Consolas,monospace;
   --hub-radius: 12px; --hub-control: 8px; --hub-gap: 12px; --hub-speed: 140ms;
-  --hub-bg: #080D17; --hub-panel: #0F172E; --hub-rail: #0A1125; --hub-card: #14212E;
-  --hub-text: #EDF5FF; --hub-muted: #A1B1C9; --hub-line: #30435F; --hub-border: #627B99;
+  --hub-bg: #080D17; --hub-panel: #101D30; --hub-rail: #0A1220; --hub-card: #142336;
+  --hub-text: #F8FBFF; --hub-muted: #A1B1C9; --hub-line: #2F435A; --hub-border: #678DB2;
   --hub-brand: #51F0CE; --hub-on-brand: #04201C; --hub-code: #9EDFFF;
   --hub-pass: #64E59A; --hub-fail: #FF91A0; --hub-warn: #FFD16B;
   --hub-active: #84C4FF; --hub-ai: #CBB5FF; --hub-sim: #A1B1C9;
@@ -357,7 +357,7 @@ _DASHBOARD_CSS = """
             --bg-primary: var(--hub-bg);
             --bg-secondary: var(--hub-panel);
             --bg-card: var(--hub-card);
-            --bg-hover: #154257;
+            --bg-hover: #1A3045;
             --border-color: var(--hub-line);
             --text-primary: var(--hub-text);
             --text-secondary: var(--hub-muted);
@@ -395,7 +395,7 @@ _DASHBOARD_CSS = """
         }
         .brand-box { display: flex; align-items: center; gap: 14px; }
         .brand-box img { flex-shrink: 0; }
-        .brand-title h1 { font-size: 20px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em; }
+        .brand-title h1 { font-size: 20px; font-weight: 800; color: var(--hub-text); letter-spacing: -0.02em; }
         .brand-title p { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
         .header-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .header-meta div.meta-pill { padding: 0 5px; background: none; border: none; font-size: 12px; }
@@ -433,7 +433,7 @@ _DASHBOARD_CSS = """
         .exec-badge { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 6px; }
         .exec-stats { display: flex; gap: 16px; }
         .exec-stat { font-size: 12px; color: var(--text-secondary); }
-        .exec-stat strong { color: #ffffff; font-size: 14px; }
+        .exec-stat strong { color: var(--hub-text); font-size: 14px; }
 
         .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
         @media (min-width: 1000px) { .kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
@@ -451,7 +451,7 @@ _DASHBOARD_CSS = """
         .kpi-subtext { font-size: 12px; color: var(--text-secondary); }
 
         .section-header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 32px 0 16px 0; }
-        .section-header h2 { font-size: 16px; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; }
+        .section-header h2 { font-size: 16px; font-weight: 800; color: var(--hub-text); display: flex; align-items: center; gap: 8px; }
         .section-badge { background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-secondary); font-size: 12px; padding: 3px 8px; border-radius: 6px; font-weight: 600; }
 
         .gates-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 24px; }
@@ -462,7 +462,7 @@ _DASHBOARD_CSS = """
         .gate-card:hover { transform: translateY(-2px); border-color: var(--accent-cyan); }
         .gate-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
         .gate-id { font-family: var(--font-mono); font-size: 12px; font-weight: 800; color: var(--accent-cyan); }
-        .gate-title { font-size: 14px; font-weight: 700; color: #ffffff; margin-bottom: 4px; }
+        .gate-title { font-size: 14px; font-weight: 700; color: var(--hub-text); margin-bottom: 4px; }
         .gate-desc { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
 
         .split-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
@@ -476,7 +476,7 @@ _DASHBOARD_CSS = """
         .suites-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px; margin-bottom: 24px; }
         .suite-category-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; }
         .suite-cat-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-        .suite-cat-title { font-weight: 700; font-size: 14px; color: #ffffff; text-transform: capitalize; }
+        .suite-cat-title { font-weight: 700; font-size: 14px; color: var(--hub-text); text-transform: capitalize; }
         .suite-pills { display: flex; flex-wrap: wrap; gap: 6px; }
         .suite-pill { background: var(--bg-card); border: 1px solid var(--border-color); font-size: 12px; font-family: var(--font-mono); color: var(--text-secondary); padding: 3px 8px; border-radius: 6px; }
 

@@ -5,48 +5,48 @@
     </marker>
   </defs>
 
-  <text x="450" y="34" text-anchor="middle" fill="#EDF5FF" font-size="16" font-weight="bold">4-TIER QA SKILL STRATIFICATION (51 SKILLS)</text>
+  <text x="450" y="34" text-anchor="middle" fill="#F8FBFF" font-size="16" font-weight="bold">4-TIER QA SKILL STRATIFICATION (51 SKILLS)</text>
 
   <!-- Tier 1 -->
   <g transform="translate(24, 60)">
-    <rect width="194" height="132" rx="8" fill="#14212E" stroke="#51F0CE" stroke-width="2"/>
+    <rect width="194" height="132" rx="8" fill="#142336" stroke="#51F0CE" stroke-width="2"/>
     <text x="97" y="28" text-anchor="middle" fill="#51F0CE" font-size="13" font-weight="bold">Tier 1 · Core Automation</text>
-    <line x1="16" y1="40" x2="178" y2="40" stroke="#243454"/>
-    <text x="16" y="64" fill="#EDF5FF" font-size="12">• Clean POM Flat Arch</text>
-    <text x="16" y="86" fill="#EDF5FF" font-size="12">• Live DOM (&lt;200ms)</text>
-    <text x="16" y="108" fill="#EDF5FF" font-size="12">• Self-Healing Locators</text>
+    <line x1="16" y1="40" x2="178" y2="40" stroke="#2F435A"/>
+    <text x="16" y="64" fill="#F8FBFF" font-size="12">• Clean POM Flat Arch</text>
+    <text x="16" y="86" fill="#F8FBFF" font-size="12">• Live DOM (&lt;200ms)</text>
+    <text x="16" y="108" fill="#F8FBFF" font-size="12">• Self-Healing Locators</text>
   </g>
   <line x1="218" y1="126" x2="240" y2="126" stroke="#51F0CE" stroke-width="2" marker-end="url(#st-arrow)"/>
 
   <!-- Tier 2 -->
   <g transform="translate(244, 60)">
-    <rect width="194" height="132" rx="8" fill="#0F172E" stroke="#5D9EFF" stroke-width="2"/>
+    <rect width="194" height="132" rx="8" fill="#101D30" stroke="#84C4FF" stroke-width="2"/>
     <text x="97" y="28" text-anchor="middle" fill="#84C4FF" font-size="13" font-weight="bold">Tier 2 · Quality Sentinel</text>
-    <line x1="16" y1="40" x2="178" y2="40" stroke="#243454"/>
-    <text x="16" y="64" fill="#EDF5FF" font-size="12">• WCAG 2.2 &amp; Security</text>
-    <text x="16" y="86" fill="#EDF5FF" font-size="12">• Visual &amp; Core Web Vitals</text>
-    <text x="16" y="108" fill="#EDF5FF" font-size="12">• Synthetic Test Data</text>
+    <line x1="16" y1="40" x2="178" y2="40" stroke="#2F435A"/>
+    <text x="16" y="64" fill="#F8FBFF" font-size="12">• WCAG 2.2 &amp; Security</text>
+    <text x="16" y="86" fill="#F8FBFF" font-size="12">• Visual &amp; Core Web Vitals</text>
+    <text x="16" y="108" fill="#F8FBFF" font-size="12">• Synthetic Test Data</text>
   </g>
   <line x1="438" y1="126" x2="460" y2="126" stroke="#51F0CE" stroke-width="2" marker-end="url(#st-arrow)"/>
 
   <!-- Tier 3 -->
   <g transform="translate(464, 60)">
-    <rect width="194" height="132" rx="8" fill="#0F172E" stroke="#A88BFF" stroke-width="2"/>
-    <text x="97" y="28" text-anchor="middle" fill="#C8B9FF" font-size="13" font-weight="bold">Tier 3 · AI Context Ops</text>
-    <line x1="16" y1="40" x2="178" y2="40" stroke="#243454"/>
-    <text x="16" y="64" fill="#EDF5FF" font-size="12">• Token Compression</text>
-    <text x="16" y="86" fill="#EDF5FF" font-size="12">• AST Repo Mapping</text>
-    <text x="16" y="108" fill="#EDF5FF" font-size="12">• Memory OS &amp; RAG Eval</text>
+    <rect width="194" height="132" rx="8" fill="#101D30" stroke="#A88BFF" stroke-width="2"/>
+    <text x="97" y="28" text-anchor="middle" fill="#CBB5FF" font-size="13" font-weight="bold">Tier 3 · AI Context Ops</text>
+    <line x1="16" y1="40" x2="178" y2="40" stroke="#2F435A"/>
+    <text x="16" y="64" fill="#F8FBFF" font-size="12">• Token Compression</text>
+    <text x="16" y="86" fill="#F8FBFF" font-size="12">• AST Repo Mapping</text>
+    <text x="16" y="108" fill="#F8FBFF" font-size="12">• Memory OS &amp; RAG Eval</text>
   </g>
   <line x1="658" y1="126" x2="680" y2="126" stroke="#51F0CE" stroke-width="2" marker-end="url(#st-arrow)"/>
 
   <!-- Tier 4 -->
   <g transform="translate(684, 60)">
-    <rect width="192" height="132" rx="8" fill="#0F172E" stroke="#64E59A" stroke-width="2"/>
+    <rect width="192" height="132" rx="8" fill="#101D30" stroke="#64E59A" stroke-width="2"/>
     <text x="96" y="28" text-anchor="middle" fill="#64E59A" font-size="13" font-weight="bold">Tier 4 · CI/CD &amp; ADR</text>
-    <line x1="16" y1="40" x2="176" y2="40" stroke="#243454"/>
-    <text x="16" y="64" fill="#EDF5FF" font-size="12">• Architecture ADRs</text>
-    <text x="16" y="86" fill="#EDF5FF" font-size="12">• CI Sharding &amp; SARIF</text>
-    <text x="16" y="108" fill="#EDF5FF" font-size="12">• Release Governance</text>
+    <line x1="16" y1="40" x2="176" y2="40" stroke="#2F435A"/>
+    <text x="16" y="64" fill="#F8FBFF" font-size="12">• Architecture ADRs</text>
+    <text x="16" y="86" fill="#F8FBFF" font-size="12">• CI Sharding &amp; SARIF</text>
+    <text x="16" y="108" fill="#F8FBFF" font-size="12">• Release Governance</text>
   </g>
 </svg>

@@ -375,6 +375,34 @@ _RAW_PHRASE_LEXICON: Dict[str, Tuple[str, ...]] = {
     "chia milestone": ("super_plan", "plan", "milestone", "dag"),
     "trien khai song song": ("teamwork", "parallel", "worktree", "disjoint"),
     "worktree tach biet": ("teamwork", "parallel", "worktree", "disjoint"),
+    # Computer Use, RAG/LLM, Observability/Chaos, GraphQL/gRPC, MCP, Formal, Humanize
+    "trinh duyet truc tiep": ("cu_live", "computer_use", "browser", "desktop"),
+    "dieu khien man hinh": ("cu_live", "computer_use", "browser", "desktop"),
+    "bam nut tren man hinh": ("cu_live", "computer_use", "browser", "desktop"),
+    "thao tac tren trinh duyet": ("cu_live", "computer_use", "browser", "desktop"),
+    "ao giac": ("rag", "llm", "retrieval", "faithfulness", "eval"),
+    "do trung thuc": ("rag", "llm", "retrieval", "faithfulness", "eval"),
+    "truy xuat ngu canh": ("rag", "llm", "retrieval", "faithfulness", "eval"),
+    "danh gia rag": ("rag", "llm", "retrieval", "faithfulness", "eval"),
+    "danh gia llm": ("rag", "llm", "retrieval", "faithfulness", "eval"),
+    "giam sat he thong": ("observability", "telemetry", "chaos", "alert", "recovery"),
+    "canh bao su co": ("observability", "telemetry", "chaos", "alert", "recovery"),
+    "thoi gian phuc hoi": ("observability", "telemetry", "chaos", "alert", "recovery"),
+    "kiem thu hon loan": ("observability", "telemetry", "chaos", "alert", "recovery"),
+    "dau vet phan tan": ("observability", "telemetry", "chaos", "alert", "recovery"),
+    "lan truyen null": ("graphql", "grpc", "protobuf", "null", "schema"),
+    "tuong thich protobuf": ("graphql", "grpc", "protobuf", "null", "schema"),
+    "vuot thu muc": ("mcp", "jsonrpc", "stdio", "security", "traversal"),
+    "may chu mcp": ("mcp", "jsonrpc", "stdio", "security", "traversal"),
+    "cau noi mcp": ("mcp", "jsonrpc", "stdio", "security", "traversal"),
+    "dieu kien tien de": ("formal", "contract", "invariant", "precondition", "postcondition"),
+    "dieu kien hau de": ("formal", "contract", "invariant", "precondition", "postcondition"),
+    "xac minh hinh thuc": ("formal", "contract", "invariant", "precondition", "postcondition"),
+    "van phong ai": ("humanize", "slop", "lint", "prose"),
+    "giong ai": ("humanize", "slop", "lint", "prose"),
+    "loc van phong": ("humanize", "slop", "lint", "prose"),
+    "van phong tu nhien": ("humanize", "slop", "lint", "prose"),
+    "chong ai slop": ("humanize", "slop", "lint", "prose"),
 }
 
 PHRASE_LEXICON: Mapping[str, Tuple[str, ...]] = MappingProxyType(_RAW_PHRASE_LEXICON)
@@ -420,6 +448,10 @@ _KNOWN_EN_DOMAIN_TOKENS: frozenset[str] = frozenset({
     "status", "stress", "stub", "swagger", "sync", "teamwork", "test", "thread",
     "throughput", "timeout", "token", "traceback", "transaction", "transpile",
     "transpiler", "ttfb", "utf", "verify", "wcag", "worktree", "xpath",
+    "rag", "llm", "hallucination", "faithfulness", "otel", "opentelemetry",
+    "telemetry", "chaos", "observability", "grpc", "protobuf", "mcp", "jsonrpc",
+    "stdio", "i18n", "l10n", "cldr", "rtl", "rattle", "webhook", "iso8583",
+    "humanize", "slop",
 })
 
 # English colloquial synonym expansions (kept narrow so pure English semantics never drift)

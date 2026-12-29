@@ -1060,6 +1060,12 @@ def export_versioned_trace_workbook(
             expected_counts=counts,
             expected_case_traces=expected_case_traces,
         )
+    humanize_audit = None
+    try:
+        from tools.lint.humanize_linter import auto_audit_deliverable
+        humanize_audit = auto_audit_deliverable(output_path, min_severity="warning", lang="auto")
+    except ImportError:
+        humanize_audit = None
     return {
         "output_path": output_path,
         "detail_sheet": detail_sheet,
@@ -1067,6 +1073,7 @@ def export_versioned_trace_workbook(
         "case_count": case_count,
         "disposition_counts": counts,
         "comparison": comparison,
+        "humanize_audit": humanize_audit,
     }
 
 
@@ -1155,11 +1162,30 @@ def main() -> int:
                 raise ValueError("A Markdown table with headers and at least one case is required")
         if tables is not None:
             total = create_styled_excel(tables, output_path, sheet_name=args.sheet_name or "Test Cases", exclusive=True)
-            result = {"output_path": os.path.abspath(output_path), "columns": len(tables[0][0]), "case_count": total}
+            humanize_audit = None
+            try:
+                from tools.lint.humanize_linter import auto_audit_deliverable
+                humanize_audit = auto_audit_deliverable(output_path, min_severity="warning", lang="auto")
+            except ImportError:
+                humanize_audit = None
+            result = {
+                "output_path": os.path.abspath(output_path),
+                "columns": len(tables[0][0]),
+                "case_count": total,
+                "humanize_audit": humanize_audit,
+            }
             if args.json:
                 print(json.dumps(result))
             else:
                 print(f"Saved {total} cases and {result['columns']} columns to {result['output_path']}")
+                if humanize_audit is not None:
+                    if humanize_audit["clean"]:
+                        print("[HUMANIZE AUTO-AUDIT] Clean (0 issues)")
+                    else:
+                        print(
+                            f"[HUMANIZE AUTO-AUDIT] Found {humanize_audit['issue_count']} issue(s). "
+                            "Fix & re-run Pass 2."
+                        )
             return 0
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"Excel export failed: {exc}", file=sys.stderr)
@@ -1179,6 +1205,18 @@ def main() -> int:
         keep_other_sheets=not args.standalone
     )
     print(f"Successfully exported {len([r for r in rows if r.get('type') == 'case'])} test cases to '{out}' using template '{sample_sheet}'.")
+    try:
+        from tools.lint.humanize_linter import auto_audit_deliverable
+        audit = auto_audit_deliverable(out, min_severity="warning", lang="auto")
+        if audit["clean"]:
+            print("[HUMANIZE AUTO-AUDIT] Clean (0 issues)")
+        else:
+            print(
+                f"[HUMANIZE AUTO-AUDIT] Found {audit['issue_count']} issue(s) in '{out}'. "
+                "Fix & re-run Pass 2."
+            )
+    except ImportError as exc:
+        print(f"[HUMANIZE AUTO-AUDIT] Skipped (linter unavailable: {exc})", file=sys.stderr)
     return 0
 
 
