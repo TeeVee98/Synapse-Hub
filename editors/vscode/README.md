@@ -6,7 +6,7 @@ Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 # Synapse Hub for VS Code & Cursor
 
-**Catch fake-pass tests, fixed delays, and Clean POM violations as you type, then run 11 Quality Gates and track Suite Health & Test ROI right from your sidebar.**
+**Catch fake-pass tests, fixed delays, or Clean POM violations as you type, then run 11 Quality Gates and track Suite Health & Test ROI right from your sidebar.**
 
 *Runs locally with zero AI subscription or API key required. The extension never installs packages or downloads CLIs automatically.*
 
@@ -66,11 +66,13 @@ Open the **Synapse Hub** shield icon in the Activity Bar to access **Suite healt
 
 ## How Diagnostics, ROI & Workspace Trust Work
 
-- **Bundled LSP vs. Local Fallback:** In trusted folders with Python 3.10+, the bundled LSP inspects unsaved buffers in real time. **Local checks** run automatically when Python is unavailable, the workspace is untrusted, or `synapse.enableLspMode` is disabled. Use **Restart Language Server** after fixing `synapse.pythonPath`.
-- **Page Object Assertion Checking:** Calling a Page action such as `cartPage.save()` still requires verification. In trusted folders, local fallback inspects simple, directly imported Page methods containing an awaited or returned Playwright assertion (up to 16 Page classes per file, saved files up to 128 KiB inside the workspace; files above 2 MiB are skipped). Missing, ambiguous, or unsaved Page sources keep the warning visible.
-- **Workspace Trust Safety:** In untrusted/restricted workspaces, only in-memory checks on the active document run; CLI commands, LSP processes, and project reports stay disabled until you trust the folder. All mutating project wizards preview target paths, protect existing files, and require explicit confirmation.
-- **Reading Suite Health & ROI:** Scores come from the lint engine using a recent saved lint report or a saved-file scan. An empty suite has no score; missing Git history and a zero score are reported separately. Local history covers up to 100 commits over 90 days, hours saved are estimates based on removed issues, and only aggregates are cached. Use `Tab`, `Enter`, and view title buttons for keyboard navigation.
-- **Troubleshooting Tool Runs:** Check the **Synapse Hub QA** Output channel whenever a CLI or LSP action fails, or run **Check environment (`doctor`)** from the sidebar.
+| Topic | Behavior |
+| :--- | :--- |
+| Bundled LSP vs. local fallback | In trusted folders with Python 3.10+, the bundled LSP inspects unsaved buffers in real time. **Local checks** run automatically when Python is unavailable, the workspace is untrusted, or `synapse.enableLspMode` is disabled. Use **Restart Language Server** after fixing `synapse.pythonPath`. |
+| Page Object assertion checking | Calling a Page action such as `cartPage.save()` still requires verification. In trusted folders, local fallback inspects simple, directly imported Page methods containing an awaited or returned Playwright assertion (up to 16 Page classes per file, saved files up to 128 KiB inside the workspace; files above 2 MiB are skipped). Missing, ambiguous, or unsaved Page sources keep the warning visible. |
+| Workspace Trust safety | In untrusted/restricted workspaces, only in-memory checks on the active document run; CLI commands and LSP processes plus project reports stay disabled until you trust the folder. Mutating project wizards preview target paths before writing and protect existing files behind explicit confirmation. |
+| Reading Suite Health & ROI | Scores come from the lint engine using a recent saved lint report or a saved-file scan. An empty suite has no score; missing Git history and a zero score are reported separately. Local history covers up to 100 commits over 90 days, hours saved are estimates based on removed issues, and only aggregates are cached. Use `Tab`, `Enter`, and view title buttons for keyboard navigation. |
+| Troubleshooting tool runs | Check the **Synapse Hub QA** Output channel whenever a CLI or LSP action fails, or run **Check environment (`doctor`)** from the sidebar. |
 
 ---
 
@@ -96,7 +98,7 @@ From the repository root:
 # Run JS unit tests for the VS Code extension
 npm test --prefix editors/vscode
 
-# Run Python integration, runtime, rule, and VSIX tests
+# Run Python integration, runtime, rule and VSIX tests
 python3 -m pytest tests/general/test_vscode_extension.py tests/general/test_vscode_runtime.py tests/context/test_vscode_rules.py tests/general/test_vscode_vsix.py
 ```
 

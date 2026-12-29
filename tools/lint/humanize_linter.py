@@ -1536,14 +1536,18 @@ class HumanizeLinter:
                         )
                     )
 
+        non_table_masked = "\n".join(
+            "" if _is_markdown_table_row(line) else line
+            for line in unsuppressed_masked.splitlines()
+        )
         triad_matches: List[re.Match[str]] = []
         if "en" in active_langs:
-            triad_matches.extend(RULE_OF_THREE_EN_RE.finditer(unsuppressed_masked))
+            triad_matches.extend(RULE_OF_THREE_EN_RE.finditer(non_table_masked))
         if "vi" in active_langs:
-            triad_matches.extend(RULE_OF_THREE_VI_RE.finditer(unsuppressed_masked))
+            triad_matches.extend(RULE_OF_THREE_VI_RE.finditer(non_table_masked))
         if len(triad_matches) >= RULE_OF_THREE_LIMIT:
             triad_matches.sort(key=lambda m: m.start())
-            raw_ln = unsuppressed_masked[: triad_matches[0].start()].count("\n") + 1
+            raw_ln = non_table_masked[: triad_matches[0].start()].count("\n") + 1
             is_vi_only = active_langs == ("vi",)
             found.append(
                 LintIssue(

@@ -11,13 +11,13 @@
 
 ![5-Stage FSM Swarm Engine](diagrams/fsm_flow.svg)
 
-The `Synapse-Hub` repository stores shared QA skills, rules, and CLI checks (**Hub**) separately from target test repositories (**Spokes**). 
+The `Synapse-Hub` repository stores shared QA skills, rules alongside CLI checks (**Hub**) separately from target test repositories (**Spokes**). 
 
 ![Hub & Spoke QA Architecture](diagrams/hub_spoke.svg)
 
 ### Architectural Benefits:
 1. **Clean Target Repositories:** Target project repositories stay focused on test cases and Page Classes without heavy AI agent instructions in their git trees.
-2. **Centralized Updates:** Updates to locator healing, log distillation, and lint rules ship from one repository.
+2. **Centralized Updates:** Updates to locator healing, log distillation plus lint rules ship from one repository.
 3. **IP & Repo Isolation:** Teams push tests to company Git remotes and keep shared tooling in the Hub without dual-remote mirroring.
 
 ---
@@ -32,9 +32,9 @@ The Hub organizes QA skills into four operational tiers.
 1. **Tier 1 — Core Automation & Self-Healing:**
    - Script generation, Clean POM flat architecture, live DOM probing via Playwright MCP, and in-place locator healing.
 2. **Tier 2 (Quality Checks):**
-   - Accessibility audits (WCAG 2.2), Core Web Vitals profiling, visual regression comparisons, and synthetic data generation.
+   - Accessibility audits (WCAG 2.2), Core Web Vitals profiling, visual regression comparisons plus synthetic data generation.
 3. **Tier 3 — AI Context Engineering & Diagnostics:**
-   - Attention-pattern protection, context degradation countermeasures, token optimization, and AST knowledge graph navigation.
+   - Attention-pattern protection, context degradation countermeasures, token optimization plus AST knowledge graph navigation.
 4. **Tier 4 — Architecture, CI/CD & Delivery:**
    - Architecture Decision Records (ADRs), code refactoring and technical debt remediation, and containerized GitHub Actions CI/CD pipelines.
 
@@ -47,7 +47,7 @@ The Hub organizes QA skills into four operational tiers.
 Test automation scripts orchestrated through this Hub enforce strict Clean POM boundaries:
 
 - Rule 1 (Zero selectors in scripts): Test scripts (`Scripts/` or `tests/`) call Page Class methods only, with no raw XPaths, CSS selectors, or `findTestObject` calls.
-- Rule 2 (Single inheritance): Every Page Class extends `BasePage` directly for smart waits, unique identifiers, and safe event helpers.
+- Rule 2 (Single inheritance): Every Page Class extends `BasePage` directly for smart waits with unique identifiers plus safe event helpers.
 - Rule 3 (Idempotent test data): Generate entity prefixes via `BasePage.uniqueCode("PREFIX_")` to prevent database collisions during parallel runs.
 - Rule 4 (In-place repair): When UI locators change, update only the affected Page Class and leave test scripts intact.
 
@@ -77,11 +77,11 @@ All automated test code authored, modified, or refactored by AI agents must pass
 
 ## 5. Architectural Boundaries & Non-Goals
 
-To maintain a lightweight, deterministic, and highly portable architecture, Synapse Hub establishes explicit boundaries:
+To keep the architecture lightweight and portable with deterministic behavior, Synapse Hub establishes explicit boundaries:
 - **No Proprietary Test Runner:** Does not implement a replacement runner engine. Bridges natively with standard runners (Playwright, Pytest, Katalon/Gradle, Newman, JMeter).
-- **Zero AUT Source Code Modifications:** Operates exclusively within test specifications, Page Object models, mock definitions, and verification gates.
+- **Zero AUT Source Code Modifications:** Operates exclusively within test specifications alongside Page Object models, mock definitions plus verification gates.
 - **Decoupled Stateless Hub:** Never writes persistent user credentials or proprietary corporate data to git.
-- **Target Language Agnostic:** Uses Universal Intermediate Representation (Universal IR) to bridge TypeScript, Python, Groovy, and Java.
+- **Target Language Agnostic:** Uses Universal Intermediate Representation (Universal IR) to bridge TypeScript/Python with Groovy/Java.
 
 The Hub equips 9 core FSM subagents (plus 6 specialist agents in `agents_manifest.json`, totaling 15 AI agent roles) with scoped tool and skill permissions:
 
@@ -104,7 +104,7 @@ The remaining 10 tools serve as global repository entry points and offline infra
 - `qa_lsp_server.py`: Zero-dependency Universal QA Language Server (LSP 3.17 over stdio JSON-RPC 2.0 for JetBrains, Neovim, Cursor, and VS Code).
 - `pom_assertion_indexer.py`: Cross-file Page Object assertion symbol indexer (call depth <= 3, with optional `tree-sitter-language-pack` AST integration).
 - `alm_bridge.py` & `synapse_grid.py`: Enterprise TMS sync adapters (`Jira`, `Xray`, `TestRail`, `Zephyr Scale`, `Qase.io`, `ReportPortal`) and Cloud Grid profiles (`BrowserStack`, `Sauce Labs`, `LambdaTest`).
-- `core/cli_runtime.py`: ANSI terminal color styling, status badges, and JSON output.
+- `core/cli_runtime.py`: ANSI terminal color styling with status badges plus JSON output.
 - `welcome_page.py`: Visual HTML onboarding and landing page generator (`agent-qa welcome`).
 - `bump_version.py`: Atomic polyglot semantic version bumper for releases (`agent-qa bump`).
 - `sync_agent_rules.py`: Universal AI bridge synchronization engine (Cursor, Claude Code, Copilot, Windsurf).
@@ -126,7 +126,7 @@ To ensure consistency across various distribution registries and developer inter
 
 ## 7. Autonomous Agent Self-Evolution & Training Subsystems
 
-To move beyond static prompt files, Synapse Hub includes agent workflows, repair loops, and local grounding utilities:
+To move beyond static prompt files, Synapse Hub includes agent workflows alongside repair loops plus local grounding utilities:
 
 ![Agent Self-Evolution & Verification Loop](diagrams/self_evolution.svg)
 
@@ -168,7 +168,7 @@ To maintain strict engineering rigor (**Truth Anchor**), Synapse Hub discloses a
 3. **Hub-Spoke Version Pinning (Blast-Radius Isolation):**  
    When mounting or referencing Synapse Hub in downstream Spoke projects, downstream repositories should pin a specific Git Submodule commit or release tag (`git checkout v4.9.0`) rather than tracking unpinned `main` HEAD, preventing upstream Hub changes from unexpectedly breaking downstream CI/CD pipelines.
 4. **Supported Runners:**  
-   First-class runner adapters for **Playwright, Pytest, Katalon Studio/Groovy, and Cypress**. Selenium WebDriver is supported via Clean POM architecture patterns, smart-wait primitives, and Universal IR transpilation.
+   First-class runner adapters for **Playwright, Pytest, Katalon Studio/Groovy, and Cypress**. Selenium WebDriver is supported via Clean POM architecture patterns (smart-wait primitives + Universal IR transpilation).
 5. **Environment Prerequisites:**  
    - Node.js >= 18.0.0 (Node.js 20 or 22 LTS recommended).
    - Python >= 3.10 (fully tested on 3.10, 3.11, 3.12, 3.13, 3.15).
@@ -187,23 +187,23 @@ Synthesized from enterprise monorepo architectures (Next.js, Cloudflare Workers-
 
 ## 11. International Standards & Industry Alignment
 
-To fulfill enterprise compliance, audit readiness, and global QA delivery standards, Synapse Hub natively implements a comprehensive multi-pillar standard framework spanning functional test automation, performance engineering, and distributed observability:
+To meet compliance requirements and audit readiness under global QA delivery standards, Synapse Hub implements a standard framework covering functional test automation alongside performance engineering plus distributed observability:
 
 ### 11.1 International Process & Documentation Standards: ISO/IEC/IEEE 29119 (Parts 1, 2, 3, 4, 5)
 Synapse Hub directly operationalizes the ISO/IEC/IEEE 29119 series into autonomous AI agent workflows:
 - **ISO/IEC/IEEE 29119-1 & 29119-2 (Concepts & Test Processes):** Embeds phased test execution via a 5-Stage Finite State Machine (Discovery → Code Synthesis → Headless Execution → Failure Autopsy → DoD Acceptance) orchestrated by the `orchestrator` subagent. Formulates Risk-Based Testing (RBT) via the `rbt-manual-testing` skill to prioritize tests based on business impact and failure likelihood.
 - **ISO/IEC/IEEE 29119-3 (Test Documentation for Functional & Non-Functional):** Standardizes all test artifacts:
   - *Functional Test Specification:* Standardized 12-column test case matrix (ID, Precondition, Steps, Expected, Postcondition, Risk, Automatable, Tags), exported to Excel (`tools/contrib/template_excel_exporter.py`, `tools/mcp/mcp_excel_server.py`) or Word (`tools/mcp/mcp_docx_server.py`).
-  - *Performance Test Plan (PTP):* Standardized non-functional test plan conforming to ISO 29119-3 (`.agents/templates/performance-test-plan-template.md`), defining test environment topology, target workloads, parameterization datasets, emergency abort criteria, and SRE SLA budgets.
+  - *Performance Test Plan (PTP):* Standardized non-functional test plan conforming to ISO 29119-3 (`.agents/templates/performance-test-plan-template.md`), defining test environment topology, target workloads, parameterization datasets plus emergency abort criteria with SRE SLA budgets.
   - *Test Execution Report:* Polyglot test execution reporting integrating Allure Reports (`tools/report/generate_allure_report.py`), consolidated reports (`tools/report/generate_test_reports.py`), raw JTL performance autopsy (`tools/perf/jtl_analyzer.py`), and interactive dashboards (`tools/contrib/dashboard_generator.py`).
-- **ISO/IEC/IEEE 29119-4 (Non-Functional Test Techniques):** Codifies structured load generation techniques: capacity limit verification, endurance/soak testing, spike surge testing, and step-up break-point testing via `backend-load-and-stress-patterns`.
+- **ISO/IEC/IEEE 29119-4 (Non-Functional Test Techniques):** Codifies structured load generation techniques: capacity limit verification, endurance/soak testing, spike surge testing plus step-up break-point testing via `backend-load-and-stress-patterns`.
 - **ISO/IEC/IEEE 29119-5 (Keyword-Driven Testing):** Separates the business layer from the technical layer via Clean POM flat architecture. Supports keyword and script transpilation across Gherkin BDD (`tools/transpiler/gherkin_suite.py`), Katalon Studio Groovy Keywords (`katalon-cli-runner`), and Universal IR (`tools/transpiler/omni_transpiler.py`).
 
 ### 11.2 Software Product Quality Model: ISO/IEC 25010:2023 (SQuaRE System)
 Synapse Hub embeds the core quality characteristic **Performance Efficiency** into subagent `perf-engineer` and Gate 10 DoD verification:
-- **1. Time Behaviour:** Evaluates response times, turnaround times, and throughput via linear interpolation statistical calculations for P50, P90, P95, and P99 tail percentiles, alongside Throughput (TPS/RPS) in `tools/perf/jtl_analyzer.py` and `tools/perf/benchmark_perf_runner.py`.
+- **1. Time Behaviour:** Evaluates response times alongside turnaround times plus throughput via linear interpolation statistical calculations for P50, P90, P95, and P99 tail percentiles, alongside Throughput (TPS/RPS) in `tools/perf/jtl_analyzer.py` and `tools/perf/benchmark_perf_runner.py`.
 - **2. Resource Utilization:** Evaluates Pearson correlation coefficients (`r ≥ 0.7`) linking client response latencies directly with server resource consumption: CPU Utilization (%), RAM/JVM GC Pauses (%), Database Connection Pool Saturation, and Disk/Network I/O via `tools/report/telemetry_correlator.py`.
-- **3. Capacity:** Determines maximum throughput and concurrency limits through step-up stress workloads, identifying degradation cliffs and scalability limits to prevent out-of-memory errors (OOM) or database pool starvation.
+- **3. Capacity:** Determines maximum throughput and concurrency limits through step-up stress workloads to locate degradation cliffs alongside scalability limits and prevent out-of-memory errors (OOM) or database pool starvation.
 
 ### 11.3 Engineering Competency & Methodologies: ISTQB (CT-TAE & CT-PT)
 Synapse Hub concurrently aligns with both Test Automation Engineering (CT-TAE) and Performance Testing (CT-PT) methodologies:
@@ -215,7 +215,7 @@ Synapse Hub concurrently aligns with both Test Automation Engineering (CT-TAE) a
 - **Performance Testing Methodology (CT-PT):**
   - *Standardized 6 Workload Archetypes:* Smoke Test (1-5 VUs), Average Load Test (50-200 VUs), Stress Test (200-2,000 VUs), Spike Test (10 -> 1,000 VUs), Soak/Endurance Test (2-12h memory leak detection), and Scalability Test (evaluating linear scale-up/out elasticity).
   - *Operational Profile Realism:* Models authentic user traffic with Pareto 70/20/10 distribution (`--weighted-mix`), enforces realistic user think-time (Uniform Random Timers 1s–5s), forbids socket-hammer zero think-time, and distinguishes open arrival-rate vs closed concurrency models.
-  - *Bottleneck Root Cause Analysis (RCA):* Isolates infrastructure degradation via `tools/report/telemetry_correlator.py` correlating tail latencies with database, memory, and CPU limits.
+  - *Bottleneck Root Cause Analysis (RCA):* Isolates infrastructure degradation via `tools/report/telemetry_correlator.py` correlating tail latencies with database/memory/CPU limits.
 
 ### 11.4 Enterprise Benchmark & Transaction Standards: IEEE 829 & TPC / SPEC
 - **Steady-State Measurement Discipline (TPC / SPEC Standards):**
@@ -239,7 +239,7 @@ Synapse Hub concurrently aligns with both Test Automation Engineering (CT-TAE) a
   - Automated accessibility auditing compliant with W3C WAI WCAG 2.2 AA via `tools/contrib/wcag_audit.py` and `wcag-audit-patterns`.
 - **Design Patterns — Clean POM Flat vs Screenplay:**
   - *Clean Page Object Model (POM):* Mandatory invariant (Gate 3 DoD). All locators and DOM operations are encapsulated in Page Classes inheriting flatly (max 1 level) from `BasePage`. Test scripts contain 0 raw selectors.
-  - *Deliberate Screenplay Pattern Omission:* Screenplay Pattern decomposes scenarios across numerous micro-classes (Actor, Task, Interaction, Ability, Question). For AI agents, this creates severe **Context Blowout**, exhausts token budgets across fragmented files, and increases LLM latency. Synapse Hub adheres to the *Lean Senior Dev Protocol (YAGNI & 7-Rung Ladder)* to keep architecture flat, lean, and deterministic.
+  - *Deliberate Screenplay Pattern Omission:* Screenplay Pattern decomposes scenarios across numerous micro-classes (Actor, Task, Interaction, Ability, Question). For AI agents, this creates severe **Context Blowout**, exhausts token budgets across fragmented files, and increases LLM latency. Synapse Hub adheres to the *Lean Senior Dev Protocol (YAGNI & 7-Rung Ladder)* to keep the architecture flat plus lean with deterministic behavior.
 - **Mike Cohn's Test Pyramid:**
   - Golden distribution ratio codified in `e2e-testing-patterns`: **60% Unit Tests / 30% Service-API Tests / 10% E2E UI Tests**.
   - Subagent `api-engineer` with `consumer-driven-contract-testing` (Pact) and `api-spec-to-e2e-matrix` shifts verification left to the API layer, blocking the duplication of simple input boundary tests into brittle E2E UI suites.
@@ -260,7 +260,7 @@ Synapse Hub integrates 5 comprehensive international pillars dedicated to API pe
   - *Tier 4 (Async / Batch):* Returns HTTP 202 Accepted in < 200ms, P99 < 500ms, Error < 0.01%.
 - **4. Technical Protocols (IETF, OpenAPI & CNCF gRPC):**
   - *RFC 9110 / 9112 / 9113:* Optimizes Keep-Alive, connection pooling, compression (Gzip/Brotli), and TTFB budgets.
-  - *OpenAPI OAS 3.0 / 3.1:* Validates API contracts, detects Schema Drift, and prevents over-fetching bandwidth waste.
+  - *OpenAPI OAS 3.0 / 3.1:* Validates API contracts to detect Schema Drift and prevent over-fetching bandwidth waste.
   - *gRPC / Protobuf (CNCF):* Benchmarks binary RPC communication with 5×–10× lower latency expectations vs REST/JSON (P99 < 50ms).
 - **5. Distributed Architectural Guardrails:**
   - *Rate Limiting & Throttling (RFC 6585):* Enforces HTTP 429 Too Many Requests with `Retry-After` header under surge load instead of crashing with 500/502 (mocked via `tools/api/network_mock_shield.py` and probed by `tools/api/api_fuzzer.py`).

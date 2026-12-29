@@ -273,6 +273,27 @@ class TestHumanizeLinter(unittest.TestCase):
         short_bullets = "\n".join(f"- **Item {n}:** Short." for n in range(1, 5))
         self.assertFalse(any(i.issue_type == "structural" for i in self.linter.lint_text(short_bullets)))
 
+        # 3+ rule-of-three triads inside Markdown reference tables must NOT trigger,
+        # while 3+ triads in normal prose MUST still trigger.
+        table_triads = "\n".join([
+            "| Tool | Description |",
+            "| :--- | :--- |",
+            "| `a.py` | Checks speed, accuracy, and coverage. |",
+            "| `b.py` | Audits login, billing, and search. |",
+            "| `c.py` | Supports Chrome, Firefox, and Safari. |",
+        ])
+        self.assertFalse(
+            any(i.rule_id.endswith("rule_of_three") for i in self.linter.lint_text(table_triads))
+        )
+        prose_triads = (
+            "The runner checks speed, accuracy, and coverage.\n"
+            "The suite audits login, billing, and search.\n"
+            "CI runs on Chrome, Firefox, and Safari.\n"
+        )
+        self.assertTrue(
+            any(i.rule_id.endswith("rule_of_three") for i in self.linter.lint_text(prose_triads))
+        )
+
         qa_text = (
             "Verify that the system works properly and handles all edge cases.\n"
             "Ensure appropriate error handling for a seamless user experience across various scenarios.\n"

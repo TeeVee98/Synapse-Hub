@@ -17,9 +17,9 @@ Kho lưu trữ `Synapse Hub` hoạt động theo mô hình **Hub & Spoke**: Hub 
 ![Hub & Spoke QA Architecture](diagrams/hub_spoke.svg)
 
 ### Lợi Thế Thực Tế Của Kiến Trúc Này:
-1. **Giữ gọn repo dự án:** Repository của dự án test chỉ chứa test case và Page Object của nghiệp vụ. Toàn bộ prompt, rule và cấu hình AI nằm riêng ở Hub.
+1. **Giữ gọn repo dự án:** Repository của dự án test chỉ chứa test case và Page Object của nghiệp vụ. Các tệp prompt cùng rule và cấu hình AI nằm riêng ở Hub.
 2. **Nâng cấp tập trung:** Khi cập nhật thuật toán sửa locator, bộ nén log hay luật lint mới ở Hub, mọi dự án con đều nhận được bản mới ngay.
-3. **Cách ly bản quyền và dữ liệu:** Dự án test đẩy thẳng lên Git công ty (GitLab, GitHub, Bitbucket nội bộ), còn kỹ năng và công cụ dùng chung nằm tại Hub. Không cần cấu hình dual-remote hay script đẩy code phức tạp.
+3. **Cách ly bản quyền và dữ liệu:** Dự án test đẩy thẳng lên Git công ty (GitLab/GitHub/Bitbucket nội bộ), còn kỹ năng cùng công cụ dùng chung nằm tại Hub. Không cần cấu hình dual-remote hay script đẩy code phức tạp.
 
 ---
 
@@ -35,7 +35,7 @@ Hub chia các kỹ năng QA thành bốn tầng.
 2. **Tầng 2 (Kiểm tra chất lượng nâng cao):**
    - Kiểm tra khả năng tiếp cận (WCAG 2.2), đo chỉ số Core Web Vitals, so sánh hình ảnh giao diện (Visual Regression) và tạo dữ liệu test tránh trùng lặp.
 3. **Tầng 3 (Tối ưu ngữ cảnh cho AI):**
-   - Giảm tràn ngữ cảnh, nén token và điều hướng đồ thị tri thức mã nguồn (AST repo map) để AI không đọc cả file hàng nghìn dòng.
+   - Giảm tràn ngữ cảnh nhờ nén token kết hợp điều hướng đồ thị tri thức mã nguồn (AST repo map) để AI không đọc cả file hàng nghìn dòng.
 4. **Tầng 4 (Kiến trúc & Tích hợp CI/CD):**
    - Lưu trữ quyết định kiến trúc (ADR), xử lý nợ kỹ thuật (technical debt) và thiết lập pipeline chạy test song song trên GitHub Actions/GitLab CI.
 
@@ -80,9 +80,9 @@ Trước khi commit code hoặc merge Pull Request, toàn bộ mã kiểm thử 
 
 Để giữ cho hệ thống luôn nhẹ và chạy nhanh, Synapse Hub xác định rõ ranh giới:
 - **Không Tạo Test Runner Mới:** Tận dụng trực tiếp các runner tiêu chuẩn (Playwright, Pytest, Katalon/Gradle, Cypress, Newman, JMeter).
-- **Không Can Thiệp Source Code Ứng Dụng:** Chỉ hoạt động trong phạm vi code test, Page Class, mock data và các cổng kiểm định.
+- **Không Can Thiệp Source Code Ứng Dụng:** Chỉ hoạt động trong phạm vi code test cùng Page Class, dữ liệu mock và các cổng kiểm định.
 - **Hub Hoàn Toàn Phi Trạng Thái (Stateless):** Không lưu mật khẩu hay dữ liệu nghiệp vụ của công ty vào git.
-- **Hỗ Trợ Đa Ngôn Ngữ Qua Universal IR:** Dùng lớp biểu diễn trung gian Universal IR để kết nối mượt mà giữa TypeScript, Python, Groovy và Java.
+- **Hỗ Trợ Đa Ngôn Ngữ Qua Universal IR:** Dùng lớp biểu diễn trung gian Universal IR để kết nối mượt mà giữa TypeScript/Python và Groovy/Java.
 
 Hệ thống điều phối 9 subagent FSM cốt lõi (cùng 6 specialist agents bổ trợ trong `agents_manifest.json`, tổng 15 AI agent roles) với quyền hạn công cụ rõ ràng:
 
@@ -132,7 +132,7 @@ Không chỉ dừng lại ở các prompt tĩnh, Synapse Hub tích hợp 6 cơ c
 ![Agent Self-Evolution & Verification Loop](diagrams/self_evolution.svg)
 
 1. **Bộ Nhớ Tích Lũy Kỹ Năng (`skill_vault.py`):** Học theo dự án Voyager, lưu các hàm Page Object và mẫu tương tác chuẩn vào SQLite. AI càng chạy nhiều thì càng thông minh và ít phải hỏi lại.
-2. **Thử Nghiệm & Tự Rút Kinh Nghiệm (`auto_heal_reflexion.py`):** Áp dụng mô hình Reflexion của Noah Shinn, cho phép AI chạy thử nghiệm tối đa `K = 3` lần, đọc stacktrace lỗi và tự suy luận để đổi cách bắt locator chuẩn xác hơn.
+2. **Thử Nghiệm & Tự Rút Kinh Nghiệm (`auto_heal_reflexion.py`):** Áp dụng mô hình Reflexion của Noah Shinn, cho phép AI chạy thử nghiệm tối đa `K = 3` lần; đọc stacktrace lỗi để tự suy luận lại cách bắt locator chuẩn xác hơn.
 3. **Biên Dịch Signature Có Kiểu Dữ Liệu (`dspy_qa_signatures.py`):** Áp dụng nguyên lý Stanford DSPy, chuẩn hóa đầu vào và đầu ra của prompt theo cấu trúc có schema rõ ràng thay vì ghép nối chuỗi tự do.
 4. **Tối Ưu Hóa Assert Theo Hàm Loss (`textgrad_mutation_optimizer.py`):** Coi tỷ lệ đột biến cú pháp (mutant) chưa bị bắt như một hàm loss định lượng (TextGrad Pattern), lặp lại việc siết chặt assertion cho tới khi đạt điểm nhạy ≥ 80%.
 5. **Sandbox Tự Hoàn Tác Trạng Thái (`reversible_sandbox.py`):** Giống cơ chế GoEx, ghi nhận mọi thay đổi trên ổ đĩa và cơ sở dữ liệu để rollback sạch sẽ sau khi chạy test khám phá.
@@ -180,7 +180,7 @@ Không chỉ dừng lại ở các prompt tĩnh, Synapse Hub tích hợp 6 cơ c
 3. **Cơ Chế Pin Version Hub-Spoke (Chống Lỗi Lan Truyền):**  
    Khi tích hợp Synapse Hub vào các dự án Spoke, khuyến nghị bắt buộc pin phiên bản qua Git Submodule commit cụ thể hoặc git release tag (`git checkout v4.9.0`), tránh kéo trực tiếp nhánh `main` tự động để không làm ảnh hưởng pipeline của các Spoke khi Hub có cập nhật chưa kiểm duyệt.
 4. **Test Framework Được Hỗ Trợ Tốt Nhất:**  
-   Tối ưu tốt nhất cho **Playwright, Pytest, Katalon Studio/Groovy, và Cypress**. Hỗ trợ Selenium WebDriver thông qua chuẩn kiến trúc Clean POM, smart wait và chuyển ngữ Universal IR.
+   Tối ưu tốt nhất cho **Playwright, Pytest, Katalon Studio/Groovy, và Cypress**. Hỗ trợ Selenium WebDriver thông qua chuẩn kiến trúc Clean POM (smart wait + chuyển ngữ Universal IR).
 5. **Yêu Cầu Môi Trường:**  
    - Node.js >= 18.0.0 (khuyên dùng Node 20 hoặc 22 LTS).
    - Python >= 3.10 (đã kiểm thử đầy đủ trên 3.10, 3.11, 3.12, 3.13, 3.15).
@@ -191,8 +191,8 @@ Không chỉ dừng lại ở các prompt tĩnh, Synapse Hub tích hợp 6 cơ c
 ## 10. Chuẩn Mực Quản Trị Đa Cấp Monorepo (Hierarchical AGENTS.md & Lowest-Layer Design)
 
 Học hỏi từ các monorepo quy mô toàn cầu (Next.js, Cloudflare Workers-SDK, Airflow, Sentry):
-1. **Phân Tầng Đa Cấp (Hierarchical Scoping):** Thay vì duy trì một tệp quy tắc 4,000 dòng cồng kềnh tại thư mục gốc, hệ thống áp dụng mô hình phân tán: tệp `AGENTS.md` gốc chỉ định các bất biến toàn cục (DoD, Clean POM, UTF-8 No BOM, Zero Secret Leaks). Các package con (`packages/*/AGENTS.md`) chịu trách nhiệm về tooling, runner và phạm vi kiểm thử hẹp tương ứng.
-2. **Nguyên Lý Thiết Kế Tầng Thấp Nhất (Lowest-Layer Design Axiom):** Khi thực hiện kiểm thử hoặc sửa đổi mã nguồn trong kiến trúc monorepo, quy tắc và test command luôn được kích hoạt tại package thấp nhất có thể (ví dụ: `pnpm test -F <package>` thay vì chạy toàn bộ workspace) nhằm giảm thiểu bán kính rủi ro (blast radius) và bảo vệ lockfile monorepo.
+1. **Phân Tầng Đa Cấp (Hierarchical Scoping):** Thay vì duy trì một tệp quy tắc 4,000 dòng cồng kềnh tại thư mục gốc, hệ thống áp dụng mô hình phân tán: tệp `AGENTS.md` gốc chỉ định các bất biến toàn cục (DoD, Clean POM, UTF-8 No BOM, Zero Secret Leaks). Các package con (`packages/*/AGENTS.md`) chịu trách nhiệm về tooling/runner cũng như phạm vi kiểm thử hẹp tương ứng.
+2. **Nguyên Lý Thiết Kế Tầng Thấp Nhất (Lowest-Layer Design Axiom):** Khi thực hiện kiểm thử hoặc sửa đổi mã nguồn trong kiến trúc monorepo, quy tắc lẫn test command luôn được kích hoạt tại package thấp nhất có thể (ví dụ: `pnpm test -F <package>` thay vì chạy toàn bộ workspace) nhằm giảm thiểu bán kính rủi ro (blast radius) và bảo vệ lockfile monorepo.
 3. **File gốc duy nhất (Single Source of Truth):** `AGENTS.md` là file quy tắc gốc cho toàn bộ trợ lý AI (Claude, Cursor, Copilot, Windsurf, Antigravity). Các cấu hình khác (`.cursorrules`, `CLAUDE.md`) chỉ làm con trỏ hoặc bản đồng bộ.
 
 ---
@@ -206,7 +206,7 @@ Synapse Hub hiện thực hóa trực tiếp bộ tiêu chuẩn quốc tế ISO/
 - **ISO/IEC/IEEE 29119-1 & 29119-2 (Khái niệm & Quy trình kiểm thử):** Tích hợp quy trình kiểm thử theo giai đoạn thông qua cỗ máy trạng thái hữu hạn 5 bước (5-Stage FSM: Discovery → Code Synthesis → Headless Execution → Failure Autopsy → DoD Acceptance) do subagent `orchestrator` làm nhạc trưởng. Áp dụng kỹ thuật kiểm thử dựa trên rủi ro (Risk-Based Testing - RBT) tại skill `rbt-manual-testing` để phân bổ trọng số kiểm thử dựa trên tác động nghiệp vụ và khả năng xảy ra lỗi.
 - **ISO/IEC/IEEE 29119-3 (Tài liệu kiểm thử chức năng & phi chức năng):** Chuẩn hóa toàn bộ cấu trúc tài liệu test:
   - *Đặc tả kiểm thử chức năng (Functional Test Specification):* Ma trận test case 12 cột chuẩn quốc tế (ID, Precondition, Steps, Expected, Postcondition, Risk, Automatable, Tags), xuất ra định dạng Excel (`tools/contrib/template_excel_exporter.py`, `tools/mcp/mcp_excel_server.py`) hoặc Word (`tools/mcp/mcp_docx_server.py`).
-  - *Kế hoạch kiểm thử hiệu năng (PTP):* Biểu mẫu theo ISO 29119-3 cho Non-Functional Testing (`.agents/templates/performance-test-plan-template.md`), xác định rõ môi trường, tải mục tiêu, dữ liệu tham số hóa, tiêu chí dừng và ngân sách SLA.
+  - *Kế hoạch kiểm thử hiệu năng (PTP):* Biểu mẫu theo ISO 29119-3 cho Non-Functional Testing (`.agents/templates/performance-test-plan-template.md`), xác định rõ môi trường cùng tải mục tiêu, dữ liệu tham số hóa kèm tiêu chí dừng và ngân sách SLA.
   - *Báo cáo thực thi kiểm thử (Test Execution Report):* Báo cáo đa nền tảng gồm Allure Report (`tools/report/generate_allure_report.py`), báo cáo tổng hợp (`tools/report/generate_test_reports.py`), phân tích tải JTL (`tools/perf/jtl_analyzer.py`) và trang tổng quan (`tools/contrib/dashboard_generator.py`).
   - **ISO/IEC/IEEE 29119-4 (Kỹ thuật kiểm thử phi chức năng):** Áp dụng các kỹ thuật kiểm thử tải gồm giới hạn chịu tải, kiểm thử độ dẻo dai (Endurance/Soak), kiểm thử đột biến (Spike) và bước nhảy tải (Step-up stress testing) qua `backend-load-and-stress-patterns`.
 - **ISO/IEC/IEEE 29119-5 (Kiểm thử theo từ khóa - Keyword-Driven Testing):** Tách biệt triệt để lớp nghiệp vụ (Business Layer) và lớp mã kỹ thuật (Technical Layer) qua chuẩn kiến trúc Clean POM Flat Architecture. Hỗ trợ chuyển đổi từ khóa kịch bản qua Gherkin BDD (`tools/transpiler/gherkin_suite.py`), Groovy Keywords của Katalon Studio (`katalon-cli-runner`) và bộ chuyển ngữ Universal IR (`tools/transpiler/omni_transpiler.py`).
@@ -214,7 +214,7 @@ Synapse Hub hiện thực hóa trực tiếp bộ tiêu chuẩn quốc tế ISO/
 ### 11.2 Chuẩn Mô Hình Chất Lượng Phần Mềm: ISO/IEC 25010:2023 (Hệ thống SQuaRE)
 Synapse Hub tích hợp trực tiếp đặc tính chất lượng **Hiệu Năng & Độ Hiệu Quả (Performance Efficiency)** của chuẩn ISO/IEC 25010 vào subagent `perf-engineer` và hệ thống cổng kiểm soát Gate 10:
 - **1. Hành vi thời gian (Time Behaviour):** Đo lường chi tiết thời gian phản hồi (Response Time), độ trễ phân vị đuôi (Tail Latency P50, P90, P95, P99), thời gian xử lý và thông lượng giao dịch (Throughput TPS/RPS) thông qua bộ máy phân tích nội suy tuyến tính `tools/perf/jtl_analyzer.py` và `tools/perf/benchmark_perf_runner.py`.
-- **2. Tận dụng tài nguyên (Resource Utilization):** Giám sát và đánh giá hệ số tương quan tuyến tính Pearson (`r ≥ 0.7`) giữa độ trễ client với mức độ tiêu hao tài nguyên máy chủ: CPU Utilization (%), RAM/JVM GC Pauses (%), Database Connection Pool Saturation, Disk I/O và Network Throughput qua `tools/report/telemetry_correlator.py`.
+- **2. Tận dụng tài nguyên (Resource Utilization):** Giám sát và đánh giá hệ số tương quan tuyến tính Pearson (`r ≥ 0.7`) giữa độ trễ client với mức độ tiêu hao tài nguyên máy chủ: CPU Utilization (%), RAM/JVM GC Pauses (%), Database Connection Pool Saturation cùng Disk I/O và Network Throughput qua `tools/report/telemetry_correlator.py`.
 - **3. Giới hạn dung lượng (Capacity):** Đo lường giới hạn chịu tải cực đại của hệ thống thông qua các kịch bản Stress Testing (bước tải Step-up), xác định điểm sập (Degradation Cliff) và năng lực co giãn (Scalability Envelope) để đảm bảo không xảy ra hiện tượng tràn bộ nhớ JVM (OOM) hay rò rỉ kết nối cơ sở dữ liệu.
 
 ### 11.3 Chuẩn Năng Lực & Phương Pháp Luận Chuyên Sâu: ISTQB (CT-TAE & CT-PT)
@@ -240,7 +240,7 @@ Synapse Hub chuẩn hóa song hành theo cả hai phương pháp luận Test Aut
   - Triệt tiêu hoàn toàn báo cáo bằng thời gian trung bình (Average Masking). Bắt buộc thiết lập ngân sách độ trễ P90/P95/P99 và tỷ lệ lỗi tối đa cho phép (< 1.0%), tự động chặn triển khai mã nếu vi phạm ngưỡng cam kết dịch vụ.
 - **Chuẩn hiệu năng W3C Web Performance Standards:**
   - Áp dụng W3C Navigation Timing Level 2 (`performance.getEntriesByType('navigation')`) và Resource Timing API trong skill `web-vitals-and-performance-profiler`.
-  - Giám sát toàn diện Google Core Web Vitals: LCP (≤ 2.5s), CLS (≤ 0.1), INP (≤ 200ms) và TTFB (≤ 800ms) dưới các profile giả lập mạng/CPU (Fast 3G, 4x CPU slowdown).
+  - Giám sát Google Core Web Vitals: LCP (≤ 2.5s) / CLS (≤ 0.1) / INP (≤ 200ms) / TTFB (≤ 800ms) dưới các profile giả lập mạng/CPU (Fast 3G, 4x CPU slowdown).
 - **Chuẩn giám sát APM & OpenTelemetry (OTel):**
   - Tích hợp chuẩn ngữ cảnh truy vết phân tán W3C Trace Context (`traceparent` header) vào các kịch bản JMeter/k6 được sinh bởi `tools/contrib/generate_jmx_plan.py` để liên kết thông suốt từ luồng bắn tải sang hạ tầng APM (Prometheus, InfluxDB, Grafana, Jaeger).
   - Xuất báo cáo chẩn đoán nguyên nhân gốc (RCA) tương thích cấu trúc OpenTelemetry.
@@ -264,7 +264,7 @@ Synapse Hub tích hợp đầy đủ 5 trụ cột tiêu chuẩn quốc tế dà
   - *Errors:* Giám sát cả lỗi tường minh (HTTP 4xx/5xx) và lỗi ngầm định (HTTP 200 trả về payload rỗng `{}` hoặc sai schema được chặn bởi `tools/api/api_drift_sentinel.py` và invariant của `api-engineer`).
   - *Saturation:* Đo lường độ bão hòa tài nguyên hệ thống (CPU, Memory, DB Connection Pool, Thread Pool) qua `tools/report/telemetry_correlator.py`.
 - **2. Đo Lường Theo Phân Vị (Percentiles P50/P95/P99/P99.9):**
-  - Nghiêm cấm dùng giá trị trung bình (Average) che giấu điểm nghẽn. Áp dụng chuẩn P50 (Median), P95 (SLA thương mại), P99 và P99.9 (Tail Latency - *Google Tail at Scale*) cho các giao dịch ngân hàng và thương mại điện tử.
+  - Nghiêm cấm dùng giá trị trung bình (Average) che giấu điểm nghẽn. Áp dụng chuẩn P50 (Median) / P95 (SLA thương mại) / P99 / P99.9 (Tail Latency - *Google Tail at Scale*) cho các giao dịch ngân hàng và thương mại điện tử.
 - **3. Khung Ngưỡng Phản Hồi API Chuẩn Ngành (Tiered Industry SLA Benchmarks):**
   - *Tier 1 (Read-only / Cache):* P95 < 100ms, P99 < 200ms, Error < 0.01%.
   - *Tier 2 (Standard CRUD / Search có index):* P95 < 500ms, P99 < 1,000ms, Error < 0.1%.
