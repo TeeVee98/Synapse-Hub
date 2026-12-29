@@ -17,6 +17,10 @@ _SUITE_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SUITE_DIR not in sys.path:
     sys.path.insert(0, _SUITE_DIR)
 
+# The checkout shares the Hub helper. Generated projects carry their own copy.
+if os.path.basename(_SUITE_DIR) == "mobile-crm-suite" and os.path.basename(os.path.dirname(_SUITE_DIR)) == "examples":
+    sys.path.append(os.path.abspath(os.path.join(_SUITE_DIR, "..", "..", "tools", "perf")))
+
 import pytest  # noqa: E402
 from typing import Dict, Any, List, Optional  # noqa: E402
 

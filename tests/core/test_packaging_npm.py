@@ -60,7 +60,7 @@ def test_npm_offline_agent_and_reasoning_assets(tmp_path):
                                 cwd=client, capture_output=True, text=True, encoding="utf-8", timeout=30)
         assert result.returncode == 0 and "usage:" in result.stdout.lower(), (command, result.stderr)
     for template, files in {
-        "mobile": ("maestro/01_login_flow.yaml", "tests/test_mobile_auth.py"),
+        "mobile": ("maestro/01_login_flow.yaml", "tests/test_mobile_auth.py", "mobile_interrupts.py"),
         "playwright-python": ("tests/test_login.py", "requirements.txt"),
         "performance": ("jmeter/customer_api_plan.jmx", "locust/locustfile.py", "k6/k6_smoke_test.js"),
     }.items():

@@ -39,8 +39,12 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 
 import tools
 from tools.core.safe_xml import safe_fromstring
+from tools.perf import mobile_interrupts
 
 tools._configure_utf8()
+
+# Preserve the public simulator import for existing Hub callers.
+MobileInterruptSimulator = mobile_interrupts.MobileInterruptSimulator
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 _MAX_INPUT_BYTES = 2 * 1024 * 1024
@@ -174,37 +178,6 @@ def _fail_closed_result(platform: str, rule: str, category: str, reason: str) ->
         remediation="Provide well-formed XML/Plist without custom <!ENTITY declarations.",
     )
     return _build_audit_result(platform, [finding])
-
-
-class MobileInterruptSimulator:
-    """Generates and executes ADB/iOS device interrupt commands."""
-
-    @staticmethod
-    def get_interrupt_commands(interrupt_type: str, **kwargs: Any) -> List[str]:
-        """Returns CLI commands to trigger physical device interruptions."""
-        phone = kwargs.get("phone", "0901234567")
-        msg = kwargs.get("message", "Synapse QA Emergency Alert")
-        level = kwargs.get("battery_level", 5)
-
-        dispatch: Dict[str, List[str]] = {
-            "incoming_call": [f"adb emu gsm call {phone}"],
-            "sms": [f'adb emu sms send {phone} "{msg}"'],
-            "battery_low": [
-                "adb shell dumpsys battery unplug",
-                f"adb shell dumpsys battery set level {level}",
-            ],
-            "battery_reset": ["adb shell dumpsys battery reset"],
-            "network_drop": [
-                "adb shell svc wifi disable",
-                "adb shell svc data disable",
-            ],
-            "network_restore": [
-                "adb shell svc wifi enable",
-                "adb shell svc data enable",
-            ],
-            "background_app": ["adb shell input keyevent 3"],
-        }
-        return dispatch.get(interrupt_type, [])
 
 
 def audit_android_network_security_config(xml_content: str) -> Dict[str, Any]:

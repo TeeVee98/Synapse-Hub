@@ -6,12 +6,12 @@ examples/mobile-crm-suite/tests/test_mobile_resilience.py
 ----------------------------------------------------------
 Mobile Appium Resilience & Hardware Interruption Suite.
 Validates session persistence across backgrounding, keyboard safety,
-and integration with tools/perf/mobile_resilience_sentinel.py.
+and generation of Android interruption commands.
 """
 
 import pytest
 from pages import CustomerListScreen, CustomerFormScreen
-from tools.perf.mobile_resilience_sentinel import MobileInterruptSimulator
+from mobile_interrupts import MobileInterruptSimulator
 
 
 @pytest.mark.mobile

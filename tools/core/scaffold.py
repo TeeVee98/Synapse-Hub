@@ -105,6 +105,8 @@ def scaffold_project(
                 "project_state.json", "PROJECT_STATE.md", ".synapse", "*.lock", ".env", "allure-report"
             )
         )
+        if template_key == "mobile":
+            shutil.copy2(hub_root / "tools/perf/mobile_interrupts.py", dest_path)
     except OSError as err:
         print(f"\n{RED}[ERROR] Failed to copy template: {err}{RESET}\n")
         return 2
