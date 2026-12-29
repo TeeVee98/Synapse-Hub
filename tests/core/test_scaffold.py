@@ -7,7 +7,6 @@
 
 import json
 import os
-import subprocess
 from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
@@ -34,25 +33,7 @@ class TestScaffoldAndTemplate:
         cfg = json.loads((proj_dir / "synapse.config.json").read_text(encoding="utf-8"))
         assert cfg["project"]["name"] == "MobileDemo"
         assert cfg["quality_gates"]["profile"] == "enterprise"
-        # Prove the generated tests can load with no checkout or installed Python package.
         assert (proj_dir / "mobile_interrupts.py").is_file()
-        result = subprocess.run(
-            [sys.executable, "-I", "-S", "-c",
-             "import sys; sys.path.insert(0, '.'); from mobile_interrupts import MobileInterruptSimulator as S; "
-             "import json; print(json.dumps([S.get_interrupt_commands('battery_low', battery_level=0), "
-             "S.get_interrupt_commands(''), S.get_interrupt_commands('unknown')]))"],
-            cwd=proj_dir, capture_output=True, text=True, timeout=15,
-        )
-        assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout) == [
-            ["adb shell dumpsys battery unplug", "adb shell dumpsys battery set level 0"], [], []
-        ]
-        suite = subprocess.run(
-            [sys.executable, "-I", "-m", "pytest", "tests/test_mobile_resilience.py", "-k", "hardware_interrupt", "-q"],
-            cwd=proj_dir, env={**os.environ, "SYNAPSE_MOBILE_MODE": "offline"},
-            capture_output=True, text=True, timeout=45,
-        )
-        assert suite.returncode == 0 and "3 passed" in suite.stdout, suite.stdout + suite.stderr
 
     def test_scaffold_ignores_test_results_and_node_modules_and_force_overwrite(self, tmp_path):
         rc = scaffold_project(

@@ -70,6 +70,27 @@ def test_npm_offline_agent_and_reasoning_assets(tmp_path):
         assert all((client / template / item).is_file() for item in files)
         assert not (client / template / "project_state.json").exists()
 
+    proj_dir = client / "mobile"
+    # Prove the generated tests can load with no checkout or installed Python package.
+    assert (proj_dir / "mobile_interrupts.py").is_file()
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-c",
+         "import sys; sys.path.insert(0, '.'); from mobile_interrupts import MobileInterruptSimulator as S; "
+         "import json; print(json.dumps([S.get_interrupt_commands('battery_low', battery_level=0), "
+         "S.get_interrupt_commands(''), S.get_interrupt_commands('unknown')]))"],
+        cwd=proj_dir, capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [
+        ["adb shell dumpsys battery unplug", "adb shell dumpsys battery set level 0"], [], []
+    ]
+    suite = subprocess.run(
+        [sys.executable, "-I", "-m", "pytest", "tests/test_mobile_resilience.py", "-k", "hardware_interrupt", "-q"],
+        cwd=proj_dir, env={**os.environ, "SYNAPSE_MOBILE_MODE": "offline"},
+        capture_output=True, text=True, timeout=45,
+    )
+    assert suite.returncode == 0 and "3 passed" in suite.stdout, suite.stdout + suite.stderr
+
     def run(script, *args):
         return subprocess.run(
             [sys.executable, "-I", "-S", str(root / "tools" / script), *args, "--json"],
