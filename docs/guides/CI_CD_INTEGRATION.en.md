@@ -1,4 +1,4 @@
-# CI/CD Integration Guide — Synapse-Hub Enterprise QA
+# CI/CD Integration Guide
 
 [🇻🇳 Tiếng Việt](CI_CD_INTEGRATION.md) | [🇬🇧 English Edition](CI_CD_INTEGRATION.en.md)
 
@@ -11,7 +11,7 @@ This guide explains how to integrate Synapse-Hub quality gates (`verify_all.py`,
 Drop the composite action into `.github/workflows/synapse_qa.yml` to verify all 11 DoD Quality Gates, annotate exact violating lines directly on Pull Requests, write an executive `$GITHUB_STEP_SUMMARY`, and upload OASIS SARIF v2.1.0 alerts to **GitHub Security -> Code Scanning**:
 
 ```yaml
-name: Synapse Hub Quality Sentinel
+name: Synapse Hub Quality Gates
 
 on:
   push:
@@ -32,8 +32,8 @@ jobs:
       - name: Checkout Project Source
         uses: actions/checkout@v4
 
-      - name: Run Synapse Hub Quality Sentinel
-        uses: TeeVee98/Synapse-Hub@v10.3.1
+      - name: Run Synapse Hub Checks
+        uses: TeeVee98/Synapse-Hub@v10.5.0
         with:
           mode: target
           pr-annotations: both
@@ -61,7 +61,7 @@ on:
 
 jobs:
   quality-gate:
-    name: 10 Quality Gates DoD Verification
+    name: 11 Quality Gates DoD Verification
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Project Source
@@ -75,7 +75,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Verify 10 Quality Gates
+      - name: Verify 11 Quality Gates
         run: npx @teevee98/synapse-hub verify
 ```
 
@@ -216,7 +216,7 @@ agent-qa verify
 
 | NPX Command | Docker Command | Purpose | SLA / Exit Code |
 | :--- | :--- | :--- | :--- |
-| `npx @teevee98/synapse-hub verify` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" verify` | Executes all 10 Quality Gates DoD | Exits `0` if all PASS; non-zero if any FAIL. |
-| `npx @teevee98/synapse-hub lint` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" lint` | Meta Infer-style static defect & fake-pass scan | Fails if 0-assert tests or empty catches exist. |
+| `npx @teevee98/synapse-hub verify` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" verify` | Runs all 11 Quality Gates DoD | Exits `0` if all PASS. Non-zero if any FAIL. |
+| `npx @teevee98/synapse-hub lint` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" lint` | Static AST defect and fake-pass scan | Fails if 0-assert tests or empty catches exist. |
 | `npx @teevee98/synapse-hub mutate --min-score 80` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" mutate --min-score 80` | Syntactic Micro-Mutation verification | Fails if test assertion score < 80%. |
 | `npx @teevee98/synapse-hub analyze` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" analyze` | Comprehensive 5-in-1 health audit | Outputs health score and JSON/Markdown artifacts. |

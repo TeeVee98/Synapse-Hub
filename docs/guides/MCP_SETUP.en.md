@@ -8,7 +8,7 @@
 
 Synapse Hub provides a standard **Model Context Protocol (MCP 2025/2026)** server supporting **MCP Tools**, **MCP Resources** (`synapse://...`), **MCP Prompts** (`/solo`, `/super-plan`, `/manual`, `/review`, `/debug`, `/ship`, `/teamwork`), and both **stdio** and **Streamable HTTP (`--transport http`)** transports. It negotiates protocol versions (`2025-06-18`, `2025-03-26`, and backward-compatible `2024-11-05`) with Cursor, Claude Desktop, Claude Code, Windsurf, Google Antigravity, OpenAI Codex, Docker, and GitHub Codespaces.
 
-### Core 5 MCP Tools (Tier-S Standard):
+### Core 5 MCP Tools:
 
 | Tool Name | Capability Description | Input Parameters |
 |---|---|---|
@@ -88,7 +88,7 @@ Create or update `.cursor/mcp.json` in your project root or user config:
   "mcpServers": {
     "synapse-hub": {
       "command": "python",
-      "args": ["D:/Synapse Hub/tools/mcp/mcp_server.py"],
+      "args": ["<path-to-synapse-hub>/tools/mcp/mcp_server.py"],
       "env": {
         "PYTHONIOENCODING": "utf-8"
       }
@@ -185,7 +185,7 @@ AI IDEs and agents can read Synapse Hub knowledge assets and live workspace tele
 | `synapse://personas/index` | `application/json` | Catalog of all 15 personas/specialists and FSM stages (`agents_manifest.json`). |
 | `synapse://personas/{persona_id}` | `text/markdown` | Full protocol markdown for any persona or specialist (e.g. `synapse://personas/orchestrator`). |
 | `synapse://reports/health` | `text/markdown` | Live workspace `PROJECT_HEALTH_REPORT.md` (graceful guidance when not yet generated). |
-| `synapse://telemetry/roi` | `application/json` | 100% local Executive ROI metrics + skill telemetry summary (zero network calls). |
+| `synapse://telemetry/roi` | `application/json` | Local ROI metrics + skill telemetry summary (zero network calls). |
 
 ### 3.2 MCP Prompts (`prompts/list`, `prompts/get`)
 

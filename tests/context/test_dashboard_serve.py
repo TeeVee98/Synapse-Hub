@@ -50,7 +50,7 @@ def test_positive_collect_hub_telemetry_honest_parity(tmp_path: Path) -> None:
     canonical_ver = _canonical_version()
     telemetry = collect_hub_telemetry()
     assert isinstance(telemetry, dict)
-    assert telemetry["hub_name"] == "Synapse-Hub Enterprise QA"
+    assert telemetry["hub_name"] == "Synapse Hub QA"
     assert telemetry["author"] == "Thế Vị (@TeeVee98)"
     assert telemetry["version"] == canonical_ver
     assert telemetry["version"] != "4.7.2"
@@ -158,7 +158,7 @@ def test_boundary_generate_dashboard_html(tmp_path: Path) -> None:
     assert "const isVi=" in before_locale
     assert "localTab();" in after_locale.split("</script>", 1)[0]
     assert "<!DOCTYPE html>" in html
-    assert "Synapse Hub - Enterprise QA Observability Dashboard" in html
+    assert "Synapse Hub - QA Dashboard" in html
     assert "Thế Vị (@TeeVee98)" in html
     assert f"v{_canonical_version()}" in html
     assert "GATE 1" in html

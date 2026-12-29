@@ -555,7 +555,7 @@ const sarifPreview = computed(() =>
         {
           tool: {
             driver: {
-              name: 'Synapse-Hub-Quality-Sentinel',
+              name: 'Synapse-Hub-Quality-Gates',
               semanticVersion: siteStats.version,
             },
           },

@@ -19,16 +19,16 @@ Tài liệu này là sổ đăng ký chính thức các nguyên tắc kiến tr�
 | # | Nguyên tắc | Mô tả yêu cầu | Bộ kiểm tra (Sensor) | Cổng thực thi |
 |---|-----------|---------------|----------------------|---------------|
 | **1** | **100% UTF-8 không BOM** | Không tồn tại byte BOM (`0xEF, 0xBB, 0xBF`) trên toàn bộ file mã nguồn & tài liệu | `tools/core/gates/gate_01_utf8.py` | Gate 1 (`verify_all.py`), pre-commit |
-| **2** | **Neo sự thật (Chặn pass ảo)** | Cấm nới lỏng assertion, bỏ qua bước kiểm tra, viết test 0 assert hoặc bắt rồi nuốt ngoại lệ (`except: pass`) | `tools/lint/infer_linter.py` | Gate 3 (`verify_all.py`), pre-commit |
-| **3** | **Chỉ dùng chờ thông minh (Smart Waits)** | Cấm dùng sleep cứng (`Thread.sleep`, `time.sleep`, `waitForTimeout`) trong script test | `tools/lint/infer_linter.py` (AST sleep checker) | Gate 3 (`verify_all.py`), pre-commit |
+| **2** | **Neo sự thật (Chặn pass ảo)** | Cấm nới lỏng assertion, bỏ qua bước kiểm tra, viết test 0 assert hoặc bắt rồi nuốt ngoại lệ (`except: pass`) | `tools/lint/infer_linter.py` | Gate 7 (`verify_all.py`), pre-commit |
+| **3** | **Chỉ dùng chờ thông minh (Smart Waits)** | Cấm dùng sleep cứng (`Thread.sleep`, `time.sleep`, `waitForTimeout`) trong script test | `tools/lint/infer_linter.py` (AST sleep checker) | Gate 7 (`verify_all.py`), pre-commit |
 | **4** | **Dữ liệu test động & lặp lại an toàn** | Luôn gắn timestamp/mã duy nhất (`BasePage.uniqueCode()`, `DataGenerator`) và dọn sạch sau test | `tests/unit/test_data_generator.py` | Bộ test Pytest |
 | **5** | **Bảo mật thông tin đăng nhập nghiêm ngặt** | Tuyệt đối không commit mật khẩu dạng văn bản thuần, API key hay khóa bí mật lên repo | `tools/core/gates/gate_06_credentials.py` | Gate 6 (`verify_all.py`), pre-commit |
 | **6** | **Cô lập lỗi ngoài phạm vi** | Gặp lỗi cũ nằm ngoài phạm vi task thì dừng lại báo cáo kèm bằng chứng, không tự ý sửa lấn hoặc lách cổng | `tools/core/fsm_enforcer.py` (Scope isolation) | Gate 4 (`verify_all.py`) |
-| **7** | **Bắt buộc đọc Skill trước khi làm** | Khi gặp yêu cầu thuộc phạm vi skill, lượt đầu tiên phải đọc `skills_index.json` và `SKILL.md` tương ứng | `tools/lint/lint_ai_docs.py`, `skills_index.json` | Gate 7 (`verify_all.py`) |
+| **7** | **Bắt buộc đọc Skill trước khi làm** | Khi gặp yêu cầu thuộc phạm vi skill, lượt đầu tiên phải đọc `skills_index.json` và `SKILL.md` tương ứng | `tools/core/skill_router.py`, `tools/lint/skill_collision_guard.py` | Skill router / Gate 9 (`verify_all.py`) |
 | **8** | **Phân tách rõ ý định người dùng** | Phân biệt rạch ròi giữa Thực thi (Action), Chẩn đoán chỉ đọc (Diagnostic) và Hỏi đáp (Inquiry) trước khi sửa file | `tools/reasoning/self_discover_engine.py` | AI Prompt harness |
 | **9** | **Hỏi trước khi làm thay đổi rủi ro** | Dừng lại xin xác nhận trước khi xóa dữ liệu/script test, đổi dependency hoặc sửa `BasePage` dùng chung | `tools/core/agent_runner.py` (Interactive guard) | Harness runtime |
-| **10** | **Bảo toàn quyền tác giả & giấy phép MIT** | Không bao giờ xóa hoặc sửa thông tin tác giả **Thế Vị (@TeeVee98)** và giấy phép MIT | `tools/core/author_integrity.py` | Gate 2 & Gate 10 (`verify_all.py`) |
-| **11** | **Nguyên lý bánh cóc chất lượng (Ratchet)** | Sau mỗi lần sửa lỗi phải siết thêm rule hoặc test; cấm gỡ rule hay hạ tiêu chuẩn để ép xanh | `tools/lint/ratchet_sentinel.py` | CI Gate, `ratchet_sentinel.py` |
+| **10** | **Bảo toàn quyền tác giả & giấy phép MIT** | Không xóa hoặc sửa thông tin tác giả **Thế Vị (@TeeVee98)** và giấy phép MIT | `tools/core/author_integrity.py` | Pre-flight `author_integrity.py` (`verify_all.py`) |
+| **11** | **Nguyên tắc chỉ tăng chất lượng (Ratchet)** | Sau mỗi lần sửa lỗi phải siết thêm rule hoặc test; cấm gỡ rule hay hạ tiêu chuẩn để ép xanh | `tools/lint/ratchet_sentinel.py` | CI Gate, `ratchet_sentinel.py` |
 | **12** | **Bắt buộc tự kiểm chứng thực tế** | Trước khi báo hoàn thành phải chạy trực tiếp bộ kiểm tra/test và đưa ra log kết quả mới nhất | `tools/core/verify_all.py` | Toàn bộ 11 cổng DoD |
 | **13** | **Cầu chì ngắt vòng lặp & Rollback gọn** | Thử sửa sai 2 lần liên tiếp trên cùng mục tiêu thì ngắt mạch, rollback đúng file đã chạm, không để code hỏng nửa chừng | `tools/core/circuit_breaker.py` | Hub runtime & test harness |
 | **14** | **Chặn báo xong sớm & Đủ 4 nhóm kịch bản** | Không báo hoàn thành nếu chưa có bằng chứng chạy đủ 4 nhóm: Tích cực, Tiêu cực, Giá trị biên và Cờ CLI / Khả năng chịu lỗi | `tools/lint/infer_linter.py`, `test_reference_enhancements_e2e.py` | Nghiệm thu DoD |
@@ -66,8 +66,8 @@ Lấy cảm hứng từ giao thức Spec-Driven Development của UNICEF ADT-Stu
 
 Mỗi khi bước vào chế độ lập kế hoạch (`/plan`), viết `implementation_plan.md` hoặc thiết kế thay đổi nhiều file, AI Agent phải bám sát 4 trụ cột lập kế hoạch (`AGENTS.md §5` và `standards/qa-process/plan-protocol.md`):
 
-- **Dựa trên dữ liệu đã đọc thực tế:** Không lên kế hoạch sửa file mà chưa đọc nội dung thật.
-- **Mẫu kế hoạch bắt buộc:** Danh sách file ảnh hưởng, luồng dữ liệu / chữ ký hàm, các mốc công việc nguyên tử (`<= 3` file/mốc) và ma trận kiểm chứng.
-- **Công thức giao việc:** `Ngữ cảnh (@file) + Nguyên tắc bất biến + Trường hợp biên + Tiêu chí hoàn thành`.
-- **Thiết kế bài test trước:** Xác định rõ lệnh kiểm chứng cụ thể ngay từ bước lập kế hoạch.
-- **Bộ kiểm tra định dạng kế hoạch:** `python tools/lint/plan_schema_sentinel.py --file <plan.md> --json`.
+- Dựa trên dữ liệu đã đọc thực tế: Không lên kế hoạch sửa file mà chưa đọc nội dung thật.
+- Mẫu kế hoạch bắt buộc: Danh sách file ảnh hưởng, luồng dữ liệu / chữ ký hàm, các mốc công việc nguyên tử (`<= 3` file/mốc) và ma trận kiểm chứng.
+- Công thức giao việc: `Ngữ cảnh (@file) + Nguyên tắc bất biến + Trường hợp biên + Tiêu chí hoàn thành`.
+- Thiết kế bài test trước: Xác định rõ lệnh kiểm chứng cụ thể ngay từ bước lập kế hoạch.
+- Bộ kiểm tra định dạng kế hoạch: `python tools/lint/plan_schema_sentinel.py --file <plan.md> --json`.

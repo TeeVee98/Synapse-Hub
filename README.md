@@ -24,9 +24,9 @@ Hỗ trợ bắt test "xanh giả", giữ sạch Clean POM và xuất bộ test 
 
 <br>
 
-| 🧩 52 Kỹ năng QA | 🎭 15 Vai trò Agent | 🛡️ 11 Cổng kiểm định | 🧭 7 Quy trình đầu–cuối |
+| 52 Kỹ năng QA | 15 Vai trò Agent | 11 Cổng kiểm định | 8 Quy trình đầu-cuối |
 | :--- | :--- | :--- | :--- |
-| Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists kiểm định chéo | Test xanh giả, Clean POM, lộ secret, hiệu năng & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship` |
+| Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists kiểm định chéo | Test xanh giả, Clean POM, lộ secret, hiệu năng & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live` |
 
 <div align="center">
 
@@ -42,7 +42,7 @@ Hỗ trợ bắt test "xanh giả", giữ sạch Clean POM và xuất bộ test 
 
 [Hướng dẫn npm ngoại tuyến](CLIENT_GUIDE.md) · Dùng `synapse-hub capabilities` để xem các mô-đun đã cài và `synapse-hub new --interactive` để chọn mẫu dự án.
 
-## ⚡ Thử nhanh trong 60 giây: Bắt test "xanh giả" và sửa sang Clean POM
+## Thử nhanh trong 60 giây: Bắt test "xanh giả" và sửa sang Clean POM
 
 ### Bước 1: Một bài test "xanh giả" không kiểm tra gì
 
@@ -123,14 +123,14 @@ npx @teevee98/synapse-hub verify . --config .synapse.json
 
 <a name="start"></a>
 
-## 🚀 Bắt đầu nhanh (3 lộ trình chính)
+## Bắt đầu nhanh (3 lộ trình chính)
 
 Chọn đúng lộ trình theo nhu cầu của bạn. Nên xem [điều kiện cài đặt](#install) trước khi chạy và [câu hỏi thường gặp](#help) nếu gặp lỗi khi chạy.
 
 | Lộ trình | Dành cho bạn khi muốn... | Lệnh trọng tâm |
 | :--- | :--- | :--- |
 | **[1. Kiểm thử tự động & CI](#track-1)** | Quét bộ test sẵn có, dựng dự án Playwright mới hoặc siết cổng CI | `lint`, `new`, `init`, `verify` |
-| **[2. Kết nối Trợ lý AI](#track-2)** | Gắn 52 kỹ năng & 7 quy trình QA vào Codex, Claude, Cursor, Windsurf... | `setup --target .` |
+| **[2. Kết nối Trợ lý AI](#track-2)** | Gắn 52 kỹ năng & 8 quy trình QA vào Codex, Claude, Cursor, Windsurf... | `setup --target .` |
 | **[3. Manual QA/QC & Tra cứu nhanh](#track-3)** | Xuất mẫu Excel 12 cột chuẩn hoặc tra cứu kỹ năng / thử linter trên web | `export-excel` · [Tra cứu nhanh](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground) |
 
 <details>
@@ -220,7 +220,7 @@ File tạo ra có sẵn khung 12 cột chuẩn (0 ca kiểm thử), dùng cùng 
 
 <a name="install"></a>
 
-## 📦 Cài đặt
+## Cài đặt
 
 | Kênh | Lệnh / Nguồn | Yêu cầu & Ghi chú |
 | :--- | :--- | :--- |
@@ -233,7 +233,7 @@ File tạo ra có sẵn khung 12 cột chuẩn (0 ca kiểm thử), dùng cùng 
 
 <a name="ai"></a>
 
-## 🤖 Tích hợp Trợ lý AI & Quy trình
+## Tích hợp Trợ lý AI & Quy trình
 
 Theo [ma trận hỗ trợ](docs/CLIENT_SUPPORT_MATRIX.md), cả sáu môi trường được tích hợp theo cơ chế **Configuration Only** (triển khai quy tắc, kỹ năng và lệnh ngay trong repo dự án):
 
@@ -261,7 +261,7 @@ Sao chép và điều chỉnh theo file trong dự án của bạn (dùng tên q
 /manual Đọc yêu cầu đặt lại mật khẩu trong story.md. Tạo test case cho link hết hạn và link đã sử dụng. Đánh dấu yêu cầu chưa rõ.
 ```
 
-*Kiểm chứng:* Đối chiếu mã yêu cầu, lint bộ test case, xuất Excel và kiểm tra lại số dòng + bảng truy vết.
+*Kiểm chứng:* Đối chiếu mã yêu cầu, lint bộ test case, xuất Excel và kiểm tra lại số dòng kèm bảng truy vết.
 
 **2. Viết test Playwright theo chuẩn Clean POM**
 
@@ -269,7 +269,7 @@ Sao chép và điều chỉnh theo file trong dự án của bạn (dùng tên q
 Dùng clean-pom-crafter viết test Playwright cho trang tổng quan. Đặt locator trong Page Object.
 ```
 
-*Kiểm chứng:* Chạy `lint`, Gate 3 và Playwright; đối chiếu với [hai file mẫu](#pom) và kiểm tra log chạy thật.
+*Kiểm chứng:* Chạy `lint`, Gate 3 và Playwright. Đối chiếu với [hai file mẫu](#pom) và kiểm tra log chạy thật.
 
 <details>
 <summary><b>6 quy trình từ lập kế hoạch đến rà soát phát hành (/super-plan → /ship)</b></summary>
@@ -289,9 +289,9 @@ Dùng clean-pom-crafter viết test Playwright cho trang tổng quan. Đặt loc
 
 <a name="evidence"></a>
 
-## 📊 Đọc kết quả & 11 Cổng chất lượng
+## Đọc kết quả & 11 Cổng chất lượng
 
-`lint` phân tích chất lượng mã nguồn test; `verify` đánh giá chính sách dự án qua tối đa **11 cổng chất lượng**.
+`lint` phân tích chất lượng mã nguồn test. `verify` đánh giá chính sách dự án qua tối đa **11 cổng chất lượng**.
 
 > [!IMPORTANT]
 > **`SKIPPED` không phải `PASS`.** Khi lệnh hoàn tất nhưng có cổng bị bỏ qua hoặc chỉ ước lượng tĩnh, báo cáo ghi rõ `PARTIAL_VERIFICATION` và chỉ tính các cổng đạt trực tiếp vào `summary.passed`.
@@ -302,9 +302,9 @@ Kết quả thực tế khi chạy `verify` trên hai tệp mẫu Clean POM theo
 | :--- | :--- | :--- | :--- |
 | `starter` | `3 PASS, 8 SKIPPED` | Cổng 1, 6, 7 | Dự án mới làm quen (chưa bật kiểm tra Clean POM). |
 | `standard` | `6 PASS, 5 SKIPPED` | Cổng 1, 2, 3, 5, 6, 7 | Đội automation cần siết Clean POM, đường dẫn và file tạm. |
-| `enterprise` | Bật toàn bộ 11 cổng | Cổng 1 → 11 | Chính sách đầy đủ (Cổng 8 cần mã nguồn có logic để chạy mutation; Cổng 10 cần báo cáo hiệu năng như `reports/perf/k6_summary.json`). |
+| `enterprise` | Bật toàn bộ 11 cổng | Cổng 1 → 11 | Chính sách đầy đủ (Cổng 8 cần mã nguồn có logic để chạy mutation, Cổng 10 cần báo cáo hiệu năng như `reports/perf/k6_summary.json`). |
 
-Ở chế độ tĩnh, Gate 8 chỉ ước lượng độ nhạy assertion; muốn đo thực nghiệm cần chạy live mutation trên bộ test thật. Xem thêm phạm vi đánh giá tại [benchmarks/qa_eval/README.md](benchmarks/qa_eval/README.md).
+Ở chế độ tĩnh, Gate 8 chỉ ước lượng độ nhạy assertion. Muốn đo thực nghiệm cần chạy live mutation trên bộ test thật. Xem thêm phạm vi đánh giá tại [benchmarks/qa_eval/README.md](benchmarks/qa_eval/README.md).
 
 ### Kiến trúc phối hợp
 
@@ -325,7 +325,7 @@ flowchart LR
   G --> H[Người phụ trách rà soát]
 ```
 
-Trợ lý AI đọc yêu cầu, áp dụng kỹ năng và quy trình QA để tạo hoặc sửa test, sau đó CLI chạy quy tắc kiểm tra trên file thật và trả về bằng chứng. Khi có lỗi, bạn xem kết quả, sửa nguyên nhân gốc rồi chạy lại; người kiểm thử vẫn giữ quyết định cuối cùng về nghiệp vụ.
+Trợ lý AI đọc yêu cầu, áp dụng kỹ năng và quy trình QA để tạo hoặc sửa test, sau đó CLI chạy quy tắc kiểm tra trên file thật và trả về bằng chứng. Khi có lỗi, bạn xem kết quả, sửa nguyên nhân gốc rồi chạy lại. Người kiểm thử vẫn giữ quyết định cuối cùng về nghiệp vụ.
 
 ### So sánh năng lực AI giữa hai phiên bản
 
@@ -346,13 +346,13 @@ Nếu lần chạy sau thất bại, chỉ cần gửi lại `--outcome fail` k�
 
 <a name="help"></a>
 
-## ❓ Câu hỏi thường gặp & Gỡ cài đặt
+## Câu hỏi thường gặp & Gỡ cài đặt
 
 <details>
 <summary><b>Chi phí, API key và chế độ ngoại tuyến</b></summary>
 
-- CLI mã nguồn mở theo giấy phép MIT; kiểm tra cục bộ không cần API key hay tài khoản AI.
-- Sau khi cài đặt đủ gói, `lint` chạy được ngoại tuyến. Trợ lý AI và dịch vụ CI có thể phát sinh chi phí hoặc truyền dữ liệu theo cấu hình riêng; hãy che thông tin nhạy cảm (token, mật khẩu, API key) trước khi chia sẻ log.
+- CLI mã nguồn mở theo giấy phép MIT. Kiểm tra cục bộ không cần API key hay tài khoản AI.
+- Sau khi cài đặt đủ gói, `lint` chạy được ngoại tuyến. Trợ lý AI và dịch vụ CI có thể phát sinh chi phí hoặc truyền dữ liệu theo cấu hình riêng. Hãy che thông tin nhạy cảm (token, mật khẩu, API key) trước khi chia sẻ log.
 
 </details>
 
@@ -382,7 +382,7 @@ Chỉ bỏ `--dry-run` sau khi kiểm tra danh sách tệp sẽ gỡ (có thể 
 
 <a name="docs"></a>
 
-## 📚 Tài liệu & Đóng góp
+## Tài liệu & Đóng góp
 
 | Nhóm | Liên kết |
 | :--- | :--- |
@@ -405,7 +405,7 @@ npx @teevee98/synapse-hub distill --file path/to/ci.log
 
 ---
 
-## 🏆 Bản quyền & Ghi nhận
+## Bản quyền & Ghi nhận
 
 Synapse Hub do **Thế Vị ([@TeeVee98](https://github.com/TeeVee98))** phát triển theo giấy phép [MIT License](LICENSE), học hỏi nhiều ý tưởng thiết kế từ cộng đồng mã nguồn mở.
 
@@ -414,7 +414,7 @@ Synapse Hub do **Thế Vị ([@TeeVee98](https://github.com/TeeVee98))** phát t
 
 - **Tư duy kỹ thuật & tối giản:** [Andrej Karpathy](https://github.com/multica-ai/andrej-karpathy-skills) (Think Before Coding, Simplicity First), [Dietrich Gebert / Ponytail](https://github.com/DietrichGebert/ponytail) (7-Rung Reuse Ladder, Lazy Senior Review).
 - **Quy trình kiểm thử & kỷ luật kỹ thuật:** [Jesse Vincent / Superpowers](https://github.com/obra/superpowers) (Iron Laws, TDD, Systematic Debugging, Worktree Isolation), [Ahmad Adi / Planning-with-Files](https://github.com/OthmanAdi/planning-with-files) (Durable 3-file Planning & Completion Gate).
-- **Điều phối đa tác nhân:** [Garry Tan / GStack](https://github.com/garrytan/gstack) (Runaway Stopper Sentinel, Pure Headless Invariant), [Seth Hobson / Agents](https://github.com/wshobson/agents) (Agent Personas), [Bloop AI / Vibe-Kanban](https://github.com/BloopAI/vibe-kanban) (Agent Worktree Coordination).
+- **Điều phối đa tác nhân:** [Garry Tan / GStack](https://github.com/garrytan/gstack) (Runaway Stopper Guard, Pure Headless Invariant), [Seth Hobson / Agents](https://github.com/wshobson/agents) (Agent Personas), [Bloop AI / Vibe-Kanban](https://github.com/BloopAI/vibe-kanban) (Agent Worktree Coordination).
 - **Bộ nhớ, AST và phân tích mã nguồn:** [Graphify](https://github.com/Graphify-Labs/graphify) (Knowledge Graph & Groovy AST), [Colby McHenry / Codegraph](https://github.com/colbymchenry/codegraph) (Local MCP Code Knowledge Graph), [thedotmack / Claude-Mem](https://github.com/thedotmack/claude-mem) (Hierarchical Memory OS).
 - **Tối ưu token & công cụ môi trường:** [Julius Brussee / Caveman](https://github.com/JuliusBrussee/caveman) (Terse Token Compression), [Jarrod Watts / Claude-HUD](https://github.com/jarrodwatts/claude-hud) (Statusline Telemetry HUD), [Kazuki Yamada / Repomix](https://github.com/yamadashy/repomix) (Repo Packaging & Token Estimation), [farion1231 / CC-Switch](https://github.com/farion1231/cc-switch) (Centralized Multi-Provider & Skill Sync), [musistudio / Claude-Code-Router](https://github.com/musistudio/claude-code-router) (Local Model Router Gateway).
 - **Kiểm thử trực quan & thiết kế:** [NextLevelBuilder / UI-UX-Pro-Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (BM25 Design Intelligence), [Leonxlnx / Taste-Skill](https://github.com/Leonxlnx/taste-skill) (Mechanical Finish Gate), [Hassan El Mghari / Hallmark](https://github.com/Nutlope/hallmark) (Anti-Slop Linting), [Cathryn Lavery / Diagram-Design](https://github.com/cathrynlavery/diagram-design) (Self-contained Diagram Architecture).

@@ -31,7 +31,7 @@
 
 ## 2. Kết nối trợ lý AI
 
-> Cài các kỹ năng QA và 7 quy trình (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`) ngay trong thư mục gốc dự án Git:
+> Cài các kỹ năng QA và 8 quy trình (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live`) ngay trong thư mục gốc dự án Git:
 
 | # | Lệnh | Mục đích |
 | :---: | :--- | :--- |
@@ -42,7 +42,7 @@ Sau khi chạy, kiểm tra `PROJECT_AI_GUIDE.md`, `synapse.config.json`, `git st
 
 ## 3. Kiểm thử thủ công
 
-> Bạn có thể dùng [QA Sentinel Toolkit cho VS Code](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode) hoặc chạy lệnh trong terminal. Để xuất Excel, môi trường Python cần có `openpyxl`.
+> Bạn có thể dùng [QA Toolkit cho VS Code](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode) hoặc chạy lệnh trong terminal. Để xuất Excel, môi trường Python cần có `openpyxl`.
 
 | # | Lệnh | Mục đích |
 | :---: | :--- | :--- |

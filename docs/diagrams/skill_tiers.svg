@@ -5,7 +5,7 @@
     </marker>
   </defs>
 
-  <text x="450" y="34" text-anchor="middle" fill="#F8FBFF" font-size="16" font-weight="bold">4-TIER QA SKILL STRATIFICATION (51 SKILLS)</text>
+  <text x="450" y="34" text-anchor="middle" fill="#F8FBFF" font-size="16" font-weight="bold">4-TIER QA SKILL CATALOG (52 SKILLS)</text>
 
   <!-- Tier 1 -->
   <g transform="translate(24, 60)">
@@ -21,7 +21,7 @@
   <!-- Tier 2 -->
   <g transform="translate(244, 60)">
     <rect width="194" height="132" rx="8" fill="#101D30" stroke="#84C4FF" stroke-width="2"/>
-    <text x="97" y="28" text-anchor="middle" fill="#84C4FF" font-size="13" font-weight="bold">Tier 2 · Quality Sentinel</text>
+    <text x="97" y="28" text-anchor="middle" fill="#84C4FF" font-size="13" font-weight="bold">Tier 2 · Quality Checks</text>
     <line x1="16" y1="40" x2="178" y2="40" stroke="#2F435A"/>
     <text x="16" y="64" fill="#F8FBFF" font-size="12">• WCAG 2.2 &amp; Security</text>
     <text x="16" y="86" fill="#F8FBFF" font-size="12">• Visual &amp; Core Web Vitals</text>

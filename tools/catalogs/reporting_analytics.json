@@ -72,7 +72,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/report/coverage_reporter.py — Standardized Coverage Metrics & Roadmap Evaluator",
+      "description": "Standardized Coverage Metrics & Roadmap Evaluator",
       "surface_tier": "internal_specialist",
       "canonical_group": "reporting_analytics",
       "superseded_by": null
@@ -94,7 +94,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Allure HTML Report Generator (Cross-Platform)",
+      "description": "Allure HTML Report Generator (Cross-Platform)",
       "surface_tier": "internal_specialist",
       "canonical_group": "reporting_analytics",
       "superseded_by": null
@@ -113,7 +113,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Test Report Aggregator & summaryTemp Generator (Cross-Platform)",
+      "description": "Test Report Aggregator & summaryTemp Generator (Cross-Platform)",
       "surface_tier": "internal_specialist",
       "canonical_group": "reporting_analytics",
       "superseded_by": null
@@ -132,7 +132,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/report/generate_tool_catalog.py — Enterprise Tooling Ecosystem Catalog Generator",
+      "description": "Tooling Ecosystem Catalog Generator",
       "surface_tier": "internal_specialist",
       "canonical_group": "reporting_analytics",
       "superseded_by": null
@@ -206,7 +206,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/report/trend_analytics.py — Historical Quality Trend & Flakiness Analytics Engine",
+      "description": "Historical Quality Trend & Flakiness Analytics Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "reporting_analytics",
       "superseded_by": null

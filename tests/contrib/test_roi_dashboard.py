@@ -119,7 +119,7 @@ def test_git_history_roi_and_redaction_positive(tmp_path: Path) -> None:
     assert "<script>alert(1)</script>" not in html_text
     assert "https://cdn." not in html_text
     assert "<svg" in html_text
-    assert "Executive ROI" in html_text
+    assert "Test ROI" in html_text
 
 
 def test_roi_analyzer_negative_non_git_and_branch_injection(tmp_path: Path) -> None:

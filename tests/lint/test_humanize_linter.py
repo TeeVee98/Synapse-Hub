@@ -771,6 +771,77 @@ class TestHumanizeLinter(unittest.TestCase):
         self.assertIn("Hòa giải ổn định.", fixed)
         self.assertIn("Dùng cache.", fixed)
 
+    def test_reader_docs_profile_and_surface_report_four_scenarios(self):
+        """M1 4-scenario test: reader-docs catches EN hype, VI calques, heading emojis, and fails closed."""
+        from tools.lint.humanize_linter import (
+            ReaderAuditOptionsDTO,
+            ReaderSurfaceReportDTO,
+            lint_reader_surface,
+        )
+
+        opts = ReaderAuditOptionsDTO(
+            profile="reader-docs",
+            include_vi_calques=True,
+            flag_heading_emojis=True,
+            max_semicolons_per_doc=0,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # 1. Positive: plain reader-facing doc passes cleanly
+            clean_doc = root / "clean.md"
+            clean_doc.write_text("# Setup Guide\n\nRun pytest to check the API contract.\n", encoding="utf-8")
+            clean_res = lint_reader_surface(str(clean_doc), opts)
+            self.assertIsInstance(clean_res, ReaderSurfaceReportDTO)
+            self.assertTrue(clean_res.passed)
+            self.assertEqual(clean_res.issue_count, 0)
+
+            # 2. Negative: EN hype, VI calques, heading emoji
+            slop_doc = root / "slop.md"
+            slop_doc.write_text(
+                "## \U0001f680 Overview\n\n"
+                "An enterprise-grade sentinel for autonomous QA.\n"
+                "C\u01a1 ch\u1ebf th\u1ea5t b\u1ea1i \u0111\u00f3ng v\u00e0 ngu\u1ed3n ch\u00e2n l\u00fd duy nh\u1ea5t.\n",
+                encoding="utf-8",
+            )
+            slop_res = lint_reader_surface(str(slop_doc), opts)
+            self.assertFalse(slop_res.passed)
+            self.assertGreaterEqual(slop_res.issues_by_category.get("hype", 0), 3)
+            self.assertGreaterEqual(slop_res.issues_by_category.get("calque", 0), 2)
+            self.assertGreaterEqual(slop_res.issues_by_category.get("punctuation", 0), 1)
+
+            # Missing file & directory fail closed
+            with self.assertRaises(FileNotFoundError):
+                lint_reader_surface(str(root / "missing.md"), opts)
+            with self.assertRaises(FileNotFoundError):
+                lint_reader_surface(str(root), opts)
+
+            # 3. Boundary: masked code, URLs, slugs, and --profile enterprise CLI literal pass
+            boundary_doc = root / "boundary.md"
+            boundary_doc.write_text(
+                "# CLI Flags\n\n"
+                "Pass --profile enterprise for strict checks.\n"
+                "Use `enterprise-sentinel-mode` or https://example.com/autonomous.\n"
+                "```bash\nagent-qa --profile enterprise\n```\n",
+                encoding="utf-8",
+            )
+            boundary_res = lint_reader_surface(str(boundary_doc), opts)
+            self.assertTrue(boundary_res.passed, f"Unexpected issues: {boundary_res}")
+
+            # 4. CLI contract: --profile reader-docs --strict --json
+            script_path = tools.resolve_tool_path("humanize_linter.py")
+            cli_slop = run_cli_inprocess(
+                [sys.executable, str(script_path), "--file", str(slop_doc), "--profile", "reader-docs", "--strict", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(cli_slop.returncode, 1)
+            self.assertFalse(json.loads(cli_slop.stdout)["clean"])
+            cli_clean = run_cli_inprocess(
+                [sys.executable, str(script_path), "--file", str(clean_doc), "--profile", "reader-docs", "--strict", "--json"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(cli_clean.returncode, 0)
+            self.assertTrue(json.loads(cli_clean.stdout)["clean"])
+
 
 if __name__ == "__main__":
     unittest.main()

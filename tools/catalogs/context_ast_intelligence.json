@@ -17,7 +17,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/ast_cache.py — AST Dataflow Pre-Validation Cache (Boost B3)",
+      "description": "AST Dataflow Pre-Validation Cache (Boost B3)",
       "surface_tier": "internal_specialist",
       "canonical_group": "context_ast_intelligence",
       "superseded_by": null
@@ -45,7 +45,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/content_store.py — Dual-Index SQLite FTS5 Content Store.",
+      "description": "Dual-Index SQLite FTS5 Content Store.",
       "surface_tier": "internal_specialist",
       "canonical_group": "context_ast_intelligence",
       "superseded_by": null
@@ -65,7 +65,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/context_slicer.py — Tier 3 AST-Aware Micro-Context & Skeleton Slicer",
+      "description": "Tier 3 AST-Aware Micro-Context & Skeleton Slicer",
       "surface_tier": "internal_specialist",
       "canonical_group": "context_ast_intelligence",
       "superseded_by": null
@@ -84,7 +84,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise QA: Fast Test Case Metadata Lookup (lookup_tc.py)",
+      "description": "QA: Fast Test Case Metadata Lookup (lookup_tc.py)",
       "surface_tier": "internal_specialist",
       "canonical_group": "context_ast_intelligence",
       "superseded_by": null
@@ -135,7 +135,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/token_telemetry.py — Live LLM Token & MTTR Telemetry Engine",
+      "description": "Live LLM Token & MTTR Telemetry Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "context_ast_intelligence",
       "superseded_by": null

@@ -1,4 +1,4 @@
-# 🛡️ Tiêu Chuẩn 11 Cổng Chất Lượng DoD (Definition of Done)
+# Tiêu Chuẩn 11 Cổng Chất Lượng DoD (Definition of Done)
 
 [🇻🇳 Tiếng Việt](QUALITY_GATES.md) | [🇬🇧 English Edition](QUALITY_GATES.en.md)
 
@@ -9,9 +9,9 @@
 ---
 
 > [!NOTE]
-> **Pre-flight Engine Integrity Guard:** Động cơ Synapse Hub tự động kích hoạt bộ kiểm tra tiền trạm ngầm (`tools/core/author_integrity.py`) để bảo toàn giấy phép MIT và tác quyền gốc của **Thế Vị (@TeeVee98)** trước khi chạy 11 Cổng Chất Lượng.
+> **Kiểm tra tác quyền:** Bộ kiểm tra chạy ngầm `tools/core/author_integrity.py` bảo toàn giấy phép MIT và tác quyền gốc của **Thế Vị (@TeeVee98)** trước khi chạy 11 Cổng Chất Lượng.
 
-## 📋 Bảng Tổng Quan 11 Cổng Kiểm Định Chất Lượng
+## Bảng Tổng Quan 11 Cổng Kiểm Định Chất Lượng
 
 | Cổng | Tên Cổng | Mức Đảm Bảo | Phạm Vi Quét | Công Cụ Kiểm Tra | Mã Thoát | Tiêu Chuẩn Đạt (DoD) |
 | :---: | :--- | :--- | :--- | :--- | :---: | :--- |
@@ -25,11 +25,11 @@
 | **Gate 8** | **Đo Độ Nhạy Của Assert (Mutation Score)** | `HEURISTIC_OR_LIVE` | Câu lệnh assert / code tools thay đổi | `tools/lint/micro_mutator.py` | 0 | Tỷ lệ diệt đột biến $\ge 80\%$ (tĩnh ghi `HEURISTIC_PASS`; live qua `--test-cmd`, `--changed-only` hoặc `--live-sample`). |
 | **Gate 9** | **Điều Phối Kỹ Năng Tránh Trùng Lặp** | `DETERMINISTIC` | File `SKILL.md` & `skills-lock.json` | `tools/lint/skill_collision_guard.py` | 0 | 0 lỗi frontmatter schema, 0 lệch lockfile, độ tương đồng cosine TF-IDF < 0.75 giữa mọi cặp skill. |
 | **Gate 10** | **Kiểm Soát Hiệu Năng & Tiêu Chuẩn SLA** | `ARTIFACT_DEPENDENT` | `reports/perf/` (`.jtl`, `.csv`, `*k6*.json`, `summary.json`) | `tools/core/gates/gate_10_perf_sla.py` | 0 | Đạt chuẩn SLA (P95 $\le$ 500ms, P99 $\le$ 1000ms, Error Rate $\le$ 1.0%, hồi quy P95 $\le 15\%$); Target mode fail-closed khi thiếu; Hub ghi `SKIPPED_NO_LOAD_ARTIFACT` (hoặc `SKIPPED_STALE_FAST_MODE` ở `--fast`). |
-| **Gate 11** | **Kiểm Soát Kiến Trúc Giảm Token 15 Tầng** | `MIXED_SIMULATION` | `AGENTS.md` & các module `tools/` | `tools/core/gates/gate_11_token_reduction.py` | 0 | Chạy probe hành vi trên 9 tầng production-active và kiểm kê 6 tầng `INFO / SIMULATION`; tự động SKIPPED ở `TARGET` mode. |
+| **Gate 11** | **Kiểm Soát Kiến Trúc Giảm Token 15 Tầng** | `MIXED_SIMULATION` | `AGENTS.md` & các module `tools/` | `tools/core/gates/gate_11_token_reduction.py` | 0 | Chạy probe hành vi trên 13 tầng production-active và kiểm kê 2 tầng `INFO / SIMULATION` (`11, 12`) theo ADR-0076; tự động SKIPPED ở `TARGET` mode. |
 
 ---
 
-## 🔍 Chi Tiết Tiêu Chuẩn Từng Cổng & Cách Khắc Phục
+## Chi Tiết Tiêu Chuẩn Từng Cổng & Cách Khắc Phục
 
 ### Gate 1: Chuẩn Mã Hóa UTF-8 No BOM
 - **Mục tiêu:** Tránh lỗi vỡ font hoặc xung đột đọc file giữa Windows, macOS và môi trường Linux CI/CD.
@@ -56,7 +56,7 @@
 - **Quy tắc kiểm tra:** Quét đệ quy (có tỉa thư mục build/cache) các mẫu cấm: `*.tmp`, `*.bak`, `*.orig`, `*.dump`, `*_debug.txt`, `debug_output.txt`, `.temp-*`, `*_tmp.db`, `temp_*.db`, `*.heapsnapshot`, `*.hprof`, `Reports/batch*.properties` (miễn trừ `Reports/perf/` và `.synapse/heapsnapshots/`), đồng thời chạy kiểm tra `@crumbs` dạng fail-closed qua `tools/core/debug_crumbs.py`.
 - **Cách khắc phục:** Xóa file tạm (hoặc chạy `python3 tools/core/gates/gate_05_blacklist.py --clean`) và dọn debug crumbs qua `python3 tools/core/debug_crumbs.py --strip`.
 
-### Gate 6: Quét Mật Khẩu & Token Bí Mật (Secret Sentinel)
+### Gate 6: Quét Mật Khẩu & Token Bí Mật
 - **Mục tiêu:** Chống rò rỉ thông tin nhạy cảm của dự án (API token, chuỗi kết nối DB, private key, mật khẩu và chuỗi bí mật entropy cao).
 - **Quy tắc kiểm tra:** Quét file nguồn/config kèm `.pem`, `.key`, `.toml`, `.ini`, `.cfg`, `.xml` và các file `.env*` chưa được gitignore bằng tập pattern token (GitHub, AWS, Stripe, OpenAI, Anthropic, Slack, Google, JWT, Telegram, khóa riêng RSA/EC/DSA/OpenSSH), DB URI chứa mật khẩu thật, fallback sau biến môi trường, kiểm tra bảo vệ `Profiles/default.glbl`, và đo Shannon entropy cơ số 2 (`>= 4.2` bits/char).
 - **Cách khắc phục:** Chuyển sang dùng biến môi trường hoặc file `.env` đã khai báo trong `.gitignore`.
@@ -79,21 +79,21 @@
 - **Quy tắc kiểm tra:** Kiểm định Frontmatter schema & link (`validate_skills_schema.py --check-links`), tính độ tương đồng cosine TF-IDF mượt giữa mô tả của từng cặp `SKILL.md` (`< 0.75`), và kiểm tra toàn vẹn `skills-lock.json` ở Hub mode — tất cả neo `cwd=repo_root` và ghi SARIF khi lỗi.
 - **Cách khắc phục:** Viết lại mô tả kỹ năng theo công thức `[Tính năng] + Dùng khi [ngữ cảnh cụ thể]` (`<= 350` ký tự) và đồng bộ `skills-lock.json`.
 
-### Gate 10: Kiểm Soát Hiệu Năng & SLA (Performance & SLA Sentinel)
-- **Mục tiêu:** Chặn đứng suy thoái độ trễ P95/P99 hoặc tỷ lệ lỗi vượt ngưỡng trước khi merge/deploy.
-- **Quy tắc kiểm tra:**
-  - **Artifact chạy tải Backend & Web (`gate_10_perf_sla.py`):** Phát hiện và phân tích kết quả Apache JMeter (`.jtl`, `*_results.csv`) và k6 (`*k6*.json`, `summary.json`) trong `reports/perf/`, `Reports/perf/` hoặc `.synapse/perf/`. Kiểm định P95 $\le$ 500ms, P99 $\le$ 1000ms, Error Rate $\le$ 1.0%, hồi quy P95 $\le$ 15%, chặn microbenchmark CPU giả mạo HTTP load và xuất SARIF khi vi phạm. Target mode **fail-closed** khi thiếu artifact; Hub mode ghi `SKIPPED_NO_LOAD_ARTIFACT` khi chưa có file tải và `SKIPPED_STALE_FAST_MODE` ở `--fast` khi gặp artifact loopback của commit cũ (chế độ full Hub/CI vẫn fail-closed khi lệch commit).
-  - **Kiểm định Mobile (CLI đồng hành độc lập):** Đánh giá Mobile Vitals (`adb shell dumpsys gfxinfo`, iOS MetricKit) và audit manifest/network theo `synapse.config.json::performance.sla_profiles.mobile_app` được chạy qua CLI đồng hành `synapse lab mobile-guard --audit-manifest <xml> --audit-network-config <nsc.xml> --audit-perf-report <gfxinfo.txt> --gate --json`, tách biệt với bộ phân tích JTL/k6 của Gate 10.
-- **Cách khắc phục:** Tối ưu API/DB query, tái tạo artifact khớp commit hiện tại bằng `tools/perf/benchmark_perf_runner.py`, hoặc điều chỉnh ngưỡng SLA trong `synapse.config.json`.
+### Gate 10: Kiểm Soát Hiệu Năng & SLA
+- Mục tiêu: Chặn suy thoái độ trễ P95/P99 hoặc tỷ lệ lỗi vượt ngưỡng trước khi merge/deploy.
+- Quy tắc kiểm tra:
+  - Artifact chạy tải Backend & Web (`gate_10_perf_sla.py`): Phát hiện và phân tích kết quả Apache JMeter (`.jtl`, `*_results.csv`) cùng k6 (`*k6*.json`, `summary.json`) trong `reports/perf/`, `Reports/perf/` hoặc `.synapse/perf/`. Kiểm định P95 $\le$ 500ms, P99 $\le$ 1000ms, Error Rate $\le$ 1.0%, hồi quy P95 $\le$ 15%, chặn microbenchmark CPU giả mạo HTTP load và xuất SARIF khi vi phạm. Target mode từ chối khi thiếu artifact. Hub mode ghi `SKIPPED_NO_LOAD_ARTIFACT` khi chưa có file tải và `SKIPPED_STALE_FAST_MODE` ở `--fast` khi gặp artifact loopback của commit cũ (chế độ full Hub/CI vẫn chặn khi lệch commit).
+  - Kiểm định Mobile (CLI đồng hành độc lập): Đánh giá Mobile Vitals (`adb shell dumpsys gfxinfo`, iOS MetricKit) và kiểm tra manifest/network theo `synapse.config.json::performance.sla_profiles.mobile_app` qua lệnh `synapse lab mobile-guard --audit-manifest <xml> --audit-network-config <nsc.xml> --audit-perf-report <gfxinfo.txt> --gate --json`.
+- Cách khắc phục: Tối ưu API/DB query, tái tạo artifact khớp commit hiện tại bằng `python3 -m scripts.ci_http_benchmark`, hoặc điều chỉnh ngưỡng SLA trong `synapse.config.json`.
 
-### Gate 11: Kiểm Soát Kiến Trúc Giảm Token 15 Tầng (Tier 1–15 Token Reduction Sentinel)
-- **Mục tiêu:** Bảo đảm các phân hệ tối ưu ngữ cảnh và neuro-symbolic của Hub luôn hoạt động ổn định.
-- **Quy tắc kiểm tra:** Thực thi [gate_11_token_reduction.py](../../tools/core/gates/gate_11_token_reduction.py) ở Hub mode: quyết định PASS/FAIL dựa trên behavioral probes cho **9 tầng Production-Active** (Tiers 1–7, 10, 15) và kiểm kê **6 tầng Research/Simulation** (`[INFO / SIMULATION]`, Tiers 8, 9, 11–14). Tự động `SKIPPED` ở Target mode và ghi SARIF khi tầng production lỗi.
-- **Cách khắc phục:** Kiểm tra tầng bị lỗi theo thông báo từ `verify_all.py --mode hub` và khôi phục module tương ứng hoặc phần prefix `AGENTS.md`.
+### Gate 11: Kiểm Soát Kiến Trúc Giảm Token 15 Tầng
+- Mục tiêu: Đảm bảo các phân hệ tối ưu ngữ cảnh và neuro-symbolic của Hub luôn hoạt động ổn định.
+- Quy tắc kiểm tra: Thực thi [gate_11_token_reduction.py](../../tools/core/gates/gate_11_token_reduction.py) ở Hub mode, chạy probe hành vi cho **13 tầng Production-Active** (Tiers 1–10, 13–15) và kiểm kê **2 tầng Research/Simulation** (`[INFO / SIMULATION]`, Tiers 11–12) theo ADR-0076. Tự động `SKIPPED` ở Target mode và ghi SARIF khi tầng production lỗi.
+- Cách khắc phục: Kiểm tra tầng bị lỗi theo thông báo từ `verify_all.py --mode hub` và khôi phục module tương ứng hoặc phần prefix `AGENTS.md`.
 
 ---
 
-## 🚀 Cách Chạy & Tích Hợp Vào CI/CD
+## Cách Chạy & Tích Hợp Vào CI/CD
 
 ### Chạy Cục Bộ Trên Máy:
 ```bash

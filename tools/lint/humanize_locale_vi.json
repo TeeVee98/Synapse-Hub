@@ -734,5 +734,42 @@
       "severity": "info",
       "suggestion": "Nêu rõ luồng chuyển tiếp thực tế không cần thao tác thừa."
     }
+  ],
+  "reader_docs_patterns": [
+    {
+      "id": "vi.calque.chuan_doanh_nghiep",
+      "pattern": "chuẩn doanh nghiệp",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Nêu thẳng chuẩn áp dụng hoặc yêu cầu cụ thể thay vì 'chuẩn doanh nghiệp'."
+    },
+    {
+      "id": "vi.calque.that_bai_dong",
+      "pattern": "thất bại đóng",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'từ chối khi lỗi' hoặc 'chặn an toàn khi thiếu dữ liệu' thay cho 'thất bại đóng'."
+    },
+    {
+      "id": "vi.calque.tien_hoa_kho",
+      "pattern": "tiến hóa khô",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'mô phỏng cải tiến (không ghi file)' thay cho 'tiến hóa khô'."
+    },
+    {
+      "id": "vi.calque.nguon_chan_ly",
+      "pattern": "nguồn chân lý duy nhất",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'file gốc duy nhất' hoặc 'nguồn chuẩn' thay cho 'nguồn chân lý duy nhất'."
+    },
+    {
+      "id": "vi.calque.tu_tri",
+      "pattern": "(?<!\\w)tự trị(?!\\w)",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'tự chạy' hoặc 'tự động' thay cho 'tự trị'."
+    }
   ]
 }

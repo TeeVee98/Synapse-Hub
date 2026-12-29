@@ -53,7 +53,7 @@ npx @teevee98/synapse-hub export-excel -o cases.xlsx
 ```
 
 ```yaml [GitHub Actions]
-- uses: TeeVee98/Synapse-Hub@v10.3.1
+- uses: TeeVee98/Synapse-Hub@v10.5.0
   with:
     mode: target
     tier: fast

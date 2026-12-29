@@ -71,7 +71,7 @@ synapse-hub qa learn --rollback --json
 4. **Advisory ranking & rollback.** `qa plan` keeps the exact v7.1.0 rules order in `rules` and `shadow` modes while exposing `risk_order`, `contributions`, `prior_rules_rank` and `shadow_rank`. In `active` mode, all selected files still run. Corrupt artifacts or drift (`>= 2` degraded windows) fall back automatically to the rules baseline; recover manually with `qa learn --rollback --json` or by deleting `.synapse/runtime/qa/models/`.
 5. **`/super-plan` integration.** `super_plan_routing.consult_qa_planning_risk` reads scoped case history and active model risk read-only (`runner_invocations: 0`, zero `.synapse/` writes), surfacing `qa_planning_risk` in `route` output while never lowering the architecture risk floor or dropping mandatory tests.
 
-## Intelligent Failure Analysis, `/debug` and `/review` (v7.3.0)
+## Failure Analysis, `/debug` and `/review`
 
 ```sh
 synapse-hub qa review RUN_ID --json
@@ -86,7 +86,7 @@ synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label automation --reviewe
 5. **`/debug` and `/review` integration.** `workflow_cli.submit_debug_qa_feedback` (and optional `qa_*` arguments on `run_debug_workflow`) writes only explicitly confirmed causes under the `annotate` right while keeping unconfirmed hypotheses as proposals and explicit reproductions excluded (`exclude_from_product_stats: true`). `senior_code_review.collect_qa_review_attachment` (and `evaluate_review(..., attach_qa_evidence=True)`) reads the exact `synapse_qa_review` path read-only (`runner_invocations: 0`, zero `.synapse/` writes), cites matching runs once, reports stale/foreign/missing/blocked gaps, and never turns a failing code review into `APPROVED`.
 6. **Rollback.** To disable suggestions without losing manual triage or history, ignore `diagnoses` / `diagnosis_quality` projections (or stop passing `attach_qa_evidence=True`) and continue classifying manually with `qa feedback --test ... --label defect|flaky|environment`.
 
-## Autonomous Test Healing (v7.4.0)
+## Controlled Test Healing
 
 For split archives, extract `optional.zip` over `core.zip` before requesting `--heal`. Full installations already include healing support.
 
@@ -101,11 +101,11 @@ synapse-hub qa run tests --heal draft-pr --heal-authority none --json
 4. **Denied cases.** Passing `--heal auto-merge` or `--heal-authority admin` exits `2`. Requesting `--heal draft-pr` with denied authority, a foreign project, or no remote degrades safely to `local_patch_only` with zero remote calls. Unverified trials and non-`automation` diagnoses write zero patches and open zero PRs.
 5. **Rollback.** Leave `--heal off` (the default), delete local drafts under `.synapse/runtime/qa/proposals/`, close any draft PR, and preserve the immutable original failed run report. Recover interrupted trials with `qa_repair.recover_crashed_trials(wal_path)`.
 
-## Correctness, Repair Safety and v7.5.0 Readiness (v7.4.1–v7.4.2)
+## Correctness, Repair Safety and Readiness Checks
 
-1. **Correctness and repair safety (`M23A–M23I`).** Triage resolution enforces a single effective decision per item without resurrecting superseded labels (`qa_diagnosis.py`, `qa_dataset.py`). Flakiness detection requires comparable project/env/revision/trust cohorts (`qa_stability.py`). Forward evaluation windows separate builds and revisions without future label leakage (`qa_dataset.py`). Time-budget recall measures defects strictly at observed completion times in file dispatch order (`qa_rank.py`). Private case names are HMAC-redacted before export (`qa_case.py`). Browser locator checks enforce exact uniqueness, frame and component scoping (`qa_locator.py`). Proposals bind patches to base revision, file digest and changed span (`qa_proposal.py`). Negative controls must fail for the intended business assertion; wrong causes, modified assertions and stale source digests record zero ADR-0079 votes (`qa_repair.py`).
-2. **Security and maintainability (`M23J–M23O`).** `qa_history.py` uses static parameterized SQL queries (Bandit `B608` clean with zero `# nosec` suppressions). Seven oversized functions across `qa_dataset.py`, `qa_evidence.py`, `super_plan_routing.py`, `solo_phase_certifier.py`, `workflow_cli.py`, `qa_repair.py` and `qa_proposal.py` were decomposed into focused helpers within the 100-line limit while preserving behavior.
-3. **Field validation pilots and readiness gate (`M23P–M23S`).** Run these read-only validators before entering v7.5.0 (`M24`):
+1. **Correctness and repair safety.** Triage resolution enforces a single effective decision per item without resurrecting superseded labels (`qa_diagnosis.py`, `qa_dataset.py`). Flakiness detection requires comparable project/env/revision/trust cohorts (`qa_stability.py`). Forward evaluation windows separate builds and revisions without future label leakage (`qa_dataset.py`). Time-budget recall measures defects strictly at observed completion times in file dispatch order (`qa_rank.py`). Private case names are HMAC-redacted before export (`qa_case.py`). Browser locator checks enforce exact uniqueness, frame and component scoping (`qa_locator.py`). Proposals bind patches to base revision, file digest and changed span (`qa_proposal.py`). Negative controls must fail for the intended business assertion; wrong causes, modified assertions and stale source digests record zero ADR-0079 votes (`qa_repair.py`).
+2. **Security and maintainability.** `qa_history.py` uses static parameterized SQL queries (Bandit `B608` clean with zero `# nosec` suppressions). Seven oversized functions across `qa_dataset.py`, `qa_evidence.py`, `super_plan_routing.py`, `solo_phase_certifier.py`, `workflow_cli.py`, `qa_repair.py` and `qa_proposal.py` were decomposed into focused helpers within the 100-line limit while preserving behavior.
+3. **Field validation pilots and readiness gate.** Run these read-only validators before releasing:
 
 ```sh
 python tools/report/qa_learning_pilot.py --manifest .synapse/runtime/qa-readiness/learning.json --json

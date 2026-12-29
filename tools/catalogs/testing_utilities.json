@@ -16,7 +16,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern) — Canonical CLI & Facade",
+      "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern) - Canonical CLI & Facade",
       "surface_tier": "internal_specialist",
       "canonical_group": "testing_utilities",
       "superseded_by": null

@@ -19,7 +19,7 @@ def test_positive_installed_driver_and_negative_unsafe_docs():
     assert (EXT / "tests/extensionHost.js").is_file(), "Missing installed-extension driver"
     readme = (EXT / "README.md").read_text(encoding="utf-8")
     assert "networkidle" not in readme
-    assert "Executive ROI" in readme and "Local checks" in readme
+    assert "Test ROI" in readme and "Local checks" in readme
 
 
 def test_boundary_empty_and_cli_isolation(tmp_path):

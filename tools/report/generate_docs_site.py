@@ -255,11 +255,11 @@ def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
                 by_name[str(entry["name"])] = entry
 
     default_descriptions: Dict[str, str] = {
-        "lint": "Run Meta Infer-style AST static defect & fake-pass linter",
+        "lint": "Run static AST defect & fake-pass linter",
         "fix": "Auto-fix common test anti-patterns and encoding issues",
         "qa": "Plan tests, run selected files and review local QA evidence",
         "verify": "Execute all 11 Definition-of-Done Quality Gates (with SARIF/JUnit/JSON)",
-        "mutate": "Run live dynamic AST mutation testing sentinel (>= 80% threshold)",
+        "mutate": "Run live dynamic AST mutation check (>= 80% threshold)",
         "distill": "Compress verbose CI/test logs preserving head/tail failure tracebacks",
         "analyze": "Analyze project stack, test maturity, and recommended QA skills",
         "export-excel": "Export ISO/IEC/IEEE 29119-3 Markdown test suites to 12-column Excel",
@@ -267,7 +267,7 @@ def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
         "mcp-serve": "Start Synapse Hub MCP 2025-2026 stdio / streamable HTTP server",
         "lsp": "Start Universal QA Language Server (LSP 3.17 stdio for VS Code/JetBrains/Neovim)",
         "doctor": "Diagnose workspace environment, runtimes, and quality gate readiness",
-        "new": "Create a new QA skill or automation suite from enterprise templates",
+        "new": "Create a new QA skill or automation suite from standard templates",
         "init": "Run interactive Synapse Hub project onboarding & synapse.config.json wizard",
         "roi": "Render QA ROI & token-efficiency analytics dashboard",
     }
@@ -458,7 +458,7 @@ def _build_vi_skills_index(
     catalogs = _i18n_section(vi_i18n, "catalogs")
     domain_labels = _i18n_section(vi_i18n, "domains")
     skill_summaries = _i18n_section(vi_i18n, "skill_summaries")
-    title_tpl = str(catalogs.get("skills_title") or "{skills_count} Enterprise QA Skills Catalog")
+    title_tpl = str(catalogs.get("skills_title") or "{skills_count} QA Skills Catalog")
     title = _format_i18n_template(title_tpl, skills_count=len(skills), domains_count=len(domains))
     intro_tpl = str(
         catalogs.get("skills_intro")
@@ -876,7 +876,7 @@ def compile_docs_site(
             en_skill_tip_links.append("[🔌 6 AI IDEs & MCP Setup](/guide/mcp-setup)")
 
         skills_index_lines = [
-            f"# {len(skills)} Enterprise QA Skills Catalog",
+            f"# {len(skills)} QA Skills Catalog",
             "",
             f"Synapse Hub ships **{len(skills)} modular AI QA skills** across **{len(domains)} domains**, auto-compiled from `skills_index.json`.",
             "",

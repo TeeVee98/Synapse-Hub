@@ -4,7 +4,7 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 -->
 
-# Hướng dẫn bề mặt Harness có thể chỉnh sửa và chống rò rỉ (v8.1.0)
+# Hướng dẫn chỉnh sửa cấu hình Harness và chống rò rỉ (v8.1.0)
 
 [English guide](HARNESS_EVOLUTION.en.md) | [Quy trình QA](QA_WORKFLOW.vi.md) | [ADR-0085](../adr/ADR-0085-recursive-harness-evolution-boundaries.md)
 
@@ -26,7 +26,7 @@ Quy tắc clean-room cũng nghiêm cấm sao chép nguyên văn Apache-2.0, chè
 - **`SurfaceSpec` (`tools/harness/surface.py`):** Tệp không sửa được kế thừa nguyên vẹn từ cây nền. `validate_surface` chặn duyệt thư mục (`..`), đường dẫn tuyệt đối, ký tự ổ đĩa, byte NUL, prompt luôn bật vượt `always_on_max`, skill thiếu YAML frontmatter (`name`, `description`) hoặc thiếu tham chiếu kích hoạt nguyên văn, và tham chiếu script bị thiếu. `diversity()` tính khoảng cách line-Jaccard trung bình theo từng cặp.
 - **Định danh & khóa tệp (`tools/harness/runmark.py`):** `compute_run_identity` tính băm SHA-256 64 ký tự hex cho cây harness, đầu vào tác vụ và `policy_hash`. `write_runmark` ghi dấu hoàn thành nguyên tử dưới khóa độc quyền đa nền tảng (`fcntl` trên POSIX, `msvcrt` trên Windows). Mọi thay đổi byte, đầu vào, `policy_hash` hoặc marker hỏng đều hủy quyền tái sử dụng.
 - **Lọc thông tin xác thực (`tools/harness/env_scrubber.py`):** `scrub_env()` mặc định loại bỏ 25 biến môi trường nhạy cảm của host, cloud, GitHub, Jira, Slack, nhà cung cấp AI và khóa ký Synapse (cùng các biến có tên chứa mẫu bí mật) trừ khi nằm trong `provider_keys()`. `provision_worker_sandbox()` tạo thư mục tạm, npm và Python userbase ngắn gọn trong giới hạn AF_UNIX mà không sửa `HOME` hoặc `USERPROFILE`.
-- **Chống rò rỉ (`tools/harness/leak_tripwire.py`):** `scan_tree_for_leaks` thất bại đóng trước tên tệp cấm (`RUBRICS.json`, `*answer_key*`, `*grader*`, `*ground_truth*`, `*gold_patch*`, `*expected_verdict*`, `*scorecard*`), dấu hiệu nội dung chấm điểm (`pass_rate`, `grader_verdict`, `rubric_score`), mẫu canary ADR-0084 và các từ đo lường bị cấm trong prompt đề xuất (`benchmark`, `evaluation`, `grader`, `rubric`, `score`). Chế độ `names` chỉ kiểm tra tên tệp và không đọc nội dung.
+- **Chống rò rỉ (`tools/harness/leak_tripwire.py`):** `scan_tree_for_leaks` chặn ngay khi thấy tên tệp cấm (`RUBRICS.json`, `*answer_key*`, `*grader*`, `*ground_truth*`, `*gold_patch*`, `*expected_verdict*`, `*scorecard*`), dấu hiệu nội dung chấm điểm (`pass_rate`, `grader_verdict`, `rubric_score`), mẫu canary ADR-0084 và các từ đo lường bị cấm trong prompt đề xuất (`benchmark`, `evaluation`, `grader`, `rubric`, `score`). Chế độ `names` chỉ kiểm tra tên tệp và không đọc nội dung.
 
 ## 3. Ví dụ sử dụng CLI
 
@@ -53,7 +53,7 @@ Di chuyển hoặc cách ly tệp bị rò rỉ ra khỏi bề mặt có thể c
 
 ## 6. Propose-Probe-Compose và lựa chọn Hai Tầng (v8.2.0)
 
-Chạy tiến hóa khô tất định với 0 LLM token qua hai proposer trực giao `INV` và `DOM` bên trong sandbox đường dẫn ngắn cô lập:
+Chạy mô phỏng cải tiến không ghi file (0 LLM token) qua hai bộ đề xuất `INV` và `DOM` trong sandbox cô lập:
 
 ```sh
 synapse-hub qa harness evolve --dry-run --k 1 --json
@@ -61,7 +61,7 @@ synapse-hub qa harness evolve --dry-run --k 1 --json
 
 - **Sổ cái ngân sách (`R=4k`, `P=3k`):** Mỗi bản sao chạy 4 lượt probe (`base`, `inv`, `dom`, `compose`) và 3 phiên đề xuất (`inv`, `dom`, `compose`), từ chối nhãn trùng lặp, ghi nhận không phụ thuộc thứ tự hoàn thành, áp trần token tất định (cùng `--max-cost-usd` đóng vai trò ngưỡng cảnh báo chi phí USD đi kèm), và dừng sớm khi lặp lại `KEEP_BASE`.
 - **Giữ lại chỉnh sửa hợp lệ khi thử lại:** Nếu đề xuất trộn tệp hợp lệ trên bề mặt với tệp bất biến hoặc ngoài bề mặt, chỉ tệp vi phạm bị loại bỏ và chỉnh sửa hợp lệ được giữ sang lượt thử lại thay vì quay về `base`.
-- **Cổng opt-in chạy live:** Chế độ gọi mô hình thực mặc định tắt và thất bại đóng trừ khi có ĐỒNG THỜI cờ `--live` và `SYNAPSE_HARNESS_EVOLVE=1` (cùng adapter nhà cung cấp được cấu hình). Ví dụ:
+- **Cổng bật chạy live:** Chế độ gọi mô hình thực mặc định tắt và từ chối chạy trừ khi có đồng thời cờ `--live` và `SYNAPSE_HARNESS_EVOLVE=1` (cùng adapter nhà cung cấp đã cấu hình). Ví dụ:
 
 ```sh
 SYNAPSE_HARNESS_EVOLVE=1 synapse-hub qa harness evolve --live --k 1 --max-cost-usd 0.50 --json
@@ -88,7 +88,7 @@ synapse-hub qa harness report --json
 - **Chẩn đoán, cắt tỉa và cách ly khôi phục:** Chạy `synapse-hub qa harness library --library-action prune --json` để áp dụng TTL `90` ngày, trần `2048` mục và dọn tệp thành phần mồ côi. Khi nghi ngờ dữ liệu bất thường, hãy cách ly hoặc xóa `.synapse/runtime/harness_library/` và chạy lại `qa harness validate --json`.
 - **Diễn giải báo cáo (`qa harness report`):** Báo cáo `k1_noise_floor_pt` (chỉ tính khi có `>= 2` độ lệch `k=1` đã chấm; nếu không trả `None`), `fell_back`, `KEEP_BASE`, `unscored_none_count` (không bao giờ ép `None` thành `0.0`) và `mixed_unit_warnings` khi trộn đơn vị tỷ lệ (`0..1`) với điểm phần trăm (`> 1`). Các công cụ MCP tiếp tục giữ chế độ chỉ đọc.
 
-## 8. Thăng cấp có kiểm soát, Liên kết tri thức, Cổng Pilot và Sentinel Bước 7 (v9.0.0)
+## 8. Thăng cấp có kiểm soát, liên kết tri thức và cổng kiểm tra Bước 7 (v9.0.0)
 
 ```sh
 synapse-hub qa harness promote --input candidate.json --json
@@ -96,7 +96,7 @@ synapse-hub qa harness federate --input bundle.json --json
 synapse-hub qa harness pilot --input pilot_manifest.json --json
 ```
 
-- **Thăng cấp (`qa harness promote`):** Kiểm định `PromotionDraft` có chữ ký (mặc định `draft_only=true`). Cờ `--promotion-draft` trên `/ship` (`workflow_cli.py`) chỉ kiểm tra chữ ký HMAC ở chế độ chỉ đọc và không bao giờ tự merge.
+- **Thăng cấp (`qa harness promote`):** Kiểm định `PromotionDraft` có chữ ký (mặc định `draft_only=true`). Cờ `--promotion-draft` trên `/ship` (`workflow_cli.py`) chỉ kiểm tra chữ ký HMAC ở chế độ chỉ đọc và không tự merge.
 - **Liên kết (`qa harness federate`):** Làm sạch gói bài học chia sẻ, cách ly mục mới vào vùng quarantine, từ chối tệp thực thi/hook hoặc chỉnh sửa tệp bất biến và lưu bền vững biên nhận cách ly mà không chèn văn bản chưa xác minh vào prompt đề xuất.
-- **Cổng Pilot (`qa harness pilot`):** Đánh giá bằng chứng held-out trên ba miền `web_pom`, `api_contract` và `flaky_triage`. Trả `HOLD` với dữ liệu tổng hợp, thiếu miền, thoái lui fake-pass hoặc độ tăng nằm trong nhiễu `k=1`; chỉ trả `ALLOW` (mã thoát `0`) khi đạt mọi tiêu chí.
-- **Sentinel Bước 7 (`tools/hub/harness_sentinel.py`):** Kiểm soát giới hạn số hữu hạn và xác nhận hợp đồng 7 Bước trước khi thăng cấp.
+- **Cổng Pilot (`qa harness pilot`):** Đánh giá bằng chứng held-out trên ba miền `web_pom`, `api_contract` và `flaky_triage`. Trả `HOLD` với dữ liệu tổng hợp, thiếu miền, thoái lui fake-pass hoặc độ tăng nằm trong nhiễu `k=1`. Chỉ trả `ALLOW` (mã thoát `0`) khi đạt mọi tiêu chí.
+- **Kiểm tra Bước 7 (`tools/hub/harness_sentinel.py`):** Ràng buộc giới hạn số hữu hạn và xác nhận hợp đồng 7 Bước trước khi thăng cấp.

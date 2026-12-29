@@ -25,7 +25,7 @@ flowchart TD
 
 ---
 
-## 1. Điều phối viên — Orchestrator (`orchestrator`)
+## 1. Điều phối viên: Orchestrator (`orchestrator`)
 
 - **Mục đích:** Cổng tiếp nhận duy nhất, chịu trách nhiệm phân loại yêu cầu và nạp ngữ cảnh kiến trúc.
 - **Trách nhiệm chính:**
@@ -38,9 +38,9 @@ flowchart TD
 
 ---
 
-## 2. Trình thám hiểm giao diện — Live Explorer (`live-explorer`)
+## 2. Khảo sát giao diện: Live Explorer (`live-explorer`)
 
-- **Mục đích:** Chuyên trách Chặng 1 (`DISCOVERY`) — khảo sát ứng dụng đang chạy thật.
+- **Mục đích:** Chuyên trách Chặng 1 (`DISCOVERY`), khảo sát ứng dụng đang chạy thật.
 - **Trách nhiệm chính:**
   - Đọc trực tiếp cấu trúc DOM và Accessibility Object Model (AOM) của trang web.
   - Xác minh độ chính xác của selector dưới 200ms bằng Playwright headless (`playwright-live-interaction`).
@@ -50,9 +50,9 @@ flowchart TD
 
 ---
 
-## 3. Kỹ sư Clean POM — POM Crafter (`pom-crafter`)
+## 3. Kỹ sư Clean POM: POM Crafter (`pom-crafter`)
 
-- **Mục đích:** Chuyên trách Chặng 2 (`CODE_SYNTHESIS`) — viết và tái cấu trúc Page Class.
+- **Mục đích:** Chuyên trách Chặng 2 (`CODE_SYNTHESIS`), viết và tái cấu trúc Page Class.
 - **Trách nhiệm chính:**
   - Viết Page Class kế thừa trực tiếp `BasePage` (tối đa 1 tầng kế thừa, kiến trúc phẳng).
   - Tuân thủ thứ tự ưu tiên 6 cấp locator (`getByRole` → `getByTestId` → nhãn form → văn bản hiển thị → CSS cục bộ → XPath tương đối).
@@ -63,9 +63,9 @@ flowchart TD
 
 ---
 
-## 4. Bộ thực thi kiểm thử — Test Runner (`test-runner`)
+## 4. Bộ thực thi kiểm thử: Test Runner (`test-runner`)
 
-- **Mục đích:** Chuyên trách Chặng 3 (`HEADLESS_EXEC`) — chạy bộ test an toàn trong môi trường tự động.
+- **Mục đích:** Chuyên trách Chặng 3 (`HEADLESS_EXEC`), chạy bộ test an toàn trong môi trường tự động.
 - **Trách nhiệm chính:**
   - Luôn chạy test qua `agent_runner.py` để chặn bẫy watch-mode (`--watch`, `-w`, `-f`, `:dev`).
   - Giới hạn thời gian chạy (timeout), dọn sạch tiến trình nền và nén log lỗi gọn trong ngân sách token (`< 60` token).
@@ -75,9 +75,9 @@ flowchart TD
 
 ---
 
-## 5. Chuyên gia truy vết & tự chữa lành — Failure Analyst (`failure-analyst`)
+## 5. Phân tích lỗi & sửa locator: Failure Analyst (`failure-analyst`)
 
-- **Mục đích:** Chuyên trách Chặng 4 (`AUTOPSY_HEAL`) — phân tích nguyên nhân gốc khi test thất bại.
+- **Mục đích:** Chuyên trách Chặng 4 (`AUTOPSY_HEAL`), phân tích nguyên nhân gốc khi test thất bại.
 - **Trách nhiệm chính:**
   - Phân loại nhanh lỗi test bằng `pinpoint_failure.py`.
   - Tách bạch nguyên nhân do đổi locator, race condition mạng, lỗi thật của hệ thống (AUT) hay thay đổi schema.
@@ -88,12 +88,12 @@ flowchart TD
 
 ---
 
-## 6. Người gác cổng chất lượng — Quality Gatekeeper (`quality-gatekeeper`)
+## 6. Kiểm tra chất lượng: Quality Gatekeeper (`quality-gatekeeper`)
 
-- **Mục đích:** Chuyên trách Chặng 5 (`ACCEPTANCE_DOD`) — kiểm toán cuối cùng trước khi bàn giao.
+- **Mục đích:** Chuyên trách Chặng 5 (`ACCEPTANCE_DOD`), kiểm tra cuối cùng trước khi bàn giao.
 - **Trách nhiệm chính:**
   - Chạy trọn bộ 11 cổng kiểm định DoD (`python tools/core/verify_all.py --mode hub`).
-  - Giữ vững bánh cóc chất lượng qua `ratchet_sentinel.py` (số lỗi chỉ được giảm, điểm chất lượng chỉ được tăng).
+  - Duy trì quy tắc chỉ giảm lỗi qua `ratchet_sentinel.py` (số lỗi chỉ giảm, điểm chất lượng chỉ tăng).
   - Kiểm tra không lệch hợp đồng giữa `argparse` và `tools_schema.json` qua `cli_schema_sentinel.py`.
   - Quét sạch lệnh in debug sót lại bằng `debug_crumbs.py --check`.
   - Xác nhận tuân thủ 100% cả 17 nguyên tắc bất biến qua `invariant_checker.py --json`.

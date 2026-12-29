@@ -8,7 +8,7 @@
 
 Synapse Hub cung cấp máy chủ **Model Context Protocol (MCP 2025/2026)** tiêu chuẩn hỗ trợ đầy đủ **MCP Tools**, **MCP Resources** (`synapse://...`), **MCP Prompts** (`/solo`, `/super-plan`, `/manual`, `/review`, `/debug`, `/ship`, `/teamwork`), cùng hai phương thức truyền tải **stdio** và **Streamable HTTP (`--transport http`)**. Máy chủ tự động thương lượng phiên bản giao thức (`2025-06-18`, `2025-03-26`, tương thích ngược `2024-11-05`) với Cursor, Claude Desktop, Claude Code, Windsurf, Google Antigravity, OpenAI Codex, Docker và GitHub Codespaces.
 
-### 5 Công Cụ MCP Cốt Lõi (Tier-S Standard):
+### 5 Công Cụ MCP Cốt Lõi:
 
 | Tên Công Cụ | Mô Tả Chức Năng | Đầu Vào (Parameters) |
 |---|---|---|
@@ -88,7 +88,7 @@ Tạo hoặc chỉnh sửa tệp `.cursor/mcp.json` trong thư mục dự án ho
   "mcpServers": {
     "synapse-hub": {
       "command": "python",
-      "args": ["D:/Synapse Hub/tools/mcp/mcp_server.py"],
+      "args": ["<path-to-synapse-hub>/tools/mcp/mcp_server.py"],
       "env": {
         "PYTHONIOENCODING": "utf-8"
       }
@@ -185,7 +185,7 @@ IDE và AI Agent có thể đọc trực tiếp tri thức Synapse Hub và báo 
 | `synapse://personas/index` | `application/json` | Danh mục 15 persona/specialist và các chặng FSM (`agents_manifest.json`). |
 | `synapse://personas/{persona_id}` | `text/markdown` | Hướng dẫn giao thức của từng persona/specialist (VD: `synapse://personas/orchestrator`). |
 | `synapse://reports/health` | `text/markdown` | Báo cáo sức khỏe dự án `PROJECT_HEALTH_REPORT.md` tại workspace hiện tại. |
-| `synapse://telemetry/roi` | `application/json` | Chỉ số Executive ROI cục bộ (git history) và thống kê skill telemetry (0 gọi mạng). |
+| `synapse://telemetry/roi` | `application/json` | Chỉ số ROI cục bộ (git history) và thống kê skill telemetry (không gọi mạng). |
 
 ### 3.2 MCP Prompts (`prompts/list`, `prompts/get`)
 

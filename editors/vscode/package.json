@@ -1,7 +1,7 @@
 {
   "name": "synapse-hub-vscode",
-  "displayName": "Synapse Hub - Enterprise AI QA Sentinel",
-  "description": "Real-time QA Linter, Anti-Fake-Pass Sentinel, Smart Wait Quick Fixes, and 1-Click DoD Runner for VS Code and Cursor.",
+  "displayName": "Synapse Hub - QA Linter & Quality Gates",
+  "description": "Real-time QA linter, fake-pass checks, smart wait quick fixes, and single-command verification for VS Code and Cursor.",
   "version": "10.5.0",
   "publisher": "teevee98",
   "author": "Thế Vị (@TeeVee98)",
@@ -64,7 +64,7 @@
         },
         {
           "id": "synapse-qa-commands",
-          "name": "QA Sentinel Toolkit",
+          "name": "QA Toolkit",
           "type": "tree"
         }
       ]
@@ -78,7 +78,7 @@
       },
       {
         "command": "synapse.runLint",
-        "title": "Run Meta Infer AST Linter (Fake-Pass Scan)",
+        "title": "Run Static AST Linter (Fake-Pass Scan)",
         "category": "Synapse Hub",
         "icon": "$(search)"
       },
@@ -96,7 +96,7 @@
       },
       {
         "command": "synapse.runMutate",
-        "title": "Run Syntactic Micro-Mutation Sentinel",
+        "title": "Run Mutation Check",
         "category": "Synapse Hub",
         "icon": "$(flame)"
       },
@@ -108,13 +108,13 @@
       },
       {
         "command": "synapse.openDashboard",
-        "title": "Open Executive HTML Project Dashboard",
+        "title": "Open HTML Project Dashboard",
         "category": "Synapse Hub",
         "icon": "$(dashboard)"
       },
       {
         "command": "synapse.openScorecard",
-        "title": "Open Executive HTML Quality Scorecard",
+        "title": "Open HTML Quality Scorecard",
         "category": "Synapse Hub",
         "icon": "$(pie-chart)"
       },
@@ -144,7 +144,7 @@
       },
       {
         "command": "synapse.runHeal",
-        "title": "Run Self-Healing Locator Sentinel",
+        "title": "Run Locator Repair",
         "category": "Synapse Hub",
         "icon": "$(flame)"
       },
@@ -174,13 +174,13 @@
       },
       {
         "command": "synapse.mutateSymbol",
-        "title": "Run Live Mutation Sentinel for Symbol / File",
+        "title": "Run Live Mutation Check for Symbol / File",
         "category": "Synapse Hub",
         "icon": "$(flame)"
       },
       {
         "command": "synapse.roi",
-        "title": "Show Executive ROI",
+        "title": "Show Test ROI",
         "category": "Synapse Hub",
         "icon": "$(dashboard)"
       },

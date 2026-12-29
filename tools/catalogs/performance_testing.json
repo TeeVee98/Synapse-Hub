@@ -22,7 +22,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/benchmark_perf_runner.py — Synthetic Local Performance Benchmark Runner",
+      "description": "Synthetic Local Performance Benchmark Runner",
       "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
@@ -50,7 +50,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/chaos_resilience_probe.py — Enterprise Chaos Engineering & Reliability Sentinel",
+      "description": "Chaos Engineering & Reliability Check",
       "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
@@ -77,7 +77,7 @@
         "JMeter .jmx test plan XML",
         "Locust locustfile.py"
       ],
-      "description": "Enterprise Apache JMeter 5.x & Locust test plan generator from OpenAPI/Postman/HAR specs.",
+      "description": "Apache JMeter 5.x & Locust test plan generator from OpenAPI/Postman/HAR specs.",
       "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
@@ -101,7 +101,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/heap_leak_analyzer.py — Client-Side Memory Leak Sentinel & Heap Analyzer",
+      "description": "Client-Side Memory Leak Check & Heap Analyzer",
       "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
@@ -152,7 +152,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/mobile_resilience_sentinel.py — Mobile Resilience, OWASP MASVS v2.1 & Vitals/MetricKit Sentinel",
+      "description": "Mobile Resilience, OWASP MASVS v2.1 & Vitals/MetricKit Check",
       "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
@@ -171,7 +171,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/observability_tester.py — OpenTelemetry Trace & Log Hygiene Verification Sentinel",
+      "description": "OpenTelemetry Trace & Log Hygiene Verification Check",
       "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
@@ -194,7 +194,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/slow_test_profiler.py — Slowest Test Execution Profiler (JUnit XML)",
+      "description": "Slowest Test Execution Profiler (JUnit XML)",
       "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null

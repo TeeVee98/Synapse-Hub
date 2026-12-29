@@ -10,11 +10,11 @@
   <!-- Left: Central Hub -->
   <g transform="translate(36, 58)">
     <rect width="380" height="212" rx="10" fill="#142336" stroke="#51F0CE" stroke-width="2"/>
-    <text x="190" y="30" text-anchor="middle" fill="#51F0CE" font-size="14" font-weight="bold">Synapse Hub (Central QA Brain)</text>
+    <text x="190" y="30" text-anchor="middle" fill="#51F0CE" font-size="14" font-weight="bold">Synapse Hub (Central Rules &amp; Skills)</text>
     <line x1="20" y1="42" x2="360" y2="42" stroke="#2F435A"/>
 
     <rect x="20" y="56" width="340" height="32" rx="6" fill="#0A1220" stroke="#2F435A"/>
-    <text x="34" y="77" fill="#F8FBFF" font-size="12.5">51 Standardized QA Skills (skills/)</text>
+    <text x="34" y="77" fill="#F8FBFF" font-size="12.5">52 QA Skills (skills/)</text>
 
     <rect x="20" y="96" width="340" height="32" rx="6" fill="#0A1220" stroke="#2F435A"/>
     <text x="34" y="117" fill="#F8FBFF" font-size="12.5">17 Universal Invariants &amp; Rules (AGENTS.md)</text>
@@ -43,7 +43,7 @@
     <text x="34" y="90" fill="#A1B1C9" font-size="11">Clean POM + Smart Waits + Gate 3</text>
 
     <rect x="20" y="108" width="308" height="42" rx="6" fill="#0A1220" stroke="#84C4FF"/>
-    <text x="34" y="126" fill="#84C4FF" font-size="12.5" font-weight="bold">Repo B — Enterprise (Katalon / Groovy)</text>
+    <text x="34" y="126" fill="#84C4FF" font-size="12.5" font-weight="bold">Repo B — Legacy Suite (Katalon / Groovy)</text>
     <text x="34" y="142" fill="#A1B1C9" font-size="11">Flat Keywords + Universal IR</text>
 
     <rect x="20" y="160" width="308" height="42" rx="6" fill="#0A1220" stroke="#CBB5FF"/>

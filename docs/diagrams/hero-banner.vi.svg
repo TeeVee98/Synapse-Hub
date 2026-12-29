@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 272" width="1120" height="272" role="img" aria-label="Synapse Hub — Nền tảng QA Agentic, 52 kỹ năng kiểm thử và 11 cổng DoD">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 272" width="1120" height="272" role="img" aria-label="Synapse Hub — 52 kỹ năng kiểm thử và 11 cổng DoD">
   <defs>
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#080D17"/>
@@ -75,7 +75,7 @@
 
     <!-- Title & Vietnamese Tagline -->
     <text x="142" y="81" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="700" fill="#F8FBFF" letter-spacing="-0.8">Synapse Hub</text>
-    <text x="143" y="112" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.2" font-weight="400" fill="#A1B1C9">Nền tảng QA Agentic, 52 kỹ năng kiểm thử &amp; 11 cổng DoD</text>
+    <text x="143" y="112" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.2" font-weight="400" fill="#A1B1C9">52 kỹ năng kiểm thử, kiểm tra tĩnh &amp; 11 cổng DoD</text>
 
     <!-- Vietnamese Feature Pills -->
     <g transform="translate(46, 152)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.8" font-weight="600">
@@ -126,7 +126,7 @@
 
         <line x1="18" y1="175" x2="478" y2="175" stroke="#2F435A" stroke-width="1"/>
         <text x="18" y="198" fill="#51F0CE" font-weight="700">PASS</text>
-        <text x="58" y="198" fill="#A1B1C9">11/11 Cổng DoD · 380/380 mypy · 80.26% cov</text>
+        <text x="58" y="198" fill="#A1B1C9">11 Cổng DoD · Chạy cục bộ · Không cần API key</text>
       </g>
     </g>
 

@@ -8,7 +8,7 @@
 
 [English guide](GLOBAL_KNOWLEDGE_NETWORK.en.md) | [Tiến hóa Harness](HARNESS_EVOLUTION.vi.md) | [ADR-0088](../adr/ADR-0088-global-knowledge-network.md)
 
-Mạng lưới Tri thức Toàn cầu trao đổi các mẫu bài học QA bị chặn theo lược đồ đóng thông qua GitHub mà không cần dựng dịch vụ máy chủ thường trực mới. Mặc định mọi bản cài đặt đều ở chế độ **`Private`** dùng `LocalProvider` với 0 yêu cầu GitHub.
+Mạng lưới Tri thức Toàn cầu trao đổi các mẫu bài học QA theo schema cố định qua GitHub mà không cần dựng dịch vụ máy chủ mới. Mặc định mọi bản cài đặt chạy chế độ **`Private`** dùng `LocalProvider` và không gọi GitHub.
 
 ## 1. Chế độ và quyền hạn
 
@@ -30,9 +30,9 @@ Chỉ dùng `gh auth login` (hoặc trình quản lý thông tin xác thực c�
 
 ## 3. Hiển thị công khai, rút lui và giới hạn thu hồi
 
-- **Lộ diện khi fork công khai:** Đẩy nhánh chứa card lên fork công khai làm lộ card và thông tin tác giả ngay trước khi PR được duyệt.
-- **Tắt tham gia:** Chạy `synapse-hub qa network disable --json` để chặn ngay mọi yêu cầu mạng tương lai và vô hiệu hóa thời hạn dùng thử trong khu cách ly mà không gửi tín hiệu cuối.
-- **Giới hạn thu hồi:** Yêu cầu rút lui sẽ đóng PR chưa gộp hoặc phát hành chuỗi thu hồi ký số cao hơn đối với card đã gộp. Thu hồi loại bỏ card khỏi các bản phát hành sau và truy xuất cục bộ, **nhưng không thể xóa các bản fork, clone, cache hay tệp đã tải trước đó**. Khi nghi ngờ sự cố, báo qua kênh riêng của người duy trì thay vì đăng dữ liệu nhạy cảm lên issue công khai.
+- **Hiển thị khi fork công khai:** Đẩy nhánh chứa card lên fork công khai làm lộ card và thông tin tác giả ngay trước khi PR được duyệt.
+- **Tắt tham gia:** Chạy `synapse-hub qa network disable --json` để chặn mọi yêu cầu mạng tương lai và vô hiệu hóa thời hạn dùng thử cục bộ mà không gửi tín hiệu cuối.
+- **Giới hạn thu hồi:** Yêu cầu rút lui sẽ đóng PR chưa gộp hoặc phát hành chuỗi thu hồi ký số cao hơn đối với card đã gộp. Thu hồi loại bỏ card khỏi các bản phát hành sau và truy xuất cục bộ, **nhưng không xóa được các bản fork, clone, cache hay tệp đã tải trước đó**. Khi nghi ngờ sự cố, báo qua kênh riêng của người duy trì thay vì đăng dữ liệu nhạy cảm lên issue công khai.
 
 ## 4. Quy trình khởi tạo kho tri thức tách biệt
 
@@ -45,6 +45,6 @@ Chỉ dùng `gh auth login` (hoặc trình quản lý thông tin xác thực c�
 
 ## 5. Ràng buộc gói Private và khôi phục sự cố
 
-- **Ràng buộc mặc định `Private`:** Trong chế độ `Private`, không có lưu lượng mạng nào được phát sinh, không chấp nhận tự tạo kho GitHub hoặc tự phát hành bài học, và mọi tệp biên nhận hoặc cách ly đều nằm tách biệt khỏi dữ liệu nguồn của dự án.
-- **Khôi phục bản nháp bị ngắt quãng:** Nếu quá trình gửi PR (`submit`) gặp timeout sau khi tạo nhánh hoặc PR, biên nhận chờ bền vững (`submit-*.json`) vẫn được giữ lại; hãy chạy lại cùng lệnh để đối soát PR đã mở thay vì tạo bản trùng.
-- **Khôi phục khi nghi ngờ lộ khóa hoặc dữ liệu:** Chạy `synapse-hub qa network disable --json` ngay lập tức, thu hồi khóa công khai bị ảnh hưởng trong danh sách ghim theo `key_id`, xoay khóa Ed25519 ngoài băng, cách ly/xóa vùng nhớ cách ly cục bộ và đối chiếu các PR hoặc bản phát hành trước đó trước khi bật lại.
+- **Ràng buộc mặc định `Private`:** Ở chế độ `Private`, không có lưu lượng mạng nào phát sinh, không tự tạo kho GitHub hay tự phát hành bài học. Mọi tệp biên nhận hoặc cách ly đều nằm ngoài mã nguồn dự án.
+- **Khôi phục bản nháp bị ngắt quãng:** Nếu quá trình gửi PR (`submit`) gặp timeout sau khi tạo nhánh hoặc PR, biên nhận chờ (`submit-*.json`) vẫn được giữ lại. Chạy lại cùng lệnh để đối soát PR đã mở thay vì tạo bản trùng.
+- **Khôi phục khi nghi ngờ lộ khóa hoặc dữ liệu:** Chạy `synapse-hub qa network disable --json` ngay, thu hồi khóa công khai bị ảnh hưởng trong danh sách ghim theo `key_id`, xoay khóa Ed25519 ngoài băng, cách ly vùng nhớ cục bộ rồi đối chiếu các PR hoặc bản phát hành trước đó trước khi bật lại.

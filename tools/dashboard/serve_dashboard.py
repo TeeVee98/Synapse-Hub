@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 """
-Enterprise QA Hub - Unified All-in-One Web Portal & Mission Control.
+QA Hub - Unified Web Portal.
 Consolidates Welcome Landing, Executive KPI, 11 DoD Quality Gates, dynamic Skills/Tools
 catalogs, ALM Integration, and Live Interactive Console with artifact-backed telemetry
 provenance (never presenting hardcoded demo figures as live operational metrics).
@@ -97,10 +97,10 @@ _GATE_CATALOG: Tuple[Tuple[int, str, AssuranceTier, str, str, str], ...] = (
     (4, "Anti-Drift AI Documentation", "DETERMINISTIC", "Verifies documented symbols and relative Markdown links against AST", "lint_ai_docs.py", "python3 tools/lint/lint_ai_docs.py"),
     (5, "Temporary File Blacklist", "DETERMINISTIC", "Detects banned temporary artifacts, dumps, or cache files", "gate_05_blacklist.py", "python3 tools/core/verify_all.py --mode hub"),
     (6, "Credential & Secret Security", "DETERMINISTIC", "Scans sources and index for plaintext secrets, keys, and tokens", "gate_06_credentials.py", "python3 tools/core/verify_all.py --mode hub"),
-    (7, "Infer Static Defect & Fake-Pass Sentinel", "DETERMINISTIC", "Detects 0-assert tests, swallowed exceptions, and hard sleeps", "infer_linter.py", "python3 tools/lint/infer_linter.py"),
+    (7, "Static Defect & Fake-Pass Check", "DETERMINISTIC", "Detects 0-assert tests, swallowed exceptions, and hard sleeps", "infer_linter.py", "python3 tools/lint/infer_linter.py"),
     (8, "Syntactic Mutation Sensitivity", "HEURISTIC_OR_LIVE", "Measures assertion sensitivity (DoD threshold >= 80%)", "micro_mutator.py", "python3 tools/lint/micro_mutator.py"),
     (9, "Skill Routing & Collision Guard", "DETERMINISTIC", "Validates skill index parity and routing cosine similarity < 0.75", "skill_collision_guard.py", "python3 tools/lint/skill_collision_guard.py"),
-    (10, "Performance SLA Sentinel", "ARTIFACT_DEPENDENT", "Evaluates P95 <= 500ms and error rate <= 1.0% from JTL/perf artifacts", "jtl_analyzer.py", "python3 tools/core/verify_all.py --mode hub"),
+    (10, "Performance SLA Check", "ARTIFACT_DEPENDENT", "Evaluates P95 <= 500ms and error rate <= 1.0% from JTL/perf artifacts", "jtl_analyzer.py", "python3 tools/core/verify_all.py --mode hub"),
     (11, "15-Tier Token Reduction Architecture", "MIXED_SIMULATION", "Verifies active token-reduction tiers and flags INFO/SIMULATION tiers", "gate_11_token_reduction.py", "python3 tools/core/gates/gate_11_token_reduction.py"),
 )
 
@@ -491,7 +491,7 @@ def _catalog_telemetry(root: str) -> Dict[str, Any]:
 
     version = resolve_hub_version(root)
     telemetry: Dict[str, Any] = {
-        "hub_name": "Synapse-Hub Enterprise QA",
+        "hub_name": "Synapse Hub QA",
         "author": "Thế Vị (@TeeVee98)",
         "version": version,
         "license": "MIT",
@@ -818,7 +818,7 @@ _PAGE_HEAD = "".join(("""<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Synapse Hub - Enterprise QA Observability Dashboard (Unified Portal)</title>
+    <title>Synapse Hub - QA Dashboard</title>
     <style>
 """, _HUB_CSS, """
 :focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 3px; }
@@ -2273,7 +2273,7 @@ class _DashboardPage:
                 <div class="action-row spaced">
                     <button type="button" class="btn btn-primary action-btn" data-command="verify" onclick="runServerCommand('verify')"><span data-vi="Chạy {self.gates_total} cổng kiểm tra">Run {self.gates_total} Quality Gates</span></button>
                     <button type="button" class="btn action-btn" data-command="lint" onclick="runServerCommand('lint')"><svg data-hub-icon="search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0M15 15l6 6"/></svg> <span data-vi="Rà soát mã kiểm thử">Run Infer Linter</span></button>
-                    <button type="button" class="btn action-btn" data-command="mutate" onclick="runServerCommand('mutate')"><svg data-hub-icon="flask" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3h8M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8"/></svg> <span data-vi="Kiểm thử đột biến">Run Mutation Sentinel</span></button>
+                    <button type="button" class="btn action-btn" data-command="mutate" onclick="runServerCommand('mutate')"><svg data-hub-icon="flask" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3h8M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8"/></svg> <span data-vi="Kiểm thử đột biến">Run Mutation Check</span></button>
                     <button type="button" class="btn action-btn" data-command="clean-pom" onclick="runServerCommand('clean-pom')"><svg data-hub-icon="automation" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4 10 20"/></svg> <span data-vi="Kiểm tra POM">Check Clean POM</span></button>
                 </div>
                 <div class="action-row">

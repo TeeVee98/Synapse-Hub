@@ -22,7 +22,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/cldr_l10n_verifier.py — Enterprise Unicode CLDR & L10n/I18n Verification Engine",
+      "description": "Unicode CLDR & L10n/I18n Verification Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -49,7 +49,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/dashboard_generator.py — Standalone One-Page Enterprise QA HTML Dashboard",
+      "description": "Standalone One-Page Enterprise QA HTML Dashboard",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -69,7 +69,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/diagram_architect.py — Standalone Self-Contained SVG & HTML Diagram Builder",
+      "description": "Standalone Self-Contained SVG & HTML Diagram Builder",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -95,7 +95,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/etl_data_reconciler.py — Enterprise Data Quality & ETL Reconciliation Engine",
+      "description": "Data Quality & ETL Reconciliation Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -118,7 +118,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/generate_tc_from_story.py — Large Action Model (LAM) Script Generator",
+      "description": "Large Action Model (LAM) Script Generator",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -129,7 +129,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
-      "install_profile": "optional",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--url",
@@ -150,7 +150,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/jira_sync.py — Jira / Xray / Zephyr Enterprise 2-Way Synchronization Engine",
+      "description": "Jira / Xray / Zephyr Enterprise 2-Way Synchronization Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -208,7 +208,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/payment_interop_simulator.py — ISO 8583 & Financial Gateway Interoperability Sentinel",
+      "description": "ISO 8583 & Financial Gateway Interoperability Check",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -230,7 +230,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/slide_deck_exporter.py — Pure HTML/CSS 16:9 Vector Slide Deck Exporter",
+      "description": "Pure HTML/CSS 16:9 Vector Slide Deck Exporter",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -251,7 +251,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/tmmi_auditor.py — Enterprise TMMi (Test Maturity Model integration) Assessment Sentinel",
+      "description": "TMMi (Test Maturity Model integration) Assessment Check",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -312,7 +312,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise ALM & TMS Sync Bridge (Jira / Xray / Zephyr / TestRail)",
+      "description": "ALM & TMS Sync Bridge (Jira / Xray / Zephyr / TestRail)",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -335,7 +335,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/ui_server.py — Synapse Hub Interactive QA Mission Control Web Server",
+      "description": "Synapse Hub Interactive QA Mission Control Web Server",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -362,7 +362,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/vpat_exporter.py — Enterprise Section 508 & EN 301 549 VPAT Report Generator",
+      "description": "Section 508 & EN 301 549 VPAT Report Generator",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -382,7 +382,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/wcag_audit.py - Automated Accessibility (WCAG 2.2) Linter & Auditor",
+      "description": "Accessibility (WCAG 2.2) Linter & Auditor",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -408,7 +408,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/welcome_page.py — Interactive Visual Landing Page for Synapse Hub",
+      "description": "Interactive Visual Landing Page for Synapse Hub",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null

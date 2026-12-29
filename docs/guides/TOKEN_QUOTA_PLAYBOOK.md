@@ -1,6 +1,6 @@
-# Enterprise Token & Context Engineering Playbook (AI QA Hub)
+# Token & Context Engineering Playbook
 
-> **Objective:** Maximize AI Agent performance, eliminate context rot, and optimize token quota across the automated test engineering lifecycle.
+> **Objective:** Keep context windows compact, cut repeated token spend, and match each QA task to the right model tier.
 
 ---
 
@@ -8,11 +8,11 @@
 
 Avoid depleting high-tier model quotas by applying the **"Right Task - Right Model"** strategy:
 
-| AI Model Tier | Capability & Relative Cost | Recommended QA Workloads | Token Consumption |
-| :--- | :--- | :--- | :--- |
-| **Claude Sonnet / Opus / GPT-4o** | ⭐⭐⭐ High | • Complex logic, nested Shadow DOM / iFrames<br>• Race conditions & complex async synchronization<br>• Flaky test root-cause autopsy & Clean POM refactoring | 🔴 Expensive (Use selectively) |
-| **Gemini Pro / Claude 3.5 Sonnet** | ⭐⭐ Balanced | • Everyday POM code generation, assertions, locator updates<br>• User Story to automated test transpilation<br>• Unit tests, REST API stubs & mock routes | 🟡 Moderate |
-| **Gemini Flash / Claude Haiku** | ⭐ High-Speed & Low-Cost | • Parsing multi-thousand-line CI/CD logs (`distill_log.py`)<br>• Generating synthetic test data (JSON/CSV rows)<br>• Compact AOM extraction & DOM structure filtering<br>• Summaries, documentation, commit messages | 🟢 Ultra-economical |
+| AI Model Tier | Cost Profile | Recommended QA Workloads |
+| :--- | :--- | :--- |
+| **Frontier reasoning tier** (e.g., Claude Opus/Sonnet, Gemini Pro, GPT reasoning models) | High | Complex async races, nested Shadow DOM/iFrames, flaky root-cause analysis, Clean POM refactors |
+| **Balanced coding tier** (e.g., mid-tier Gemini, Claude, OpenAI coding models) | Moderate | Everyday Page Class edits, assertions, User Story to test conversion, API stubs |
+| **Fast / light tier** (e.g., Gemini Flash, Claude Haiku, mini models) | Low | Log distillation (`distill_log.py`), synthetic JSON/CSV rows, compact AOM filtering, summaries |
 
 ---
 
@@ -45,9 +45,9 @@ Avoid depleting high-tier model quotas by applying the **"Right Task - Right Mod
 
 ---
 
-## 4. 15-Tier Apex Token & Neuro-Symbolic Intelligence Architecture
+## 4. 15-Tier Token Reduction Architecture
 
-Synapse-Hub organizes its 15 token-reduction and neuro-symbolic subsystems into **Core-6 Production Active Tiers**, **Active Supporting Deterministic Utilities**, and **Experimental / Inference-Server Reference Modules (`RESEARCH_SIMULATION`)**, validated behaviorally by **Gate 11: Token Reduction Architecture Sentinel** (`tools/core/gates/gate_11_token_reduction.py`):
+Synapse Hub groups its 15 token-reduction subsystems into **13 Production-Active Tiers** (verified with behavioral probes by Gate 11 in `tools/core/gates/gate_11_token_reduction.py`) and **2 Research-Simulation Tiers** (`11, 12`, per ADR-0076):
 
 ### 4.1 Core-6 Production Active Tiers
 
@@ -64,7 +64,7 @@ Synapse-Hub organizes its 15 token-reduction and neuro-symbolic subsystems into 
 
 | Tier | Subsystem | Active Modules | Role |
 |---|---|---|---|
-| **Tier 5** | Output Diff Sentinel & Telegraphic | `tools/lint/output_diff_sentinel.py`, `tools/reasoning/telegraphic_enforcer.py` | Validates compact search/replace diff blocks and telegraphic output constraints |
+| **Tier 5** | Output Diff Check & Telegraphic | `tools/lint/output_diff_sentinel.py`, `tools/reasoning/telegraphic_enforcer.py` | Validates compact search/replace diff blocks and telegraphic output constraints |
 | **Tier 6** | Action Bundler & Deterministic Tools | `tools/runtime/action_bundler.py`, `tools/lint/infer_linter.py` | Batches atomic tool invocations and deterministic static code lint checks |
 | **Tier 7** | CodeAct Programmatic Engine | `tools/runtime/codeact_engine.py` | Runs sandboxed Python to filter large datasets in-memory before returning summaries |
 

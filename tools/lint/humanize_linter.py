@@ -41,7 +41,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 try:
     from tools.core.vietnamese_nlp_utils import canonicalize_tone_placement
@@ -659,6 +659,33 @@ def _load_locale_patterns(lang_code: str) -> List[Tuple[re.Pattern[str], str, st
     return patterns
 
 
+def _load_reader_docs_vi_patterns() -> List[Tuple[re.Pattern[str], str, str, str, str]]:
+    """Load VI AI-calque patterns enabled exclusively under --profile reader-docs."""
+    if not _VI_LOCALE_PATH.is_file():
+        return []
+    try:
+        data = json.loads(_VI_LOCALE_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    compiled: List[Tuple[re.Pattern[str], str, str, str, str]] = []
+    for entry in data.get("reader_docs_patterns", []):
+        if not isinstance(entry, dict):
+            continue
+        pat = entry.get("pattern")
+        if not isinstance(pat, str) or not pat:
+            continue
+        compiled.append(
+            (
+                re.compile(canonicalize_tone_placement(pat), re.IGNORECASE),
+                str(entry.get("issue_type", "calque")),
+                str(entry.get("suggestion", "use plain Vietnamese phrasing")),
+                str(entry.get("severity", "warning")),
+                str(entry.get("id", "vi.calque.rule")),
+            )
+        )
+    return compiled
+
+
 def _extract_python_docstrings(content: str) -> List[Tuple[int, str]]:
     try:
         tree = ast.parse(content)
@@ -1012,11 +1039,51 @@ def _dedupe_span_issues(candidates: List[Tuple[int, int, LintIssue]]) -> List[Li
     return [item[2] for item in accepted]
 
 
+@dataclass(frozen=True)
+class AntiSlopLexiconEntryDTO:
+    term: str
+    replacement: str
+    lang: Literal["en", "vi"]
+    category: Literal["hype", "calque", "cliche", "punctuation"]
+
+
+@dataclass(frozen=True)
+class ReaderAuditOptionsDTO:
+    profile: Literal["default", "reader-docs"]
+    include_vi_calques: bool
+    flag_heading_emojis: bool
+    max_semicolons_per_doc: int
+
+
+@dataclass(frozen=True)
+class ReaderSurfaceReportDTO:
+    file_path: str
+    issue_count: int
+    issues_by_category: Dict[str, int]
+    passed: bool
+
+
+READER_DOCS_EN_HYPE: Tuple[AntiSlopLexiconEntryDTO, ...] = (
+    AntiSlopLexiconEntryDTO("intelligence hub", "QA tooling hub", "en", "hype"),
+    AntiSlopLexiconEntryDTO("mission control", "dashboard", "en", "hype"),
+    AntiSlopLexiconEntryDTO("production-grade", "tested", "en", "hype"),
+    AntiSlopLexiconEntryDTO("meta infer", "static AST", "en", "hype"),
+    AntiSlopLexiconEntryDTO("enterprise", "team or drop qualifier", "en", "hype"),
+    AntiSlopLexiconEntryDTO("sentinel", "check or guard", "en", "hype"),
+    AntiSlopLexiconEntryDTO("autonomous", "automated", "en", "hype"),
+    AntiSlopLexiconEntryDTO("agentic", "agent-based", "en", "hype"),
+    AntiSlopLexiconEntryDTO("1-click", "single-command", "en", "hype"),
+    AntiSlopLexiconEntryDTO("tier-s", "recommended", "en", "hype"),
+)
+_HEADING_EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+_PROFILE_ENTERPRISE_FLAG_RE = re.compile(r"--profile\s+enterprise\b", re.IGNORECASE)
+
+
 @dataclass
 class LintIssue:
     line_number: int
     matched_text: str
-    issue_type: str  # 'buzzword' | 'cliche' | 'pileup' | 'punctuation' | 'structural' | 'qa_slop'
+    issue_type: str  # 'buzzword' | 'cliche' | 'pileup' | 'punctuation' | 'structural' | 'qa_slop' | 'hype' | 'calque'
     suggestion: str
     context: str
     severity: str = "warning"  # 'error' | 'warning' | 'info'
@@ -1159,6 +1226,96 @@ class HumanizeLinter:
             for word in PILEUP_WORDS
         }
         self.vi_patterns, self.vi_pileup_patterns, self.vi_messages, self.vi_safe_swaps = _load_locale_bundle("vi")
+        self.reader_docs_vi_patterns = _load_reader_docs_vi_patterns()
+        self.reader_docs_en_patterns = [
+            (
+                re.compile(rf"(?<![a-zA-Z0-9_]){re.escape(entry.term)}(?![a-zA-Z0-9_])", re.IGNORECASE),
+                entry,
+            )
+            for entry in READER_DOCS_EN_HYPE
+        ]
+        self._flag_heading_emojis = True
+
+    def _collect_reader_docs_candidates(
+        self,
+        line_masked: str,
+        line_orig: str,
+        offset: int,
+        line_no: int,
+        active_langs: Tuple[str, ...],
+        is_heading: bool,
+    ) -> List[Tuple[int, int, LintIssue]]:
+        candidates: List[Tuple[int, int, LintIssue]] = []
+        context = line_orig.strip()[:80]
+        scan_masked, pos_map = _strip_inline_emphasis_for_scan(line_masked[offset:])
+        flag_spans = [
+            (m.start(), m.end()) for m in _PROFILE_ENTERPRISE_FLAG_RE.finditer(scan_masked)
+        ]
+
+        if is_heading and self._flag_heading_emojis:
+            for match in _HEADING_EMOJI_RE.finditer(line_orig):
+                candidates.append(
+                    (
+                        match.start(),
+                        match.end(),
+                        LintIssue(
+                            line_number=line_no,
+                            matched_text=match.group(0),
+                            issue_type="punctuation",
+                            suggestion="remove emoji prefix from heading",
+                            context=context,
+                            severity="warning",
+                            rule_id="reader.heading_emoji",
+                        ),
+                    )
+                )
+
+        if "en" in active_langs:
+            for pattern, entry in self.reader_docs_en_patterns:
+                for match in pattern.finditer(scan_masked):
+                    if entry.term == "enterprise" and any(
+                        fs <= match.start() and match.end() <= fe for fs, fe in flag_spans
+                    ):
+                        continue
+                    abs_start, abs_end = self._map_scan_span(offset, pos_map, match.start(), match.end())
+                    candidates.append(
+                        (
+                            abs_start,
+                            abs_end,
+                            LintIssue(
+                                line_number=line_no,
+                                matched_text=line_orig[abs_start:abs_end].strip(),
+                                issue_type=entry.category,
+                                suggestion=f"replace with '{entry.replacement}'",
+                                context=context,
+                                severity="warning",
+                                rule_id=f"reader.hype.{entry.term.replace(' ', '_').replace('-', '_')}",
+                            ),
+                        )
+                    )
+
+        if "vi" in active_langs:
+            vi_scan_masked = canonicalize_tone_placement(scan_masked)
+            for pattern, issue_type, suggestion, severity, rule_id in self.reader_docs_vi_patterns:
+                for match in pattern.finditer(vi_scan_masked):
+                    abs_start, abs_end = self._map_scan_span(offset, pos_map, match.start(), match.end())
+                    candidates.append(
+                        (
+                            abs_start,
+                            abs_end,
+                            LintIssue(
+                                line_number=line_no,
+                                matched_text=line_orig[abs_start:abs_end].strip(),
+                                issue_type=issue_type,
+                                suggestion=suggestion,
+                                context=context,
+                                severity=severity,
+                                rule_id=rule_id,
+                            ),
+                        )
+                    )
+
+        return candidates
 
     def _effective_min_severity(self, min_severity: str | None) -> str | None:
         if min_severity is not None:
@@ -1490,6 +1647,10 @@ class HumanizeLinter:
             line_candidates.extend(
                 self._collect_line_pattern_candidates(line_masked, line_orig, offset, idx, active_langs)
             )
+            if self.profile == "reader-docs":
+                line_candidates.extend(
+                    self._collect_reader_docs_candidates(line_masked, line_orig, offset, idx, active_langs, is_heading)
+                )
             issues.extend(_dedupe_span_issues(line_candidates))
 
             punct_scan = re.sub(r"&[a-zA-Z0-9#]+;", lambda m: " " * len(m.group(0)), line_masked[offset:])
@@ -1640,6 +1801,43 @@ class HumanizeLinter:
         )
 
 
+def lint_reader_surface(
+    file_path: str,
+    options: ReaderAuditOptionsDTO,
+) -> ReaderSurfaceReportDTO:
+    """Lint a single reader-facing Markdown or text file under the selected profile.
+
+    Raises FileNotFoundError when file_path does not exist or is a directory.
+    """
+    path = Path(file_path)
+    if not path.exists() or path.is_dir():
+        raise FileNotFoundError(f"Reader surface file not found or is a directory: {file_path}")
+
+    effective_profile = "reader-docs" if options.profile == "reader-docs" else "balanced"
+    effective_lang = "auto" if options.include_vi_calques else "en"
+    linter = HumanizeLinter(profile=effective_profile, lang=effective_lang)
+    linter._flag_heading_emojis = options.flag_heading_emojis
+    min_sev = "warning" if effective_profile == "reader-docs" else "warning"
+    raw_issues = linter.lint_file(path, min_severity=min_sev)
+
+    semicolon_count = sum(1 for i in raw_issues if i.rule_id == "punctuation.semicolon")
+    if options.max_semicolons_per_doc >= 0 and semicolon_count <= options.max_semicolons_per_doc:
+        issues = [i for i in raw_issues if i.rule_id != "punctuation.semicolon"]
+    else:
+        issues = raw_issues
+
+    counts: Dict[str, int] = {}
+    for issue in issues:
+        counts[issue.issue_type] = counts.get(issue.issue_type, 0) + 1
+
+    return ReaderSurfaceReportDTO(
+        file_path=str(file_path),
+        issue_count=len(issues),
+        issues_by_category=counts,
+        passed=len(issues) == 0,
+    )
+
+
 def format_cli_report(issues: List[LintIssue], source_name: str, lang: str = "auto") -> str:
     """Format lint issues into human-friendly CLI string (supports localized Vietnamese output)."""
     _, _, vi_msgs, _ = _load_locale_bundle("vi")
@@ -1691,7 +1889,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--profile",
-        choices=("balanced", "strict", "high_confidence"),
+        choices=("balanced", "strict", "high_confidence", "reader-docs"),
         default="balanced",
         help="Detection profile (default: balanced)",
     )

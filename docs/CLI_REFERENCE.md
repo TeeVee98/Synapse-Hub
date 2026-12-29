@@ -3,7 +3,7 @@
 
 [🇻🇳 Tiếng Việt](CLI_REFERENCE.md) | [🇬🇧 English Edition](CLI_REFERENCE.en.md)
 
-Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `tools/core/cli_specs.json`. Cài đặt qua `npm install -g @teevee98/synapse-hub` hoặc `pip install synapse-hub`.
+Tài liệu được sinh tự động từ file gốc `tools/core/cli_specs.json`. Cài đặt qua `npm install -g @teevee98/synapse-hub` hoặc `pip install synapse-hub`.
 
 ---
 
@@ -59,8 +59,8 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `host-interop` | `hub` | `python` | Xác thực tính tương thích chéo giữa các môi trường IDE AI | `synapse-hub hub host-interop --json` |
 | `lint-docs` | `hub` | `python` | Kiểm tra quy ước cấu trúc, vệ sinh prompt và no-BOM trong tài liệu | `synapse-hub hub lint-docs .` |
 | `project-state` | `hub` | `python` | Đánh giá mức độ hoàn thiện và sức khỏe chất lượng dự án qua 5 giai đoạn | `synapse-hub hub project-state` |
-| `publish` | `hub` | `python` | Quy trình phát hành trọn gói 1-click: đẩy nhánh main, tạo tag git, phát hành GitHub Release & NPM | `synapse-hub hub publish --dry-run` |
-| `release` | `hub` | `python` | Phát hành 1-click: nâng số phiên bản, kiểm tra 11 Cổng DoD, gắn tag git và xuất bản NPM | `synapse-hub hub release patch --no-push` |
+| `publish` | `hub` | `python` | Quy trình phát hành trọn gói: đẩy nhánh main, tạo tag git, phát hành GitHub Release & NPM | `synapse-hub hub publish --dry-run` |
+| `release` | `hub` | `python` | Phát hành gọn: nâng số phiên bản, kiểm tra 11 Cổng DoD, gắn tag git và xuất bản NPM | `synapse-hub hub release patch --no-push` |
 | `repo-map` | `hub` | `python` | Sinh bản đồ tri thức AST cô đọng về phụ thuộc trong repository | `synapse-hub hub repo-map . --print` |
 | `rules-router` | `hub` | `python` | Định tuyến quy tắc thông minh & tối ưu ngân sách token | `synapse-hub hub rules-router . --summary --json` |
 | `skills` | `hub` | `python` | Liệt kê, lọc và kiểm tra các kỹ năng AI Agent và 4 gói năng lực cốt lõi | `synapse-hub hub skills --list-profiles` |
@@ -92,13 +92,13 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `sandbox` | `admin` | `python` | Chạy sandbox thực thi có thể đảo ngược với checkpoint và rollback tự động | `synapse-hub admin sandbox --status` |
 | `schedule` | `admin` | `python` | Kiểm tra danh sách tác vụ QA định kỳ không chạy vòng lặp nền | `synapse-hub admin schedule --json` |
 | `security-ledger` | `admin` | `python` | Quản lý sổ cái kiểm toán an ninh CSO và theo dõi độ phủ DAST/SAST | `synapse-hub admin security-ledger summary --file docs/security_ledger.json` |
-| `setup` | `admin` | `python` | Thiết lập bảo vệ 1-click cho dự án mục tiêu (AI rules, Git hook, AST map) | `synapse-hub admin setup --target . --dry-run` |
+| `setup` | `admin` | `python` | Thiết lập nhanh cho dự án mục tiêu (AI rules, Git hook, AST map) | `synapse-hub admin setup --target . --dry-run` |
 | `skill-vault` | `admin` | `python` | Quản lý kho lưu trữ kỹ năng và năng lực agent cục bộ | `synapse-hub admin skill-vault --list` |
 | `sync-hosts` | `admin` | `python` | Tự động nhận diện và đồng bộ rules, skills và MCP toàn cục cho các AI IDE đã cài | `synapse-hub sync-hosts` |
 | `task-memory` | `admin` | `python` | Lưu trữ và khôi phục ngữ cảnh tác vụ đa phiên | `synapse-hub admin task-memory verify --dir .` |
-| `ui` | `admin` | `python` | Khởi chạy Web UI Mission Control tương tác thời gian thực (Live Dashboard) | `synapse-hub admin ui --port 8765 --no-browser` |
+| `ui` | `admin` | `python` | Khởi chạy Web UI tương tác thời gian thực (Live Dashboard) | `synapse-hub admin ui --port 8765 --no-browser` |
 | `uninstall` | `admin` | `python` | Gỡ bỏ các file cấu hình và hook do lệnh setup cài đặt | `synapse-hub admin uninstall --target . --dry-run` |
-| `update` | `admin` | `native-js` | Cập nhật 1-click Synapse Hub lên phiên bản mới nhất từ GitHub/NPM | `synapse-hub admin update --check --json` |
+| `update` | `admin` | `native-js` | Cập nhật Synapse Hub lên phiên bản mới nhất từ GitHub/NPM | `synapse-hub admin update --check --json` |
 | `upgrade` | `admin` | `python` | Xem trước thay đổi trên các IDE cho phiên bản đã cài | `synapse-hub upgrade --preview` |
 | `welcome` | `admin` | `python` | Khởi chạy Landing Page trực quan giới thiệu các trụ cột của Synapse Hub | `synapse-hub admin welcome --no-browser` |
 | `worktree` | `admin` | `python` | Quản lý worktree Git cô lập cho các tiến trình chạy song song | `synapse-hub admin worktree list --json` |

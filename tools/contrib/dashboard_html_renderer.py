@@ -104,7 +104,7 @@ def render_executive_roi_html(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Synapse-Hub Executive ROI Dashboard — {repo_name}</title>
+<title>Synapse Hub Test ROI Dashboard - {repo_name}</title>
 <style>
 {_HUB_CSS}
 :root{{--ink:#081A30;--muted:#42566F;--line:#C3D4E6;--bg:#F6F9FD;--card:#E1EBF6;--surface:#DCE8F6;--th-bg:#D4E3F3;--code-bg:#D4E3F3;--code:#075878;--blue:#006C6A;--link:#2058BD;--green:#00633A;--amber:#874B00;--red:#AF173B}}
@@ -131,8 +131,8 @@ th{{font-size:.75rem;text-transform:uppercase;color:var(--muted);background:var(
 <body>
 <div class="wrap">
   <header class="hero">
-    <h1 id="roiTitle"><svg data-hub-icon="reports" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3v18h18M8 16v-5M13 16V6M18 16v-3"/></svg> <span data-vi="Synapse Hub · Hiệu quả kiểm thử">Synapse-Hub Executive ROI Dashboard</span> — {repo_name}</h1>
-    <p id="roiSub" data-vi="Phân tích Git trên máy · Đã ẩn dữ liệu nhạy cảm · {commits} commit trong {window_days} ngày · {generated_at}">100% Local Git-History Audit (Zero Network, Strict Secret Redaction) &middot; {commits} commits scanned ({window_days}d window) &middot; Generated {generated_at}</p>
+    <h1 id="roiTitle"><svg data-hub-icon="reports" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3v18h18M8 16v-5M13 16V6M18 16v-3"/></svg> <span data-vi="Synapse Hub · Hiệu quả kiểm thử">Synapse Hub Test ROI Dashboard</span> - {repo_name}</h1>
+    <p id="roiSub" data-vi="Phân tích Git trên máy · Đã ẩn dữ liệu nhạy cảm · {commits} commit trong {window_days} ngày · {generated_at}">Local Git history analysis (zero network, secret redaction) &middot; {commits} commits scanned ({window_days}d window) &middot; Generated {generated_at}</p>
     <div class="toolbar">
       <span><span data-vi="Lỗi đã ngăn">Total Defects Prevented</span> · <strong>{total_defects}</strong> &middot; <span data-vi="Thời gian tiết kiệm">Est. QA Time Saved</span> · <strong data-vi="{hours_saved:.1f} giờ">{hours_saved:.1f} hrs</strong></span>
       {view_locale.SWITCH}
@@ -221,7 +221,7 @@ def _timeline_stages(default_lang: str) -> str:
             "name_en": "5. Final Acceptance",
             "agent": "quality-gatekeeper",
             "desc_vi": "Vượt qua 10 Cổng Chất Lượng & Độ nhạy đột biến &ge; 80%",
-            "desc_en": "10 Quality Gates + Mutation Score &ge; 80%",
+            "desc_en": "11 Quality Gates + Mutation Score &ge; 80%",
             "icon": '<svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg>',
             "badge": "PASS",
         },
@@ -650,7 +650,7 @@ def _render_html_page_wrapper(
 
 
 def _get_target_gates() -> List[Dict[str, str]]:
-    """Returns the 10 Quality Gates for a Target Project."""
+    """Returns the Quality Gates for a Target Project."""
     return [
         {
             "id": "Gate 1",
@@ -703,7 +703,7 @@ def _get_target_gates() -> List[Dict[str, str]]:
         {
             "id": "Gate 7",
             "name_vi": "Quét Lỗi Tĩnh & Bắt Test Pass Ảo",
-            "name_en": "Static Defect Sentinel",
+            "name_en": "Static Defect Check",
             "desc_vi": "Tự động phát hiện test thiếu assertion, sleep cố định và try-catch bỏ qua ngoại lệ ngầm",
             "desc_en": "Meta Infer-style heuristic & AST scan: zero empty catches, static sleeps, or fake passes",
             "status": "UNVERIFIED",
@@ -727,7 +727,7 @@ def _get_target_gates() -> List[Dict[str, str]]:
         {
             "id": "Gate 10",
             "name_vi": "Kiểm Soát Hiệu Năng & SLA (Performance)",
-            "name_en": "Performance & SLA Sentinel",
+            "name_en": "Performance & SLA Check",
             "desc_vi": "Kiểm tra độ trễ P95 <= 500ms, P99 <= 1000ms và tỷ lệ lỗi <= 1.0% từ k6, JMeter hoặc Playwright CWV",
             "desc_en": "Validates P95 <= 500ms, P99 <= 1000ms, and error rate <= 1.0% across k6, JMeter, Playwright CWV",
             "status": "UNVERIFIED",
@@ -1190,7 +1190,7 @@ def _target_overview(
             </div>
         </div>
 
-        <!-- 10 Quality Gates DoD Sentinel Grid -->
+        <!-- 11 Quality Gates DoD Grid -->
         <details class="report-fold">
             <summary><svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg><span data-i18n="sec_gates_title">{t['sec_gates_title']}</span>
                 <span class="section-badge" data-i18n="sec_gates_badge">{t['sec_gates_badge']}</span></summary>
@@ -1515,7 +1515,7 @@ def _get_hub_gates() -> List[Dict[str, str]]:
         {
             "id": "Gate 7",
             "name_vi": "Quét Lỗi Tĩnh & Bắt Test Pass Ảo",
-            "name_en": "Static Defect Sentinel",
+            "name_en": "Static Defect Check",
             "desc_vi": "Tự động quét phát hiện test thiếu assertion, sleep cố định và try-catch bỏ qua ngoại lệ ngầm",
             "desc_en": "Meta Infer-style heuristic & AST scan: zero fake-passes, static sleeps, or swallowed errors",
             "status": "UNVERIFIED",
@@ -1539,7 +1539,7 @@ def _get_hub_gates() -> List[Dict[str, str]]:
         {
             "id": "Gate 10",
             "name_vi": "Kiểm Soát Hiệu Năng & SLA (Performance)",
-            "name_en": "Performance & SLA Sentinel",
+            "name_en": "Performance & SLA Check",
             "desc_vi": "Kiểm định độ trễ P95 <= 500ms, P99 <= 1000ms và tỷ lệ lỗi <= 1.0% từ k6, JMeter, Playwright CWV",
             "desc_en": "Validates P95 <= 500ms, P99 <= 1000ms, and error rate <= 1.0% across k6, JMeter, Playwright CWV",
             "status": "UNVERIFIED",
@@ -1744,17 +1744,17 @@ def _build_hub_translations(
     }
 
     translations_en = {
-        "header_title": "Enterprise QA Executive Dashboard",
+        "header_title": "QA Dashboard",
         "header_subtitle": "Open quality gates to check status or search for a skill by task.",
         "nav_welcome": "Welcome",
         "meta_mode": "Mode: <strong>QA HUB ECOSYSTEM</strong>",
         "meta_gen": f"Generated: <strong>{now_str}</strong>",
         "meta_status": "Check catalog",
 
-        "kpi_dod_lbl": "10 Quality Gates",
+        "kpi_dod_lbl": "11 Quality Gates",
         "kpi_dod_sub": "Configured gates",
         "kpi_skills_lbl": "Specialized AI Skills",
-        "kpi_skills_sub": "Spanned across 4 Enterprise Categories",
+        "kpi_skills_sub": "Across 4 skill tiers",
         "kpi_bench_lbl": "Autonomous Healing Benchmark",
         "kpi_bench_sub": f"MTTR: {bench['mttr']} | Avg: {bench['avg_tokens']}",
         "kpi_mut_lbl": "AST Mutation Score",
@@ -1815,7 +1815,7 @@ def _build_hub_translations(
         "th_sk_ver": "Version",
         "th_sk_cap": "Core Capabilities",
 
-        "footer_text": "Enterprise QA Executive Dashboard &bull; Synapse Hub &bull; Copyright &copy; Thế Vị (@TeeVee98) &bull; Autonomous AI Agent Testing Ecosystem",
+        "footer_text": "QA Dashboard &bull; Synapse Hub &bull; Copyright &copy; Thế Vị (@TeeVee98) &bull; AI Agent Testing Hub",
     }
 
     _inject_gate_translations(translations_vi, translations_en, gates)
@@ -1890,7 +1890,7 @@ def _render_hub_content(
             </div>
         </div>
 
-        <!-- 10 Quality Gates DoD Sentinel Grid -->
+        <!-- 11 Quality Gates DoD Grid -->
         <details class="report-fold">
             <summary><svg data-hub-icon="shield" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 11l3 3 5-5"/></svg><span data-i18n="sec_gates_title">{t['sec_gates_title']}</span>
                 <span class="section-badge" data-i18n="sec_gates_badge">{t['sec_gates_badge']}</span></summary>
@@ -2034,5 +2034,5 @@ def generate_hub_html(
         }
     """
 
-    doc_title = 'Bảng Điều Hành Hệ Sinh Thái Synapse-Hub QA' if default_lang == 'vi' else 'Enterprise QA Hub Ecosystem Dashboard'
+    doc_title = 'Bảng Điều Hành Hệ Sinh Thái Synapse-Hub QA' if default_lang == 'vi' else 'Synapse Hub QA Ecosystem Dashboard'
     return _render_html_page_wrapper(doc_title, default_lang, content_html, translations_vi, translations_en, extra_js)

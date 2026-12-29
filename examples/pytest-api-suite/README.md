@@ -1,10 +1,10 @@
-# 🐍 Pytest API & Contract Reference Suite (Clean POM & Synapse Guardrails)
+# Pytest API & Contract Reference Suite (Clean Client Model)
 
-This directory provides a production-grade **Pytest (Python)** API testing reference suite demonstrating API Client Object encapsulation, contract validation, and idempotency standards enforced by **Synapse Hub**.
+This directory provides a **Pytest (Python)** API testing reference suite showing API Client Object encapsulation, contract validation, and idempotency checks used by **Synapse Hub**.
 
 ---
 
-## 🌟 End-to-End Testing Lifecycle (Spec ➔ Matrix ➔ Script ➔ Report)
+## End-to-End Testing Lifecycle (Spec -> Matrix -> Script -> Report)
 
 ```mermaid
 flowchart LR
@@ -30,13 +30,13 @@ flowchart LR
 
 ---
 
-## 🚀 How to Run & Verify
+## How to Run & Verify
 
 ```bash
 # 1. Run Synapse AST Test Linter (Zero-token verification)
 agent-qa lint ./tests
 
-# 2. Verify 10 Quality Gates DoD
+# 2. Verify 11 Quality Gates DoD
 agent-qa verify
 
 # 3. Run Pytest Suite

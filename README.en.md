@@ -24,9 +24,9 @@ Catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 
 <br>
 
-| 🧩 52 QA Skills | 🎭 15 Agent Roles | 🛡️ 11 Quality Gates | 🧭 7 End-to-End Workflows |
+| 52 QA Skills | 15 Agent Roles | 11 Quality Gates | 8 End-to-End Workflows |
 | :--- | :--- | :--- | :--- |
-| Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists for cross-review | Fake-pass, Clean POM, secrets, perf & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship` |
+| Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists for cross-review | Fake-pass, Clean POM, secrets, perf & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live` |
 
 <div align="center">
 
@@ -42,7 +42,7 @@ Catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 
 [Offline npm guide](CLIENT_GUIDE.md) · Run `synapse-hub capabilities` to inspect installed modules or `synapse-hub new --interactive` to select a project template.
 
-## ⚡ See It in 60 Seconds: Catch a Fake-Pass Test & Fix It with Clean POM
+## See It in 60 Seconds: Catch a Fake-Pass Test & Fix It with Clean POM
 
 ### Step 1: A fake-pass test that checks nothing
 
@@ -123,14 +123,14 @@ npx @teevee98/synapse-hub verify . --config .synapse.json
 
 <a name="start"></a>
 
-## 🚀 Quick Start (3 Core Tracks)
+## Quick Start (3 Core Tracks)
 
 Pick the track that fits what you need. Review [installation prerequisites](#install) first, and check [FAQ & uninstall](#help) if you hit any issues.
 
 | Track | Best when you want to... | Key commands |
 | :--- | :--- | :--- |
 | **[1. Test Automation & CI](#track-1)** | Audit an existing suite, scaffold Playwright, or enforce CI gates | `lint`, `new`, `init`, `verify` |
-| **[2. Connect Your AI Assistant](#track-2)** | Wire 52 QA skills & 7 workflows into Codex, Claude, Cursor, Windsurf... | `setup --target .` |
+| **[2. Connect Your AI Assistant](#track-2)** | Wire 52 QA skills & 8 workflows into Codex, Claude, Cursor, Windsurf... | `setup --target .` |
 | **[3. Manual QA/QC & Quick Lookup](#track-3)** | Export a 12-column Excel workbook or browse skills / test linter online | `export-excel` · [Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground) |
 
 <details>
@@ -169,7 +169,7 @@ npx @teevee98/synapse-hub lint ./tests
 npx @teevee98/synapse-hub verify .
 ```
 
-This creates `pages/`, `tests/`, and `synapse.config.json`; on the untouched starter scaffold, `lint` scans 6 files and `verify` reports `3 PASS, 8 SKIPPED`. Next run `npm install`, install Playwright browsers, and run `npm test`.
+This creates `pages/`, `tests/`, and `synapse.config.json`. On the untouched starter scaffold, `lint` scans 6 files and `verify` reports `3 PASS, 8 SKIPPED`. Next run `npm install`, install Playwright browsers, and run `npm test`.
 
 **Enforce team policy in CI:** run the `init` + `verify . --config .synapse.json` commands from Step 3 (see the [CI/CD guide](docs/guides/CI_CD_INTEGRATION.en.md)).
 
@@ -220,7 +220,7 @@ This creates a ready-to-use 12-column workbook (starting at 0 cases) designed to
 
 <a name="install"></a>
 
-## 📦 Installation
+## Installation
 
 | Channel | Command / Source | Requirements & Notes |
 | :--- | :--- | :--- |
@@ -233,7 +233,7 @@ This creates a ready-to-use 12-column workbook (starting at 0 cases) designed to
 
 <a name="ai"></a>
 
-## 🤖 AI Assistant Integration & Workflows
+## AI Assistant Integration & Workflows
 
 Per the [support matrix](docs/CLIENT_SUPPORT_MATRIX.md), all six hosts are integrated at the **Configuration Only** level (deploying rules, skills, and workflow commands directly into your project):
 
@@ -269,7 +269,7 @@ Copy and adapt these prompts to your repository (use the workflow name as a slas
 Use clean-pom-crafter to test the dashboard in Playwright. Keep selectors in the Page Object.
 ```
 
-*Verify:* Run `lint`, Gate 3, and Playwright; compare against the [two sample files](#pom) and check the run log.
+*Verify:* Run `lint`, Gate 3, and Playwright. Compare against the [two sample files](#pom) and check the run log.
 
 <details>
 <summary><b>6 lifecycle workflows from planning to release readiness (/super-plan → /ship)</b></summary>
@@ -289,9 +289,9 @@ Use clean-pom-crafter to test the dashboard in Playwright. Keep selectors in the
 
 <a name="evidence"></a>
 
-## 📊 Reading Evidence & the 11 Quality Gates
+## Reading Evidence & the 11 Quality Gates
 
-`lint` analyzes test source quality; `verify` evaluates project policy across up to **11 quality gates**.
+`lint` analyzes test source quality. `verify` evaluates project policy across up to **11 quality gates**.
 
 > [!IMPORTANT]
 > **`SKIPPED` is not `PASS`.** When a standard run finishes with skipped or heuristic checks, output is explicitly labeled `PARTIAL_VERIFICATION` and only direct passes count toward `summary.passed`.
@@ -304,7 +304,7 @@ Observed `verify` outcomes on the two Clean POM sample files above across each `
 | `standard` | `6 PASS, 5 SKIPPED` | Gates 1, 2, 3, 5, 6, 7 | Automation teams enforcing Clean POM, path portability, and hygiene. |
 | `enterprise` | All 11 gates enabled | Gates 1 → 11 | Full policy enforcement (requires mutable expressions for Gate 8 and real load data like `reports/perf/k6_summary.json` for Gate 10). |
 
-In static mode, Gate 8 estimates assertion sensitivity; live mutation testing requires rerunning your suite against mutated code. See evaluation scope and boundaries in [benchmarks/qa_eval/README.md](benchmarks/qa_eval/README.md).
+In static mode, Gate 8 estimates assertion sensitivity. Live mutation testing requires rerunning your suite against mutated code. See evaluation scope and boundaries in [benchmarks/qa_eval/README.md](benchmarks/qa_eval/README.md).
 
 ### How the Pieces Fit
 
@@ -325,7 +325,7 @@ flowchart LR
   G --> H[Human review]
 ```
 
-The AI assistant reads your request and applies QA skills and workflows to write or update tests, then the CLI checks the files and reports evidence. On failure, you inspect the output, fix the root cause, and rerun; humans keep the final release call.
+The AI assistant reads your request and applies QA skills and workflows to write or update tests, then the CLI checks the files and reports evidence. On failure, you inspect the output, fix the root cause, and rerun. Humans keep the final release call.
 
 ### Compare AI-assisted QA across Hub versions
 
@@ -346,13 +346,13 @@ If a later run fails, report `--outcome fail` with a new run ID so Hub stops sug
 
 <a name="help"></a>
 
-## ❓ FAQ & Uninstall
+## FAQ & Uninstall
 
 <details>
 <summary><b>Cost, API keys, and offline use</b></summary>
 
-- The CLI is open source under MIT; local checks require no API key or AI subscription.
-- Once dependencies are installed, `lint` works offline. AI hosts and CI providers follow their own billing and data policies; always redact secrets before sharing logs.
+- The CLI is open source under MIT. Local checks require no API key or AI subscription.
+- Once dependencies are installed, `lint` works offline. AI hosts and CI providers follow their own billing and data policies. Always redact secrets before sharing logs.
 
 </details>
 
@@ -382,7 +382,7 @@ Remove `--dry-run` only after reviewing the target list (may include `synapse.co
 
 <a name="docs"></a>
 
-## 📚 Documentation & Contributing
+## Documentation & Contributing
 
 | Category | Links |
 | :--- | :--- |
@@ -405,7 +405,7 @@ npx @teevee98/synapse-hub distill --file path/to/ci.log
 
 ---
 
-## 🏆 Credits & License
+## Credits & License
 
 Synapse Hub is built by **Thế Vị ([@TeeVee98](https://github.com/TeeVee98))** under the [MIT License](LICENSE), drawing ideas from open-source work across the AI engineering ecosystem.
 
@@ -414,7 +414,7 @@ Synapse Hub is built by **Thế Vị ([@TeeVee98](https://github.com/TeeVee98))*
 
 - **Engineering principles & lean code:** [Andrej Karpathy](https://github.com/multica-ai/andrej-karpathy-skills) (Think Before Coding, Simplicity First), [Dietrich Gebert / Ponytail](https://github.com/DietrichGebert/ponytail) (7-Rung Reuse Ladder, Lazy Senior Review).
 - **Testing discipline & workflows:** [Jesse Vincent / Superpowers](https://github.com/obra/superpowers) (Iron Laws, TDD, Systematic Debugging, Worktree Isolation), [Ahmad Adi / Planning-with-Files](https://github.com/OthmanAdi/planning-with-files) (Durable 3-File Planning & Completion Gate).
-- **Multi-agent orchestration:** [Garry Tan / GStack](https://github.com/garrytan/gstack) (Runaway Stopper Sentinel, Pure Headless Invariant), [Seth Hobson / Agents](https://github.com/wshobson/agents) (Agent Personas), [Bloop AI / Vibe-Kanban](https://github.com/BloopAI/vibe-kanban) (Agent Worktree Coordination).
+- **Multi-agent orchestration:** [Garry Tan / GStack](https://github.com/garrytan/gstack) (Runaway Stopper Guard, Pure Headless Invariant), [Seth Hobson / Agents](https://github.com/wshobson/agents) (Agent Personas), [Bloop AI / Vibe-Kanban](https://github.com/BloopAI/vibe-kanban) (Agent Worktree Coordination).
 - **Memory, AST & code analysis:** [Graphify](https://github.com/Graphify-Labs/graphify) (Knowledge Graph & Groovy AST), [Colby McHenry / Codegraph](https://github.com/colbymchenry/codegraph) (Local MCP Code Knowledge Graph), [thedotmack / Claude-Mem](https://github.com/thedotmack/claude-mem) (Hierarchical Memory OS).
 - **Token optimization & environment tooling:** [Julius Brussee / Caveman](https://github.com/JuliusBrussee/caveman) (Terse Token Compression), [Jarrod Watts / Claude-HUD](https://github.com/jarrodwatts/claude-hud) (Statusline Telemetry HUD), [Kazuki Yamada / Repomix](https://github.com/yamadashy/repomix) (Repo Packaging & Token Estimation), [farion1231 / CC-Switch](https://github.com/farion1231/cc-switch) (Centralized Multi-Provider & Skill Sync), [musistudio / Claude-Code-Router](https://github.com/musistudio/claude-code-router) (Local Model Router Gateway).
 - **Visual testing & design checks:** [NextLevelBuilder / UI-UX-Pro-Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (BM25 Design Intelligence), [Leonxlnx / Taste-Skill](https://github.com/Leonxlnx/taste-skill) (Mechanical Finish Gate), [Hassan El Mghari / Hallmark](https://github.com/Nutlope/hallmark) (Anti-Slop Linting), [Cathryn Lavery / Diagram-Design](https://github.com/cathrynlavery/diagram-design) (Self-contained Diagram Architecture).

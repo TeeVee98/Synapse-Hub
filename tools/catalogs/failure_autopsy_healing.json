@@ -47,7 +47,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/heal/assertion_optimizer.py — Unified Assertion Optimization & Tuning Suite",
+      "description": "Unified Assertion Optimization & Tuning Suite",
       "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
       "superseded_by": null
@@ -126,7 +126,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
-      "install_profile": "optional",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--file",
@@ -150,7 +150,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
-      "install_profile": "optional",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--page",
@@ -169,7 +169,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Self-Healing Confidence Scorer & PR Automator",
+      "description": "Self-Healing Confidence Scorer & PR Automator",
       "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
       "superseded_by": null
@@ -207,7 +207,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise QA: Fast XPath / Selector Lookup (lookup_xpath.py)",
+      "description": "QA: Fast XPath / Selector Lookup (lookup_xpath.py)",
       "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
       "superseded_by": null
@@ -257,7 +257,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Vision-Grounded Fallback & Set-of-Marks (SoM) Engine",
+      "description": "Vision-Grounded Fallback & Set-of-Marks (SoM) Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
       "superseded_by": null

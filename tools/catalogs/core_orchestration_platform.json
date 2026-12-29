@@ -16,7 +16,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/adapters.py — Unified Memory Bus Bridges & Adapters",
+      "description": "Unified Memory Bus Bridges & Adapters",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -35,7 +35,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/author_integrity.py — Author Attribution & Repository Provenance Guard",
+      "description": "Author Attribution & Repository Provenance Guard",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -58,7 +58,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/bm25_retriever.py — Zero-Dependency Pure Python BM25 Knowledge Retriever",
+      "description": "Zero-Dependency Pure Python BM25 Knowledge Retriever",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -75,9 +75,12 @@
         "--local",
         "--error",
         "--module",
+        "--json",
+        "--patch",
+        "--outcome",
+        "--run-id",
         "--symptom",
         "--cause",
-        "--patch",
         "--reason",
         "--role",
         "--context",
@@ -120,6 +123,8 @@
         "--path",
         "--insecure",
         "--diagnostics",
+        "--offline",
+        "--repair",
         "--repo-root",
         "--json",
         "--strict"
@@ -127,7 +132,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Automation - Environment & Onboarding Diagnostic Tool",
+      "description": "Automation - Environment & Onboarding Diagnostic Tool",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -152,7 +157,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse Hub — In-Flight Token Circuit Breaker & Model Cascade Engine",
+      "description": "Synapse Hub - In-Flight Token Circuit Breaker & Model Cascade Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -177,7 +182,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Agent-QA CLI Entrypoint",
+      "description": "Agent-QA CLI Entrypoint",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -219,7 +224,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/debt_harvester.py — Technical Debt & Shortcut Harvester",
+      "description": "Technical Debt & Shortcut Harvester",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -243,7 +248,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/distill_log.py — Enterprise Multi-Framework Log Distiller (Token & Failure Sentinel)",
+      "description": "Multi-Framework Log Distiller (Token & Failure Check)",
       "surface_tier": "core_front_door",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -304,7 +309,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse Hub — Bilingual Internationalization Engine (tools.core.i18n)",
+      "description": "Synapse Hub - Bilingual Internationalization Engine (tools.core.i18n)",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -338,7 +343,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/init_config.py — Standardized Project Configuration Bootstrapper",
+      "description": "Standardized Project Configuration Bootstrapper",
       "surface_tier": "core_front_door",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -357,7 +362,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Project State Machine & Token-Capped Memory Anchor",
+      "description": "Project State Machine & Token-Capped Memory Anchor",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -376,7 +381,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/provider_usage_adapter.py — Standardized Provider Usage Ingestion & Context Splitter",
+      "description": "Standardized Provider Usage Ingestion & Context Splitter",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -398,7 +403,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Repository Map Compressor (Inspired by Aider-AI/aider)",
+      "description": "Repository Map Compressor (Inspired by Aider-AI/aider)",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -417,13 +422,14 @@
         "--minimal",
         "--task-type",
         "--token-cap",
+        "--skill-token-cap",
         "--allow-partial",
         "--depth"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/rules_router.py — Progressive Rules Router & Context Optimizer (Boost B2)",
+      "description": "Progressive Rules Router & Context Optimizer (Boost B2)",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -447,7 +453,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/skill_profiles.py — Skill Catalog Capability Profile Manager",
+      "description": "Skill Catalog Capability Profile Manager",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -470,7 +476,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/sync_agent_rules.py — Synchronizes AGENTS.md single-source rules to all AI bridges",
+      "description": "Synchronizes AGENTS.md single-source rules to all AI bridges",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -507,7 +513,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse Hub — Structured Observability & OpenTelemetry W3C Trace Context",
+      "description": "Synapse Hub - Structured Observability & OpenTelemetry W3C Trace Context",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -550,7 +556,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/token_estimator.py — Unified Polyglot BPE Token Estimator",
+      "description": "Unified Polyglot BPE Token Estimator",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null

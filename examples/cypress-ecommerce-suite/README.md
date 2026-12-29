@@ -1,10 +1,10 @@
-# 🌲 Cypress JavaScript Reference Suite (Clean POM & Synapse Guardrails)
+# Cypress JavaScript Reference Suite (Clean POM)
 
-This directory provides a production-grade **Cypress (JavaScript)** reference suite demonstrating the Clean Page Object Model (POM) and Flat Architecture standards enforced by **Synapse Hub**.
+This directory provides a **Cypress (JavaScript)** reference suite showing the Clean Page Object Model (POM) and flat architecture checked by **Synapse Hub**.
 
 ---
 
-## 🌟 End-to-End Testing Lifecycle (Story ➔ Test Cases ➔ Script ➔ Report)
+## End-to-End Testing Lifecycle (Story -> Test Cases -> Script -> Report)
 
 ```mermaid
 flowchart LR
@@ -30,13 +30,13 @@ flowchart LR
 
 ---
 
-## 🚀 How to Run & Verify
+## How to Run & Verify
 
 ```bash
 # 1. Run Synapse AST Test Linter (Zero-token verification)
 npx @teevee98/synapse-hub lint ./cypress/e2e
 
-# 2. Verify 10 Quality Gates DoD
+# 2. Verify 11 Quality Gates DoD
 npx @teevee98/synapse-hub verify
 
 # 3. Run Headless Cypress

@@ -2,8 +2,8 @@
 
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
-> **Phạm vi:** Enterprise Multi-Agent QA Hub  
-> **Version:** `10.5.0` | **Trạng thái:** Hoạt động / Tiêu chuẩn Sản xuất
+> **Phạm vi:** Bộ kỹ năng và cổng kiểm định QA đa tác tử  
+> **Version:** `10.5.0` | **Trạng thái:** Đang hoạt động
 > **Tác giả:** Thế Vị (@TeeVee98) | **Giấy phép:** MIT License
 
 ---
@@ -12,14 +12,14 @@
 
 ![5-Stage FSM Swarm Engine](diagrams/fsm_flow.svg)
 
-Kho lưu trữ `Synapse Hub` hoạt động theo mô hình **Hub & Spoke**: trong đó Hub là **bộ não trung tâm** chứa toàn bộ kỹ năng, quy tắc kiến trúc và công cụ cho AI, hoàn toàn tách biệt khỏi các repository dự án kiểm thử thực tế (**Spokes**).
+Kho lưu trữ `Synapse Hub` hoạt động theo mô hình **Hub & Spoke**: Hub giữ kỹ năng, quy tắc kiến trúc và công cụ cho AI, tách biệt khỏi các repository dự án kiểm thử thực tế (**Spokes**).
 
 ![Hub & Spoke QA Architecture](diagrams/hub_spoke.svg)
 
 ### Lợi Thế Thực Tế Của Kiến Trúc Này:
-1. **Không Làm Rác Repo Dự Án (Zero Context Contagion):** Repository của dự án test luôn tinh gọn, chỉ chứa test case và Page Object của nghiệp vụ. Toàn bộ prompt, rule và cấu hình AI cồng kềnh đều nằm riêng ở Hub.
-2. **Nâng Cấp Tức Thì Không Cần Sửa Code:** Khi cập nhật thuật toán tự sửa locator, bộ nén log hay luật lint mới ở Hub, tất cả các dự án con đều hưởng lợi ngay lập tức.
-3. **Cách Ly Bản Quyền & Bảo Mật Tuyệt Đối:** Dự án test đẩy thẳng lên Git công ty (GitLab, GitHub, Bitbucket nội bộ), còn kỹ năng và công cụ dùng chung nằm tại Hub. Không cần cấu hình dual-remote hay script đẩy code phức tạp.
+1. **Giữ gọn repo dự án:** Repository của dự án test chỉ chứa test case và Page Object của nghiệp vụ. Toàn bộ prompt, rule và cấu hình AI nằm riêng ở Hub.
+2. **Nâng cấp tập trung:** Khi cập nhật thuật toán sửa locator, bộ nén log hay luật lint mới ở Hub, mọi dự án con đều nhận được bản mới ngay.
+3. **Cách ly bản quyền và dữ liệu:** Dự án test đẩy thẳng lên Git công ty (GitLab, GitHub, Bitbucket nội bộ), còn kỹ năng và công cụ dùng chung nằm tại Hub. Không cần cấu hình dual-remote hay script đẩy code phức tạp.
 
 ---
 
@@ -30,14 +30,14 @@ Hub chia các kỹ năng QA thành bốn tầng.
 
 ![4-Tier QA Skill Stratification](diagrams/skill_tiers.svg)
 
-1. **Tầng 1 — Tự Động Hóa Cốt Lõi & Tự Sửa Lỗi (Core Automation & Self-Healing):**
-   - Sinh script tự động chuẩn Clean POM (Flat Architecture), tương tác trực tiếp trên live DOM qua Playwright MCP và tự phục hồi locator khi giao diện thay đổi.
-2. **Tầng 2 — Kiểm Soát Chất Lượng Nâng Cao (Enterprise Quality Sentinel):**
-   - Kiểm toán khả năng tiếp cận (WCAG 2.2), đo chỉ số Core Web Vitals, so sánh hình ảnh giao diện (Visual Regression) và tự tạo dữ liệu test không lo trùng lặp.
-3. **Tầng 3 — Tối Ưu Ngữ Cảnh Cho AI (AI Context Engineering & Diagnostics):**
-   - Chống tràn ngữ cảnh, nén token tối đa, và điều hướng đồ thị tri thức mã nguồn (AST repo map) để AI không bao giờ đọc cả file hàng nghìn dòng.
-4. **Tầng 4 — Kiến Trúc & Tích Hợp CI/CD (Architecture & Delivery):**
-   - Lưu trữ quyết định kiến trúc (ADR), dọn dẹp nợ kỹ thuật (technical debt), và thiết lập pipeline chạy test song song trên GitHub Actions/GitLab CI.
+1. **Tầng 1 (Tự động hóa cốt lõi & Sửa locator):**
+   - Sinh script tự động chuẩn Clean POM (Flat Architecture), tương tác trực tiếp trên live DOM qua Playwright MCP và sửa locator khi giao diện thay đổi.
+2. **Tầng 2 (Kiểm tra chất lượng nâng cao):**
+   - Kiểm tra khả năng tiếp cận (WCAG 2.2), đo chỉ số Core Web Vitals, so sánh hình ảnh giao diện (Visual Regression) và tạo dữ liệu test tránh trùng lặp.
+3. **Tầng 3 (Tối ưu ngữ cảnh cho AI):**
+   - Giảm tràn ngữ cảnh, nén token và điều hướng đồ thị tri thức mã nguồn (AST repo map) để AI không đọc cả file hàng nghìn dòng.
+4. **Tầng 4 (Kiến trúc & Tích hợp CI/CD):**
+   - Lưu trữ quyết định kiến trúc (ADR), xử lý nợ kỹ thuật (technical debt) và thiết lập pipeline chạy test song song trên GitHub Actions/GitLab CI.
 
 ---
 
@@ -45,12 +45,12 @@ Hub chia các kỹ năng QA thành bốn tầng.
 
 ![Clean POM Flat Architecture](diagrams/clean_pom.svg)
 
-Toàn bộ script kiểm thử do AI viết hoặc refactor đều phải tuân thủ nghiêm ngặt mô hình Clean POM:
+Toàn bộ script kiểm thử do AI viết hoặc refactor phải tuân thủ mô hình Clean POM:
 
-- **Quy tắc 1 — Không Để Selector Trong Test Script:** File test (`tests/` hoặc `Scripts/`) chỉ gọi các hàm nghiệp vụ trên Page Class. Tuyệt đối cấm đặt XPath, CSS selector hoặc `findTestObject` bên trong file test.
-- **Quy tắc 2 — Đơn Kế Thừa Từ `BasePage`:** Tất cả Page Class đều kế thừa từ `BasePage`, tận dụng sẵn cơ chế smart wait động, bộ sinh mã ngẫu nhiên và trình phát sự kiện an toàn.
-- **Quy tắc 3 — Dữ Liệu Test Luôn Động & Độc Lập (Idempotent):** Mọi bản ghi tạo mới trong test phải kèm tiền tố sinh ngẫu nhiên từ `BasePage.uniqueCode("AUTO_")` để khi chạy song song nhiều luồng không bao giờ bị đụng độ khóa chính DB.
-- **Quy tắc 4 — Tự Sửa Tại Chỗ (In-Place Self-Healing):** Khi UI ứng dụng đổi locator, hệ thống chỉ sửa đúng Page Class bị ảnh hưởng; các kịch bản test giữ nguyên 100%.
+- Quy tắc 1 (Không để selector trong test script): File test (`tests/` hoặc `Scripts/`) chỉ gọi các hàm nghiệp vụ trên Page Class. Cấm đặt XPath, CSS selector hoặc `findTestObject` bên trong file test.
+- Quy tắc 2 (Đơn kế thừa từ `BasePage`): Mọi Page Class kế thừa trực tiếp từ `BasePage` để dùng chung smart wait, bộ sinh mã ngẫu nhiên và trình phát sự kiện an toàn.
+- Quy tắc 3 (Dữ liệu test động và độc lập): Mọi bản ghi tạo mới trong test phải kèm tiền tố sinh ngẫu nhiên từ `BasePage.uniqueCode("AUTO_")` để tránh đụng độ khóa chính DB khi chạy song song.
+- Quy tắc 4 (Sửa tại chỗ): Khi UI đổi locator, chỉ sửa đúng Page Class bị ảnh hưởng. Các kịch bản test giữ nguyên.
 
 ---
 
@@ -58,7 +58,7 @@ Toàn bộ script kiểm thử do AI viết hoặc refactor đều phải tuân 
 
 Trước khi commit code hoặc merge Pull Request, toàn bộ mã kiểm thử bắt buộc phải vượt qua 11 Cổng Kiểm Định (`tools/core/verify_all.py`):
 
-> **Tiền kiểm tra bảo vệ tác quyền (Pre-flight Engine Integrity Guard):** Động cơ tự động kích hoạt kiểm tra ngầm `tools/core/author_integrity.py` trước khi chạy các gate để bảo toàn bản quyền tác giả **Thế Vị (@TeeVee98)** và tuân thủ giấy phép MIT.
+> **Tiền kiểm tra bảo vệ tác quyền:** Bộ kiểm tra tự động chạy ngầm `tools/core/author_integrity.py` trước khi chạy các gate để bảo toàn bản quyền tác giả **Thế Vị (@TeeVee98)** và tuân thủ giấy phép MIT.
 
 | Cổng | Tên Cổng | Công Cụ Kiểm Tra | Tiêu Chuẩn Vượt Qua (DoD) |
 | :---: | :--- | :--- | :--- |
@@ -71,8 +71,8 @@ Trước khi commit code hoặc merge Pull Request, toàn bộ mã kiểm thử 
 | **Gate 7** | **Bắt Lỗi Tĩnh & Test Pass Ảo** | `infer_linter.py` | Chặn test 0 câu assert, try-catch nuốt lỗi (`pass`), dùng sleep cố định hoặc thiếu `await`. |
 | **Gate 8** | **Đo Độ Nhạy Của Câu Lệnh Assert** | `micro_mutator.py` | Đột biến cú pháp AST; yêu cầu điểm diệt mutant ≥ 80% (chống assert hời hợt). |
 | **Gate 9** | **Điều Phối Kỹ Năng Tránh Trùng Lặp** | `skill_collision_guard.py` | Đảm bảo mô tả của các kỹ năng không đè phạm vi của nhau (cosine similarity < 0.75). |
-| **Gate 10** | **Kiểm Soát Hiệu Năng & SLA Sentinel** | `verify_all.py` / `jtl_analyzer.py` | Đạt chuẩn SLA (P95 ≤ 500ms, Error Rate ≤ 1.0%); tự động SKIPPED/PASS khi không có test tải. |
-| **Gate 11** | **Kiểm Soát Giảm Token 15 Tầng** | `gate_11_token_reduction.py` | Xác minh 15/15 tầng giảm token (KV-Cache Prefix, MCP, AST Slicer/TOON, CodeAct, Macro Cache, Neuro-Symbolic); tự động SKIPPED ở Target mode. |
+| **Gate 10** | **Kiểm Soát Hiệu Năng & SLA** | `verify_all.py` / `jtl_analyzer.py` | Đạt chuẩn SLA (P95 ≤ 500ms, Error Rate ≤ 1.0%); tự động SKIPPED/PASS khi không có test tải. |
+| **Gate 11** | **Kiểm Soát Giảm Token 15 Tầng** | `gate_11_token_reduction.py` | Xác minh 13 tầng production-active bằng probe thực nghiệm và kiểm kê 2 tầng mô phỏng (`11, 12`) theo ADR-0075/ADR-0076; tự động SKIPPED ở Target mode. |
 
 ---
 
@@ -100,7 +100,7 @@ Hệ thống điều phối 9 subagent FSM cốt lõi (cùng 6 specialist agents
 
 ### 5.1 Các Tiện Ích Dùng Trực Tiếp (Không Cần Phân Quyền Subagent)
 
-7 công cụ hạ tầng dưới đây có thể gọi trực tiếp từ dòng lệnh:
+10 tiện ích hạ tầng dưới đây có thể gọi trực tiếp từ dòng lệnh:
 - `cli.py`: Điểm điều phối lệnh trung tâm (`synapse` / `synapse-hub` / `agent-qa`, gồm các lệnh cốt lõi và bốn nhóm mở rộng).
 - `qa_lsp_server.py`: Universal QA Language Server (LSP 3.17 qua stdio JSON-RPC 2.0, hỗ trợ JetBrains, Neovim, Cursor, VS Code).
 - `pom_assertion_indexer.py`: Bộ lập chỉ mục hàm assertion xuyên tệp Page Object (độ sâu gọi <= 3, hỗ trợ tùy chọn `tree-sitter-language-pack`).
@@ -117,11 +117,11 @@ Hệ thống điều phối 9 subagent FSM cốt lõi (cùng 6 specialist agents
 ## 6. Quy Ước Đặt Tên & Phân Phối Gói
 
 Để thuận tiện khi sử dụng trên nhiều nền tảng:
-- **Tên Dự Án / Hệ Sinh Thái:** Synapse Hub (`Synapse-Hub` trên GitHub)
-- **Gói NPM & Plugin Antigravity:** `@teevee98/synapse-hub` (trên NPM Registry và Antigravity Marketplace)
-- **Gói Python & Universal CLI:** `synapse-hub` (gói PEP 621 trên PyPI cung cấp các lệnh `synapse`, `synapse-hub`, `agent-qa`)
-- **Dịch Vụ MCP & LSP Server:** `enterprise-agent-qa` (MCP server cho QA), `synapse-qa-lsp` (LSP 3.17 stdio), và `synapse-mcp-excel` (server công cụ Excel)
-- **Định Danh Kỹ Năng:** `enterprise-agent-skills-hub` (trong `skills_manifest.json`) và `agentskills.json` (chuẩn AgentSkills v1)
+- Tên dự án / hệ sinh thái: Synapse Hub (`Synapse-Hub` trên GitHub)
+- Gói NPM & Plugin Antigravity: `@teevee98/synapse-hub` (trên NPM Registry và Antigravity Marketplace)
+- Gói Python & Universal CLI: `synapse-hub` (gói PEP 621 trên PyPI cung cấp các lệnh `synapse`, `synapse-hub`, `agent-qa`)
+- Dịch vụ MCP & LSP Server: `enterprise-agent-qa` (MCP server cho QA), `synapse-qa-lsp` (LSP 3.17 stdio), và `synapse-mcp-excel` (server công cụ Excel)
+- Định danh kỹ năng: `enterprise-agent-skills-hub` (trong `skills_manifest.json`) và `agentskills.json` (chuẩn AgentSkills v1)
 
 ---
 
@@ -140,13 +140,13 @@ Không chỉ dừng lại ở các prompt tĩnh, Synapse Hub tích hợp 6 cơ c
 7. **Thị Giác Dự Phòng Multimodal Set-of-Marks (Layer 3.5 SoM):** Khi cây DOM văn bản thất bại trên Canvas/Shadow DOM, tự động kích hoạt Set-of-Marks visual coordinate grounding để dispatch thao tác chuột vật lý `page.mouse.click(x, y)` với độ chính xác ≥ 92%.
 8. **Kho Quản Lý Phiên Doanh Nghiệp (`tools.core.session_vault.SessionVault`):** Quản lý Playwright `storageState.json` và kiểm tra hạn dùng TTL/JWT, cho phép bypass các luồng đăng nhập SSO lặp lại trong dưới 5ms.
 
-> ℹ️ **Minh Bạch Kỹ Thuật (Scientific Disclosure — Production vs Offline Heuristic Simulation):**
-> Synapse Hub phân định rạch ròi giữa các lớp thực thi sản xuất (Production-Active) và các lớp mô phỏng nghiên cứu ngoại tuyến (`[Offline Heuristic]`), được kiểm chứng minh bạch qua Gate 11 (`tier_classification.counts`):
+> **Minh bạch kỹ thuật (Production vs Simulation):**
+> Synapse Hub phân tách rõ các tầng chạy thực tế (Production-Active) và các tầng mô phỏng nghiên cứu ngoại tuyến (`[INFO / SIMULATION]`), kiểm chứng qua Gate 11 (`production_active=13/13`, `research_simulation=2/2` theo ADR-0076):
 >
 > | Nhóm Kiến Trúc | Số Tier / Lệnh | Phạm Vi Thực Thi |
 > | :--- | :---: | :--- |
-> | **Production-Active Core & Supporting** | **9 Tiers** (`1, 2, 3, 4, 5, 6, 7, 10, 15`) | KV-Cache Prefix, Meta-Tool MCP, AST Skeleton/TOON, Rolling State, Diff Sentinel, Action Bundler, CodeAct Sandbox (Win32/POSIX safe), Macro Cache, Neuro-Symbolic Cycle Solver |
-> | **Offline Heuristic Simulation Lab** | **6 Tiers** (`8, 9, 11, 12, 13, 14`) & Lab CLI (`cove`, `ai-eval`, `tot-exploratory`, `assertion-optimizer`) | Phân tích heuristic/AST tĩnh ngoại tuyến (< 0.1s, 0 chi phí token đám mây), được gắn nhãn tường minh `[Offline Heuristic]` trong CLI và báo cáo JSON; sẵn sàng nâng cấp kết nối `dspy-ai` / `textgrad` khi cấu hình |
+> | **Production-Active Core & Supporting** | **13 Tiers** (`1–10, 13–15`) | KV-Cache Prefix, MCP, AST Slicer/TOON, Rolling State, Diff Check, Action Bundler, CodeAct Sandbox, Comment Compaction, Dynamic Budget, Macro Cache, Test-Driven Escalation, Counterfactual Distillation, Neuro-Symbolic |
+> | **Research Simulation Lab** | **2 Tiers** (`11, 12`) & Lab CLI (`cove`, `ai-eval`, `tot-exploratory`, `assertion-optimizer`) | Mô phỏng heuristic/AST tĩnh ngoại tuyến (< 0.1s, không tốn token đám mây), gắn nhãn rõ trong CLI và báo cáo JSON |
 >
 > ### 7.1 Kiến Trúc v5.1 Apex: Zero-Python Native Node.js Linter, Semantic POM Graph & Strict Typing
 > - **Zero-Python Native Node.js Linter (`bin/native-linter.js` + `bin/agent-qa.js --engine {auto,python,native-js}`):** Tự động fallback sang engine thuần Node.js >= 18 (< 50ms) cho `lint`, `fix`, `doctor`, `version`, và `help` khi máy chạy không có Python >= 3.10 (ví dụ `node:20-alpine` hoặc máy Frontend), đạt parity 1:1 với `tools/lint/infer_linter.py`.
@@ -193,7 +193,7 @@ Không chỉ dừng lại ở các prompt tĩnh, Synapse Hub tích hợp 6 cơ c
 Học hỏi từ các monorepo quy mô toàn cầu (Next.js, Cloudflare Workers-SDK, Airflow, Sentry):
 1. **Phân Tầng Đa Cấp (Hierarchical Scoping):** Thay vì duy trì một tệp quy tắc 4,000 dòng cồng kềnh tại thư mục gốc, hệ thống áp dụng mô hình phân tán: tệp `AGENTS.md` gốc chỉ định các bất biến toàn cục (DoD, Clean POM, UTF-8 No BOM, Zero Secret Leaks). Các package con (`packages/*/AGENTS.md`) chịu trách nhiệm về tooling, runner và phạm vi kiểm thử hẹp tương ứng.
 2. **Nguyên Lý Thiết Kế Tầng Thấp Nhất (Lowest-Layer Design Axiom):** Khi thực hiện kiểm thử hoặc sửa đổi mã nguồn trong kiến trúc monorepo, quy tắc và test command luôn được kích hoạt tại package thấp nhất có thể (ví dụ: `pnpm test -F <package>` thay vì chạy toàn bộ workspace) nhằm giảm thiểu bán kính rủi ro (blast radius) và bảo vệ lockfile monorepo.
-3. **Nguồn Chân Lý Duy Nhất (Single Source of Truth):** `AGENTS.md` là nguồn chân lý duy nhất cho toàn bộ AI coding agents (Claude, Cursor, Copilot, Windsurf, Antigravity). Các cấu hình khác (`.cursorrules`, `CLAUDE.md`) chỉ đóng vai trò symlink hoặc con trỏ kế thừa.
+3. **File gốc duy nhất (Single Source of Truth):** `AGENTS.md` là file quy tắc gốc cho toàn bộ trợ lý AI (Claude, Cursor, Copilot, Windsurf, Antigravity). Các cấu hình khác (`.cursorrules`, `CLAUDE.md`) chỉ làm con trỏ hoặc bản đồng bộ.
 
 ---
 
@@ -206,9 +206,9 @@ Synapse Hub hiện thực hóa trực tiếp bộ tiêu chuẩn quốc tế ISO/
 - **ISO/IEC/IEEE 29119-1 & 29119-2 (Khái niệm & Quy trình kiểm thử):** Tích hợp quy trình kiểm thử theo giai đoạn thông qua cỗ máy trạng thái hữu hạn 5 bước (5-Stage FSM: Discovery → Code Synthesis → Headless Execution → Failure Autopsy → DoD Acceptance) do subagent `orchestrator` làm nhạc trưởng. Áp dụng kỹ thuật kiểm thử dựa trên rủi ro (Risk-Based Testing - RBT) tại skill `rbt-manual-testing` để phân bổ trọng số kiểm thử dựa trên tác động nghiệp vụ và khả năng xảy ra lỗi.
 - **ISO/IEC/IEEE 29119-3 (Tài liệu kiểm thử chức năng & phi chức năng):** Chuẩn hóa toàn bộ cấu trúc tài liệu test:
   - *Đặc tả kiểm thử chức năng (Functional Test Specification):* Ma trận test case 12 cột chuẩn quốc tế (ID, Precondition, Steps, Expected, Postcondition, Risk, Automatable, Tags), xuất ra định dạng Excel (`tools/contrib/template_excel_exporter.py`, `tools/mcp/mcp_excel_server.py`) hoặc Word (`tools/mcp/mcp_docx_server.py`).
-  - *Kế hoạch kiểm thử hiệu năng (Performance Test Plan - PTP):* Biểu mẫu chuẩn hóa theo ISO 29119-3 cho Non-Functional Testing (`.agents/templates/performance-test-plan-template.md`), xác định rõ cấu hình môi trường, tải mục tiêu, dữ liệu tham số hóa, tiêu chí dừng khẩn cấp và ngân sách SLA.
-  - *Báo cáo thực thi kiểm thử (Test Execution Report):* Báo cáo kiểm thử đa nền tảng, tích hợp Allure Report (`tools/report/generate_allure_report.py`), báo cáo tổng hợp (`tools/report/generate_test_reports.py`), phân tích kết quả tải JTL (`tools/perf/jtl_analyzer.py`) và bảng điều khiển trực quan (`tools/contrib/dashboard_generator.py`).
-- **ISO/IEC/IEEE 29119-4 (Kỹ thuật kiểm thử phi chức năng):** Áp dụng các kỹ thuật kiểm thử tải có cấu trúc: phân tích giới hạn chịu tải, kiểm thử độ dẻo dai (Endurance/Soak), kiểm thử đột biến (Spike) và kiểm thử bước nhảy tải (Step-up stress testing) thông qua skill `backend-load-and-stress-patterns`.
+  - *Kế hoạch kiểm thử hiệu năng (PTP):* Biểu mẫu theo ISO 29119-3 cho Non-Functional Testing (`.agents/templates/performance-test-plan-template.md`), xác định rõ môi trường, tải mục tiêu, dữ liệu tham số hóa, tiêu chí dừng và ngân sách SLA.
+  - *Báo cáo thực thi kiểm thử (Test Execution Report):* Báo cáo đa nền tảng gồm Allure Report (`tools/report/generate_allure_report.py`), báo cáo tổng hợp (`tools/report/generate_test_reports.py`), phân tích tải JTL (`tools/perf/jtl_analyzer.py`) và trang tổng quan (`tools/contrib/dashboard_generator.py`).
+  - **ISO/IEC/IEEE 29119-4 (Kỹ thuật kiểm thử phi chức năng):** Áp dụng các kỹ thuật kiểm thử tải gồm giới hạn chịu tải, kiểm thử độ dẻo dai (Endurance/Soak), kiểm thử đột biến (Spike) và bước nhảy tải (Step-up stress testing) qua `backend-load-and-stress-patterns`.
 - **ISO/IEC/IEEE 29119-5 (Kiểm thử theo từ khóa - Keyword-Driven Testing):** Tách biệt triệt để lớp nghiệp vụ (Business Layer) và lớp mã kỹ thuật (Technical Layer) qua chuẩn kiến trúc Clean POM Flat Architecture. Hỗ trợ chuyển đổi từ khóa kịch bản qua Gherkin BDD (`tools/transpiler/gherkin_suite.py`), Groovy Keywords của Katalon Studio (`katalon-cli-runner`) và bộ chuyển ngữ Universal IR (`tools/transpiler/omni_transpiler.py`).
 
 ### 11.2 Chuẩn Mô Hình Chất Lượng Phần Mềm: ISO/IEC 25010:2023 (Hệ thống SQuaRE)
@@ -223,7 +223,7 @@ Synapse Hub chuẩn hóa song hành theo cả hai phương pháp luận Test Aut
   1. *Test Generation Layer:* Subagent `test-designer`, tool `tools/api/pairwise_generator.py`, `tools/contrib/generate_tc_from_story.py`, skill `synthetic-test-data-generator` áp dụng các kỹ thuật ISTQB chính quy (EP, BVA, Decision Table, State Transition, Pairwise).
   2. *Test Definition Layer:* Subagent `pom-crafter`, skill `clean-pom-crafter`, `lam-script-generator` xây dựng kịch bản thuần logic nghiệp vụ trên Page Class.
   3. *Test Execution Layer:* Subagent `test-runner`, tool `tools/core/verify_all.py`, phân mảnh song song qua `tools/orchestration/matrix_sharder.py`, kiểm soát trạng thái sandbox qua `tools/heal/reversible_sandbox.py` và `tools/hub/db_sandbox.py`.
-  4. *Test Adaptation Layer:* Skill `playwright-live-interaction` giao tiếp CDP/BiDi với trình duyệt, `mobile-appium-som` điều khiển thiết bị di động, và `consumer-driven-contract-testing` (Pact) chặn kiểm thử hợp đồng API.
+  - *Tầng 4 (Test Adaptation Layer):* Skill `playwright-live-interaction` dùng CDP/BiDi, `mobile-appium-som` chạy trên thiết bị di động và `consumer-driven-contract-testing` (Pact) kiểm tra hợp đồng API.
 - **Phương pháp luận kiểm thử hiệu năng thực chiến (CT-PT):**
   - *Chuẩn hóa 6 Archetypes kiểm thử tải:* Smoke Test (1-5 VUs), Average Load Test (50-200 VUs), Stress Test (200-2,000 VUs), Spike Test (10 -> 1,000 VUs đột biến), Soak/Endurance Test (2-12h phát hiện rò rỉ bộ nhớ), và Scalability Test (đo lường tính co giãn tuyến tính Scale-Up & Scale-Out).
   - *Hồ sơ vận hành thực tế (Operational Profile):* Mô hình hóa lưu lượng thực với tỷ lệ phân bổ Pareto 70/20/10 (`--weighted-mix`), giả lập thời gian suy nghĩ người dùng thực tế (Uniform Random Timers 1s–5s), chống fake think-time, phân tách rõ mô hình mở (Arrival-Rate) và mô hình đóng (Closed Concurrency).
@@ -231,12 +231,12 @@ Synapse Hub chuẩn hóa song hành theo cả hai phương pháp luận Test Aut
 
 ### 11.4 Chuẩn Benchmark & Đo Lường Giao Dịch Doanh Nghiệp: IEEE 829 & TPC / SPEC
 - **Nguyên tắc đo lường trạng thái ổn định (TPC / SPEC Measurement Discipline):**
-  - Kế thừa tiêu chuẩn đo lường khắt khe của TPC (Transaction Processing Performance Council) và SPEC (Standard Performance Evaluation Corporation): Đánh giá SLA bắt buộc loại trừ giai đoạn làm nóng (Warm-up transient) và hạ tải (Cool-down), chỉ đo đạc các chỉ số hiệu năng trong trạng thái ổn định (Steady-State Interval) được quy định rõ tại `.agents/rules/performance_testing_rules.md`.
+  - Kế thừa nguyên tắc đo lường của TPC và SPEC: loại trừ giai đoạn làm nóng (Warm-up transient) và hạ tải (Cool-down), chỉ đo các chỉ số hiệu năng trong trạng thái ổn định (Steady-State Interval) theo `.agents/rules/performance_testing_rules.md`.
   - Bộ công cụ benchmark nội bộ chuẩn hóa `tools/perf/benchmark_perf_runner.py` cung cấp kết quả đo lường giao dịch thực tế, sinh các tệp bằng chứng chuẩn JTL và k6 summary cho Gate 10.
 
 ### 11.5 Chuẩn Vận Hành Thực Chiến & Quan Sát Hiện Đại (De Facto Standards)
 - **Google SRE Framework (SLA / SLO / SLI):**
-  - Hiện thực hóa thành **Gate 10: Performance & SLA Sentinel** trong `tools/core/verify_all.py`.
+  - Hiện thực hóa thành **Gate 10: Performance & SLA** trong `tools/core/verify_all.py`.
   - Triệt tiêu hoàn toàn báo cáo bằng thời gian trung bình (Average Masking). Bắt buộc thiết lập ngân sách độ trễ P90/P95/P99 và tỷ lệ lỗi tối đa cho phép (< 1.0%), tự động chặn triển khai mã nếu vi phạm ngưỡng cam kết dịch vụ.
 - **Chuẩn hiệu năng W3C Web Performance Standards:**
   - Áp dụng W3C Navigation Timing Level 2 (`performance.getEntriesByType('navigation')`) và Resource Timing API trong skill `web-vitals-and-performance-profiler`.
@@ -249,11 +249,11 @@ Synapse Hub chuẩn hóa song hành theo cả hai phương pháp luận Test Aut
   - Nghiêm cấm static sleep (`Thread.sleep`, `time.sleep`, `waitForTimeout`), bắt buộc sử dụng web-first auto-waiting và dynamic smart wait (`mandatory-playwright-live.md`).
   - Mobile Automation tuân thủ đặc tả chuẩn W3C WebDriver Mobile Spec qua Appium (`mobile_appium_rules.md`, `mobile-appium-som`).
   - Kiểm toán khả năng tiếp cận chuẩn W3C WAI WCAG 2.2 AA tự động qua `tools/contrib/wcag_audit.py` và skill `wcag-audit-patterns`.
-- **Design Patterns — Clean POM Flat vs Screenplay:**
-  - *Clean Page Object Model (POM):* Tiêu chuẩn thiết kế bắt buộc cấp độ Invariant (Gate 3 DoD). Toàn bộ locator và thao tác DOM đóng gói 100% trong Page Class kế thừa phẳng 1 cấp từ `BasePage`. Test script không chứa bất kỳ raw selector nào.
-  - *Lý do loại trừ Screenplay Pattern:* Screenplay Pattern chia nhỏ kịch bản thành quá nhiều class (Actor, Task, Interaction, Ability, Question). Đối với tác tử AI (LLM Agent), cấu trúc phân mảnh này gây ra hiện tượng phình ngữ cảnh (**Context Blowout**), tiêu tốn hàng nghìn token vô ích khi đọc hàng chục file nhỏ và làm tăng độ trễ suy luận. Hub áp dụng nguyên lý *Lean Senior Dev Protocol (YAGNI & 7-Rung Ladder)* để giữ kiến trúc phẳng, tinh gọn và hiệu năng cao nhất.
+  - *Design Patterns (Clean POM Flat vs Screenplay):*
+  - *Clean Page Object Model (POM):* Chuẩn bắt buộc cấp độ Invariant (Gate 3 DoD). Toàn bộ locator và thao tác DOM đóng gói trong Page Class kế thừa phẳng 1 cấp từ `BasePage`. Test script không chứa raw selector.
+  - *Lý do không dùng Screenplay Pattern:* Screenplay chia nhỏ kịch bản thành nhiều class (Actor, Task, Interaction, Ability, Question), dễ gây phình ngữ cảnh (**Context Blowout**) và tốn token khi AI đọc nhiều file nhỏ. Hub ưu tiên kiến trúc phẳng và gọn hơn.
 - **Kim Tự Tháp Kiểm Thử (Mike Cohn's Test Pyramid):**
-  - Tỷ lệ phân bổ vàng được chuẩn hóa tại skill `e2e-testing-patterns`: **60% Unit Test — 30% Service/API Test — 10% E2E UI Test**.
+  - Tỷ lệ phân bổ chuẩn tại skill `e2e-testing-patterns`: **60% Unit Test / 30% Service-API Test / 10% E2E UI Test**.
   - Subagent `api-engineer` cùng kỹ năng `consumer-driven-contract-testing` (Pact) và `api-spec-to-e2e-matrix` đảm nhận vai trò chốt chặn dịch chuyển sang trái (shift-left) tại tầng API, nghiêm cấm nhân bản các ca kiểm thử biên đơn giản lên tầng E2E UI.
 
 ### 11.6 Chuẩn Đo Lường & Kiến Trúc Kiểm Thử API (Google SRE & IETF/OAS)

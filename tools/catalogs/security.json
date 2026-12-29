@@ -21,7 +21,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/asvs_auditor.py — OWASP Application Security Verification Standard (ASVS 4.0.3) Engine",
+      "description": "OWASP Application Security Verification Standard (ASVS 4.0.3) Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
@@ -44,7 +44,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/cvss_calculator.py — Enterprise Common Vulnerability Scoring System Engine",
+      "description": "Common Vulnerability Scoring System Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
@@ -75,7 +75,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
-      "install_profile": "optional",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--validate-url",
@@ -88,7 +88,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/pentest_scope_guard.py — Enterprise Pentest Scope & DAST Runtime Guard",
+      "description": "Pentest Scope & DAST Runtime Guard",
       "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
@@ -112,7 +112,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/regulatory_compliance.py — Enterprise Regulatory & Compliance Audit Sentinel",
+      "description": "Regulatory & Compliance Audit Check",
       "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
@@ -123,7 +123,7 @@
       "category": "Security",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
-      "install_profile": "optional",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--check-command <cmd>",

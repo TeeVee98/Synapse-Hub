@@ -6,7 +6,7 @@
 
 # Lập kế hoạch, chạy kiểm thử và phân tích lịch sử với Synapse Hub
 
-Mở thư mục gốc của dự án tin cậy đã có Python 3.10 trở lên và pytest hoặc Playwright. Nếu dùng bản mã nguồn trên Windows trước khi phát hành, thay `synapse-hub` bằng `node "D:\Synapse Hub\bin\agent-qa.js"`. Xem thêm [ADR-0083](../adr/ADR-0083-project-qa-workflow.md) và [ADR-0084](../adr/ADR-0084-case-evidence-and-release-decisions.md).
+Mở thư mục gốc của dự án tin cậy đã có Python 3.10 trở lên và pytest hoặc Playwright. Nếu dùng bản mã nguồn trực tiếp trước khi phát hành, thay `synapse-hub` bằng `node "<path-to-synapse-hub>/bin/agent-qa.js"`. Xem thêm [ADR-0083](../adr/ADR-0083-project-qa-workflow.md) và [ADR-0084](../adr/ADR-0084-case-evidence-and-release-decisions.md).
 
 ## Từ thay đổi mã nguồn đến bằng chứng xác minh
 
@@ -65,7 +65,7 @@ synapse-hub qa learn --rollback --json
 4. **Xếp hạng tư vấn & khôi phục.** `qa plan` giữ nguyên thứ tự quy tắc v7.1.0 ở chế độ `rules` và `shadow`, kèm giải thích `risk_order`, `contributions`, `prior_rules_rank` và `shadow_rank`. Ở chế độ `active`, mọi tệp được chọn vẫn chạy đầy đủ. Tệp trọng số hỏng hoặc trôi dạt (`>= 2` cửa sổ suy giảm) tự động quay về quy tắc cũ; có thể rollback thủ công bằng `qa learn --rollback --json` hoặc xóa `.synapse/runtime/qa/models/`.
 5. **Tích hợp `/super-plan`.** `super_plan_routing.consult_qa_planning_risk` chỉ đọc lịch sử và mô hình theo phạm vi (`runner_invocations: 0`, không ghi `.synapse/`), gắn `qa_planning_risk` vào kết quả `route` mà không bao giờ hạ ngưỡng rủi ro kiến trúc hoặc bỏ kiểm thử bắt buộc.
 
-## Phân tích lỗi thông minh, `/debug` và `/review` (v7.3.0)
+## Phân tích lỗi, `/debug` và `/review`
 
 ```sh
 synapse-hub qa review RUN_ID --json
@@ -80,7 +80,7 @@ synapse-hub qa feedback RUN_ID --cluster CLUSTER_ID --label automation --reviewe
 5. **Tích hợp `/debug` và `/review`.** `workflow_cli.submit_debug_qa_feedback` (cùng các tham số `qa_*` tùy chọn trên `run_debug_workflow`) chỉ ghi nhãn đã xác nhận dưới quyền `annotate`, giữ phỏng đoán ở dạng đề xuất và lưu lần tái hiện lỗi riêng (`exclude_from_product_stats: true`). `senior_code_review.collect_qa_review_attachment` (cùng `evaluate_review(..., attach_qa_evidence=True)`) dùng chung đường đọc chỉ đọc của `synapse_qa_review` (`runner_invocations: 0`, không ghi `.synapse/`), trích dẫn đúng mã lần chạy một lần, báo rõ thiếu bằng chứng (`stale`, `mismatch`, `missing`, `incomplete`), và không bao giờ biến kết quả review code thất bại thành `APPROVED`.
 6. **Quay lui vận hành.** Khi cần ẩn gợi ý mà vẫn giữ triage thủ công và lịch sử gốc, chỉ cần bỏ qua trường `diagnoses` / `diagnosis_quality` (hoặc không truyền `attach_qa_evidence=True`) và tiếp tục gắn nhãn thủ công bằng `qa feedback --test ... --label defect|flaky|environment`.
 
-## Tự động sửa lỗi định vị có kiểm soát (v7.4.0)
+## Tự sửa lỗi locator có kiểm soát
 
 Nếu cài từ các gói tách riêng, hãy giải nén `optional.zip` vào cùng thư mục với `core.zip` trước khi dùng `--heal`. Bản cài đầy đủ đã bao gồm tính năng này.
 
@@ -95,11 +95,11 @@ synapse-hub qa run tests --heal draft-pr --heal-authority none --json
 4. **Ví dụ bị từ chối.** Truyền `--heal auto-merge` hoặc `--heal-authority admin` trả mã thoát `2`. Truyền `--heal draft-pr` khi thiếu quyền, sai dự án hoặc chưa có remote sẽ hạ về `local_patch_only` và không gọi remote. Thử nghiệm chưa xác minh hoặc chẩn đoán khác `automation` không tạo bản vá và không mở PR.
 5. **Quay lui vận hành.** Giữ mặc định `--heal off`, xóa các bản vá nháp trong `.synapse/runtime/qa/proposals/`, đóng PR nháp và giữ nguyên báo cáo lỗi gốc. Nếu thử nghiệm bị ngắt giữa chừng, khôi phục và dọn thư mục tạm bằng `qa_repair.recover_crashed_trials(wal_path)`.
 
-## Tính đúng đắn, an toàn sửa lỗi và cổng sẵn sàng v7.5.0 (v7.4.1–v7.4.2)
+## Tính đúng đắn, an toàn sửa lỗi và kiểm tra sẵn sàng phát hành
 
-1. **Tính đúng đắn và an toàn sửa lỗi (`M23A–M23I`).** Hợp nhất nhãn triage giữ đúng một quyết định hiệu lực và không làm sống lại nhãn đã bị thay thế (`qa_diagnosis.py`, `qa_dataset.py`). Nhận diện flaky chỉ gom các lần chạy tương thích cùng dự án/môi trường/phiên bản/mức tin cậy (`qa_stability.py`). Cửa sổ đánh giá tương lai tách biệt bản dựng và commit để chặn rò rỉ nhãn tương lai (`qa_dataset.py`). Recall theo ngân sách thời gian chỉ tính lỗi thực sự hoàn tất trong thứ tự chạy theo tệp (`qa_rank.py`). Tên ca kiểm thử riêng tư được che bằng HMAC trước khi xuất (`qa_case.py`). Kiểm tra locator trên trình duyệt ép duy nhất chính xác, đúng frame và component (`qa_locator.py`). Đề xuất gắn bản vá với commit gốc, mã băm tệp và vùng dòng sửa (`qa_proposal.py`). Ca đối chứng âm tính bắt buộc thất bại đúng assertion nghiệp vụ; mọi nguyên nhân sai, sửa assertion hoặc mã nguồn cũ đều không ghi phiếu ADR-0079 (`qa_repair.py`).
-2. **Bảo mật và khả năng bảo trì (`M23J–M23O`).** `qa_history.py` dùng truy vấn SQL tĩnh có tham số (sạch cảnh báo Bandit `B608`, không dùng `# nosec`). Bảy hàm vượt ngưỡng trong `qa_dataset.py`, `qa_evidence.py`, `super_plan_routing.py`, `solo_phase_certifier.py`, `workflow_cli.py`, `qa_repair.py` và `qa_proposal.py` đã được tách helper dưới 100 dòng mà vẫn giữ nguyên hành vi.
-3. **Đánh giá thực địa và cổng sẵn sàng (`M23P–M23S`).** Chạy các công cụ chỉ đọc sau trước khi mở v7.5.0 (`M24`):
+1. **Tính đúng đắn và an toàn sửa lỗi:** Hợp nhất nhãn triage giữ đúng một quyết định hiệu lực và không làm sống lại nhãn đã bị thay thế (`qa_diagnosis.py`, `qa_dataset.py`). Nhận diện flaky chỉ gom các lần chạy tương thích cùng dự án/môi trường/phiên bản/mức tin cậy (`qa_stability.py`). Cửa sổ đánh giá tương lai tách biệt bản dựng và commit để chặn rò rỉ nhãn tương lai (`qa_dataset.py`). Recall theo ngân sách thời gian chỉ tính lỗi thực sự hoàn tất trong thứ tự chạy theo tệp (`qa_rank.py`). Tên ca kiểm thử riêng tư được che bằng HMAC trước khi xuất (`qa_case.py`). Kiểm tra locator trên trình duyệt ép duy nhất chính xác, đúng frame và component (`qa_locator.py`). Đề xuất gắn bản vá với commit gốc, mã băm tệp và vùng dòng sửa (`qa_proposal.py`). Ca đối chứng âm tính bắt buộc thất bại đúng assertion nghiệp vụ; mọi nguyên nhân sai, sửa assertion hoặc mã nguồn cũ đều không ghi phiếu ADR-0079 (`qa_repair.py`).
+2. **Bảo mật và khả năng bảo trì:** `qa_history.py` dùng truy vấn SQL tĩnh có tham số (sạch cảnh báo Bandit `B608`, không dùng `# nosec`). Bảy hàm vượt ngưỡng trong `qa_dataset.py`, `qa_evidence.py`, `super_plan_routing.py`, `solo_phase_certifier.py`, `workflow_cli.py`, `qa_repair.py` và `qa_proposal.py` đã được tách helper dưới 100 dòng mà vẫn giữ nguyên hành vi.
+3. **Đánh giá thực địa và cổng sẵn sàng:** Chạy các công cụ chỉ đọc sau trước khi mở bản phát hành:
 
 ```sh
 python tools/report/qa_learning_pilot.py --manifest .synapse/runtime/qa-readiness/learning.json --json

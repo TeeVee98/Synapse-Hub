@@ -31,7 +31,7 @@
 
 ## Track 2: Connect 6 AI Assistants (Codex, Claude, Cursor, Windsurf, Copilot, Antigravity)
 
-> Install QA skills and 7 workflows (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`) into the root of your Git repository:
+> Install QA skills and 8 workflows (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live`) into the root of your Git repository:
 
 | # | Setup Command | Purpose |
 | :---: | :--- | :--- |
@@ -42,7 +42,7 @@ Verify `PROJECT_AI_GUIDE.md`, `synapse.config.json`, and `git status --short`, t
 
 ## Track 3: Manual QC / Zero-Code (3 Daily Commands)
 
-> Use the **VS Code Extension** ([QA Sentinel Toolkit](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode)) for 1-click UI actions, or run these 3 commands (`openpyxl` required for Excel export):
+> Use the **VS Code Extension** ([QA Toolkit](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode)) for single-command UI actions, or run these 3 commands (`openpyxl` required for Excel export):
 
 | # | Daily Command | Purpose |
 | :---: | :--- | :--- |

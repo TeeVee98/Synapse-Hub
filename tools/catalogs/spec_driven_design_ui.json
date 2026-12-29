@@ -18,7 +18,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/design/break_ui_generator.py — Edge-Case UI Stress Testing Data Generator",
+      "description": "Edge-Case UI Stress Testing Data Generator",
       "surface_tier": "internal_specialist",
       "canonical_group": "spec_driven_design_ui",
       "superseded_by": null
@@ -37,7 +37,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/design/mechanical_ui_gate.py — Headless Chrome Mechanical Layout & Contrast Gate",
+      "description": "Headless Chrome Mechanical Layout & Contrast Gate",
       "surface_tier": "internal_specialist",
       "canonical_group": "spec_driven_design_ui",
       "superseded_by": null
@@ -105,7 +105,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Canvas Visual Diff & Regression Checker",
+      "description": "Canvas Visual Diff & Regression Checker",
       "surface_tier": "internal_specialist",
       "canonical_group": "spec_driven_design_ui",
       "superseded_by": null

@@ -31,7 +31,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `scaffold-tc` | `python` | Transpile manual Markdown test cases into Clean POM Page Classes and specs | `synapse-hub scaffold-tc docs/TEST_CASES.md --out tests/e2e/` |
 | `mcp-serve` | `python` | Start the JSON-RPC 2.0 stdio Model Context Protocol (MCP) server | `synapse-hub mcp-serve` |
 | `lsp` | `python` | Start Universal QA Language Server (LSP 3.17 stdio for major IDEs) | `synapse-hub lsp --check-health --json` |
-| `doctor` | `native-js` | Run 1-click diagnostic check of environment (Node.js, Python, Git, Browsers) | `synapse-hub doctor --json` |
+| `doctor` | `native-js` | Run environment diagnostic check (Node.js, Python, Git, Browsers) | `synapse-hub doctor --json` |
 | `new` | `python` | Scaffold a new QA test project in 5 seconds | `synapse-hub new my-qa-suite --template playwright --profile starter` |
 | `init` | `python` | Detect test framework, pick a QA profile, and generate a CI workflow | `synapse-hub init` |
 | `roi` | `python` | Generate local Executive ROI Dashboard from git history (fake passes, sleeps) | `synapse-hub roi . --json` |
@@ -53,14 +53,14 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `check-version` | `hub` | `python` | Verify universal version synchronization across all files | `synapse-hub hub check-version` |
 | `decision-log` | `hub` | `python` | Append to or audits per-run append-only decisions.tsv evidence trails | `synapse-hub hub decision-log --audit --json` |
 | `distill-skill` | `hub` | `python` | Compress verbose skill instructions via dual-model distillation | `synapse-hub hub distill-skill skills/e2e-testing-patterns/SKILL.md` |
-| `drift-check` | `hub` | `python` | Spec-to-Code Drift Sentinel checking Deficit & Scope Drift | `synapse-hub hub drift-check --spec docs/SPEC.md --code tests/ --json` |
+| `drift-check` | `hub` | `python` | Spec-to-Code Drift Check covering Deficit & Scope Drift | `synapse-hub hub drift-check --spec docs/SPEC.md --code tests/ --json` |
 | `harvest` | `hub` | `python` | Harvest telemetry and synthesize Level 4 adaptive rule suggestions | `synapse-hub hub harvest --suggest --json` |
 | `harvest-plan` | `hub` | `python` | Calibrate implementation plans and harvests architectural decisions | `synapse-hub hub harvest-plan --status --json` |
 | `host-interop` | `hub` | `python` | Cross-host IDE interoperability verifier (Antigravity, Cursor, Claude Code) | `synapse-hub hub host-interop --json` |
 | `lint-docs` | `hub` | `python` | Enforce structural conventions, prompt hygiene, and no-BOM across documentation | `synapse-hub hub lint-docs .` |
 | `project-state` | `hub` | `python` | Evaluate repository maturity and quality health across 5 lifecycle stages | `synapse-hub hub project-state` |
-| `publish` | `hub` | `python` | Run 1-click end-to-end publish pipeline (push main, tag, GitHub & NPM release) | `synapse-hub hub publish --dry-run` |
-| `release` | `hub` | `python` | Run 1-click atomic release: bump version, verify 11 DoD gates, tag & push for NPM | `synapse-hub hub release patch --no-push` |
+| `publish` | `hub` | `python` | Run end-to-end publish pipeline (push main, tag, GitHub & NPM release) | `synapse-hub hub publish --dry-run` |
+| `release` | `hub` | `python` | Run atomic release: bump version, verify 11 DoD gates, tag & push for NPM | `synapse-hub hub release patch --no-push` |
 | `repo-map` | `hub` | `python` | Generate compact AST knowledge graphs of repository dependencies | `synapse-hub hub repo-map . --print` |
 | `rules-router` | `hub` | `python` | Route progressive project rules within strict token budgets | `synapse-hub hub rules-router . --summary --json` |
 | `skills` | `hub` | `python` | List, filter, and inspect AI agent skills and 4 core capability profiles | `synapse-hub hub skills --list-profiles` |
@@ -96,7 +96,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `skill-vault` | `admin` | `python` | Manage local Skill Vault and reusable agent capabilities | `synapse-hub admin skill-vault --list` |
 | `sync-hosts` | `admin` | `python` | Auto-detect and sync global rules, skills, and MCP config across AI IDEs | `synapse-hub sync-hosts` |
 | `task-memory` | `admin` | `python` | Persist and resume cross-session task memory and findings | `synapse-hub admin task-memory verify --dir .` |
-| `ui` | `admin` | `python` | Launch real-time Interactive Mission Control Web UI dashboard | `synapse-hub admin ui --port 8765 --no-browser` |
+| `ui` | `admin` | `python` | Launch live interactive Web UI dashboard | `synapse-hub admin ui --port 8765 --no-browser` |
 | `uninstall` | `admin` | `python` | Revert and remove files installed by setup in target project | `synapse-hub admin uninstall --target . --dry-run` |
 | `update` | `admin` | `native-js` | Update Synapse Hub to the latest version from GitHub or NPM in 1 click | `synapse-hub admin update --check --json` |
 | `upgrade` | `admin` | `python` | Preview host changes for the installed version | `synapse-hub upgrade --preview` |
@@ -113,12 +113,12 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `aut-harness` | `eval` | `python` | Run deterministic AI agent regression harness (trajectory & guardrails) | `synapse-hub eval aut-harness --cassette tests/aut_cassette.json --json` |
 | `benchmark-runner` | `eval` | `python` | Run headless performance benchmark suites against latency SLAs | `synapse-hub eval benchmark-runner --iterations 10 --json` |
 | `benchmark-swarm` | `eval` | `python` | Profile token consumption, context rot, and latency across multi-agent swarms | `synapse-hub eval benchmark-swarm --no-write --json` |
-| `canary` | `eval` | `python` | Run autonomous canary resilience benchmark | `synapse-hub eval canary --list` |
+| `canary` | `eval` | `python` | Run canary resilience benchmark | `synapse-hub eval canary --list` |
 | `cove` | `eval` | `python` | Run Chain-of-Verification factual audit on Markdown (offline heuristic) | `synapse-hub eval cove --draft-file docs/SPEC.md --json` |
 | `coverage` | `eval` | `python` | Aggregate unified test coverage and enforce line/branch floors | `synapse-hub eval coverage --check --json` |
 | `fpr-bench` | `eval` | `python` | Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark | `synapse-hub eval fpr-bench --json` |
 | `gym-eval` | `eval` | `python` | Evaluate web-agent DOM interaction success rates against benchmark suites | `synapse-hub eval gym-eval run-suite --headless` |
-| `qa-bench` | `eval` | `python` | Evaluate autonomous tool calling accuracy and parameter conformance | `synapse-hub eval qa-bench --json` |
+| `qa-bench` | `eval` | `python` | Evaluate tool calling accuracy and parameter conformance | `synapse-hub eval qa-bench --json` |
 | `tmmi` | `eval` | `python` | Audit test process maturity against TMMi Level 1 to 5 framework | `synapse-hub eval tmmi --root . --json` |
 | `tokens` | `eval` | `python` | Audit token usage and estimated API cost across Antigravity, Cursor, and Claude Code | `synapse-hub eval tokens --current` |
 | `trend` | `eval` | `python` | Analyze historical quality trends and flakiness analytics | `synapse-hub eval trend --summary` |
@@ -157,7 +157,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `contract-check` | `api` | `python` | Validate swarm data contracts and inter-agent payload schemas | `synapse-hub lab contract-check contracts/swarm.json` |
 | `contract-drift` | `api` | `python` | Detect breaking API changes across OpenAPI / Swagger specs | `synapse-hub lab contract-drift --old v1.yaml --new v2.yaml --json` |
 | `export-postman` | `api` | `python` | Export OpenAPI / Swagger / HAR to Postman Collection v2.1.0 with auto-asserts | `synapse-hub lab export-postman --sample --output collection.json` |
-| `fuzz-api` | `api` | `python` | Autonomous API fuzzing & chaos fault injection breaker | `synapse-hub lab fuzz-api --spec openapi.yaml --dry-run --json` |
+| `fuzz-api` | `api` | `python` | API fuzzing & chaos fault injection breaker | `synapse-hub lab fuzz-api --spec openapi.yaml --dry-run --json` |
 | `fuzz-payloads` | `api` | `python` | Generate edge-case fuzzing payloads for API and UI boundary testing | `synapse-hub lab fuzz-payloads --category sqli --json` |
 | `mock-shield` | `api` | `python` | Auto-generate Playwright network route mocks and stubs from OpenAPI specs | `synapse-hub lab mock-shield --list-presets` |
 | `payment-sim` | `api` | `python` | Simulate payment gateways (Stripe, PayPal, VNPay) with 3DS challenges | `synapse-hub lab payment-sim --sample` |
@@ -207,7 +207,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `skillspector` | `security` | `python` | Audit AI skills & MCP configs against 71 prompt injection vectors | `synapse-hub lab skillspector --scan-skills --format json` |
 | `vpat` | `security` | `python` | Generate Section 508 & EN 301 549 VPAT accessibility conformance reports | `synapse-hub lab vpat --input audit.html --format md` |
 | `wcag-audit` | `security` | `python` | Audit WCAG 2.2 accessibility conformance and contrast ratios | `synapse-hub lab wcag-audit ./dist` |
-| `auto-heal` | `test` | `python` | Autonomous test self-healing (Reflexion K=3) using AOM contextual diff | `synapse-hub lab auto-heal ./tests --aom` |
+| `auto-heal` | `test` | `python` | Automated test locator repair (Reflexion K=3) using AOM contextual diff | `synapse-hub lab auto-heal ./tests --aom` |
 | `canvas-diff` | `test` | `python` | HTML5 Canvas visual regression diffing & blank check | `synapse-hub lab canvas-diff check-blank current.png` |
 | `flaky` | `test` | `python` | Detect flaky tests and manage quarantine lifecycle | `synapse-hub lab flaky --reports reports/junit.xml --json` |
 | `heal` | `test` | `python` | Query, learn, or record-failed into semantic memory cache | `synapse-hub lab heal stats` |

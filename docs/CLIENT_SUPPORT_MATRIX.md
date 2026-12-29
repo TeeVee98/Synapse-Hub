@@ -1,6 +1,6 @@
 # Client Support & Host Interoperability Matrix
 
-> **Synapse Hub Enterprise QA Automation Platform**  
+> **Synapse Hub QA Skills & Verification Matrix**  
 > **Author:** Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>  
 > **License:** MIT License  
 > **Last Updated:** 2026-11-28  

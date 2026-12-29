@@ -65,7 +65,7 @@
       "outputs": [
         "Standardized 12-column Excel test suite (.xlsx)"
       ],
-      "description": "Enterprise template-driven Excel test case exporter with dropdown Data Validation.",
+      "description": "template-driven Excel test case exporter with dropdown Data Validation.",
       "surface_tier": "core_front_door",
       "canonical_group": "manual_testing_design",
       "superseded_by": null

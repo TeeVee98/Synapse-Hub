@@ -1,10 +1,10 @@
-# 🎭 Playwright TypeScript Reference Suite (Clean POM & Synapse Guardrails)
+# Playwright TypeScript Reference Suite (Clean POM)
 
-This directory provides a production-grade **Playwright Test (TypeScript)** reference suite demonstrating the Clean Page Object Model (POM) and Flat Architecture standards enforced by **Synapse Hub**.
+This directory provides a **Playwright Test (TypeScript)** reference suite showing the Clean Page Object Model (POM) and flat architecture checked by **Synapse Hub**.
 
 ---
 
-## 🌟 Key Architectural Patterns Demonstrated
+## Key Architectural Patterns Demonstrated
 
 1. **Clean POM & Flat Architecture:**
    - Test scripts (`tests/auth.spec.ts`, `tests/customers.spec.ts`) contain **zero raw XPaths or CSS selectors**.
@@ -15,11 +15,11 @@ This directory provides a production-grade **Playwright Test (TypeScript)** refe
    - Uses `BasePage.uniqueCode('CUST_')` with timestamps to prevent database primary key collisions during parallel execution.
    - `test.afterEach` guarantees that created test entities are safely deleted.
 4. **Smart Waits & Zero Static Sleeps:**
-   - Employs dynamic wait conditions (`waitForSpinnerToDisappear`, `waitForLoadState('networkidle')`) instead of flaky `Thread.sleep` or `waitForTimeout`.
+   - Employs bounded event waits (`waitForSpinnerToDisappear`, `waitForURL`, `waitForResponse`) instead of flaky `Thread.sleep` or `waitForTimeout`.
 
 ---
 
-## 🚀 How to Run & Verify
+## How to Run & Verify
 
 ### 1. Run the Synapse Quality Linter (0-Token AST Check)
 Verify that test scripts are free from fake passes, unawaited assertions, and swallowed exceptions:
@@ -28,7 +28,7 @@ npx @teevee98/synapse-hub lint ./tests
 ```
 *(Expected output: `100% CLEAN — Zero defects detected`)*.
 
-### 2. Verify 10 Quality Gates DoD
+### 2. Verify 11 Quality Gates DoD
 ```bash
 npx @teevee98/synapse-hub verify
 ```

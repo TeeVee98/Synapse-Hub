@@ -622,7 +622,7 @@
       "audience": "architect",
       "alias_policy": "canonical",
       "summary_en": "Bootstrap target project in 1 click (AI guide, Git hook, AST map)",
-      "summary_vi": "Thiết lập bảo vệ 1-click cho dự án mục tiêu (AI rules, Git hook, AST map)",
+      "summary_vi": "Thiết lập nhanh cho dự án mục tiêu (AI rules, Git hook, AST map)",
       "examples": ["synapse-hub admin setup --target . --dry-run"],
       "engine": "python"
     },
@@ -693,7 +693,7 @@
       "tier": "core",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Run 1-click diagnostic check of environment (Node.js, Python, Git, Browsers)",
+      "summary_en": "Run environment diagnostic check (Node.js, Python, Git, Browsers)",
       "summary_vi": "Kiểm tra chẩn đoán môi trường (Node.js, Python, Git, trình duyệt)",
       "examples": ["synapse-hub doctor --json"],
       "engine": "native-js"
@@ -921,8 +921,8 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Launch real-time Interactive Mission Control Web UI dashboard",
-      "summary_vi": "Khởi chạy Web UI Mission Control tương tác thời gian thực (Live Dashboard)",
+      "summary_en": "Launch live interactive Web UI dashboard",
+      "summary_vi": "Khởi chạy Web UI tương tác thời gian thực (Live Dashboard)",
       "examples": ["synapse-hub admin ui --port 8765 --no-browser"],
       "engine": "python"
     },
@@ -1045,7 +1045,7 @@
       "audience": "architect",
       "alias_policy": "canonical",
       "summary_en": "Update Synapse Hub to the latest version from GitHub or NPM in 1 click",
-      "summary_vi": "Cập nhật 1-click Synapse Hub lên phiên bản mới nhất từ GitHub/NPM",
+      "summary_vi": "Cập nhật Synapse Hub lên phiên bản mới nhất từ GitHub/NPM",
       "examples": ["synapse-hub admin update --check --json"],
       "engine": "native-js"
     },
@@ -1397,7 +1397,7 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "canonical",
-      "summary_en": "Autonomous test self-healing (Reflexion K=3) using AOM contextual diff",
+      "summary_en": "Automated test locator repair (Reflexion K=3) using AOM contextual diff",
       "summary_vi": "Tự sửa test hỏng (Reflexion K=3) — AI tự soi chiếu vết lỗi và đề xuất bản vá",
       "examples": ["synapse-hub lab auto-heal ./tests --aom"],
       "engine": "python"
@@ -1544,7 +1544,7 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Run autonomous canary resilience benchmark",
+      "summary_en": "Run canary resilience benchmark",
       "summary_vi": "Chạy đánh giá chuẩn độ bền vững canary tự động",
       "examples": ["synapse-hub eval canary --list"],
       "engine": "python"
@@ -2420,7 +2420,7 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "canonical",
-      "summary_en": "Spec-to-Code Drift Sentinel checking Deficit & Scope Drift",
+      "summary_en": "Spec-to-Code Drift Check covering Deficit & Scope Drift",
       "summary_vi": "Giám sát độ lệch giữa đặc tả và mã kiểm thử thực tế (Deficit & Scope Drift)",
       "examples": ["synapse-hub hub drift-check --spec docs/SPEC.md --code tests/ --json"],
       "engine": "python"
@@ -2724,7 +2724,7 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "canonical",
-      "summary_en": "Autonomous API fuzzing & chaos fault injection breaker",
+      "summary_en": "API fuzzing & chaos fault injection breaker",
       "summary_vi": "API Chaos Fuzzing — bắn payload đột biến bắt lỗi 500 và rò rỉ dữ liệu",
       "examples": ["synapse-hub lab fuzz-api --spec openapi.yaml --dry-run --json"],
       "engine": "python"
@@ -3405,8 +3405,8 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "canonical",
-      "summary_en": "Run 1-click atomic release: bump version, verify 11 DoD gates, tag & push for NPM",
-      "summary_vi": "Phát hành 1-click: nâng số phiên bản, kiểm tra 11 Cổng DoD, gắn tag git và xuất bản NPM",
+      "summary_en": "Run atomic release: bump version, verify 11 DoD gates, tag & push for NPM",
+      "summary_vi": "Phát hành gọn: nâng số phiên bản, kiểm tra 11 Cổng DoD, gắn tag git và xuất bản NPM",
       "examples": ["synapse-hub hub release patch --no-push"],
       "engine": "python"
     },
@@ -3465,8 +3465,8 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "legacy_compat",
-      "summary_en": "Run 1-click end-to-end publish pipeline (push main, tag, GitHub & NPM release)",
-      "summary_vi": "Quy trình phát hành trọn gói 1-click: đẩy nhánh main, tạo tag git, phát hành GitHub Release & NPM",
+      "summary_en": "Run end-to-end publish pipeline (push main, tag, GitHub & NPM release)",
+      "summary_vi": "Quy trình phát hành trọn gói: đẩy nhánh main, tạo tag git, phát hành GitHub Release & NPM",
       "examples": ["synapse-hub hub publish --dry-run"],
       "engine": "python"
     },
@@ -4625,7 +4625,7 @@
       "args": [],
       "aliases": ["bench-tool"],
       "help": {
-        "$en": "Evaluate autonomous tool calling accuracy and parameter conformance",
+        "$en": "Evaluate tool calling accuracy and parameter conformance",
         "$vi": "Đánh giá độ chính xác gọi tool và tuân thủ tham số của agent"
       },
       "handler": "cmd_qa_bench",
@@ -4634,7 +4634,7 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Evaluate autonomous tool calling accuracy and parameter conformance",
+      "summary_en": "Evaluate tool calling accuracy and parameter conformance",
       "summary_vi": "Đánh giá độ chính xác gọi tool và tuân thủ tham số của agent",
       "examples": ["synapse-hub eval qa-bench --json"],
       "engine": "python"
@@ -4845,7 +4845,7 @@
       "args": [],
       "aliases": ["mobile-sentinel"],
       "help": {
-        "$en": "Mobile QA sentinel: OWASP MASVS v2.1 (AndroidManifest, network_security_config, iOS Info.plist), Android Vitals / iOS MetricKit performance SLA, hardware interrupts & HIG/Material tap targets",
+        "$en": "Mobile QA check: OWASP MASVS v2.1 (AndroidManifest, network_security_config, iOS Info.plist), Android Vitals / iOS MetricKit performance SLA, hardware interrupts & HIG/Material tap targets",
         "$vi": "Cảm biến QA di động: kiểm tra OWASP MASVS v2.1 (AndroidManifest, network_security_config, iOS Info.plist), hiệu năng Android Vitals / iOS MetricKit, gián đoạn phần cứng và vùng chạm HIG/Material"
       },
       "handler": "cmd_mobile_guard",
@@ -6625,7 +6625,7 @@
     "vi": {
       "title": "# Cẩm Nang Tra Cứu Lệnh CLI & Cookbook Synapse Hub",
       "lang_switch": "[🇻🇳 Tiếng Việt](CLI_REFERENCE.md) | [🇬🇧 English Edition](CLI_REFERENCE.en.md)",
-      "intro": "Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `tools/core/cli_specs.json`. Cài đặt qua `npm install -g @teevee98/synapse-hub` hoặc `pip install synapse-hub`.",
+      "intro": "Tài liệu được sinh tự động từ file gốc `tools/core/cli_specs.json`. Cài đặt qua `npm install -g @teevee98/synapse-hub` hoặc `pip install synapse-hub`.",
       "summary_heading": "## 1. Tổng Quan Bề Mặt CLI",
       "core_heading": "## 2. Lệnh Cốt Lõi (Core CLI — Dùng Hằng Ngày)",
       "ns_heading": "## 3. Nhóm Lệnh Theo Miền (`hub`, `admin`, `eval`, `lab`)",

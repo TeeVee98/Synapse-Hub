@@ -6,7 +6,7 @@ Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 # Synapse Hub for VS Code & Cursor
 
-**Catch fake-pass tests, fixed delays, and Clean POM violations as you type — then run 11 Quality Gates and track Suite Health & Executive ROI right from your sidebar.**
+**Catch fake-pass tests, fixed delays, and Clean POM violations as you type, then run 11 Quality Gates and track Suite Health & Test ROI right from your sidebar.**
 
 *Runs locally with zero AI subscription or API key required. The extension never installs packages or downloads CLIs automatically.*
 
@@ -23,7 +23,7 @@ Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 ## Install & Get Started
 
 ### 1. Install the Extension
-- **VS Code / Cursor Marketplace:** Search for **Synapse Hub - Enterprise AI QA Sentinel** or press `Ctrl+P` (`Cmd+P` on macOS) and run:
+- **VS Code / Cursor Marketplace:** Search for **Synapse Hub - QA Linter & Quality Gates** or press `Ctrl+P` (`Cmd+P` on macOS) and run:
   ```text
   ext install teevee98.synapse-hub-vscode
   ```
@@ -43,21 +43,21 @@ Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 ---
 
-## QA Sentinel Toolkit & Keyboard Shortcuts
+## QA Toolkit & Keyboard Shortcuts
 
 Open the **Synapse Hub** shield icon in the Activity Bar to access **Suite health & ROI** plus 3 organized command groups:
 
 | Sidebar Group | Included Actions |
 | :--- | :--- |
 | **Quality Gates** | Run 11 Quality Gates (`verify`), Linter scan (`lint`), Preview Auto-Fix (`fix --dry-run`), Mutation testing (`mutate`), Fix safe issues in current file, Repair locators, Katalon & Groovy linter |
-| **Health & Diagnostics** | Executive ROI, Environment Doctor (`doctor`), 5-in-1 Project Analysis (`analyze`), Summarize a Log (`distill`), Check/Restart Language Server (`lsp`), Open HTML Scorecard & Dashboard |
+| **Health & Diagnostics** | Test ROI, Environment Doctor (`doctor`), 5-in-1 Project Analysis (`analyze`), Summarize a Log (`distill`), Check/Restart Language Server (`lsp`), Open HTML Scorecard & Dashboard |
 | **Authoring & Config** | Set Up Project and CI (`init` wizard for GitHub, GitLab, or none), Generate Tests from Markdown (`scaffold-tc`), Export Cases to Excel (`export-excel`), New QA Project (`new`), Manual QA Checklist, Sync AI Rules, Configure MCP Server (`mcp-serve`) |
 
 ### Default Keyboard Shortcuts
 
 | Command | Windows / Linux | macOS |
 | :--- | :---: | :---: |
-| **Run Meta Infer AST Linter (Fake-Pass Scan)** | `Ctrl+Alt+L` | `Cmd+Alt+L` |
+| **Run Static AST Linter (Fake-Pass Scan)** | `Ctrl+Alt+L` | `Cmd+Alt+L` |
 | **Run 11 Quality Gates DoD Verification** | `Ctrl+Alt+V` | `Cmd+Alt+V` |
 | **Apply Safe Edits in Current File** | `Ctrl+Alt+F` | `Cmd+Alt+F` |
 | **Quick Fix / Refactor Suggestion** | `Ctrl+.` | `Cmd+.` |
@@ -100,7 +100,7 @@ npm test --prefix editors/vscode
 python3 -m pytest tests/general/test_vscode_extension.py tests/general/test_vscode_runtime.py tests/context/test_vscode_rules.py tests/general/test_vscode_vsix.py
 ```
 
-For installed VSIX testing in a graphical environment, set `SYNAPSE_EDITOR` to the editor executable and `SYNAPSE_VSCE` to the local `vsce` binary, then run `python3 tests/general/test_vscode_vsix.py` (optionally set `SYNAPSE_VSIX` to an absolute output path to keep the packaged archive). The harness uses three disposable profiles: a restricted profile retaining workspace trust checks, a missing-python profile using a nonexistent interpreter, and a benchmark profile measuring 100 edits after warm-up (only the two trusted synthetic fixture profiles pass `--disable-workspace-trust` — keep that flag out of personal settings).
+For installed VSIX testing in a graphical environment, set `SYNAPSE_EDITOR` to the editor executable and `SYNAPSE_VSCE` to the local `vsce` binary, then run `python3 tests/general/test_vscode_vsix.py` (optionally set `SYNAPSE_VSIX` to an absolute output path to keep the packaged archive). The harness uses three disposable profiles: a restricted profile retaining workspace trust checks, a missing-python profile using a nonexistent interpreter, and a benchmark profile measuring 100 edits after warm-up (only the two trusted synthetic fixture profiles pass `--disable-workspace-trust`, keep that flag out of personal settings).
 
 ---
 

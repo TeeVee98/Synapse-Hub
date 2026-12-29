@@ -2,8 +2,8 @@
 
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
-> **Scope:** Enterprise Multi-Agent QA Hub  
-> **Version:** `10.5.0` | **Status:** Active / Production Standard
+> **Scope:** Multi-Agent QA Skills & Quality Gates  
+> **Version:** `10.5.0` | **Status:** Active
 
 ---
 
@@ -11,14 +11,14 @@
 
 ![5-Stage FSM Swarm Engine](diagrams/fsm_flow.svg)
 
-The `Synapse-Hub` repository functions as a centralized **Intelligence Core (Hub)** decoupled from target test repositories (**Spokes**). 
+The `Synapse-Hub` repository stores shared QA skills, rules, and CLI checks (**Hub**) separately from target test repositories (**Spokes**). 
 
 ![Hub & Spoke QA Architecture](diagrams/hub_spoke.svg)
 
 ### Architectural Benefits:
-1. **Zero Context Contagion:** Target project repositories stay clean and focused strictly on test cases and Page Classes, without polluting git trees with heavy AI agent instructions.
-2. **Instant Upgradability:** Improvements to self-healing algorithms, token compressors, and lint rules propagate globally to all target projects instantly.
-3. **Intellectual Property Isolation by Architecture:** Because `Synapse-Hub` is a decoupled, standalone repository, target projects remain 100% clean without requiring complex dual-remote mirroring or `smart_push` scripts. Developers and agents push directly to company SCM for target projects, and to the central hub for skills.
+1. **Clean Target Repositories:** Target project repositories stay focused on test cases and Page Classes without heavy AI agent instructions in their git trees.
+2. **Centralized Updates:** Updates to locator healing, log distillation, and lint rules ship from one repository.
+3. **IP & Repo Isolation:** Teams push tests to company Git remotes and keep shared tooling in the Hub without dual-remote mirroring.
 
 ---
 
@@ -31,7 +31,7 @@ The Hub organizes QA skills into four operational tiers.
 
 1. **Tier 1 — Core Automation & Self-Healing:**
    - Script generation, Clean POM flat architecture, live DOM probing via Playwright MCP, and in-place locator healing.
-2. **Tier 2 — Enterprise Quality Sentinel:**
+2. **Tier 2 (Quality Checks):**
    - Accessibility audits (WCAG 2.2), Core Web Vitals profiling, visual regression comparisons, and synthetic data generation.
 3. **Tier 3 — AI Context Engineering & Diagnostics:**
    - Attention-pattern protection, context degradation countermeasures, token optimization, and AST knowledge graph navigation.
@@ -46,10 +46,10 @@ The Hub organizes QA skills into four operational tiers.
 
 Test automation scripts orchestrated through this Hub enforce strict Clean POM boundaries:
 
-- **Rule 1 — Zero Selectors in Scripts:** Test scripts (`Scripts/` or `tests/`) must NEVER contain raw XPaths, CSS selectors, or `findTestObject` calls.
-- **Rule 2 — Single Inheritance:** All Page Classes inherit from `BasePage`, which standardizes smart waits, dynamic identifiers, and synthetic event dispatchers.
-- **Rule 3 — Dynamic Test Data Idempotency:** Every data entity must use dynamic prefixes generated via `BasePage.uniqueCode("PREFIX_")` to eliminate database key collisions during parallel execution.
-- **Rule 4 — In-Place Self-Healing:** If an element changes or breaks, only the affected Page Class is updated; test scripts remain untouched.
+- Rule 1 (Zero selectors in scripts): Test scripts (`Scripts/` or `tests/`) call Page Class methods only, with no raw XPaths, CSS selectors, or `findTestObject` calls.
+- Rule 2 (Single inheritance): Every Page Class extends `BasePage` directly for smart waits, unique identifiers, and safe event helpers.
+- Rule 3 (Idempotent test data): Generate entity prefixes via `BasePage.uniqueCode("PREFIX_")` to prevent database collisions during parallel runs.
+- Rule 4 (In-place repair): When UI locators change, update only the affected Page Class and leave test scripts intact.
 
 ---
 
@@ -67,11 +67,11 @@ All automated test code authored, modified, or refactored by AI agents must pass
 | **Gate 4** | **AI Docs Anti-Drift** | `lint_ai_docs.py` | Reconciles real AST classes against entry Markdown docs; eliminates hallucinated PageClasses and broken relative Markdown links. |
 | **Gate 5** | **Temporary File Blacklist** | `verify_all.py` | Ensures zero build debris, memory dumps, or temporary sandbox databases leak into version control. |
 | **Gate 6** | **Credential Security** | `verify_all.py` | AST regex scan blocking hardcoded passwords, private keys, and secret tokens in code. |
-| **Gate 7** | **Static Defect & Fake-Pass Sentinel** | `infer_linter.py` | Detects 0-assertion tests, swallowed exception blocks (`except: pass`), hard sleeps, and unawaited promises. |
-| **Gate 8** | **Assertion Sensitivity Sentinel** | `micro_mutator.py` | Syntactic micro-mutations linked via variable dataflow; requires Sensitivity Score ≥ 80%. |
-| **Gate 9** | **Tier-2 Skill Routing & Collision Guard** | `skill_collision_guard.py` | Audits skill trigger descriptions and vectors; blocks ambiguous activation with semantic overlap ≥ 0.75. |
-| **Gate 10** | **Performance & SLA Sentinel** | `verify_all.py` / `jtl_analyzer.py` | Enforces SLA limits (P95 ≤ 500ms, Error Rate ≤ 1.0%); automatically SKIPPED/PASS when no load tests exist. |
-| **Gate 11** | **15-Tier Token Reduction Sentinel** | `gate_11_token_reduction.py` | Verifies 13 Production-Active tiers (KV-Cache Prefix, MCP, AST Slicer/TOON, Trajectory Masking, Output Diff/Telegraphic, Action Bundler, CodeAct, Comment Compaction, Dynamic Budget, Macro Cache, Test-Driven Escalation, Counterfactual Distillation, Neuro-Symbolic) with empirical BPE/cost probes and inventories 2 Research-Simulation tiers (`11, 12`) via additive `tier_telemetry` (ADR-0075, ADR-0076); auto-SKIPPED in `TARGET` mode. |
+| **Gate 7** | **Static Defect & Fake-Pass Check** | `infer_linter.py` | Detects 0-assertion tests, swallowed exception blocks (`except: pass`), hard sleeps, and unawaited promises. |
+| **Gate 8** | **Assertion Sensitivity Check** | `micro_mutator.py` | Syntactic micro-mutations linked via variable dataflow; requires Sensitivity Score ≥ 80%. |
+| **Gate 9** | **Skill Routing & Collision Guard** | `skill_collision_guard.py` | Audits skill trigger descriptions and vectors; blocks ambiguous activation with semantic overlap ≥ 0.75. |
+| **Gate 10** | **Performance & SLA Check** | `verify_all.py` / `jtl_analyzer.py` | Enforces SLA limits (P95 ≤ 500ms, Error Rate ≤ 1.0%); automatically SKIPPED/PASS when no load tests exist. |
+| **Gate 11** | **15-Tier Token Reduction Check** | `gate_11_token_reduction.py` | Verifies 13 Production-Active tiers with empirical BPE/cost probes and inventories 2 Research-Simulation tiers (`11, 12`) via `tier_telemetry` (ADR-0075, ADR-0076); auto-SKIPPED in `TARGET` mode. |
 
 ---
 
@@ -81,7 +81,7 @@ To maintain a lightweight, deterministic, and highly portable architecture, Syna
 - **No Proprietary Test Runner:** Does not implement a replacement runner engine. Bridges natively with standard runners (Playwright, Pytest, Katalon/Gradle, Newman, JMeter).
 - **Zero AUT Source Code Modifications:** Operates exclusively within test specifications, Page Object models, mock definitions, and verification gates.
 - **Decoupled Stateless Hub:** Never writes persistent user credentials or proprietary corporate data to git.
-- **Target Language Agnostic:** Leverages Universal Intermediate Representation (Universal IR) to bridge TypeScript, Python, Groovy, and Java seamlessly.
+- **Target Language Agnostic:** Uses Universal Intermediate Representation (Universal IR) to bridge TypeScript, Python, Groovy, and Java.
 
 The Hub equips 9 core FSM subagents (plus 6 specialist agents in `agents_manifest.json`, totaling 15 AI agent roles) with scoped tool and skill permissions:
 
@@ -95,11 +95,11 @@ The Hub equips 9 core FSM subagents (plus 6 specialist agents in `agents_manifes
 | **`test-runner`** | Headless CLI functional test execution & CI | `katalon-cli-runner`, `e2e-testing-patterns`, `flaky-test-sentinel-and-quarantine`, `ci-cd-pipeline-templates` | `matrix_sharder.py`, `distill_log.py`, `pinpoint_failure.py`, `flaky_detector.py`, `reversible_sandbox.py`, `db_sandbox.py`, `generate_allure_report.py`, `generate_test_reports.py` |
 | **`perf-engineer`** | Performance, load testing (k6/JMeter/Locust) & APM telemetry profiling | `backend-load-and-stress-patterns`, `web-vitals-and-performance-profiler`, `synthetic-test-data-generator`, `db-state-verifier-and-seeder`, `debug-optimize-lcp`, `memory-leak-debugging` | `generate_jmx_plan.py`, `jtl_analyzer.py`, `telemetry_correlator.py`, `distill_log.py`, `safety_firewall.py`, `reversible_sandbox.py` |
 | **`failure-analyst`**| Visual & XML error autopsy | `failure-autopsy-and-healing`, `file-and-report-validator`, `systematic-debugging` | `auto_heal.py`, `heal_pr_automator.py`, `pinpoint_failure.py`, `cache_resolver.py`, `auto_heal_reflexion.py`, `agentless_patcher.py`, `heuristic_locator_matcher.py`, `telemetry_correlator.py` |
-| **`quality-gatekeeper`**| 11 Gates DoD & Fake-Pass Sentinel | `verification-before-completion`, `repo-quality-audit`, `wcag-audit-patterns`, `web-vitals-and-performance-profiler`, `security-dast-sentinel`, `web-agent-gym-benchmarking` | `verify_all.py`, `infer_linter.py`, `micro_mutator.py`, `trace_data_flow.py`, `skill_collision_guard.py`, `textgrad_mutation_optimizer.py`, `skillspector.py`, `author_integrity.py`, `browsergym_eval.py` |
+| **`quality-gatekeeper`**| 11 Gates DoD & Fake-Pass Checks | `verification-before-completion`, `repo-quality-audit`, `wcag-audit-patterns`, `web-vitals-and-performance-profiler`, `security-dast-sentinel`, `web-agent-gym-benchmarking` | `verify_all.py`, `infer_linter.py`, `micro_mutator.py`, `trace_data_flow.py`, `skill_collision_guard.py`, `textgrad_mutation_optimizer.py`, `skillspector.py`, `author_integrity.py`, `browsergym_eval.py` |
 
 ### 5.1 Standalone CLI Utilities & Hub Infrastructure Tools (Non-Persona Scoped)
 
-The remaining 7 tools serve as global repository entry points and offline infrastructure services, callable directly without subagent persona routing:
+The remaining 10 tools serve as global repository entry points and offline infrastructure services, callable directly without subagent persona routing:
 - `cli.py`: Central Agent-QA / Synapse CLI command router and entrypoint (`synapse` / `synapse-hub` / `agent-qa`, with core commands and four extension namespaces).
 - `qa_lsp_server.py`: Zero-dependency Universal QA Language Server (LSP 3.17 over stdio JSON-RPC 2.0 for JetBrains, Neovim, Cursor, and VS Code).
 - `pom_assertion_indexer.py`: Cross-file Page Object assertion symbol indexer (call depth <= 3, with optional `tree-sitter-language-pack` AST integration).
@@ -116,17 +116,17 @@ The remaining 7 tools serve as global repository entry points and offline infras
 ## 6. Nomenclature & Package Architecture
 
 To ensure consistency across various distribution registries and developer interfaces:
-- **Ecosystem / Project Name:** Synapse Hub (`Synapse-Hub` on GitHub)
-- **NPM Package & Antigravity Plugin:** `@teevee98/synapse-hub` (distributed on NPM Registry and Antigravity Marketplace)
-- **Python Package & Universal CLI:** `synapse-hub` (PEP 621 package on PyPI providing the `synapse`, `synapse-hub`, and `agent-qa` CLI binaries)
-- **MCP & LSP Protocol Services:** `enterprise-agent-qa` (Core QA MCP server), `synapse-qa-lsp` (Universal QA LSP 3.17 stdio server), and `synapse-mcp-excel` (Excel tool server)
-- **Skill Catalog Manifest:** `enterprise-agent-skills-hub` (internal catalog schema identifier in `skills_manifest.json`) and `agentskills.json` (AgentSkills v1 open standard)
+- Ecosystem / project name: Synapse Hub (`Synapse-Hub` on GitHub)
+- NPM package & Antigravity plugin: `@teevee98/synapse-hub` (distributed on NPM Registry and Antigravity Marketplace)
+- Python package & CLI: `synapse-hub` (PEP 621 package on PyPI providing the `synapse`, `synapse-hub`, and `agent-qa` CLI binaries)
+- MCP & LSP protocol services: `enterprise-agent-qa` (Core QA MCP server), `synapse-qa-lsp` (Universal QA LSP 3.17 stdio server), and `synapse-mcp-excel` (Excel tool server)
+- Skill catalog manifest: `enterprise-agent-skills-hub` (internal catalog schema identifier in `skills_manifest.json`) and `agentskills.json` (AgentSkills v1 open standard)
 
 ---
 
 ## 7. Autonomous Agent Self-Evolution & Training Subsystems
 
-To elevate AI testing beyond static prompt engineering, Synapse Hub incorporates modern agentic architectures, self-healing loops, and enterprise grounding mechanisms:
+To move beyond static prompt files, Synapse Hub includes agent workflows, repair loops, and local grounding utilities:
 
 ![Agent Self-Evolution & Verification Loop](diagrams/self_evolution.svg)
 
@@ -181,7 +181,7 @@ To maintain strict engineering rigor (**Truth Anchor**), Synapse Hub discloses a
 Synthesized from enterprise monorepo architectures (Next.js, Cloudflare Workers-SDK, Airflow, Sentry):
 1. **Hierarchical Scoping:** Instead of a bloated 4,000-line root rules file, Synapse Hub adopts distributed scoping: root `AGENTS.md` mandates global invariants (DoD, Clean POM, UTF-8 No BOM, Zero Secret Leaks). Nested packages (`packages/*/AGENTS.md`) define scoped runners and domain tools.
 2. **Lowest-Layer Design Axiom:** Test execution and modifications are always triggered at the lowest package level possible (e.g. `pnpm test -F <package>` instead of entire workspace) to minimize blast radius and protect monorepo lockfiles.
-3. **Single Source of Truth:** `AGENTS.md` serves as the authoritative source for all AI coding agents (Claude, Cursor, Copilot, Windsurf, Antigravity). Auxiliary configurations (`.cursorrules`, `CLAUDE.md`) act as legacy symlinks or inheritance pointers.
+3. **Single Source of Truth:** `AGENTS.md` is the authoritative rule file for AI coding agents (Claude, Cursor, Copilot, Windsurf, Antigravity). Auxiliary files (`.cursorrules`, `CLAUDE.md`) mirror or point to it.
 
 ---
 
@@ -197,7 +197,7 @@ Synapse Hub directly operationalizes the ISO/IEC/IEEE 29119 series into autonomo
   - *Performance Test Plan (PTP):* Standardized non-functional test plan conforming to ISO 29119-3 (`.agents/templates/performance-test-plan-template.md`), defining test environment topology, target workloads, parameterization datasets, emergency abort criteria, and SRE SLA budgets.
   - *Test Execution Report:* Polyglot test execution reporting integrating Allure Reports (`tools/report/generate_allure_report.py`), consolidated reports (`tools/report/generate_test_reports.py`), raw JTL performance autopsy (`tools/perf/jtl_analyzer.py`), and interactive dashboards (`tools/contrib/dashboard_generator.py`).
 - **ISO/IEC/IEEE 29119-4 (Non-Functional Test Techniques):** Codifies structured load generation techniques: capacity limit verification, endurance/soak testing, spike surge testing, and step-up break-point testing via `backend-load-and-stress-patterns`.
-- **ISO/IEC/IEEE 29119-5 (Keyword-Driven Testing):** Strictly decouples the Business Layer from the Technical Layer via Clean POM Flat Architecture. Facilitates keyword and script transpilation across Gherkin BDD (`tools/transpiler/gherkin_suite.py`), Katalon Studio Groovy Keywords (`katalon-cli-runner`), and Universal IR (`tools/transpiler/omni_transpiler.py`).
+- **ISO/IEC/IEEE 29119-5 (Keyword-Driven Testing):** Separates the business layer from the technical layer via Clean POM flat architecture. Supports keyword and script transpilation across Gherkin BDD (`tools/transpiler/gherkin_suite.py`), Katalon Studio Groovy Keywords (`katalon-cli-runner`), and Universal IR (`tools/transpiler/omni_transpiler.py`).
 
 ### 11.2 Software Product Quality Model: ISO/IEC 25010:2023 (SQuaRE System)
 Synapse Hub embeds the core quality characteristic **Performance Efficiency** into subagent `perf-engineer` and Gate 10 DoD verification:
@@ -224,7 +224,7 @@ Synapse Hub concurrently aligns with both Test Automation Engineering (CT-TAE) a
 
 ### 11.5 Operational & Observability De Facto Standards
 - **Google SRE Framework (SLA / SLO / SLI):**
-  - Operationalized as **Gate 10: Performance & SLA Sentinel** in `tools/core/verify_all.py`.
+  - Implemented as **Gate 10: Performance & SLA** in `tools/core/verify_all.py`.
   - Completely eliminates misleading average response times (Average Masking). Enforces tail latency budgets (P90, P95, P99) and max error rates (< 1.0%), autonomously halting CI/CD delivery upon SLA breaches.
 - **W3C Web Performance Standards:**
   - Implements W3C Navigation Timing Level 2 (`performance.getEntriesByType('navigation')`) and Resource Timing API within `web-vitals-and-performance-profiler`.
@@ -241,7 +241,7 @@ Synapse Hub concurrently aligns with both Test Automation Engineering (CT-TAE) a
   - *Clean Page Object Model (POM):* Mandatory invariant (Gate 3 DoD). All locators and DOM operations are encapsulated in Page Classes inheriting flatly (max 1 level) from `BasePage`. Test scripts contain 0 raw selectors.
   - *Deliberate Screenplay Pattern Omission:* Screenplay Pattern decomposes scenarios across numerous micro-classes (Actor, Task, Interaction, Ability, Question). For AI agents, this creates severe **Context Blowout**, exhausts token budgets across fragmented files, and increases LLM latency. Synapse Hub adheres to the *Lean Senior Dev Protocol (YAGNI & 7-Rung Ladder)* to keep architecture flat, lean, and deterministic.
 - **Mike Cohn's Test Pyramid:**
-  - Golden distribution ratio codified in `e2e-testing-patterns`: **60% Unit Tests — 30% Service/API Tests — 10% E2E UI Tests**.
+  - Golden distribution ratio codified in `e2e-testing-patterns`: **60% Unit Tests / 30% Service-API Tests / 10% E2E UI Tests**.
   - Subagent `api-engineer` with `consumer-driven-contract-testing` (Pact) and `api-spec-to-e2e-matrix` shifts verification left to the API layer, blocking the duplication of simple input boundary tests into brittle E2E UI suites.
 
 ### 11.6 API Reliability & Performance Standards (Google SRE & IETF/OAS)

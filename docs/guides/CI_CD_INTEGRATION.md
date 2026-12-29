@@ -1,4 +1,4 @@
-# Hướng Dẫn Tích Hợp CI/CD — Synapse-Hub Enterprise QA
+# Hướng dẫn tích hợp CI/CD
 
 [🇻🇳 Tiếng Việt](CI_CD_INTEGRATION.md) | [🇬🇧 English Edition](CI_CD_INTEGRATION.en.md)
 
@@ -6,11 +6,45 @@ Tài liệu này hướng dẫn cách đưa các cổng kiểm định chất l�
 
 ---
 
-## 1. Tích Hợp Chạy Ngay Qua Lệnh NPX (Khuyên Dùng)
+## 1. GitHub Action (chú thích dòng trên PR và báo cáo SARIF)
 
-Do `synapse-hub` được phát hành sẵn trên NPM Registry và GitHub Packages, pipeline CI của dự án không cần clone repo Hub về máy. Lệnh `npx` sẽ tự động tải và kích hoạt CLI tức thì.
+Thêm bước sau vào `.github/workflows/synapse_qa.yml` để chạy 11 cổng kiểm định, gắn chú thích trực tiếp lên dòng lỗi trên PR và tải báo cáo SARIF v2.1.0 lên GitHub Security:
 
-### Đường Ống GitHub Actions (`.github/workflows/synapse_qa.yml`)
+```yaml
+name: Synapse QA Quality Gates
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: write
+
+jobs:
+  quality-gate:
+    name: 11 Cổng Kiểm Định DoD & SARIF
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Synapse Hub Checks
+        uses: TeeVee98/Synapse-Hub@v10.5.0
+        with:
+          mode: target
+          pr-annotations: both
+          pr-comment: "true"
+          upload-sarif: "true"
+          sarif-file: reports/synapse_quality.sarif
+```
+
+## 2. Tích hợp nhanh qua NPX
+
+Do `synapse-hub` đã phát hành trên NPM Registry và GitHub Packages, pipeline CI không cần clone repo Hub về máy.
+
+### Đường ống GitHub Actions (`.github/workflows/synapse_qa.yml`)
 
 ```yaml
 name: Synapse QA Quality Gate
@@ -23,7 +57,7 @@ on:
 
 jobs:
   quality-gate:
-    name: Kiểm Định 10 Cổng Chất Lượng DoD
+    name: Kiểm Định 11 Cổng Chất Lượng DoD
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Mã Nguồn Dự Án
@@ -37,7 +71,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Chạy Kiểm Định 10 Cổng Chất Lượng
+      - name: Chạy Kiểm Định 11 Cổng Chất Lượng
         run: npx @teevee98/synapse-hub verify
 ```
 
@@ -164,7 +198,7 @@ agent-qa verify
 
 | Lệnh NPX | Lệnh Docker Container | Mục Đích | Điều Kiện Vượt Qua / Mã Thoát |
 | :--- | :--- | :--- | :--- |
-| `npx @teevee98/synapse-hub verify` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" verify` | Chạy toàn diện 10 Cổng Chất Lượng DoD | Trả về `0` nếu toàn bộ PASS; báo lỗi khác 0 nếu có bất kỳ cổng nào FAIL. |
-| `npx @teevee98/synapse-hub lint` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" lint` | Bắt lỗi tĩnh Meta Infer-style và test pass ảo | Fail ngay nếu có test 0 câu assert hoặc try-catch nuốt lỗi. |
+| `npx @teevee98/synapse-hub verify` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" verify` | Chạy đủ 11 Cổng Chất Lượng DoD | Trả về `0` nếu toàn bộ PASS. Báo lỗi khác 0 nếu có cổng FAIL. |
+| `npx @teevee98/synapse-hub lint` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" lint` | Quét lỗi tĩnh AST và test pass ảo | Fail ngay nếu có test 0 câu assert hoặc try-catch nuốt lỗi. |
 | `npx @teevee98/synapse-hub mutate --min-score 80` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" mutate --min-score 80` | Kiểm tra độ nhạy của các câu assert bằng Micro-Mutation | Fail nếu điểm diệt đột biến của test < 80%. |
 | `npx @teevee98/synapse-hub analyze` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" analyze` | Báo cáo kiểm toán sức khỏe dự án 5-trong-1 | Xuất điểm đánh giá và file báo cáo JSON/Markdown cho team. |

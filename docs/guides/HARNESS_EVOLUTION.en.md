@@ -88,7 +88,7 @@ synapse-hub qa harness report --json
 - **Diagnostics, pruning, and quarantine recovery:** Run `synapse-hub qa harness library --library-action prune --json` to enforce the `90`-day TTL and `2048`-entry cap and remove stale component files. If poisoned or sensitive entries are suspected, quarantine or delete `.synapse/runtime/harness_library/` and re-run `qa harness validate --json`.
 - **Report interpretation (`qa harness report`):** Reports `k1_noise_floor_pt` (requires `>= 2` scored `k=1` deltas; otherwise `None`), `fell_back`, `KEEP_BASE`, `unscored_none_count` (never coercing `None` to `0.0`), and `mixed_unit_warnings` when proportion (`0..1`) and percentage-point (`> 1`) deltas are mixed. MCP tools remain strictly read-only.
 
-## 8. Governed Promotion, Federation, Pilot Gate, and Step 7 Sentinel (v9.0.0)
+## 8. Controlled Promotion, Federation, and Step 7 Check (v9.0.0)
 
 ```sh
 synapse-hub qa harness promote --input candidate.json --json
@@ -99,4 +99,4 @@ synapse-hub qa harness pilot --input pilot_manifest.json --json
 - **Promotion (`qa harness promote`):** Validates a signed `PromotionDraft` (`draft_only=true` by default). Passing `--promotion-draft` to `/ship` (`workflow_cli.py`) verifies the HMAC signature read-only and never auto-merges.
 - **Federation (`qa harness federate`):** Sanitizes shared lesson bundles, quarantines inbound entries, rejects executable or hook paths and immutable core edits, and persists quarantine records locally without injecting untrusted text into proposer prompts.
 - **Pilot gate (`qa harness pilot`):** Evaluates held-out evidence across `web_pom`, `api_contract`, and `flaky_triage`. Returns `HOLD` on synthetic evidence, missing domains, fake-pass regressions, or noise-floor lift; returns `ALLOW` (exit `0`) only when all criteria pass.
-- **Step 7 Harness Sentinel (`tools/hub/harness_sentinel.py`):** Enforces finite numeric bounds and verifies the 7-Step harness contract before promotion.
+- **Step 7 Check (`tools/hub/harness_sentinel.py`):** Checks finite numeric bounds and confirms the 7-step harness contract before promotion.

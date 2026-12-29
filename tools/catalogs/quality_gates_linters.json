@@ -17,7 +17,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "ENTERPRISE AUTONOMOUS AGENT Canary & Mutation Testing Arena",
+      "description": "AGENT Canary & Mutation Testing Arena",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
@@ -44,7 +44,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/lint/ai_eval_sentinel.py — Enterprise RAG & LLM Evaluation Sentinel (NIST AI RMF & ISO 42001)",
+      "description": "RAG & LLM Evaluation Check (NIST AI RMF & ISO 42001)",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
@@ -72,7 +72,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Flaky Test Detector & Quarantine Sentinel",
+      "description": "Flaky Test Detector & Quarantine Check",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
@@ -91,7 +91,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Git Pre-Commit Architecture & Discipline Guard",
+      "description": "Git Pre-Commit Architecture & Discipline Guard",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
@@ -107,8 +107,14 @@
       "inputs": [
         "--text",
         "--file",
+        "--dir",
+        "--min-severity",
+        "--lang",
+        "--profile",
         "--json",
-        "--strict"
+        "--strict",
+        "--fix",
+        "--dry-run"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -148,7 +154,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Universal QA Static Defect & Assertion Sentinel (Inspired by facebook/infer)",
+      "description": "Universal QA Static Defect & Assertion Check (Inspired by facebook/infer)",
       "surface_tier": "core_front_door",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
@@ -167,7 +173,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise AI Documentation & Artifact Linter (Anti-Drift Guard v2.0)",
+      "description": "AI Documentation & Artifact Linter (Anti-Drift Guard v2.0)",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
@@ -214,7 +220,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/lint/pre_bash_guard.py — Active Defense-in-Depth Pre-Tool Shell Interceptor",
+      "description": "Active Defense-in-Depth Pre-Tool Shell Interceptor",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
@@ -290,7 +296,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Synapse-Hub Auto-Update & Version Drift Sentinel",
+      "description": "Synapse-Hub Auto-Update & Version Drift Check",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
@@ -340,7 +346,7 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/lint/validate_skills_schema.py — Standalone Skill Schema & Policy Validator",
+      "description": "Standalone Skill Schema & Policy Validator",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null

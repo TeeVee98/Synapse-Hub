@@ -77,6 +77,30 @@ _SUBDIR_CATEGORY_MAP: Dict[str, str] = {
 _BANNER_LINE_RE = re.compile(r"^[\s=\-_*#~:|/\\+]+$")
 
 
+_HYPE_PREFIX_RE = re.compile(
+    r"^(?:enterprise(?:-grade)?|autonomous|automated|zero-touch|1-click|meta infer(?:-style)?|production-grade|next-gen|tier-s)\s+",
+    re.IGNORECASE,
+)
+
+
+def sanitize_catalog_description(raw_text: str) -> str:
+    """Normalize a tool docstring into concise, plain reader-facing catalog text."""
+    text = (raw_text or "").strip()
+    if not text:
+        return ""
+    text = re.sub(r"^tools/[a-zA-Z0-9_\-/]+\.(?:py|sh|ps1|bat|js)\s*(?:—|--|-|:)\s*", "", text)
+    text = text.replace("—", "-").replace("–", "-")
+    for _ in range(3):
+        updated = _HYPE_PREFIX_RE.sub("", text).strip()
+        if updated == text:
+            break
+        text = updated
+    text = re.sub(r"\b1-click\b", "single-command", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bSentinel\b", "Check", text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    return text
+
+
 def _sanitize_docstring(doc: str, rel_file: str, fname: str) -> str:
     """Extracts the first meaningful non-banner line from a module docstring."""
     if not doc:
@@ -86,6 +110,7 @@ def _sanitize_docstring(doc: str, rel_file: str, fname: str) -> str:
         if not line or _BANNER_LINE_RE.match(line):
             continue
         cleaned = re.sub(r"^tools/[a-zA-Z0-9_\-/]+\.(?:py|sh|ps1|bat|js)", rel_file, line)
+        cleaned = sanitize_catalog_description(cleaned)
         if cleaned and not _BANNER_LINE_RE.match(cleaned):
             return cleaned
     return ""
@@ -675,7 +700,9 @@ def build_catalog() -> Dict[str, Any]:
             "risk_level": meta.get("risk_level", inferred["risk_level"]),
             "inputs": meta.get("inputs", inferred["inputs"]),
             "outputs": meta.get("outputs", ["Artifacts / Telemetry"]),
-            "description": meta.get("description", meta.get("summary", inferred["description"])),
+            "description": sanitize_catalog_description(
+                str(meta.get("description", meta.get("summary", inferred["description"])))
+            ),
             "surface_tier": inferred["surface_tier"],
             "canonical_group": re.sub(r"[^a-z0-9]+", "_", category.lower()).strip("_") or "general",
             "superseded_by": inferred["superseded_by"],
@@ -697,9 +724,9 @@ def format_markdown_catalog(catalog: Dict[str, Any]) -> str:
     """Renders catalog into an enterprise markdown runbook."""
     profile_counts = catalog.get("profile_counts", {})
     md = [
-        "# Synapse Hub — Tooling Ecosystem Catalog & Runbook",
+        "# Synapse Hub Tooling Catalog",
         "",
-        "> **Audience:** QA Engineers, Autonomous AI Agents (Lead Orchestrator, POM-Crafter, Test-Runner, Failure-Analyst, Quality-Gatekeeper).",
+        "> **Audience:** QA engineers and AI agent roles (Lead Orchestrator, POM-Crafter, Test-Runner, Failure-Analyst, Quality-Gatekeeper).",
         f"> **Total Tools Cataloged:** `{catalog['total_tools']}` | **Stable:** `{catalog['stable_count']}` | **Experimental:** `{catalog['experimental_count']}`",
         f"> **Profiles:** Core: `{profile_counts.get('core', 0)}` | Optional: `{profile_counts.get('optional', 0)}` | Experimental: `{profile_counts.get('experimental', 0)}`",
         "",
@@ -718,7 +745,7 @@ def format_markdown_catalog(catalog: Dict[str, Any]) -> str:
     ]
 
     for t in catalog["tools"]:
-        status_badge = "🟢 Stable" if t["status"] == "stable" else "🟡 Exp"
+        status_badge = "Stable" if t["status"] == "stable" else "Exp"
         if t.get("superseded_by"):
             status_badge = f"Deprecated. Use `{t['superseded_by']}`"
         profile_badge = f"`{t.get('install_profile', 'optional')}`"

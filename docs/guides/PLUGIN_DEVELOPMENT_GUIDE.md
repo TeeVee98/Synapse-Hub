@@ -1,6 +1,6 @@
 # 3rd-Party Plugin Development Guide — Synapse Hub
 
-> **Specification Version:** 2.2.4  
+> **Specification Version:** 10.5.0  
 > **Hub Core Provenance:** Thế Vị (@TeeVee98) — [Synapse Hub](https://github.com/TeeVee98/Synapse-Hub)  
 > **Reference Example:** [examples/plugins/sample-custom-plugin](../examples/plugins/sample-custom-plugin)  
 
@@ -10,7 +10,7 @@
 
 Synapse Hub provides a decoupled, modular architecture enabling 3rd-party teams and community contributors to extend the Hub with specialized QA skills, runner adapters, or domain-specific security linters.
 
-Every 3rd-party plugin is an independent package registered via `plugin.json` and vetted by the built-in **SkillSpector Security Sentinel** (`tools/hub/skillspector.py`).
+Every 3rd-party plugin is an independent package registered via `plugin.json` and vetted by the built-in **SkillSpector Security Scanner** (`tools/hub/skillspector.py`).
 
 ---
 

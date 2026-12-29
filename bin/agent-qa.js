@@ -246,7 +246,7 @@ function printFastVersion(shortFlag) {
 function printFastHelp() {
   const { version } = readHubMetadataFast();
   const { categories } = readJsonSafe(path.join(REPO_ROOT, 'tools', 'TOOL_CORE_PROFILE.json'));
-  console.log(`Synapse Hub CLI v${version} (Fast-Path) — Enterprise AI Quality Engineering Hub`);
+  console.log(`Synapse Hub CLI v${version} (Fast-Path) - QA Skills & Quality Gates`);
   console.log('');
   console.log('Usage:');
   console.log('  synapse-hub <command> [options] [--engine auto|python|native-js]');
