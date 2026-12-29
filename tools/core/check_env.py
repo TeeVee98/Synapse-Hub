@@ -740,7 +740,8 @@ def main() -> Any:
     parser.add_argument("target", nargs="?", default=None, help="Target repository path to diagnose")
     parser.add_argument("--repo", "--path", dest="repo_path", default=None, help="Target repository path")
     parser.add_argument("--insecure", action="store_true", help="Allow unverified SSL certificates during connectivity checks")
-    parser.add_argument("--diagnostics", action="store_true", help="Run six offline readiness checks")
+    parser.add_argument("--diagnostics", "--offline", "--repair", action="store_true",
+                        help="Run six offline readiness checks and suggest repairs without changing files")
     parser.add_argument("--repo-root", help="Directory for offline diagnostics")
     parser.add_argument("--json", action="store_true", help="Emit the offline diagnostic report as JSON")
     parser.add_argument("--strict", action="store_true", help="Fail on any offline diagnostic issue")

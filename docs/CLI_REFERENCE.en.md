@@ -9,10 +9,10 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 
 ## 1. Surface Overview
 
-### Command Inventory (178 Canonical Commands, 255 Names Including Aliases via `synapse-hub --help --all`)
+### Command Inventory (181 Canonical Commands, 258 Names Including Aliases via `synapse-hub --help --all`)
 
 - **Core CLI**: `15` commands (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
-- **Namespaces**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`97`)
+- **Namespaces**: `hub` (`20`), `admin` (`28`), `eval` (`14`), `lab` (`97`)
 
 ---
 
@@ -76,11 +76,13 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `admin` | `admin` | `python` | Manage workspace setup, git hooks, worktrees, caches, memory & security ops | `synapse-hub admin --list` |
 | `ast-cache` | `admin` | `python` | Manage and inspects AST dataflow cache for static analysis | `synapse-hub admin ast-cache --stats` |
 | `cache-proxy` | `admin` | `python` | Assemble KV-cache tuned prompt payloads across AI providers | `synapse-hub admin cache-proxy --verify-prefix --json` |
+| `capabilities` | `admin` | `python` | List installed command modules and project templates | `synapse-hub capabilities --json` |
 | `clean` | `admin` | `python` | Clean build artifacts, __pycache__, and bytecode | `synapse-hub admin clean` |
 | `completion` | `admin` | `python` | Generate shell autocompletion scripts (bash, zsh, fish, powershell) | `synapse-hub admin completion bash` |
 | `daemon` | `admin` | `python` | Manage local CLI daemon or run CI batch commands in one warm process | `synapse-hub admin daemon start` |
 | `db-sandbox` | `admin` | `python` | Ephemeral DB test container & transaction sandbox manager | `synapse-hub admin db-sandbox audit --db-path test.db --json` |
 | `decouple-config` | `admin` | `python` | Decouple hardcoded URLs, credentials, and secrets into env profiles | `synapse-hub admin decouple-config ./tests --json` |
+| `examples` | `admin` | `python` | Search and copy bundled example projects | `synapse-hub examples --search k6` |
 | `grid` | `admin` | `python` | Inspect and configures Synapse Grid distributed test runner | `synapse-hub admin grid --workers 4 --json` |
 | `knowledge-lake` | `admin` | `python` | Query and inspects Federated Knowledge Lake cross-project patterns | `synapse-hub admin knowledge-lake --query login --json` |
 | `memory-os` | `admin` | `python` | Manage hierarchical persistent memory OS (Core, Recall, Archival SQLite) | `synapse-hub admin memory-os` |
@@ -97,6 +99,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `ui` | `admin` | `python` | Launch real-time Interactive Mission Control Web UI dashboard | `synapse-hub admin ui --port 8765 --no-browser` |
 | `uninstall` | `admin` | `python` | Revert and remove files installed by setup in target project | `synapse-hub admin uninstall --target . --dry-run` |
 | `update` | `admin` | `native-js` | Update Synapse Hub to the latest version from GitHub or NPM in 1 click | `synapse-hub admin update --check --json` |
+| `upgrade` | `admin` | `python` | Preview host changes for the installed version | `synapse-hub upgrade --preview` |
 | `welcome` | `admin` | `python` | Launch interactive visual landing page introducing Synapse Hub | `synapse-hub admin welcome --no-browser` |
 | `worktree` | `admin` | `python` | Manage isolated Git worktrees for concurrent subagent test runs | `synapse-hub admin worktree list --json` |
 

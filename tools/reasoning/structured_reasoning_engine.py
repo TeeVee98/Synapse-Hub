@@ -61,7 +61,7 @@ SYCOPHANCY_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"\bno\s+need\s+to\s+(?:test|verify|check)\b", re.IGNORECASE),
 )
 
-DEFAULT_CATALOG_PATH = Path(_TOOLS_ROOT) / "catalogs" / "elicitation_methods.json"
+DEFAULT_CATALOG_PATH = Path(_TOOLS_ROOT) / "elicitation_methods.json"
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [10.5.0] - 2026-12-29
+
+### Added
+- Inspect installed command modules with `capabilities`, search or copy projects with `examples`, and preview host updates with `upgrade --preview`.
+- Start Playwright Python, Appium/Maestro and k6/Locust/JMeter projects using `new --interactive`.
+- Ship eight client utilities for token audits, incremental checks, memory, rule harvesting, skill reuse, Markdown indexing and database sandboxes.
+- Include the offline client guide, agent manifest, workflows, Codex and Cursor descriptors, and offline diagnostic suggestions.
+
+### Fixed
+- Route `memory-os` and `qa-memory` to the bundled SQLite implementation. The CLI now defaults to the current project's .agent_memory/qa_memory.db. Use `--db-path` to access an existing store elsewhere.
+- Supply the elicitation and prompt pattern data required by offline clients. Custom paths should now use `tools/elicitation_methods.json` and `tools/prompt_patterns_catalog.json`.
+- Reject broken Computer Use payloads even when an editable checkout is installed.
+- Run the incremental linter from its packaged location and read rule telemetry from the caller's project.
+
+---
+
 ## [10.4.2] - 2026-12-28
 
 ### Fixed

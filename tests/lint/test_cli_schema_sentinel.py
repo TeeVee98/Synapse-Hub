@@ -17,6 +17,7 @@ Validates cli_schema_sentinel.py across:
 import json
 import os
 import sys
+from pathlib import Path
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
@@ -476,6 +477,11 @@ p_info.add_argument("item")
         assert "11 Quality Gates" in schema_data["tools"]["verify_all"]["summary"]
         assert "excluded_internal_tools" in schema_data
         assert len(schema_data["excluded_internal_tools"]) >= 120
+        # This module has no standalone CLI. Its three entry points belong to the main parser.
+        cli_specs = json.loads((Path(ROOT_DIR) / "tools/core/cli_specs.json").read_text(encoding="utf-8"))
+        for command in ("capabilities", "examples", "upgrade"):
+            assert command in cli_specs["allowed_subcommands"]
+            assert cli_specs["registry"][f"cmd_{command}"][:2] == ["tools.core.client_commands", f"{command}_main"]
 
         expected_automation_tools = {
             "api_drift_sentinel", "api_fuzzer", "contract_validator", "e2e_flow_prober",

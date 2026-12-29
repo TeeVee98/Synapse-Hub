@@ -5959,7 +5959,7 @@
         "--catalog": {
           "type": "string",
           "required": false,
-          "help": "Prompt patterns file. Defaults to tools/catalogs/prompt_patterns_catalog.json in the Hub checkout."
+          "help": "Prompt patterns file. Defaults to the bundled tools/prompt_patterns_catalog.json."
         },
         "--adr-dir": {
           "type": "string",
@@ -8349,6 +8349,10 @@
       "classification": "internal_helper"
     },
     "tools/core/check_env.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/core/client_commands.py": {
       "category": "core",
       "classification": "internal_helper"
     },

@@ -36,8 +36,6 @@ benchmarks/
 docs/
 scripts/
 examples/practices/
-examples/perf-backend-suite/
-examples/playwright-python-suite/
 examples/plugins/
 reports/
 Reports/

@@ -9,10 +9,10 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 
 ## 1. Tổng Quan Bề Mặt CLI
 
-### Danh Mục Lệnh (178 Lệnh Chuẩn, 255 Tên Khả Dụng (Gồm Bí Danh) xem qua `synapse-hub --help --all`)
+### Danh Mục Lệnh (181 Lệnh Chuẩn, 258 Tên Khả Dụng (Gồm Bí Danh) xem qua `synapse-hub --help --all`)
 
 - **Core CLI**: `15` lệnh (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
-- **Nhóm lệnh**: `hub` (`20`), `admin` (`25`), `eval` (`14`), `lab` (`97`)
+- **Nhóm lệnh**: `hub` (`20`), `admin` (`28`), `eval` (`14`), `lab` (`97`)
 
 ---
 
@@ -76,11 +76,13 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `admin` | `admin` | `python` | Nhóm lệnh quản trị: cài đặt dự án, git hooks, worktree, bộ nhớ & bảo mật | `synapse-hub admin --list` |
 | `ast-cache` | `admin` | `python` | Quản lý và kiểm tra cache luồng dữ liệu AST cho phân tích tĩnh | `synapse-hub admin ast-cache --stats` |
 | `cache-proxy` | `admin` | `python` | Đóng gói prompt tối ưu KV-cache cho các nhà cung cấp AI | `synapse-hub admin cache-proxy --verify-prefix --json` |
+| `capabilities` | `admin` | `python` | Liệt kê mô-đun lệnh và mẫu dự án đã cài | `synapse-hub capabilities --json` |
 | `clean` | `admin` | `python` | Dọn dẹp tệp build thừa, __pycache__ và bytecode rác | `synapse-hub admin clean` |
 | `completion` | `admin` | `python` | Sinh script tự động hoàn thành lệnh shell (bash, zsh, fish, powershell) | `synapse-hub admin completion bash` |
 | `daemon` | `admin` | `python` | Quản lý daemon CLI cục bộ hoặc chạy lô lệnh CI trong 1 tiến trình ấm | `synapse-hub admin daemon start` |
 | `db-sandbox` | `admin` | `python` | Quản lý sandbox cơ sở dữ liệu tạm thời cho kiểm thử | `synapse-hub admin db-sandbox audit --db-path test.db --json` |
 | `decouple-config` | `admin` | `python` | Tách biệt URL, tài khoản và bí mật cứng vào các cấu hình môi trường chuẩn | `synapse-hub admin decouple-config ./tests --json` |
+| `examples` | `admin` | `python` | Tìm và sao chép dự án mẫu đi kèm | `synapse-hub examples --search k6` |
 | `grid` | `admin` | `python` | Kiểm tra và cấu hình trình chạy phân tán Synapse Grid | `synapse-hub admin grid --workers 4 --json` |
 | `knowledge-lake` | `admin` | `python` | Truy vấn và kiểm tra kho tri thức liên kết đa dự án | `synapse-hub admin knowledge-lake --query login --json` |
 | `memory-os` | `admin` | `python` | Quản lý hệ điều hành bộ nhớ lưu trữ phân tầng cho kiểm thử QA | `synapse-hub admin memory-os` |
@@ -97,6 +99,7 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `ui` | `admin` | `python` | Khởi chạy Web UI Mission Control tương tác thời gian thực (Live Dashboard) | `synapse-hub admin ui --port 8765 --no-browser` |
 | `uninstall` | `admin` | `python` | Gỡ bỏ các file cấu hình và hook do lệnh setup cài đặt | `synapse-hub admin uninstall --target . --dry-run` |
 | `update` | `admin` | `native-js` | Cập nhật 1-click Synapse Hub lên phiên bản mới nhất từ GitHub/NPM | `synapse-hub admin update --check --json` |
+| `upgrade` | `admin` | `python` | Xem trước thay đổi trên các IDE cho phiên bản đã cài | `synapse-hub upgrade --preview` |
 | `welcome` | `admin` | `python` | Khởi chạy Landing Page trực quan giới thiệu các trụ cột của Synapse Hub | `synapse-hub admin welcome --no-browser` |
 | `worktree` | `admin` | `python` | Quản lý worktree Git cô lập cho các tiến trình chạy song song | `synapse-hub admin worktree list --json` |
 

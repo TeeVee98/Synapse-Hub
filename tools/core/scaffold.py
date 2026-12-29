@@ -40,6 +40,8 @@ TEMPLATE_MAP = {
     "katalon": "katalon-suite",
     "selenium": "selenium-suite",
     "mobile": "mobile-crm-suite",
+    "playwright-python": "playwright-python-suite",
+    "performance": "perf-backend-suite",
 }
 
 
@@ -99,7 +101,8 @@ def scaffold_project(
             dest_path,
             ignore=shutil.ignore_patterns(
                 "node_modules", ".venv", "__pycache__", "*.pyc", ".git",
-                "reports", "test-results", "playwright-report", "allure-results", ".pytest_cache"
+                "reports", "test-results", "playwright-report", "allure-results", ".pytest_cache",
+                "project_state.json", "PROJECT_STATE.md", ".synapse", "*.lock", ".env", "allure-report"
             )
         )
     except OSError as err:
@@ -124,8 +127,18 @@ def scaffold_project(
     print(f"   Profile  : {BOLD}{profile}{RESET}")
     print(f"\n{CYAN}Next steps:{RESET}")
     print(f"   1. cd {project_name}")
-    if template_key in ("playwright", "cypress", "mobile"):
+    if template_key in ("playwright", "cypress"):
         print("   2. npm install")
+    if template_key == "mobile":
+        print("   2. Install pytest and run pytest tests (mock by default).")
+        print("      Live Appium requires Appium-Python-Client, SYNAPSE_MOBILE_MODE=device and APPIUM_SERVER_URL.")
+        print("      Maestro flows are in maestro/.")
+    if template_key == "performance":
+        print("   2. Choose k6, Locust or JMeter. Configure an authorized test endpoint before running.")
+        print("   3. Review the scripts in k6/, locust/ and jmeter/.")
+        return 0
+    if template_key == "playwright-python":
+        print("   2. pip install -r requirements.txt (sample uses a simulated page)")
     elif template_key in ("pytest", "selenium"):
         print("   2. pip install -r requirements.txt")
     print("   3. npx @teevee98/synapse-hub verify --tier fast")
@@ -138,10 +151,11 @@ def main() -> None:
         prog="synapse new",
         description="Scaffold a standardized QA automation project from template."
     )
-    parser.add_argument("project_name", help="Target project directory name")
+    parser.add_argument("project_name", nargs="?", help="Target project directory name")
+    parser.add_argument("--interactive", action="store_true", help="Prompt for project, template and profile")
     parser.add_argument(
         "-t", "--template",
-        choices=["playwright", "pytest", "cypress", "katalon", "selenium", "mobile"],
+        choices=list(TEMPLATE_MAP),
         default="playwright",
         help="Automation template stack (default: playwright)"
     )
@@ -164,6 +178,22 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+    if args.interactive:
+        if args.force:
+            parser.error("Interactive scaffolding does not overwrite existing projects")
+        try:
+            args.project_name = args.project_name or input("Project name: ").strip()
+            if not args.project_name or args.project_name in (".", "..") or Path(args.project_name).name != args.project_name:
+                parser.error("Enter a project name without a path")
+            print("Templates: " + ", ".join(TEMPLATE_MAP))
+            args.template = input(f"Template [{args.template}]: ").strip().lower() or args.template
+            args.profile = input(f"Profile (starter, standard, enterprise) [{args.profile}]: ").strip().lower() or args.profile
+        except EOFError:
+            parser.error("Incomplete interactive input")
+        if args.template not in TEMPLATE_MAP or args.profile not in ("starter", "standard", "enterprise"):
+            parser.error("Invalid template or profile")
+    if not args.project_name:
+        parser.error("project_name is required unless --interactive is used")
     ret = scaffold_project(
         project_name=args.project_name,
         template=args.template,

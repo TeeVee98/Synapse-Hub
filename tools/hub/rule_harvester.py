@@ -248,7 +248,7 @@ def main() -> int:
     parser.add_argument("--ratchet", action="store_true", help="Synthesize AGENTS.md Ratchet invariant candidates from failure telemetry")
     args = parser.parse_args()
 
-    harvester = DynamicRuleHarvester()
+    harvester = DynamicRuleHarvester(os.getcwd())
     report = harvester.generate_report()
 
     if args.apply:

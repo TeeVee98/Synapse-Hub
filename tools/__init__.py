@@ -14,7 +14,7 @@ contrib, manual, reasoning, runtime, alm, ai, dashboard, catalogs) without
 requiring a stale hardcoded tool map.
 """
 
-__version__ = "10.4.2"
+__version__ = "10.5.0"
 __author__ = "Thế Vị (@TeeVee98)"
 
 import os
@@ -263,6 +263,11 @@ def _resolve_materialized_cu_root() -> str:
     if _CU_MATERIALIZED_ROOT and os.path.isdir(_CU_MATERIALIZED_ROOT):
         return _CU_MATERIALIZED_ROOT
     pkg_root = os.path.dirname(_TOOLS_DIR)
+    if not os.path.isfile(os.path.join(pkg_root, "package.json")) and not os.path.isfile(
+        os.path.join(_TOOLS_DIR, "core", "cu_runtime.tar.xz")
+    ):
+        # Non-npm distributions can supply Computer Use as an optional layer.
+        return ""
     try:
         from pathlib import Path
         from tools.core.cu_payload import ensure_cu_runtime_materialized
@@ -271,8 +276,9 @@ def _resolve_materialized_cu_root() -> str:
         if assets.cache_dir not in sys.path:
             sys.path.append(assets.cache_dir)
         return assets.cache_dir
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        return ""
+    except Exception as exc:
+        # Returning an empty path would let another finder load an editable checkout.
+        raise ImportError(f"Cannot load the bundled Computer Use runtime: {exc}") from exc
 
 
 if not any(isinstance(finder, _ToolsDomainRedirectFinder) for finder in sys.meta_path):

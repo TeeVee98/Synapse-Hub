@@ -24,6 +24,32 @@ def _load_pyproject() -> dict[str, object]:
     return data
 
 
+def test_negative_npm_import_refuses_invalid_payload(tmp_path, monkeypatch):
+    """A second Python installation must never mask a corrupt npm runtime."""
+    import json
+    import pytest
+    import tools
+
+    monkeypatch.setattr(tools, "_TOOLS_DIR", str(tmp_path / "tools"))
+    monkeypatch.setattr(tools, "_CU_MATERIALIZED_ROOT", None)
+    finder = tools._ToolsDomainRedirectFinder()
+    assert finder.find_spec("tools.computer_use", None) is None
+    archive = tmp_path / "tools/core/cu_runtime.tar.xz"
+    archive.parent.mkdir(parents=True)
+    archive.write_bytes(b"invalid")
+    manifest = tmp_path / "package.json"
+    with pytest.raises(ImportError, match="Computer Use"):
+        finder.find_spec("tools.computer_use", None)
+    archive.unlink()
+    for payload in (None, {}, {"file": "tools/core/cu_runtime.tar.xz", "sha256": "0" * 64}):
+        manifest.write_text(json.dumps({"synapseCuPayload": payload}), encoding="utf-8")
+        with pytest.raises(ImportError, match="Computer Use"):
+            finder.find_spec("tools.computer_use", None)
+    archive.write_bytes(b"invalid")
+    with pytest.raises(ImportError, match="integrity verification failed"):
+        finder.find_spec("tools.computer_use", None)
+
+
 def test_optional_packaging_positive_extras_defined() -> None:
     """Positive: computer-use and voice optional extras are declared cleanly."""
     data = _load_pyproject()

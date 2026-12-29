@@ -40,6 +40,8 @@ Hỗ trợ bắt test "xanh giả", giữ sạch Clean POM và xuất bộ test 
 
 <a name="demo"></a>
 
+[Hướng dẫn npm ngoại tuyến](CLIENT_GUIDE.md) · Dùng `synapse-hub capabilities` để xem các mô-đun đã cài và `synapse-hub new --interactive` để chọn mẫu dự án.
+
 ## ⚡ Thử nhanh trong 60 giây: Bắt test "xanh giả" và sửa sang Clean POM
 
 ### Bước 1: Một bài test "xanh giả" không kiểm tra gì
@@ -177,7 +179,7 @@ Khung dự án gồm `pages/`, `tests/`, `synapse.config.json`. Với cấu trú
 Commit tệp `.synapse.json` vào kho mã nguồn và thêm bước sau vào workflow:
 
 ```yaml
-- uses: TeeVee98/Synapse-Hub@v10.4.2
+- uses: TeeVee98/Synapse-Hub@v10.5.0
   with:
     mode: target
     config: .synapse.json
@@ -391,7 +393,7 @@ Chỉ bỏ `--dry-run` sau khi kiểm tra danh sách tệp sẽ gỡ (có thể 
 <details>
 <summary><b>Thông số phiên bản & Hướng dẫn rút gọn log báo lỗi</b></summary>
 
-> **Phiên bản:** `v10.4.2` | **Quy mô:** 52 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 178 Lệnh CLI (255 tên gồm bí danh), 166 Công cụ trong danh mục, 8 Quy trình agent.
+> **Phiên bản:** `v10.5.0` | **Quy mô:** 52 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 181 Lệnh CLI (258 tên gồm bí danh), 166 Công cụ trong danh mục, 8 Quy trình agent.
 
 Khi gửi báo lỗi, đính kèm phiên bản, lệnh, mã thoát và ví dụ tối thiểu. Với log CI dài, rút gọn trước bằng lệnh sau và xóa thông tin nhạy cảm:
 

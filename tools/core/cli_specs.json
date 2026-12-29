@@ -80,7 +80,7 @@
     "cmd_mcp_docx": ["tools.mcp.mcp_docx_server", "main", "contrib"],
     "cmd_mcp_excel": ["tools.mcp.mcp_excel_server", "main", "contrib"],
     "cmd_mcp_serve": ["tools.mcp.mcp_server", "main", "contrib"],
-    "cmd_memory_os": ["tools.hub.test_memory_os", "main", "contrib"],
+    "cmd_memory_os": ["tools.core.qa_memory_os", "test_memory_main", "contrib"],
     "cmd_mobile_guard": ["tools.perf.mobile_resilience_sentinel", "main", "contrib"],
     "cmd_mock_shield": ["tools.api.network_mock_shield", "main", "contrib"],
     "cmd_mutate": ["tools.lint.micro_mutator", "main", "core"],
@@ -150,6 +150,9 @@
     "cmd_completion": ["tools.core.cli_completion", "main", "admin"],
     "cmd_daemon": ["tools.core.cli_daemon", "main", "admin"],
     "cmd_cu": ["tools.computer_use", "cmd_cu", "contrib"],
+    "cmd_capabilities": ["tools.core.client_commands", "capabilities_main", "contrib"],
+    "cmd_examples": ["tools.core.client_commands", "examples_main", "contrib"],
+    "cmd_upgrade": ["tools.core.client_commands", "upgrade_main", "contrib"],
     "cmd_voice": ["tools.computer_use", "cmd_voice", "contrib"]
   },
   "core_commands": [
@@ -469,11 +472,77 @@
       "engine": "python"
     },
     {
+      "name": "capabilities",
+      "group": "core_and_setup",
+      "args": [],
+      "help": {
+        "$en": "List installed command modules and project templates",
+        "$vi": "Liệt kê mô-đun lệnh và mẫu dự án đã cài"
+      },
+      "handler": "cmd_capabilities",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "advanced",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "List installed command modules and project templates",
+      "summary_vi": "Liệt kê mô-đun lệnh và mẫu dự án đã cài",
+      "examples": [
+        "synapse-hub capabilities --json"
+      ],
+      "engine": "python"
+    },
+    {
+      "name": "examples",
+      "group": "core_and_setup",
+      "args": [],
+      "help": {
+        "$en": "Search and copy bundled example projects",
+        "$vi": "Tìm và sao chép dự án mẫu đi kèm"
+      },
+      "handler": "cmd_examples",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "advanced",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Search and copy bundled example projects",
+      "summary_vi": "Tìm và sao chép dự án mẫu đi kèm",
+      "examples": [
+        "synapse-hub examples --search k6"
+      ],
+      "engine": "python"
+    },
+    {
+      "name": "upgrade",
+      "group": "core_and_setup",
+      "args": [],
+      "help": {
+        "$en": "Preview host changes for the installed version",
+        "$vi": "Xem trước thay đổi trên các IDE cho phiên bản đã cài"
+      },
+      "handler": "cmd_upgrade",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "advanced",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Preview host changes for the installed version",
+      "summary_vi": "Xem trước thay đổi trên các IDE cho phiên bản đã cài",
+      "examples": [
+        "synapse-hub upgrade --preview"
+      ],
+      "engine": "python"
+    },
+    {
       "name": "new",
       "group": "core_and_setup",
       "args": [
+        {"flags": ["-d", "--dir"], "help": {"$en": "Parent directory", "$vi": "Thư mục cha"}},
+        {"flags": ["--interactive"], "help": {"$en": "Prompt for project, template and profile", "$vi": "Hỏi tên dự án, mẫu và cấu hình"}, "action": "store_true"},
         {
           "flags": ["project_name"],
+          "nargs": "?",
           "help": {
             "$en": "Target project directory name",
             "$vi": "Tên thư mục dự án cần tạo"
@@ -481,7 +550,7 @@
         },
         {
           "flags": ["-t", "--template"],
-          "choices": ["playwright", "pytest", "cypress", "katalon", "selenium"],
+          "choices": ["playwright", "pytest", "cypress", "katalon", "selenium", "mobile", "playwright-python", "performance"],
           "default": "playwright",
           "help": {
             "$en": "Test framework template (default: playwright)",
@@ -580,6 +649,10 @@
       "name": "doctor",
       "group": "core_and_setup",
       "args": [
+        {"flags": ["--repo-root"], "help": {"$en": "Diagnostics directory", "$vi": "Thư mục cần chẩn đoán"}},
+        {"flags": ["--strict"], "help": {"$en": "Fail on diagnostic issues", "$vi": "Trả mã lỗi khi phát hiện vấn đề"}, "action": "store_true"},
+        {"flags": ["--json"], "help": {"$en": "JSON diagnostics", "$vi": "Xuất kết quả chẩn đoán dạng JSON"}, "action": "store_true"},
+        {"flags": ["--diagnostics", "--offline", "--repair"], "help": {"$en": "Offline diagnostics and repair suggestions (read-only)", "$vi": "Chẩn đoán ngoại tuyến và đề xuất cách sửa (chỉ đọc)"}, "action": "store_true"},
         {
           "flags": ["target"],
           "nargs": "?",
@@ -6150,6 +6223,7 @@
     "cache-proxy",
     "canary",
     "canvas-diff",
+    "capabilities",
     "catalog",
     "chaos",
     "chaos-probe",
@@ -6193,6 +6267,7 @@
     "etl",
     "eval",
     "event-stream",
+    "examples",
     "export-excel",
     "export-postman",
     "export-slides",
@@ -6358,6 +6433,7 @@
     "ui-chaos",
     "uninstall",
     "update",
+    "upgrade",
     "validate-groovy",
     "validate-skills",
     "vault",

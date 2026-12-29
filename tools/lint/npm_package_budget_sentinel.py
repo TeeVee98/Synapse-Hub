@@ -86,6 +86,18 @@ class PackageNegationAuditReport:
     passed: bool
 
 
+# Reviewed standalone client entry points. All other Hub modules remain private.
+CLIENT_HUB_FILES = frozenset({
+    "tools/hub/brain_indexer.py",
+    "tools/hub/count_tokens.py",
+    "tools/hub/db_sandbox.py",
+    "tools/hub/distill_skill.py",
+    "tools/hub/rule_harvester.py",
+    "tools/hub/skill_vault.py",
+    "tools/hub/task_memory_manager.py",
+    "tools/hub/watch_mode.py",
+})
+
 DEFAULT_FORBIDDEN_SUBSTRINGS: Tuple[str, ...] = (
     "node_modules/",
     "playwright-report/",
@@ -285,7 +297,8 @@ def evaluate_package_budget(
         normalized_paths.append(norm)
         top = norm.split("/", 1)[0] if "/" in norm else "<root>"
         top_dir_bytes[top] = top_dir_bytes.get(top, 0) + entry.size_bytes
-        if any(token in norm for token in budget.forbidden_substrings):
+        if any(token in norm and not (token == "tools/hub/" and norm in CLIENT_HUB_FILES)
+               for token in budget.forbidden_substrings):
             forbidden_matches.append(norm)
 
     file_count = len(entries)

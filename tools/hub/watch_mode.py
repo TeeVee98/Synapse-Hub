@@ -142,9 +142,9 @@ def check_forbidden_paths(file_path: str) -> List[Tuple[int, str]]:
 
 def run_incremental_linter(file_path: str, timeout: float = 30.0) -> Tuple[bool, str]:
     """Runs fast AST check on modified script with explicit timeout."""
-    infer_script = os.path.join(SCRIPT_DIR, "infer_linter.py")
-    if not os.path.exists(infer_script):
-        return True, "infer_linter not found"
+    infer_script = os.path.join(_TOOLS_ROOT, "lint", "infer_linter.py")
+    if not os.path.isfile(infer_script):
+        return False, "infer_linter not found"
 
     try:
         import subprocess
@@ -193,7 +193,9 @@ def run_incremental_audit(file_path: str, target_dir: str) -> Dict[str, Any]:
     # 3. Incremental AST Linter for test automation scripts (e.g. Scripts/ in target projects)
     # Skip python unittests in hub tests/ directory
     norm_rel = rel_path.replace("\\", "/")
-    is_target_script = norm_rel.startswith("Scripts/") or ("/Scripts/" in norm_rel)
+    is_target_script = "Scripts" in norm_rel.split("/") or os.path.basename(target_dir) == "Scripts"
+    if os.path.abspath(target_dir) != HUB_ROOT:
+        is_target_script |= bool({"tests", "test", "e2e", "specs"} & set(norm_rel.split("/") + [os.path.basename(target_dir)]))
     if is_target_script and file_path.endswith((".groovy", ".ts", ".js", ".py")):
         lint_ok, lint_msg = run_incremental_linter(file_path)
         if not lint_ok:
@@ -247,6 +249,9 @@ def scan_file_states(target_dir: str) -> Dict[str, float]:
 def watch_directory(target_dir: str, debounce: float = 0.8, run_once: bool = False, inactivity_timeout: float = 0.0) -> int:
     """Main watch loop with debouncing, live TUI event badges, and inactivity watchdog."""
     target_dir = os.path.abspath(target_dir)
+    if not os.path.isdir(target_dir):
+        print(f"Watch directory not found: {target_dir}", file=sys.stderr)
+        return 2
     print_hud_banner(target_dir)
 
     known_states = scan_file_states(target_dir)
@@ -274,13 +279,11 @@ def watch_directory(target_dir: str, debounce: float = 0.8, run_once: bool = Fal
         while True:
             time.sleep(debounce)  # synapse-ignore: HARD_DELAY_ANTI_PATTERN
             current_states = scan_file_states(target_dir)
-            changed_files = []
-
-            for fpath, mtime in current_states.items():
-                if fpath not in known_states:
-                    changed_files.append((fpath, "CREATE"))
-                elif mtime > known_states[fpath]:
-                    changed_files.append((fpath, "MODIFY"))
+            changed_files = [
+                (path, "MODIFY" if path in known_states else "CREATE")
+                for path, mtime in current_states.items()
+                if path not in known_states or mtime > known_states[path]
+            ]
 
             known_states = current_states
 
@@ -290,12 +293,12 @@ def watch_directory(target_dir: str, debounce: float = 0.8, run_once: bool = Fal
                 for fpath, change_type in changed_files:
                     res = run_incremental_audit(fpath, target_dir)
                     print_audit_result(res, change_type=change_type)
-            elif inactivity_timeout > 0:
-                is_stuck, idle_sec = check_inactivity(last_activity_time, inactivity_timeout)
-                if is_stuck and not inactivity_alerted:
-                    inactivity_alerted = True
-                    badge = format_event_badge("STUCK", "WARN")
-                    print(f"\n{badge} {YELLOW}No activity for {round(idle_sec, 1)}s (Inactivity threshold: {inactivity_timeout}s){RESET}\n")
+                continue
+            is_stuck, idle_sec = check_inactivity(last_activity_time, inactivity_timeout)
+            if is_stuck and not inactivity_alerted:
+                inactivity_alerted = True
+                badge = format_event_badge("STUCK", "WARN")
+                print(f"\n{badge} {YELLOW}No activity for {round(idle_sec, 1)}s (Inactivity threshold: {inactivity_timeout}s){RESET}\n")
 
     except KeyboardInterrupt:
         print(f"\n\n{YELLOW}🛑 [WATCH STOPPED]{RESET} Exiting Watch Mode Sentinel.")

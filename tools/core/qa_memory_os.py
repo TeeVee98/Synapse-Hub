@@ -1230,7 +1230,8 @@ def _dispatch_test_memory_subcommand(mem: Any, args: argparse.Namespace) -> bool
 def test_memory_main(mem_cls: Any = TestMemoryOS) -> None:
     """CLI entrypoint for Hierarchical QA Test Memory OS."""
     parser = argparse.ArgumentParser(description="Hierarchical QA Test Memory OS (Letta Pattern)")
-    parser.add_argument("--db-path", help="Path to SQLite database file")
+    parser.add_argument("--db-path", default=os.path.join(os.getcwd(), ".agent_memory", "qa_memory.db"),
+                        help="SQLite database (default: .agent_memory/qa_memory.db in the current project)")
     subparsers = parser.add_subparsers(dest="subcommand", help="Subcommand to execute")
     subparsers.add_parser("init", help="Initialize memory OS database")
 

@@ -40,6 +40,8 @@ Catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 
 <a name="demo"></a>
 
+[Offline npm guide](CLIENT_GUIDE.md) · Run `synapse-hub capabilities` to inspect installed modules or `synapse-hub new --interactive` to select a project template.
+
 ## ⚡ See It in 60 Seconds: Catch a Fake-Pass Test & Fix It with Clean POM
 
 ### Step 1: A fake-pass test that checks nothing
@@ -177,7 +179,7 @@ This creates `pages/`, `tests/`, and `synapse.config.json`; on the untouched sta
 Commit `.synapse.json` to your repository and add this step to your workflow:
 
 ```yaml
-- uses: TeeVee98/Synapse-Hub@v10.4.2
+- uses: TeeVee98/Synapse-Hub@v10.5.0
   with:
     mode: target
     config: .synapse.json
@@ -391,7 +393,7 @@ Remove `--dry-run` only after reviewing the target list (may include `synapse.co
 <details>
 <summary><b>Release inventory & log distillation for bug reports</b></summary>
 
-> **Version:** `v10.4.2` | **Scale:** 52 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 178 CLI Commands (255 names including aliases), 166 Catalog Tools, 8 Agent Workflows.
+> **Version:** `v10.5.0` | **Scale:** 52 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 181 CLI Commands (258 names including aliases), 166 Catalog Tools, 8 Agent Workflows.
 
 Include the version, command, exit code, and a minimal reproducer when filing an issue. For long CI logs, distill them first and redact sensitive data:
 

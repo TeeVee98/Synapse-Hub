@@ -22,6 +22,84 @@ from packaging_support import (
 
 pytestmark = pytest.mark.xdist_group("npm_pack")
 
+CLIENT_MODULES = {
+    "brain-index": "brain_indexer", "tokens": "count_tokens", "db-sandbox": "db_sandbox",
+    "distill-skill": "distill_skill", "harvest": "rule_harvester", "skill-vault": "skill_vault",
+    "task-memory": "task_memory_manager", "watch": "watch_mode",
+}
+CLIENT_FILES = {f"package/tools/hub/{name}.py" for name in CLIENT_MODULES.values()}
+
+
+def test_npm_offline_agent_and_reasoning_assets(tmp_path):
+    """Exercise runtime data from the installed distribution without a checkout on sys.path."""
+    client = tmp_path / "client"
+    client.mkdir()
+    _install_npm_tarball_locked(_pack_npm_tarball(str(tmp_path)), str(client))
+    root = client / "node_modules/@teevee98/synapse-hub"
+
+    assert (root / "CLIENT_GUIDE.md").is_file()
+    cli = root / "tools/core/cli.py"
+    registry = json.loads((cli.parent / "cli_specs.json").read_text(encoding="utf-8"))["registry"]
+    assert registry["cmd_memory_os"][:2] == ["tools.core.qa_memory_os", "test_memory_main"]
+
+    def memory(*args):
+        result = subprocess.run([sys.executable, "-I", "-S", str(cli), *args], cwd=client,
+                                capture_output=True, text=True, encoding="utf-8", timeout=30)
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    assert memory("memory-os", "init")["initialized"] is True
+    assert (client / ".agent_memory/qa_memory.db").is_file()
+    assert not (root / ".agent_memory").exists()
+    memory("qa-memory", "update-core", "--block", "suite", "--data", "offline")
+    assert memory("memory-os", "get-core", "--block", "suite")["data"] == "offline"
+    assert memory("memory-os", "--db-path", "separate.db", "get-core", "--block", "suite")["status"] == "NOT_FOUND"
+
+    for command in CLIENT_MODULES:
+        result = subprocess.run([sys.executable, "-I", "-S", str(cli), command, "--help"],
+                                cwd=client, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        assert result.returncode == 0 and "usage:" in result.stdout.lower(), (command, result.stderr)
+    for template, files in {
+        "mobile": ("maestro/01_login_flow.yaml", "tests/test_mobile_auth.py"),
+        "playwright-python": ("tests/test_login.py", "requirements.txt"),
+        "performance": ("jmeter/customer_api_plan.jmx", "locust/locustfile.py", "k6/k6_smoke_test.js"),
+    }.items():
+        generated = subprocess.run([sys.executable, "-I", "-S", str(cli), "new", template, "-t", template],
+                                   cwd=client, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        assert generated.returncode == 0, generated.stderr
+        assert all((client / template / item).is_file() for item in files)
+        assert not (client / template / "project_state.json").exists()
+
+    def run(script, *args):
+        return subprocess.run(
+            [sys.executable, "-I", "-S", str(root / "tools" / script), *args, "--json"],
+            cwd=client, capture_output=True, encoding="utf-8", timeout=30,
+        )
+
+    methods = run("reasoning/structured_reasoning_engine.py", "elicit", "--all")
+    patterns = run("orchestration/peer_review_calibrator.py")
+    assert (methods.returncode, patterns.returncode) == (0, 0), (methods.stderr, patterns.stdout[:300])
+    assert len({row["id"] for row in json.loads(methods.stdout)["methods"]}) == 30
+    assert json.loads(patterns.stdout)["pattern_count"] == 18
+    empty = client / "empty.json"
+    empty.write_text("{}", encoding="utf-8")
+    rejected = run("orchestration/peer_review_calibrator.py", "--catalog", str(empty))
+    assert rejected.returncode == 2 and "schema version" in json.loads(rejected.stdout)["error"]
+
+    def read(path):
+        return json.loads((root / path).read_text(encoding="utf-8"))
+
+    agents = read("agents_manifest.json")
+    roles = agents["personas"] + agents["specialists"]
+    assert len(roles) == 15 and all((root / role["file"]).is_file() for role in roles)
+    for host in ("codex", "cursor"):
+        plugin = read(f".{host}-plugin/plugin.json")
+        assert plugin["version"] == agents["version"] == read("package.json")["version"]
+        assert (root / plugin["skills"]).is_dir()
+    for folder, suffix in (("ai-agents/workflows", "*.md"), (".cursor/rules", "*.mdc")):
+        expected = {p.name for p in (Path(REPO_ROOT) / folder).glob(suffix)}
+        assert expected and expected == {p.name for p in (root / folder).glob(suffix)}
+
 
 def test_npm_tarball_installs_catalog_default_empty_client():
     """The CLI's own dependencies must not select a framework for the client."""
@@ -173,7 +251,7 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
             prefix = f"package/{Path(skill['path']).parent.as_posix()}/examples/"
             assert any(name.startswith(prefix) for name in names), f"No packaged examples for {skill['id']}"
         for forbidden in ("node_modules/", "playwright-report/", "test-results/", "/docs/", "/examples/practices/", "TOOLS_RUNBOOK.md", ".DS_Store", "tools/catalogs/", "tools/hub/"):
-            leaks = [n for n in names if forbidden in n]
+            leaks = [n for n in names if forbidden in n and n not in CLIENT_FILES]
             assert not leaks, f"Forbidden artifact '{forbidden}' leaked into npm tarball: {leaks[:5]}"
 
         _install_npm_tarball_locked(tarball, client_dir)
@@ -248,13 +326,13 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
 
 
 def test_m92_npm_tarball_ships_network_signature_excludes_hub_and_status_offline():
-    """TC-58: Packed npm ships tools/network_signature.js, keeps tools/hub excluded, and runs qa network status offline."""
+    """TC-58: Packed npm ships tools/network_signature.js, includes only reviewed client modules from tools/hub, and runs qa network status offline."""
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
         tarball = _pack_npm_tarball(pack_dir)
         with tarfile.open(tarball, "r:gz") as tf:
             names = set(tf.getnames())
         assert "package/tools/network_signature.js" in names
-        assert not any(n.startswith("package/tools/hub/") for n in names)
+        assert {n for n in names if n.startswith("package/tools/hub/")} == CLIENT_FILES
         _install_npm_tarball_locked(tarball, client_dir)
         cli_bin = _resolve_local_cli_bin(client_dir)
         res = subprocess.run(

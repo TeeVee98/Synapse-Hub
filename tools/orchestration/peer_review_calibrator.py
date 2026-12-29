@@ -22,7 +22,7 @@ ReviewDecision = Literal["Accept", "Reject"]
 ExperimentStatus = Literal["TARGET_REACHED", "EXHAUSTED"]
 
 _ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CATALOG = _ROOT / "tools" / "catalogs" / "prompt_patterns_catalog.json"
+DEFAULT_CATALOG = _ROOT / "tools" / "prompt_patterns_catalog.json"
 DEFAULT_ADR_DIRECTORY = _ROOT / "docs" / "adr"
 
 
