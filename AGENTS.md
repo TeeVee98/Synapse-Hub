@@ -78,13 +78,13 @@ Verify before emitting any token in final response across 3 Cognitive Pillars:
 ## 2. RECOMMENDED — Best Practices
 
 1. **POM & Lean:** `BasePage` (<=1 inheritance), no raw selectors *(Manual exempt)*; `Need->Repo->Stdlib->Native->Dep->Min`.
-2. **Reply & Style:** Reply naturally in user's language (no clipped/terse text, jargon mixing, or AI slop/sycophancy/cliches/vague QA in chat or outputs, EN/VI); English code/IDs/CLI/commits (`*.en.md`). `Ruling: <d> — <r> — <cost>`.
+2. **Reply & Style:** Reply naturally in user's language (no clipped/terse text, jargon mixing, or AI slop/sycophancy/cliches/vague QA in chat or outputs, EN/VI); English code/IDs/CLI/commits (`*.en.md` preferred). `Ruling: <d> — <r> — <cost>`.
 3. **Hygiene:** Purge dead fixtures; `.synapse/runtime/` (ADR-0071); `project_state.json`; `/compact` >50k; `scratch/` exempt.
 4. **Humanize Gate (Chat + 2-Pass):** Apply `humanize_linter.py` to every reply/generated output; on `.md`/`.docx`/`.xlsx`/`.csv`/`.feature`/TC/spec, run `--file <out> --min-severity warning --lang auto` (Pass 1), fix slop, re-run (Pass 2).
 
 ## 3. SYNAPSE-HUB-ONLY
 
-52 Skills (`skills_index.json`).
+52 Modular Skills (`skills_index.json`).
 - **Client:** Native runners or `npx @teevee98/synapse-hub`; no `./tools/`.
 - **Hub:** `bump_version.py` + `hub_publisher.py -y` (no `git push`). Gates: `verify_all.py --mode hub`, `infer_linter.py`, `sync_agent_rules.py`.
 

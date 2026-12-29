@@ -14,7 +14,7 @@
 | 1. Input Tokens Avoided (Live Provider) | `0` | `provider_observed=False` (not measured here) |
 | 2. Provider Cache Economics | `Unobserved` | Measured only via live/replayed provider receipts |
 | 3. Output / Thinking Tokens Avoided | `0` | `provider_observed=False` (not measured here) |
-| 4. Avoided Disk Read (I/O Bytes) | `1,807,881` bytes | Track 2 static workspace filesystem delta |
+| 4. Avoided Disk Read (I/O Bytes) | `1,809,993` bytes | Track 2 static workspace filesystem delta |
 | 5. Offline Estimated Tokens Saved | `1,973` | Track 1 synthetic micro-workloads (`exact_bpe`) |
 
 ## Track 1: Deterministic Micro-Workload Benchmark (Synthetic)
@@ -41,10 +41,10 @@
 
 | Reference Project | Detected Stack | Confidence | Catalog Summary Saved | Full Hydration Saved | Avoided Disk Read (I/O) |
 |---|---|:---:|:---:|:---:|:---:|
-| **Playwright CRM Suite** | `playwright` | 1.0 | **12,565** (79.0%) | **105,024** (84.1%) | ~423 KB |
-| **Pytest API Suite** | `api` | 0.8 | **11,832** (74.4%) | **107,384** (85.9%) | ~433 KB |
-| **Katalon Suite** | `katalon` | 1.0 | **13,314** (83.7%) | **112,525** (90.1%) | ~454 KB |
-| **Selenium Suite** | `selenium` | 0.9 | **13,314** (83.7%) | **112,525** (90.1%) | ~454 KB |
+| **Playwright CRM Suite** | `playwright` | 1.0 | **12,565** (79.0%) | **105,175** (84.1%) | ~423 KB |
+| **Pytest API Suite** | `api` | 0.8 | **11,832** (74.4%) | **107,535** (86.0%) | ~433 KB |
+| **Katalon Suite** | `katalon` | 1.0 | **13,314** (83.7%) | **112,676** (90.1%) | ~455 KB |
+| **Selenium Suite** | `selenium` | 0.9 | **13,314** (83.7%) | **112,676** (90.1%) | ~455 KB |
 
 ## Key Optimization Drivers
 
@@ -53,4 +53,4 @@
 3. **Flat Clean POM Separation:** Scopes business methods without cluttering scripts with raw selectors.
 4. **Pinpoint Log Distillation:** Replaces hundreds of lines of noise with focused, evidence-preserving triage blocks.
 
-*Report generated: `2026-12-25T13:36:15.821685+00:00` by `tools/benchmark_swarm_context.py`*
+*Report generated: `2026-12-29T15:48:20.393868+00:00` by `tools/benchmark_swarm_context.py`*

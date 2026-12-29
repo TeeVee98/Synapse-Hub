@@ -1077,7 +1077,7 @@ def export_versioned_trace_workbook(
     }
 
 
-def main() -> int:
+def _build_export_arg_parser() -> Any:
     import argparse
     parser = argparse.ArgumentParser(description="Template-driven Excel test case exporter for Synapse Hub.")
     parser.add_argument("input_file", nargs="?", help="Path to markdown test cases file")
@@ -1093,20 +1093,33 @@ def main() -> int:
     parser.add_argument("--trace-json", help="Path to JSON trace matrix for versioned workbook export")
     parser.add_argument("--template-profile", help="Path to JSON template profile configuration")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON summary")
+    return parser
 
-    args = parser.parse_args()
 
+def _audit_exported_workbook(output_path: str, *, print_notice: bool = True) -> Optional[Dict[str, Any]]:
+    try:
+        from tools.lint.humanize_linter import auto_audit_deliverable
+        audit = auto_audit_deliverable(output_path, min_severity="warning", lang="auto")
+    except ImportError as exc:
+        if print_notice:
+            print(f"[HUMANIZE AUTO-AUDIT] Skipped (linter unavailable: {exc})", file=sys.stderr)
+        return None
+    if print_notice:
+        if audit["clean"]:
+            print("[HUMANIZE AUTO-AUDIT] Clean (0 issues)")
+        else:
+            print(f"[HUMANIZE AUTO-AUDIT] Found {audit['issue_count']} issue(s) in '{output_path}'. Fix & re-run Pass 2.")
+    return audit
+
+
+def main() -> int:
+    args = _build_export_arg_parser().parse_args()
     if not OPENPYXL_AVAILABLE:
         print("Excel export requires openpyxl. Install it with: pip install openpyxl", file=sys.stderr)
         return 1
 
-    # Auto-load from .synapse.json if available
     cfg = find_project_config()
-    template_path = args.template
-    sample_sheet = args.sample_sheet
-    author = args.author
-    default_out = "test_cases_exported.xlsx"
-
+    template_path, sample_sheet, author, default_out = args.template, args.sample_sheet, args.author, "test_cases_exported.xlsx"
     if cfg:
         tc_cfg = cfg.get("testcase_export", {})
         cfg_dir = cfg.get("_config_dir", "")
@@ -1121,30 +1134,26 @@ def main() -> int:
             default_out = os.path.join(cfg_dir, tc_cfg["default_output_dir"], "test_cases_output.xlsx")
 
     output_path = args.output or default_out
-
     if args.trace_json:
         if not template_path or not os.path.isfile(template_path):
             print("Error: --template must point to an existing .xlsx workbook when using --trace-json.", file=sys.stderr)
             return 1
         with open(args.trace_json, "r", encoding="utf-8") as fh:
             trace_matrix = json.load(fh)
-        profile_cfg = None
         if args.template_profile:
-            with open(args.template_profile, "r", encoding="utf-8") as fh:
-                profile_cfg = json.load(fh)
-        eff_profile = resolve_template_profile(profile_cfg, cfg=cfg)
+            with open(args.template_profile, "r", encoding="utf-8") as pfh:
+                profile_cfg = json.load(pfh)
+        else:
+            profile_cfg = None
         result = export_versioned_trace_workbook(
-            template_path=template_path,
-            output_path=output_path,
-            trace_matrix=trace_matrix,
-            profile=eff_profile,
+            template_path=template_path, output_path=output_path, trace_matrix=trace_matrix,
+            profile=resolve_template_profile(profile_cfg, cfg=cfg),
         )
         if args.json:
             print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0 if (result.get("comparison") or {}).get("passed", True) else 1
 
     from tools.contrib.md_to_xlsx import create_styled_excel, parse_markdown_tables
-
     if template_path and not os.path.isfile(template_path):
         print(f"Template workbook does not exist: {template_path}", file=sys.stderr)
         return 1
@@ -1162,30 +1171,12 @@ def main() -> int:
                 raise ValueError("A Markdown table with headers and at least one case is required")
         if tables is not None:
             total = create_styled_excel(tables, output_path, sheet_name=args.sheet_name or "Test Cases", exclusive=True)
-            humanize_audit = None
-            try:
-                from tools.lint.humanize_linter import auto_audit_deliverable
-                humanize_audit = auto_audit_deliverable(output_path, min_severity="warning", lang="auto")
-            except ImportError:
-                humanize_audit = None
-            result = {
-                "output_path": os.path.abspath(output_path),
-                "columns": len(tables[0][0]),
-                "case_count": total,
-                "humanize_audit": humanize_audit,
-            }
+            humanize_audit = _audit_exported_workbook(output_path, print_notice=not args.json)
+            result = {"output_path": os.path.abspath(output_path), "columns": len(tables[0][0]), "case_count": total, "humanize_audit": humanize_audit}
             if args.json:
                 print(json.dumps(result))
             else:
                 print(f"Saved {total} cases and {result['columns']} columns to {result['output_path']}")
-                if humanize_audit is not None:
-                    if humanize_audit["clean"]:
-                        print("[HUMANIZE AUTO-AUDIT] Clean (0 issues)")
-                    else:
-                        print(
-                            f"[HUMANIZE AUTO-AUDIT] Found {humanize_audit['issue_count']} issue(s). "
-                            "Fix & re-run Pass 2."
-                        )
             return 0
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"Excel export failed: {exc}", file=sys.stderr)
@@ -1193,30 +1184,12 @@ def main() -> int:
 
     rows = parse_testcases_from_markdown(content)
     out = clone_and_export_template(
-        rows=rows,
-        output_path=output_path,
-        template_path=template_path,
-        sample_sheet_name=sample_sheet,
-        target_sheet_name=args.sheet_name or sample_sheet,
-        module_code=args.module_code,
-        module_name=args.module_name,
-        author=author,
-        tester=args.tester,
-        keep_other_sheets=not args.standalone
+        rows=rows, output_path=output_path, template_path=template_path, sample_sheet_name=sample_sheet,
+        target_sheet_name=args.sheet_name or sample_sheet, module_code=args.module_code,
+        module_name=args.module_name, author=author, tester=args.tester, keep_other_sheets=not args.standalone,
     )
     print(f"Successfully exported {len([r for r in rows if r.get('type') == 'case'])} test cases to '{out}' using template '{sample_sheet}'.")
-    try:
-        from tools.lint.humanize_linter import auto_audit_deliverable
-        audit = auto_audit_deliverable(out, min_severity="warning", lang="auto")
-        if audit["clean"]:
-            print("[HUMANIZE AUTO-AUDIT] Clean (0 issues)")
-        else:
-            print(
-                f"[HUMANIZE AUTO-AUDIT] Found {audit['issue_count']} issue(s) in '{out}'. "
-                "Fix & re-run Pass 2."
-            )
-    except ImportError as exc:
-        print(f"[HUMANIZE AUTO-AUDIT] Skipped (linter unavailable: {exc})", file=sys.stderr)
+    _audit_exported_workbook(out, print_notice=True)
     return 0
 
 

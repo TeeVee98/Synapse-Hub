@@ -59,7 +59,7 @@ class TestSkillConsolidationParity(unittest.TestCase):
         self.assertEqual(TOTAL_REGISTERED_SKILLS, 52)
         self.assertEqual(len(index_data["skills"]), 52)
         self.assertEqual(len(manifest_data["skills"]), 52)
-        self.assertEqual(len(SKILL_ROUTE_SPECS), 59)
+        self.assertEqual(len(SKILL_ROUTE_SPECS), 60)
         self.assertIn("formal-contract-verification", {skill["id"] for skill in manifest_data["skills"]})
 
         healing_dir = REPO_ROOT / "skills" / "06-healing-and-resilience" / "failure-autopsy-and-healing"
@@ -179,7 +179,7 @@ class TestSkillConsolidationParity(unittest.TestCase):
         self.assertEqual(ok_res.domain_skill_count, 52)
         self.assertEqual(ok_res.workflow_skill_count, 8)
         self.assertTrue(ok_res.lockfile_verified)
-        self.assertEqual(ok_res.router_route_count, 59)
+        self.assertEqual(ok_res.router_route_count, 60)
         self.assertEqual(ok_res.broken_doc_links, 0)
         self.assertIsNone(ok_res.error_code)
         with self.assertRaises(FrozenInstanceError):

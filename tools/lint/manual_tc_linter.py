@@ -864,60 +864,23 @@ def lint_test_case_file(file_path: str, profile: Optional[str] = None, strict_se
         try:
             test_tables, has_qa_sheet = parse_xlsx_test_tables(file_path)
         except Exception as e:
-            return {
-                "file": file_path,
-                "profile": profile or "default",
-                "has_test_cases": False,
-                "column_counts": [],
-                "total_test_cases": 0,
-                "passed": False,
-                "defects": [{"line": 0, "type": "READ_ERROR", "message": f"Cannot read Excel workbook: {e}"}],
-                "warnings": [],
-                "metrics": empty_metrics,
-                "error": f"Cannot read Excel workbook: {e}"
-            }
+            return {"file": file_path, "profile": profile or "default", "has_test_cases": False, "column_counts": [], "total_test_cases": 0, "passed": False, "defects": [{"line": 0, "type": "READ_ERROR", "message": f"Cannot read Excel workbook: {e}"}], "warnings": [], "metrics": empty_metrics, "error": f"Cannot read Excel workbook: {e}"}
         chosen_profile = (profile.strip().lower() if profile else None) or "default"
     else:
         try:
             with open(file_path, "r", encoding="utf-8") as f:
                 content = f.read()
         except Exception as e:
-            return {
-                "file": file_path,
-                "profile": profile or "default",
-                "has_test_cases": False,
-                "column_counts": [],
-                "total_test_cases": 0,
-                "passed": False,
-                "defects": [{"line": 0, "type": "READ_ERROR", "message": f"Cannot read file: {e}"}],
-                "warnings": [],
-                "metrics": empty_metrics,
-                "error": f"Cannot read file: {e}"
-            }
-
-        # Profile resolution precedence: CLI flag > inline comment > default
+            return {"file": file_path, "profile": profile or "default", "has_test_cases": False, "column_counts": [], "total_test_cases": 0, "passed": False, "defects": [{"line": 0, "type": "READ_ERROR", "message": f"Cannot read file: {e}"}], "warnings": [], "metrics": empty_metrics, "error": f"Cannot read file: {e}"}
         m_profile = INLINE_PROFILE_PATTERN.search(content)
         inline_profile = m_profile.group(1).strip().lower() if m_profile else None
         chosen_profile = (profile.strip().lower() if profile else None) or inline_profile or "default"
         tables = parse_markdown_tables(content)
         test_tables = [t for t in tables if t.get("is_test_table")]
-
     if chosen_profile not in LINTER_PROFILES:
         chosen_profile = "default"
-
     if not test_tables:
-        return {
-            "file": file_path,
-            "has_test_cases": False,
-            "column_counts": [],
-            "total_test_cases": 0,
-            "passed": True,
-            "defects": [],
-            "warnings": [],
-            "metrics": empty_metrics,
-            "message": "No test case tables found."
-        }
-
+        return {"file": file_path, "has_test_cases": False, "column_counts": [], "total_test_cases": 0, "passed": True, "defects": [], "warnings": [], "metrics": empty_metrics, "message": "No test case tables found."}
     rules = _ManualRules(file_path, chosen_profile, strict_semantic, test_tables, content, has_qa_sheet)
     rules.check_log()
     rules.check_tables()

@@ -79,8 +79,8 @@ def test_positive_compiles_52_skills_15_core_cli_and_zero_broken_links(tmp_path:
     assert "qa history" in vi_qa_guide and "qa learn" in vi_qa_guide and "ADR-0084-case-evidence-and-release-decisions" in vi_qa_guide
     assert "triage_ledger.jsonl" in en_qa_guide and "--supersedes" in en_qa_guide and "/debug" in en_qa_guide and "/review" in en_qa_guide
     assert "triage_ledger.jsonl" in vi_qa_guide and "--supersedes" in vi_qa_guide and "/debug" in vi_qa_guide and "/review" in vi_qa_guide
-    assert "Autonomous Test Healing (v7.4.0)" in en_qa_guide and "--heal-authority" in en_qa_guide and "local_patch_only" in en_qa_guide
-    assert "v7.4.0" in vi_qa_guide and "--heal-authority" in vi_qa_guide and "local_patch_only" in vi_qa_guide
+    assert "Controlled Test Healing" in en_qa_guide and "--heal-authority" in en_qa_guide and "local_patch_only" in en_qa_guide
+    assert "Tự sửa lỗi locator có kiểm soát" in vi_qa_guide and "--heal-authority" in vi_qa_guide and "local_patch_only" in vi_qa_guide
     assert "Shared QA Intelligence (v7.6.0)" in en_qa_guide and "qa sync" in en_qa_guide and "ReplicaState" in en_qa_guide and "KnowledgeView" in en_qa_guide
     assert "v7.6.0" in vi_qa_guide and "qa sync" in vi_qa_guide and "ReplicaState" in vi_qa_guide and "KnowledgeView" in vi_qa_guide
     assert "Quality Command Center (v7.7.0)" in en_qa_guide and "qa dashboard" in en_qa_guide and "QualityView" in en_qa_guide and "DashboardResult" in en_qa_guide
@@ -462,7 +462,7 @@ def test_positive_emits_live_site_stats_json_and_dynamic_synthetic_counts(tmp_pa
     vi_cli_idx = (synth_out / "generated" / "vi" / "cli" / "index.md").read_text(encoding="utf-8")
     sidebar = json.loads((synth_out / "generated" / "sidebar.json").read_text(encoding="utf-8"))
 
-    assert "# 2 Enterprise QA Skills Catalog" in en_skills_idx
+    assert "# 2 QA Skills Catalog" in en_skills_idx
     assert "51" not in en_skills_idx
     assert "# Danh mục 2 kỹ năng QA" in vi_skills_idx
     assert "51" not in vi_skills_idx

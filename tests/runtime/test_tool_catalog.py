@@ -96,7 +96,7 @@ class TestToolCatalog(unittest.TestCase):
         self.assertTrue(os.path.isfile(md_path), "TOOL_CATALOG.md must exist")
         with open(md_path, "r", encoding="utf-8") as f:
             content = f.read()
-        self.assertIn("# Synapse Hub — Tooling Ecosystem Catalog & Runbook", content)
+        self.assertIn("# Synapse Hub Tooling Catalog", content)
         self.assertIn("verify_all.py", content)
         self.assertIn("fsm_enforcer.py", content)
 

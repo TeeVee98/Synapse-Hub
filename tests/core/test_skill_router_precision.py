@@ -859,12 +859,12 @@ def test_wave2_m3_registry65_positive_header_and_contrastive_pairs():
     """Positive (M3): Registry declares 58 routes accurately and disambiguates contrastive VI paraphrases."""
     from tools.core import skill_utterances_registry as reg
 
-    assert len(reg.SKILL_ROUTE_SPECS) == 59
+    assert len(reg.SKILL_ROUTE_SPECS) == 60
     doc = reg.__doc__ or ""
-    assert "59" in doc, f"Registry docstring must declare 59 routes: {doc}"
-    assert "60-Skill" not in doc, f"Stale 60-Skill header remains: {doc}"
+    assert "60" in doc, f"Registry docstring must declare 60 routes: {doc}"
+    assert "59-Skill" not in doc, f"Stale 59-Skill header remains: {doc}"
     assert "3 local .agent/skills" not in doc, f"Stale 3 workflows count remains: {doc}"
-    assert "7 local .agent/skills" in doc or "7 .agent/skills" in doc
+    assert "8 local .agent/skills" in doc or "8 .agent/skills" in doc
 
     contrastive_paraphrases = (
         (
@@ -947,7 +947,7 @@ def test_wave2_m3_registry65_negative_unknown_spec_and_no_duplicates():
     assert reg.get_skill_route_spec("") is None
     assert reg.get_skill_route_spec("does-not-exist-route") is None
     ids = [spec.skill_id for spec in reg.SKILL_ROUTE_SPECS]
-    assert len(ids) == len(set(ids)) == 59
+    assert len(ids) == len(set(ids)) == 60
     for spec in reg.SKILL_ROUTE_SPECS:
         assert len(spec.utterances_en) >= 3, spec.skill_id
         assert len(spec.utterances_vi) >= 3, spec.skill_id
