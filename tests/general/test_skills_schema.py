@@ -102,7 +102,7 @@ class TestSkillsSchema(unittest.TestCase):
         invalid = [f"---\n{header}\n---\n# Bad\n" for header in bad_headers]
         files = sorted(_get_skill_files())
         workflows = sorted((REPO_ROOT / ".agent/skills").glob("*/SKILL.md"))
-        self.assertEqual((len(files), len(workflows)), (52, 8))
+        self.assertEqual((len(files), len(workflows)), (52, 9))
         catalog = [path.read_text(encoding="utf-8") for path in files + workflows]
         cases = [sample, *invalid, "", "---\nname: missing-end\n", *catalog]
         validator = TOOLS_DIR / "lint/validate_skills_schema.py"
@@ -356,9 +356,9 @@ class TestSkillsSchema(unittest.TestCase):
         )
         self.assertEqual(res_wf.returncode, 0, res_wf.stdout + res_wf.stderr)
         wf_json = json.loads(res_wf.stdout)
-        self.assertEqual(wf_json["total_skills"], 8, wf_json)
+        self.assertEqual(wf_json["total_skills"], 9, wf_json)
         self.assertEqual(wf_json["layout_profile"], "workflow_1level")
-        self.assertEqual(len(wf_json["scanned_files"]), 8)
+        self.assertEqual(len(wf_json["scanned_files"]), 9)
         self.assertTrue(wf_json["passed"])
 
         # 2. skills scans exact 52 domain skills with domain_catalog_2level profile
@@ -429,7 +429,7 @@ class TestSkillsSchema(unittest.TestCase):
             self.assertEqual(emp_json["total_skills"], 0)
             self.assertFalse(emp_json["passed"])
 
-            # Collision guard on .agent/skills reports 8 scanned files and fails on empty dir instead of 60/60
+            # Collision guard on .agent/skills reports 9 scanned files and fails on empty dir instead of 61/61
             res_cg_wf = run_cli_inprocess(
                 [sys.executable, str(coll_script), "--dir", ".agent/skills", "--threshold", "0.75", "--json"],
                 cwd=str(REPO_ROOT),
@@ -440,7 +440,7 @@ class TestSkillsSchema(unittest.TestCase):
             )
             self.assertEqual(res_cg_wf.returncode, 0, res_cg_wf.stdout + res_cg_wf.stderr)
             cg_wf = json.loads(res_cg_wf.stdout)
-            self.assertEqual(cg_wf["scanned_count"], 8)
+            self.assertEqual(cg_wf["scanned_count"], 9)
 
             res_cg_emp = run_cli_inprocess(
                 [sys.executable, str(coll_script), "--dir", str(empty_dir), "--threshold", "0.75", "--json"],
@@ -454,6 +454,62 @@ class TestSkillsSchema(unittest.TestCase):
             cg_emp = json.loads(res_cg_emp.stdout)
             self.assertEqual(cg_emp["scanned_count"], 0)
             self.assertFalse(cg_emp["passed"])
+
+    def test_release_qa_workflow_skill_contract_and_routing(self):
+        """Verify /release-qa SKILL.md contract, openai.yaml policy, encoding, and EN/VI routing."""
+        from tools.core import skill_router
+
+        skill_path = REPO_ROOT / ".agent" / "skills" / "release-qa" / "SKILL.md"
+        policy_path = REPO_ROOT / ".agent" / "skills" / "release-qa" / "agents" / "openai.yaml"
+        self.assertTrue(skill_path.is_file(), f"Missing workflow skill: {skill_path}")
+        self.assertTrue(policy_path.is_file(), f"Missing openai.yaml policy: {policy_path}")
+        self.assertFalse(skill_path.read_bytes().startswith(b"\xef\xbb\xbf"))
+        self.assertFalse(policy_path.read_bytes().startswith(b"\xef\xbb\xbf"))
+
+        policy_text = policy_path.read_text(encoding="utf-8")
+        self.assertIn("allow_implicit_invocation: false", policy_text)
+
+        text = skill_path.read_text(encoding="utf-8")
+        fm, _, errs = validate_skills_schema.parse_yaml_frontmatter(text)
+        self.assertIsNotNone(fm, errs)
+        self.assertEqual(fm.get("name"), "release-qa")
+        self.assertEqual(fm.get("version"), "1.0.0")
+        self.assertEqual(fm.get("category"), "test_automation_and_execution")
+
+        for token in (
+            "## 1. Trigger & Activation",
+            "## 2. Non-Goals & Boundary Constraints",
+            "## 3. Ordered Execution Workflow",
+            "## 4. Verification Points & DoD",
+            "## 5. Handoff Protocol",
+            "--allow-writes",
+            '-m "not write"',
+            "AUTO_",
+            "finally",
+            "--storage-state",
+            "save-state",
+            "export-playwright",
+            "agent-qa cu session close --json",
+            "GO_WITH_RISKS",
+            "NO_GO",
+        ):
+            self.assertIn(token, text, f"Missing required release-qa token: {token}")
+        self.assertNotIn("swarm workers", text.lower().replace("do not spawn `swarm` workers", ""))
+
+        # Explicit /release-qa takes precedence even when /cu-live is mentioned in the same prompt
+        ev_explicit = skill_router.evaluate_skill_first_trigger(
+            "/release-qa https://app.example.com --changed checkout using /cu-live smoke",
+            repo_root=str(REPO_ROOT),
+        )
+        self.assertTrue(ev_explicit["is_triggered"])
+        self.assertEqual(ev_explicit["recommended_skill"], "release-qa")
+
+        ev_vi = skill_router.evaluate_skill_first_trigger(
+            "Chạy release check sau khi deploy production",
+            repo_root=str(REPO_ROOT),
+        )
+        self.assertTrue(ev_vi["is_triggered"])
+        self.assertEqual(ev_vi["recommended_skill"], "release-qa")
 
 
 # === Consolidated from tests/general/test_skills_examples_completeness.py ===

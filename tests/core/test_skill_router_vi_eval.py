@@ -593,6 +593,15 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=(),
         domain="workflows",
     ),
+    ViEvalCaseDTO(
+        case_id="VI-WF-09",
+        prompt="Chạy release check sau khi deploy production theo quy trình 80/20 và báo cáo Go No-Go",
+        expected_skill="release-qa",
+        acceptable_siblings=(),
+        expected_intent="ACTION",
+        target_files=(),
+        domain="workflows",
+    ),
 )
 
 HELD_OUT_CONTROL_CASES: Tuple[ViEvalCaseDTO, ...] = (
@@ -686,9 +695,9 @@ def evaluate_vi_router_corpus(
 
 def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
     """Every labeled Vietnamese task must keep its exact route in both modes."""
-    assert len(HELD_OUT_POSITIVE_CASES) == 60
+    assert len(HELD_OUT_POSITIVE_CASES) == 61
     assert {c.expected_skill for c in HELD_OUT_POSITIVE_CASES} == {s.skill_id for s in SKILL_ROUTE_SPECS}
-    assert len({c.case_id for c in HELD_OUT_POSITIVE_CASES}) == 60
+    assert len({c.case_id for c in HELD_OUT_POSITIVE_CASES}) == 61
 
     all_cases = HELD_OUT_POSITIVE_CASES + HELD_OUT_CONTROL_CASES
     summary_fileless = evaluate_vi_router_corpus(all_cases, use_target_files=False)
@@ -702,8 +711,8 @@ def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
 
 
 def test_vi_eval_positive_all_65_slash_routes():
-    """Positive (M5): All 60 /<id> slash commands resolve deterministically with 100% accuracy."""
-    assert len(SKILL_ROUTE_SPECS) == 60
+    """Positive (M5): All 61 /<id> slash commands resolve deterministically with 100% accuracy."""
+    assert len(SKILL_ROUTE_SPECS) == 61
     for spec in SKILL_ROUTE_SPECS:
         res = evaluate_skill_first_trigger(prompt=f"/{spec.skill_id}", target_files=[], repo_root=REPO_ROOT)
         assert res["is_triggered"] is True, spec.skill_id

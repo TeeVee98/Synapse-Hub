@@ -24,9 +24,9 @@ Hỗ trợ bắt test "xanh giả", giữ sạch Clean POM và xuất bộ test 
 
 <br>
 
-| 52 Kỹ năng QA | 15 Vai trò Agent | 11 Cổng kiểm định | 8 Quy trình đầu-cuối |
+| 52 Kỹ năng QA | 15 Vai trò Agent | 11 Cổng kiểm định | 9 Quy trình đầu-cuối |
 | :--- | :--- | :--- | :--- |
-| Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists kiểm định chéo | Test xanh giả, Clean POM, lộ secret, hiệu năng & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live` |
+| Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists kiểm định chéo | Test xanh giả, Clean POM, lộ secret, hiệu năng & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live`, `/release-qa` |
 
 <div align="center">
 
@@ -393,7 +393,7 @@ Chỉ bỏ `--dry-run` sau khi kiểm tra danh sách tệp sẽ gỡ (có thể 
 <details>
 <summary><b>Thông số phiên bản & Hướng dẫn rút gọn log báo lỗi</b></summary>
 
-> **Phiên bản:** `v10.5.1` | **Quy mô:** 52 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 181 Lệnh CLI (258 tên gồm bí danh), 166 Công cụ trong danh mục, 8 Quy trình agent.
+> **Phiên bản:** `v10.5.1` | **Quy mô:** 52 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 181 Lệnh CLI (258 tên gồm bí danh), 166 Công cụ trong danh mục, 9 Quy trình agent.
 
 Khi gửi báo lỗi, đính kèm phiên bản, lệnh, mã thoát và ví dụ tối thiểu. Với log CI dài, rút gọn trước bằng lệnh sau và xóa thông tin nhạy cảm:
 

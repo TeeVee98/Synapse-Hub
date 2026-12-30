@@ -158,6 +158,7 @@ CU_MCP_LIVE_TOOLS: List[Dict[str, object]] = [
                 "evidence_dir": {"type": "string", "default": ".synapse/runtime/computer_use/live"},
                 "url": {"type": "string"},
                 "headless": {"type": "boolean", "default": False},
+                "storage_state": {"type": "string"},
             },
             "required": ["goal"],
             "additionalProperties": False,
@@ -212,6 +213,7 @@ CU_MCP_LIVE_TOOLS: List[Dict[str, object]] = [
                 "url": {"type": "string"},
                 "headless": {"type": "boolean", "default": False},
                 "profile_dir": {"type": "string"},
+                "storage_state": {"type": "string"},
                 "record_trace": {"type": "boolean", "default": False},
                 "evidence_dir": {"type": "string", "default": ".synapse/runtime/computer_use/warm"},
             },
@@ -437,7 +439,10 @@ def _handle_cu_live_run(arguments: Dict[str, object]) -> str:
         if target_url:
             from tools.computer_use.drivers.live_browser_driver import VisiblePlaywrightDriver
 
+            raw_state = arguments.get("storage_state")
+            storage_state = Path(raw_state) if isinstance(raw_state, str) and raw_state.strip() else None
             browser_driver = VisiblePlaywrightDriver(
+                storage_state=storage_state,
                 headless=headless,
                 screenshot_dir=ev_dir / "shots",
             )

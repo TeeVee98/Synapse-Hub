@@ -447,7 +447,7 @@ def test_positive_and_negative_score_calibrator_isotonic_platt_and_ece():
 
 
 def test_positive_skill_utterances_registry_covers_all_60_skills():
-    """Positive (TC-04): SKILL_ROUTE_SPECS covers all 52 indexed skills + 8 local .agent/skills (60 total)."""
+    """Positive (TC-04): SKILL_ROUTE_SPECS covers all 52 indexed skills + 9 local .agent/skills (61 total)."""
     from tools.core.skill_utterances_registry import (
         SKILL_ROUTE_SPECS,
         SkillRouteSpec,
@@ -456,7 +456,17 @@ def test_positive_skill_utterances_registry_covers_all_60_skills():
 
     with open(os.path.join(REPO_ROOT, "skills_index.json"), "r", encoding="utf-8") as fp:
         indexed_ids = {s["id"] for s in json.load(fp)["skills"]}
-    expected_ids = indexed_ids | {"solo", "super-plan", "review", "debug", "manual", "ship", "teamwork", "cu-live"}
+    expected_ids = indexed_ids | {
+        "solo",
+        "super-plan",
+        "review",
+        "debug",
+        "manual",
+        "ship",
+        "teamwork",
+        "cu-live",
+        "release-qa",
+    }
 
     assert isinstance(SKILL_ROUTE_SPECS, tuple)
     spec_ids = {spec.skill_id for spec in SKILL_ROUTE_SPECS}

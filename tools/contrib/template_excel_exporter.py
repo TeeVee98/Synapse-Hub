@@ -265,6 +265,11 @@ def detect_template_layout(
     }
 
 
+def _normalize_html_breaks(value: str) -> str:
+    """Replaces HTML <br> line breaks with spreadsheet newlines."""
+    return re.sub(r"<br\s*/?>", "\n", value, flags=re.IGNORECASE)
+
+
 def _extract_case_role_value(item: Dict[str, Any], role: str) -> str:
     """Extracts a normalized field value from a parsed Markdown case row for a canonical role."""
     lookup: Dict[str, Tuple[str, ...]] = {
@@ -292,8 +297,8 @@ def _extract_case_role_value(item: Dict[str, Any], role: str) -> str:
         if val is not None and str(val).strip():
             raw = str(val).strip()
             break
-    if role in ("precondition", "steps", "expected"):
-        raw = re.sub(r"<br\s*/?>", "\n", raw, flags=re.IGNORECASE)
+    if role in ("title", "precondition", "steps", "data", "expected", "notes"):
+        raw = _normalize_html_breaks(raw)
     return raw
 
 
@@ -583,7 +588,7 @@ def clone_and_export_template(
 
             target_ws.cell(cur_row, 2, "Tiền điều kiện:").font = font_precond_label
             target_ws.cell(cur_row, 2).alignment = align_left
-            target_ws.cell(cur_row, 3, item.get("text", "")).font = font_case
+            target_ws.cell(cur_row, 3, _normalize_html_breaks(item.get("text", ""))).font = font_case
             target_ws.cell(cur_row, 3).alignment = align_top
 
             # Explicitly merge C{cur_row}:D{cur_row}
@@ -618,9 +623,13 @@ def clone_and_export_template(
             notes = item.get("ghi chú") or ""
 
             # Replace <br> with newlines
-            steps = re.sub(r'<br\s*/?>', '\n', steps, flags=re.IGNORECASE)
-            expected = re.sub(r'<br\s*/?>', '\n', expected, flags=re.IGNORECASE)
-            precond = re.sub(r'<br\s*/?>', '\n', precond, flags=re.IGNORECASE)
+            title = _normalize_html_breaks(title)
+            precond = _normalize_html_breaks(precond)
+            steps = _normalize_html_breaks(steps)
+            data_test = _normalize_html_breaks(data_test)
+            expected = _normalize_html_breaks(expected)
+            notes1 = _normalize_html_breaks(notes1)
+            notes = _normalize_html_breaks(notes)
 
             # Col 1: Formula if tc_id is not fixed
             if tc_id and not tc_id.startswith("TC_AUTO"):
@@ -684,7 +693,13 @@ def clone_and_export_template(
                     cell.fill = fill_white
 
             # Height calculation
-            lines_cnt = max(len(steps.splitlines()), len(expected.splitlines()), 1)
+            lines_cnt = max(
+                len(steps.splitlines()),
+                len(expected.splitlines()),
+                len(data_test.splitlines()),
+                len(precond.splitlines()),
+                1,
+            )
             target_ws.row_dimensions[cur_row].height = max(26, lines_cnt * 18)
 
             cur_row += 1

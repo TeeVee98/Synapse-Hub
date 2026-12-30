@@ -59,7 +59,7 @@ class TestSkillConsolidationParity(unittest.TestCase):
         self.assertEqual(TOTAL_REGISTERED_SKILLS, 52)
         self.assertEqual(len(index_data["skills"]), 52)
         self.assertEqual(len(manifest_data["skills"]), 52)
-        self.assertEqual(len(SKILL_ROUTE_SPECS), 60)
+        self.assertEqual(len(SKILL_ROUTE_SPECS), 61)
         self.assertIn("formal-contract-verification", {skill["id"] for skill in manifest_data["skills"]})
 
         healing_dir = REPO_ROOT / "skills" / "06-healing-and-resilience" / "failure-autopsy-and-healing"
@@ -174,28 +174,28 @@ class TestSkillConsolidationParity(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             spec.action = "DELETE"
 
-        ok_res = verify_fn(52, 8, repo_root=str(REPO_ROOT))
+        ok_res = verify_fn(52, 9, repo_root=str(REPO_ROOT))
         self.assertIsInstance(ok_res, result_cls)
         self.assertEqual(ok_res.domain_skill_count, 52)
-        self.assertEqual(ok_res.workflow_skill_count, 8)
+        self.assertEqual(ok_res.workflow_skill_count, 9)
         self.assertTrue(ok_res.lockfile_verified)
-        self.assertEqual(ok_res.router_route_count, 60)
+        self.assertEqual(ok_res.router_route_count, 61)
         self.assertEqual(ok_res.broken_doc_links, 0)
         self.assertIsNone(ok_res.error_code)
         with self.assertRaises(FrozenInstanceError):
             ok_res.domain_skill_count = 0
 
-        ok_default = verify_fn(52, 8)
+        ok_default = verify_fn(52, 9)
         self.assertIsNone(ok_default.error_code)
 
-        boundary_one = verify_fn(1, 8, repo_root=str(REPO_ROOT))
+        boundary_one = verify_fn(1, 9, repo_root=str(REPO_ROOT))
         self.assertEqual(boundary_one.error_code, "COUNT_MISMATCH")
 
-        mismatch = verify_fn(51, 8, repo_root=str(REPO_ROOT))
+        mismatch = verify_fn(51, 9, repo_root=str(REPO_ROOT))
         self.assertEqual(mismatch.error_code, "COUNT_MISMATCH")
 
         with self.assertRaises(ValueError):
-            verify_fn(0, 8, repo_root=str(REPO_ROOT))
+            verify_fn(0, 9, repo_root=str(REPO_ROOT))
 
 
 if __name__ == "__main__":

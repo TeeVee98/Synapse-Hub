@@ -10,12 +10,122 @@
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
+
+function isValidPlaywrightPackage(dir) {
+  if (!dir || typeof dir !== "string") return false;
+  try {
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return false;
+    return (
+      fs.existsSync(path.join(dir, "package.json")) ||
+      fs.existsSync(path.join(dir, "index.js"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function collectSitePackages(rootDir) {
+  const results = [];
+  if (!rootDir) return results;
+  try {
+    if (!fs.existsSync(rootDir)) return results;
+    const directCandidates = [
+      path.join(rootDir, "Lib", "site-packages"),
+      path.join(rootDir, "site-packages"),
+      path.join(rootDir, "lib", "python", "site-packages"),
+    ];
+    for (const candidate of directCandidates) {
+      if (fs.existsSync(candidate)) results.push(candidate);
+    }
+    const libDir = path.join(rootDir, "lib");
+    if (fs.existsSync(libDir) && fs.statSync(libDir).isDirectory()) {
+      for (const entry of fs.readdirSync(libDir)) {
+        if (!entry.toLowerCase().startsWith("python")) continue;
+        for (const pkgDir of ["site-packages", "dist-packages"]) {
+          const sp = path.join(libDir, entry, pkgDir);
+          if (fs.existsSync(sp)) results.push(sp);
+        }
+      }
+    }
+  } catch {
+    // Ignore inaccessible directories during fallback discovery.
+  }
+  return results;
+}
+
+function collectVersionedSubdirs(baseDir, prefix = "") {
+  const dirs = [];
+  if (!baseDir) return dirs;
+  try {
+    if (!fs.existsSync(baseDir) || !fs.statSync(baseDir).isDirectory()) return dirs;
+    for (const entry of fs.readdirSync(baseDir)) {
+      if (prefix && !entry.startsWith(prefix)) continue;
+      const full = path.join(baseDir, entry);
+      if (fs.statSync(full).isDirectory()) dirs.push(full);
+    }
+  } catch {
+    // Ignore inaccessible user Python directories.
+  }
+  return dirs;
+}
+
+function discoverPythonPlaywrightCandidates() {
+  const seen = new Set();
+  const candidates = [];
+  const addPkg = pkgDir => {
+    if (!pkgDir) return;
+    const resolved = path.resolve(pkgDir);
+    if (!seen.has(resolved) && isValidPlaywrightPackage(resolved)) {
+      seen.add(resolved);
+      candidates.push(resolved);
+    }
+  };
+
+  if (process.env.SYNAPSE_PYTHON_PLAYWRIGHT_PATH) {
+    addPkg(process.env.SYNAPSE_PYTHON_PLAYWRIGHT_PATH);
+  }
+
+  const pyRoots = [];
+  for (const envRoot of [process.env.VIRTUAL_ENV, process.env.CONDA_PREFIX]) {
+    if (envRoot) pyRoots.push(envRoot);
+  }
+  for (const entry of (process.env.PATH || "").split(path.delimiter)) {
+    if (!entry) continue;
+    pyRoots.push(entry, path.dirname(entry));
+  }
+
+  const home = os.homedir();
+  if (process.platform === "win32") {
+    if (process.env.LOCALAPPDATA) {
+      pyRoots.push(...collectVersionedSubdirs(path.join(process.env.LOCALAPPDATA, "Programs", "Python"), "Python"));
+    }
+    if (process.env.APPDATA) {
+      pyRoots.push(...collectVersionedSubdirs(path.join(process.env.APPDATA, "Python"), "Python"));
+    }
+  } else if (process.platform === "darwin") {
+    pyRoots.push(...collectVersionedSubdirs(path.join(home, "Library", "Python")));
+  } else {
+    pyRoots.push(path.join(home, ".local"));
+  }
+
+  const visitedRoots = new Set();
+  for (const root of pyRoots) {
+    const resolvedRoot = path.resolve(root);
+    if (visitedRoots.has(resolvedRoot)) continue;
+    visitedRoots.add(resolvedRoot);
+    for (const sp of collectSitePackages(resolvedRoot)) {
+      addPkg(path.join(sp, "playwright", "driver", "package"));
+    }
+  }
+  return candidates;
+}
 
 function loadPlaywright() {
   const candidates = [];
@@ -39,6 +149,7 @@ function loadPlaywright() {
   for (const root of roots) {
     candidates.push(path.join(root, "playwright"), path.join(root, "@playwright", "test"));
   }
+  candidates.push(...discoverPythonPlaywrightCandidates());
   for (const modName of candidates) {
     try {
       const mod = require(modName);
@@ -50,7 +161,7 @@ function loadPlaywright() {
     }
   }
   throw new Error(
-    "No local Playwright installation found. Install @playwright/test or set SYNAPSE_PLAYWRIGHT_PATH.",
+    "No local Playwright installation found. Install @playwright/test, Python playwright, or set SYNAPSE_PLAYWRIGHT_PATH.",
   );
 }
 
@@ -93,11 +204,36 @@ const state = {
   helpersInjected: false,
 };
 
+function validateStorageStatePath(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  requireInput(typeof raw === "string" && raw.trim() && !raw.includes("\0"), "Invalid storage_state path");
+  const resolved = path.resolve(raw.trim());
+  let stat;
+  try {
+    stat = fs.statSync(resolved);
+  } catch {
+    throw new InputError("storage_state file not found");
+  }
+  requireInput(stat.isFile(), "storage_state path must be a regular file");
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(resolved, "utf-8"));
+  } catch {
+    throw new InputError("Invalid storage_state JSON");
+  }
+  requireInput(parsed && typeof parsed === "object" && !Array.isArray(parsed), "storage_state JSON must be an object");
+  requireInput(!Object.hasOwn(parsed, "cookies") || Array.isArray(parsed.cookies), "storage_state cookies must be an array");
+  requireInput(!Object.hasOwn(parsed, "origins") || Array.isArray(parsed.origins), "storage_state origins must be an array");
+  return resolved;
+}
+
 async function handleLaunch(params) {
   const pw = loadPlaywright();
-  if (params.evidence_dir) fs.mkdirSync(params.evidence_dir, { recursive: true, mode: 0o700 });
   const headless = Boolean(params.headless ?? false);
   const profileDir = params.profile_dir ? String(params.profile_dir) : "";
+  const storageStatePath = validateStorageStatePath(params.storage_state);
+  requireInput(!(profileDir && storageStatePath), "Cannot combine profile_dir and storage_state");
+  if (params.evidence_dir) fs.mkdirSync(params.evidence_dir, { recursive: true, mode: 0o700 });
   const defaultHelpersPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../browser_helpers.js");
   const helpersPath = params.helpers_path ? String(params.helpers_path) : defaultHelpersPath;
 
@@ -125,9 +261,11 @@ async function handleLaunch(params) {
     state.page = state.context.pages()[0] || (await state.context.newPage());
   } else {
     state.browser = await pw.chromium.launch(launchOpts);
-    state.context = await state.browser.newContext({
-      viewport: { width: 1280, height: 800 },
-    });
+    const contextOpts = { viewport: { width: 1280, height: 800 } };
+    if (storageStatePath) {
+      contextOpts.storageState = storageStatePath;
+    }
+    state.context = await state.browser.newContext(contextOpts);
     state.page = await state.context.newPage();
   }
 
@@ -167,8 +305,26 @@ async function handleLaunch(params) {
     status: challenge ? "needs_human" : "ready",
     challenge_detected: challenge,
     headless,
+    storage_state_loaded: Boolean(storageStatePath),
     helpers_injected: state.helpersInjected,
     url: safeURL(state.page.url()),
+  };
+}
+
+async function handleSaveStorageState(params) {
+  requireInput(state.context, "Browser not launched");
+  const rawPath = params?.path;
+  requireInput(typeof rawPath === "string" && rawPath.trim() && !rawPath.includes("\0"), "Invalid storage_state path");
+  const outPath = path.resolve(rawPath.trim());
+  if (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory()) {
+    throw new InputError("storage_state path must not be a directory");
+  }
+  fs.mkdirSync(path.dirname(outPath), { recursive: true, mode: 0o700 });
+  const saved = await state.context.storageState({ path: outPath });
+  return {
+    ok: true,
+    cookies_count: Array.isArray(saved?.cookies) ? saved.cookies.length : 0,
+    origins_count: Array.isArray(saved?.origins) ? saved.origins.length : 0,
   };
 }
 
@@ -703,6 +859,8 @@ async function dispatch(msg) {
       result = await handleAct(params);
     } else if (method === "trace_stop") {
       result = await stopTrace();
+    } else if (method === "save_storage_state") {
+      result = await handleSaveStorageState(params);
     } else if (method === "record_start") {
       result = await handleRecordStart(params);
     } else if (method === "record_stop") {

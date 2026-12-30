@@ -153,3 +153,200 @@ def test_live_browser_ref_and_screenshot_flag_and_close() -> None:
 
     asyncio.run(driver.close())
     assert driver.stopped is False
+
+
+def test_python_playwright_driver_discovery_and_env_injection(tmp_path: Path, monkeypatch) -> None:
+    """Positive & Negative: discovers Python Playwright driver/package and injects env without overriding."""
+    import importlib.machinery
+    import subprocess
+    import sys
+    from unittest.mock import MagicMock
+
+    mod = _load_driver()
+    assert hasattr(mod, "discover_python_playwright_driver_path")
+
+    fake_pkg_root = tmp_path / "pw_site" / "playwright"
+    fake_driver_pkg = fake_pkg_root / "driver" / "package"
+    fake_driver_pkg.mkdir(parents=True)
+    (fake_driver_pkg / "index.js").write_text("module.exports = {};\n", encoding="utf-8")
+
+    spec = importlib.machinery.ModuleSpec("playwright", loader=None, is_package=True)
+    spec.submodule_search_locations = [str(fake_pkg_root)]
+    monkeypatch.setattr(mod.importlib.util, "find_spec", lambda name: spec if name == "playwright" else None)
+    assert mod.discover_python_playwright_driver_path() == str(fake_driver_pkg)
+
+    monkeypatch.setattr(mod.importlib.util, "find_spec", lambda _name: None)
+    assert mod.discover_python_playwright_driver_path() is None
+
+    monkeypatch.setattr(mod.importlib.util, "find_spec", lambda name: spec if name == "playwright" else None)
+    monkeypatch.setattr(mod.shutil, "which", lambda name: "node" if name == "node" else None)
+    monkeypatch.delenv("SYNAPSE_PYTHON_PLAYWRIGHT_PATH", raising=False)
+
+    fake_proc = MagicMock()
+    fake_proc.poll.return_value = None
+    captured: list[dict[str, object]] = []
+
+    def fake_popen(cmd, **kwargs):
+        captured.append({"cmd": cmd, **kwargs})
+        return fake_proc
+
+    monkeypatch.setattr(mod.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(sys, "platform", "win32")
+    driver = mod.VisiblePlaywrightDriver()
+    driver._ensure_proc()
+    assert captured[0]["env"]["SYNAPSE_PYTHON_PLAYWRIGHT_PATH"] == str(fake_driver_pkg)
+    assert captured[0]["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    assert captured[0]["shell"] is False
+
+    # Existing explicit env var must not be overwritten
+    explicit = str(tmp_path / "explicit_pw")
+    monkeypatch.setenv("SYNAPSE_PYTHON_PLAYWRIGHT_PATH", explicit)
+    driver2 = mod.VisiblePlaywrightDriver()
+    driver2._ensure_proc()
+    assert captured[1]["env"]["SYNAPSE_PYTHON_PLAYWRIGHT_PATH"] == explicit
+
+
+def test_storage_state_launch_and_save_rpc_passthrough(tmp_path: Path) -> None:
+    """Positive & Boundary: storage_state flows via ctor or launch() and save_storage_state() calls RPC."""
+    mod = _load_driver()
+    seen: list[dict[str, object]] = []
+    state_in = tmp_path / "auth.json"
+    state_override = tmp_path / "override.json"
+    state_out = tmp_path / "saved.json"
+
+    def fake_rpc(method: str, params: dict[str, object]) -> dict[str, object]:
+        seen.append({"method": method, "params": params})
+        if method == "save_storage_state":
+            return {"ok": True, "cookies_count": 2, "origins_count": 1}
+        return {"ok": True, "storage_state_loaded": bool(params.get("storage_state"))}
+
+    driver = mod.VisiblePlaywrightDriver(storage_state=state_in, rpc_fn=fake_rpc)
+    res1 = asyncio.run(driver.launch(start_url="https://example.com"))
+    assert res1["ok"] is True
+    assert seen[0]["params"]["storage_state"] == str(state_in)
+
+    res2 = asyncio.run(driver.launch(start_url="https://example.com", storage_state=state_override))
+    assert res2["ok"] is True
+    assert seen[1]["params"]["storage_state"] == str(state_override)
+
+    saved = asyncio.run(driver.save_storage_state(state_out))
+    assert saved["ok"] is True
+    assert seen[2] == {"method": "save_storage_state", "params": {"path": str(state_out)}}
+
+
+def test_playwright_bridge_python_fallback_and_storage_state_validation(tmp_path: Path) -> None:
+    """CLI/Resilience: real node subprocess loads fake Python driver fallback and validates storage_state."""
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    assert shutil.which("node") is not None, "node is required to validate playwright_bridge.mjs"
+    chk = subprocess.run(["node", "--check", str(BRIDGE_PATH)], capture_output=True, text=True, check=False)
+    assert chk.returncode == 0, chk.stderr
+
+    # Build a fake Python virtualenv layout with playwright/driver/package/index.js
+    fake_venv = tmp_path / "venv"
+    if os.name == "nt":
+        pw_pkg = fake_venv / "Lib" / "site-packages" / "playwright" / "driver" / "package"
+    else:
+        pw_pkg = fake_venv / "lib" / "python3.12" / "site-packages" / "playwright" / "driver" / "package"
+    pw_pkg.mkdir(parents=True)
+    (pw_pkg / "package.json").write_text(json.dumps({"name": "playwright-fake", "main": "index.js"}), encoding="utf-8")
+    (pw_pkg / "index.js").write_text(
+        """
+module.exports = {
+  chromium: {
+    executablePath() { return ""; },
+    async launch() {
+      return {
+        async newContext(opts) {
+          globalThis.__lastContextOpts = opts;
+          return {
+            on() {},
+            pages() { return []; },
+            async addInitScript() {},
+            async storageState({ path }) {
+              const fs = require("node:fs");
+              const data = { cookies: [{ name: "sid", value: "x", domain: "example.com", path: "/" }], origins: [] };
+              fs.writeFileSync(path, JSON.stringify(data), "utf-8");
+              return data;
+            },
+            async newPage() {
+              return {
+                url() { return "about:blank"; },
+                on() {},
+                frames() { return []; },
+                async goto() {},
+                async close() {},
+              };
+            },
+            async close() {},
+          };
+        },
+        async close() {},
+      };
+    },
+  },
+};
+""",
+        encoding="utf-8",
+    )
+
+    valid_state = tmp_path / "valid_state.json"
+    valid_state.write_text(json.dumps({"cookies": [], "origins": []}), encoding="utf-8")
+    saved_state = tmp_path / "out_state.json"
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not-json", encoding="utf-8")
+
+    def _run_bridge(requests: list[dict[str, object]], extra_env: dict[str, str]) -> list[dict[str, object]]:
+        env = {k: v for k, v in os.environ.items() if k not in ("SYNAPSE_PLAYWRIGHT_PATH", "SYNAPSE_PYTHON_PLAYWRIGHT_PATH")}
+        env.update(extra_env)
+        proc = subprocess.run(
+            ["node", str(BRIDGE_PATH)],
+            input="\n".join(json.dumps(r) for r in requests) + "\n",
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        return [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+
+    # Positive: loads via VIRTUAL_ENV fallback, validates storage_state, and saves state
+    replies = _run_bridge(
+        [
+            {"jsonrpc": "2.0", "id": 1, "method": "launch", "params": {"headless": True, "storage_state": str(valid_state)}},
+            {"jsonrpc": "2.0", "id": 2, "method": "save_storage_state", "params": {"path": str(saved_state)}},
+            {"jsonrpc": "2.0", "id": 3, "method": "close", "params": {}},
+        ],
+        {"VIRTUAL_ENV": str(fake_venv)},
+    )
+    assert replies[0]["result"]["ok"] is True
+    assert replies[0]["result"]["storage_state_loaded"] is True
+    assert replies[1]["result"] == {"ok": True, "cookies_count": 1, "origins_count": 0}
+    assert saved_state.is_file()
+    assert replies[2]["result"]["ok"] is True
+
+    # Negative: explicit SYNAPSE_PYTHON_PLAYWRIGHT_PATH rejects combining profile_dir + storage_state and bad JSON
+    err_replies = _run_bridge(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "launch",
+                "params": {"headless": True, "profile_dir": str(tmp_path / "prof"), "storage_state": str(valid_state)},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "launch",
+                "params": {"headless": True, "storage_state": str(bad_json)},
+            },
+        ],
+        {"SYNAPSE_PYTHON_PLAYWRIGHT_PATH": str(pw_pkg)},
+    )
+    assert "error" in err_replies[0]
+    assert "profile_dir" in err_replies[0]["error"]["message"]
+    assert "error" in err_replies[1]

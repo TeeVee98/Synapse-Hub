@@ -90,7 +90,7 @@ class TestReleaseEngineeringAndPackaging(unittest.TestCase):
             domain_skills = [n for n in skills if not n.startswith(".agent/skills/")]
             workflow_skills = [n for n in skills if n.startswith(".agent/skills/")]
             self.assertCountEqual(domain_skills, [row["path"] for row in CATALOG_SKILLS])
-            self.assertEqual(len(workflow_skills), 8, f"Expected 8 workflow skills in wheel, found {len(workflow_skills)}")
+            self.assertEqual(len(workflow_skills), 9, f"Expected 9 workflow skills in wheel, found {len(workflow_skills)}")
 
             # 3. 15 Core Rules
             rules = [n for n in names if (n.startswith(".agents/rules/") or any(n.startswith(p) for p in ("playbooks/standards/", "playbooks/automation/", "playbooks/testing/", "standards/", "automation/", "testing/"))) and n.endswith(".md") and not n.endswith("/SKILL.md") and "/examples/" not in n and ("_rules.md" in n or any(r in n for r in ("author-integrity", "communication-style", "git-push", "context-engineering", "graphify", "lessons-learned", "skill-precedence", "stack-auto-router", "systematic-debugging", "mandatory-playwright")))]
@@ -204,7 +204,7 @@ venv_site_packages = {repr(site_packages_hint)}
             domain_skills = [n for n in skills if not n.startswith(".agent/skills/")]
             workflow_skills = [n for n in skills if n.startswith(".agent/skills/")]
             self.assertCountEqual(domain_skills, [row["path"] for row in CATALOG_SKILLS])
-            self.assertEqual(len(workflow_skills), 8, f"Expected 8 workflow skills in sdist, found {len(workflow_skills)}")
+            self.assertEqual(len(workflow_skills), 9, f"Expected 9 workflow skills in sdist, found {len(workflow_skills)}")
 
             # 3. 15 Core Rules
             rules = [n for n in stripped if (n.startswith(".agents/rules/") or any(n.startswith(p) for p in ("playbooks/standards/", "playbooks/automation/", "playbooks/testing/", "standards/", "automation/", "testing/"))) and n.endswith(".md") and not n.endswith("/SKILL.md") and "/examples/" not in n and ("_rules.md" in n or any(r in n for r in ("author-integrity", "communication-style", "git-push", "context-engineering", "graphify", "lessons-learned", "skill-precedence", "stack-auto-router", "systematic-debugging", "mandatory-playwright")))]

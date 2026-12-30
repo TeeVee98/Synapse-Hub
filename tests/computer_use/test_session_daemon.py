@@ -496,3 +496,314 @@ def test_m41_positive_negative_boundary_resilience_scoped_lease() -> None:
         min_epoch=2,
         now=now + 2.0,
     ) is False
+
+
+def test_windows_detached_daemon_flags_and_breakaway_fallback(monkeypatch) -> None:
+    """Positive, Negative & Resilience: Windows daemon uses DETACHED_PROCESS + BREAKAWAY with PermissionError fallback."""
+    import subprocess
+    from tools.computer_use import session_daemon
+
+    assert hasattr(session_daemon, "_windows_daemon_creationflags")
+    assert hasattr(session_daemon, "_daemon_popen_kwargs")
+    assert hasattr(session_daemon, "_spawn_daemon_process")
+
+    detached = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+    new_group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+
+    win_flags_breakaway = session_daemon._windows_daemon_creationflags(allow_breakaway=True)
+    assert win_flags_breakaway & detached
+    assert win_flags_breakaway & new_group
+    assert win_flags_breakaway & breakaway
+
+    win_flags_safe = session_daemon._windows_daemon_creationflags(allow_breakaway=False)
+    assert win_flags_safe & detached
+    assert win_flags_safe & new_group
+    assert not (win_flags_safe & breakaway)
+
+    win_kwargs = session_daemon._daemon_popen_kwargs(platform="win32", allow_breakaway=True)
+    assert win_kwargs["creationflags"] == win_flags_breakaway
+    assert win_kwargs["close_fds"] is True
+    assert win_kwargs["shell"] is False
+    assert win_kwargs["stdin"] is subprocess.DEVNULL
+    assert win_kwargs["stdout"] is subprocess.DEVNULL
+    assert win_kwargs["stderr"] is subprocess.DEVNULL
+    assert "start_new_session" not in win_kwargs
+
+    posix_kwargs = session_daemon._daemon_popen_kwargs(platform="linux", allow_breakaway=True)
+    assert posix_kwargs["start_new_session"] is True
+    assert posix_kwargs["close_fds"] is True
+    assert posix_kwargs["shell"] is False
+    assert "creationflags" not in posix_kwargs
+
+    # Positive: succeeds on first call with breakaway
+    calls: list[dict[str, object]] = []
+    sentinel = object()
+
+    def ok_popen(cmd, **kwargs):
+        calls.append({"cmd": cmd, **kwargs})
+        return sentinel
+
+    assert session_daemon._spawn_daemon_process(["python"], cwd=".", platform="win32", popen_fn=ok_popen) is sentinel
+    assert len(calls) == 1
+    assert calls[0]["creationflags"] & breakaway
+
+    # Resilience: PermissionError retries without CREATE_BREAKAWAY_FROM_JOB
+    retry_calls: list[dict[str, object]] = []
+
+    def deny_breakaway_popen(cmd, **kwargs):
+        retry_calls.append({"cmd": cmd, **kwargs})
+        if kwargs.get("creationflags", 0) & breakaway:
+            raise PermissionError("Access denied in restricted Job Object")
+        return sentinel
+
+    assert session_daemon._spawn_daemon_process(["python"], cwd=".", platform="win32", popen_fn=deny_breakaway_popen) is sentinel
+    assert len(retry_calls) == 2
+    assert retry_calls[0]["creationflags"] & breakaway
+    assert not (retry_calls[1]["creationflags"] & breakaway)
+    assert retry_calls[1]["creationflags"] & detached
+
+    # Resilience: OSError with winerror=5 also falls back cleanly
+    winerr_calls: list[int] = []
+
+    def winerr5_popen(_cmd, **kwargs):
+        flags = int(kwargs.get("creationflags", 0))
+        winerr_calls.append(flags)
+        if flags & breakaway:
+            err = OSError("access denied")
+            err.winerror = 5
+            raise err
+        return sentinel
+
+    assert session_daemon._spawn_daemon_process(["python"], cwd=".", platform="win32", popen_fn=winerr5_popen) is sentinel
+    assert len(winerr_calls) == 2
+
+    # Negative: non-permission OSError propagates without retry
+    fnf_calls: list[int] = []
+
+    def fnf_popen(_cmd, **kwargs):
+        fnf_calls.append(1)
+        raise FileNotFoundError("python not found")
+
+    import pytest
+    with pytest.raises(FileNotFoundError):
+        session_daemon._spawn_daemon_process(["python"], cwd=".", platform="win32", popen_fn=fnf_popen)
+    assert len(fnf_calls) == 1
+
+
+def test_storage_state_reuse_save_state_and_negative_validation(tmp_path: Path) -> None:
+    """Positive, Negative & Boundary: storage_state loads, reuses, saves owner-only, and rejects bad inputs."""
+    from tools.computer_use.session_daemon import (
+        WarmBrowserSessionState,
+        create_daemon_server,
+        session_close,
+        session_request,
+        session_save_storage_state,
+        session_status,
+    )
+
+    state_in = tmp_path / "auth.json"
+    secret_marker = "unit-test-cookie-secret-999"
+    state_in.write_text(
+        json.dumps(
+            {
+                "cookies": [{"name": "sid", "value": secret_marker, "domain": "127.0.0.1", "path": "/"}],
+                "origins": [{"origin": "http://127.0.0.1", "localStorage": [{"name": "k", "value": "v"}]}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    other_state = tmp_path / "other.json"
+    other_state.write_text(json.dumps({"cookies": [], "origins": []}), encoding="utf-8")
+
+    launch_calls: list[dict[str, object]] = []
+
+    def storage_factory(_profile: Path | None, _headless: bool, screenshot_dir: Path) -> VisiblePlaywrightDriver:
+        def fake_rpc(method: str, params: dict[str, object]) -> dict[str, object]:
+            if method == "launch":
+                launch_calls.append(dict(params))
+                return {"ok": True, "url": str(params.get("start_url", "about:blank")), "storage_state_loaded": bool(params.get("storage_state"))}
+            if method == "save_storage_state":
+                out_path = Path(str(params["path"]))
+                out_path.write_text(
+                    json.dumps({"cookies": [{"name": "sid", "value": secret_marker}], "origins": []}),
+                    encoding="utf-8",
+                )
+                return {"ok": True, "cookies_count": 1, "origins_count": 0}
+            return {"ok": True}
+
+        return VisiblePlaywrightDriver(screenshot_dir=screenshot_dir, rpc_fn=fake_rpc)
+
+    daemon_state = tmp_path / "warm.json"
+    ev_dir = tmp_path / "ev"
+    server, _info = create_daemon_server(state_file=daemon_state, driver_factory=storage_factory)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        # Negative: save-state before open fails cleanly
+        pre_save = session_save_storage_state(str(tmp_path / "before.json"), state_file=daemon_state)
+        assert pre_save["ok"] is False
+
+        # Negative: missing file, directory, NUL byte, non-string, malformed JSON, non-dict, non-list cookies/origins
+        bad_json = tmp_path / "bad.json"
+        bad_json.write_text("{oops", encoding="utf-8")
+        arr_json = tmp_path / "arr.json"
+        arr_json.write_text("[]", encoding="utf-8")
+        bad_cookies = tmp_path / "bad_cookies.json"
+        bad_cookies.write_text(json.dumps({"cookies": "nope"}), encoding="utf-8")
+        bad_origins = tmp_path / "bad_origins.json"
+        bad_origins.write_text(json.dumps({"cookies": [], "origins": {}}), encoding="utf-8")
+
+        for bad_val in (
+            str(tmp_path / "missing.json"),
+            str(tmp_path),
+            "bad\x00path.json",
+            123,
+            "   ",
+            str(bad_json),
+            str(arr_json),
+            str(bad_cookies),
+            str(bad_origins),
+        ):
+            res_bad = session_request(
+                "POST",
+                "/open",
+                {"url": "https://example.com", "storage_state": bad_val, "evidence_dir": str(ev_dir)},
+                state_file=daemon_state,
+            )
+            assert res_bad["ok"] is False, bad_val
+
+        # Negative: combining profile_dir and storage_state is rejected
+        combo = session_request(
+            "POST",
+            "/open",
+            {
+                "url": "https://example.com",
+                "profile_dir": str(tmp_path / "prof"),
+                "storage_state": str(state_in),
+                "evidence_dir": str(ev_dir),
+            },
+            state_file=daemon_state,
+        )
+        assert combo["ok"] is False
+        assert "profile_dir" in str(combo["error"])
+
+        # Positive: open with storage_state loads it and marks status
+        opened = session_request(
+            "POST",
+            "/open",
+            {"url": "https://example.com/app", "headless": True, "storage_state": str(state_in), "evidence_dir": str(ev_dir)},
+            state_file=daemon_state,
+        )
+        assert opened["ok"] is True
+        assert opened["reused"] is False
+        assert launch_calls[0]["storage_state"] == str(state_in.resolve())
+        assert secret_marker not in json.dumps(opened)
+
+        st = session_status(state_file=daemon_state)
+        assert st["storage_state_loaded"] is True
+
+        # Positive: reusing open session with omitted or identical storage_state succeeds
+        reused_omit = session_request(
+            "POST",
+            "/open",
+            {"url": "https://example.com/next", "evidence_dir": str(ev_dir)},
+            state_file=daemon_state,
+        )
+        assert reused_omit["ok"] is True
+        assert reused_omit["reused"] is True
+
+        reused_same = session_request(
+            "POST",
+            "/open",
+            {"url": "https://example.com/final", "storage_state": str(state_in), "evidence_dir": str(ev_dir)},
+            state_file=daemon_state,
+        )
+        assert reused_same["ok"] is True
+        assert reused_same["reused"] is True
+
+        # Negative: switching to a different storage_state on an already-open session is rejected
+        switched = session_request(
+            "POST",
+            "/open",
+            {"url": "https://example.com/other", "storage_state": str(other_state), "evidence_dir": str(ev_dir)},
+            state_file=daemon_state,
+        )
+        assert switched["ok"] is False
+        assert "storage_state" in str(switched["error"])
+
+        # Positive: save-state writes atomically with owner-only permissions and omits raw secret values
+        saved_out = tmp_path / "exported_auth.json"
+        saved_res = session_save_storage_state(str(saved_out), state_file=daemon_state)
+        assert saved_res["ok"] is True
+        assert saved_res["cookies_count"] == 1
+        assert saved_res["origins_count"] == 0
+        assert secret_marker not in json.dumps(saved_res)
+        assert saved_out.is_file()
+        if os.name == "nt":
+            import subprocess
+            powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+            acl = subprocess.check_output(
+                [str(powershell), "-NoProfile", "-NonInteractive", "-Command",
+                 "$a=[System.IO.File]::GetAccessControl($env:PROBE_FILE); "
+                 "$rules=$a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]); "
+                 "$a.AreAccessRulesProtected; $rules.Count; $rules[0].IdentityReference.Value; "
+                 "$rules[0].FileSystemRights; $rules[0].AccessControlType"],
+                env={**os.environ, "PROBE_FILE": str(saved_out)}, text=True, timeout=15,
+            )
+            assert acl.splitlines() == ["True", "1", "S-1-3-4", "FullControl", "Allow"]
+        else:
+            assert stat.S_IMODE(os.stat(saved_out).st_mode) == 0o600
+
+        # Negative: saving to an existing directory or NUL path fails cleanly
+        assert session_save_storage_state(str(tmp_path), state_file=daemon_state)["ok"] is False
+        assert session_save_storage_state("bad\x00.json", state_file=daemon_state)["ok"] is False
+    finally:
+        session_close(state_file=daemon_state)
+        thread.join(timeout=3.0)
+        server.server_close()
+
+    # Check WarmBrowserSessionState clears storage_state on close
+    ws = WarmBrowserSessionState(state_file=None, token="", driver_factory=storage_factory)
+    assert ws.open_browser({"url": "https://example.com", "storage_state": str(state_in), "evidence_dir": str(tmp_path / "ev2")})["ok"] is True
+    assert ws.status()["storage_state_loaded"] is True
+    assert ws.close_browser()["closed"] is True
+    assert ws.status()["storage_state_loaded"] is False
+
+
+def test_storage_state_cli_and_mcp_schema_contract(monkeypatch) -> None:
+    """CLI & Schema Resilience: cu session open/save-state, cu live, and MCP schemas accept storage_state."""
+    from tools.computer_use import session_daemon
+    from tools.mcp import mcp_cu_tools
+
+    parser = _build_cu_parser()
+    open_args = parser.parse_args(
+        ["session", "open", "--url", "https://example.com", "--headless", "--storage-state", "auth.json", "--json"]
+    )
+    assert open_args.headless is True
+    assert open_args.storage_state == "auth.json"
+
+    save_args = parser.parse_args(["session", "save-state", "--out", "saved.json", "--json"])
+    assert save_args.session_action == "save-state"
+    assert save_args.out == "saved.json"
+
+    live_args = parser.parse_args(
+        ["live", "--goal", "Check", "--url", "https://example.com", "--headless", "--storage-state", "auth.json", "--json"]
+    )
+    assert live_args.storage_state == "auth.json"
+
+    captured: list[dict[str, object]] = []
+    monkeypatch.setattr(session_daemon, "start_daemon_background", lambda **_kw: {"ok": True})
+
+    def fake_request(method, endpoint, body=None, **_kw):
+        captured.append({"method": method, "endpoint": endpoint, "body": body})
+        return {"ok": True}
+
+    monkeypatch.setattr(session_daemon, "session_request", fake_request)
+    assert session_daemon.session_open("https://example.com", headless=True, storage_state="auth.json")["ok"] is True
+    assert captured[0]["endpoint"] == "/open"
+    assert captured[0]["body"]["storage_state"] == "auth.json"
+
+    tools_by_name = {str(t["name"]): t for t in mcp_cu_tools.CU_MCP_LIVE_TOOLS}
+    assert "storage_state" in tools_by_name["synapse_cu_browser_open"]["inputSchema"]["properties"]
+    assert "storage_state" in tools_by_name["synapse_cu_live_run"]["inputSchema"]["properties"]

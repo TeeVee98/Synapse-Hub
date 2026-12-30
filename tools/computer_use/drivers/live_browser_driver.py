@@ -9,12 +9,15 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import hashlib
+import importlib.util
 import json
 import logging
+import os
 from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -120,6 +123,18 @@ _DEFAULT_HELPERS_PATH = Path(__file__).resolve().parents[2] / "browser_helpers.j
 _LOGGER = logging.getLogger(__name__)
 
 
+def discover_python_playwright_driver_path() -> Optional[str]:
+    """Locate Python Playwright's bundled Node driver/package without importing playwright."""
+    spec = importlib.util.find_spec("playwright")
+    if spec is None or not spec.submodule_search_locations:
+        return None
+    for location in spec.submodule_search_locations:
+        candidate = Path(location) / "driver" / "package"
+        if candidate.is_dir() and ((candidate / "index.js").is_file() or (candidate / "package.json").is_file()):
+            return str(candidate)
+    return None
+
+
 def detect_human_gate(observation: Dict[str, object]) -> Optional[str]:
     """Detect login, 2FA, or CAPTCHA screens so automation pauses cleanly without bypass."""
     existing = observation.get("challenge_detected")
@@ -150,6 +165,7 @@ class VisiblePlaywrightDriver:
         self,
         *,
         profile_dir: Optional[Path] = None,
+        storage_state: Optional[Path] = None,
         headless: bool = False,
         channel: Optional[str] = None,
         bridge_path: Optional[Path] = None,
@@ -158,6 +174,7 @@ class VisiblePlaywrightDriver:
         rpc_fn: Optional[RpcCallable] = None,
     ) -> None:
         self.profile_dir = Path(profile_dir) if profile_dir is not None else None
+        self.storage_state = Path(storage_state) if storage_state is not None else None
         self.headless = headless
         self.channel = channel.strip() if isinstance(channel, str) and channel.strip() else None
         self.bridge_path = Path(bridge_path) if bridge_path is not None else _DEFAULT_BRIDGE_PATH
@@ -197,6 +214,14 @@ class VisiblePlaywrightDriver:
         node_bin = shutil.which("node")
         if not node_bin:
             raise RuntimeError("Node.js binary not found on PATH for playwright_bridge.mjs")
+        env = os.environ.copy()
+        if "SYNAPSE_PYTHON_PLAYWRIGHT_PATH" not in env:
+            py_pw = discover_python_playwright_driver_path()
+            if py_pw:
+                env["SYNAPSE_PYTHON_PLAYWRIGHT_PATH"] = py_pw
+        popen_kwargs: Dict[str, Any] = {}
+        if sys.platform == "win32":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self._proc = subprocess.Popen(  # nosec B603
             [node_bin, str(self.bridge_path)],
             stdin=subprocess.PIPE,
@@ -204,6 +229,8 @@ class VisiblePlaywrightDriver:
             stderr=subprocess.PIPE,
             text=True,
             shell=False,
+            env=env,
+            **popen_kwargs,
         )
         return self._proc
 
@@ -233,8 +260,14 @@ class VisiblePlaywrightDriver:
         err = parsed.get("error", {})
         return {"ok": False, "error": str(err)}
 
-    async def launch(self, *, start_url: str = "", record_trace: bool = False) -> Dict[str, object]:
-        """Launch visible Playwright browser with persistent profile and browser_helpers.js."""
+    async def launch(
+        self,
+        *,
+        start_url: str = "",
+        record_trace: bool = False,
+        storage_state: Optional[Path | str] = None,
+    ) -> Dict[str, object]:
+        """Launch Playwright browser with optional persistent profile or storage_state."""
         params: Dict[str, object] = {
             "headless": self.headless,
             "helpers_path": str(self.helpers_path),
@@ -250,6 +283,9 @@ class VisiblePlaywrightDriver:
             params.update(record_trace=True, trace_path=str(Path(self._trace_tmp.name) / "trace.zip"))
         if self.profile_dir is not None:
             params["profile_dir"] = str(self.profile_dir)
+        effective_state = storage_state if storage_state is not None else self.storage_state
+        if effective_state is not None:
+            params["storage_state"] = str(Path(effective_state))
         if self.executable_path:
             params["executable_path"] = self.executable_path
         elif self.channel is not None:
@@ -259,6 +295,10 @@ class VisiblePlaywrightDriver:
             self._trace_tmp.cleanup()
             self._trace_tmp = None
         return reply
+
+    async def save_storage_state(self, path: Path | str) -> Dict[str, object]:
+        """Export current browser context cookies and origins to a JSON file via bridge RPC."""
+        return await asyncio.to_thread(self._call_rpc, "save_storage_state", {"path": str(Path(path))})
 
     async def finish_trace(self) -> None:
         """Publish only action records, excluding snapshots, console, resources and network data."""

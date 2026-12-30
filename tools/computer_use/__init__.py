@@ -81,6 +81,7 @@ def _add_session_subparsers(sub: argparse._SubParsersAction[argparse.ArgumentPar
     ps_open.add_argument("--headless", action="store_true", help="Run headless (default: visible Chrome)")
     ps_open.add_argument("--record-trace", action="store_true", help="Record actions until export or close")
     ps_open.add_argument("--profile-dir", default=None, help="Optional persistent profile dir")
+    ps_open.add_argument("--storage-state", default=None, help="Optional Playwright storage_state JSON file")
     ps_open.add_argument("--evidence-dir", default=".synapse/runtime/computer_use/warm_session")
     ps_open.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
     ps_open.add_argument("--json", action="store_true", help="Emit JSON output")
@@ -107,6 +108,11 @@ def _add_session_subparsers(sub: argparse._SubParsersAction[argparse.ArgumentPar
     ps_export.add_argument("--target", choices=["playwright-ts", "playwright-python"], default="playwright-ts")
     ps_export.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
     ps_export.add_argument("--json", action="store_true")
+
+    ps_save = sess_sub.add_parser("save-state", help="Save active browser storage_state to an owner-only JSON file")
+    ps_save.add_argument("--out", required=True, help="Output storage_state JSON path")
+    ps_save.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
+    ps_save.add_argument("--json", action="store_true", help="Emit JSON output")
 
     ps_status = sess_sub.add_parser("status", help="Check warm browser daemon status")
     ps_status.add_argument("--state-file", default=".synapse/runtime/computer_use/warm_session.json")
@@ -175,6 +181,7 @@ def _build_cu_parser() -> argparse.ArgumentParser:
     p_live.add_argument("--url", default=None, help="Target URL to open in visible Chrome automatically")
     p_live.add_argument("--headless", action="store_true", help="Run Playwright headless (default: visible Chrome)")
     p_live.add_argument("--profile-dir", default=None, help="Optional persistent Chromium profile directory")
+    p_live.add_argument("--storage-state", default=None, help="Optional Playwright storage_state JSON file")
     p_live.add_argument("--desktop-app", default=None, help="Optional desktop app name (uses shared native driver)")
     p_live.add_argument("--surface", choices=["native", "freefall"], default="native", help="Desktop transport (freefall opt-in only)")
     p_live.add_argument(
@@ -259,6 +266,7 @@ def cmd_cu_live(
     url: Optional[str] = None,
     headless: bool = False,
     profile_dir: Optional[str] = None,
+    storage_state: Optional[str] = None,
     desktop_app: Optional[str] = None,
     surface: str = "native",
     ws_url: str = "ws://127.0.0.1:8765/v1/session",
@@ -286,6 +294,7 @@ def cmd_cu_live(
 
             browser_driver = VisiblePlaywrightDriver(
                 profile_dir=Path(profile_dir) if profile_dir else None,
+                storage_state=Path(storage_state) if storage_state else None,
                 headless=headless,
                 screenshot_dir=shots_dir,
             )
@@ -374,6 +383,7 @@ def _dispatch_cu_session(args: argparse.Namespace) -> int:
         session_export_playwright,
         session_observe,
         session_open,
+        session_save_storage_state,
         session_status,
     )
 
@@ -384,6 +394,7 @@ def _dispatch_cu_session(args: argparse.Namespace) -> int:
             record_trace=args.record_trace,
             headless=bool(args.headless),
             profile_dir=args.profile_dir,
+            storage_state=args.storage_state,
             evidence_dir=args.evidence_dir,
             state_file=state_path,
         )
@@ -404,6 +415,8 @@ def _dispatch_cu_session(args: argparse.Namespace) -> int:
         )
     elif args.session_action == "export-playwright":
         res = session_export_playwright(args.out, target=args.target, state_file=state_path)
+    elif args.session_action == "save-state":
+        res = session_save_storage_state(args.out, state_file=state_path)
     elif args.session_action == "status":
         res = session_status(state_file=state_path)
     elif args.session_action == "close":
@@ -468,6 +481,7 @@ def cmd_cu(argv: Optional[Sequence[str]] = None) -> int:
             url=args.url,
             headless=bool(args.headless),
             profile_dir=args.profile_dir,
+            storage_state=args.storage_state,
             desktop_app=args.desktop_app,
             surface=args.surface,
             ws_url=args.ws_url,

@@ -27,7 +27,7 @@ policies:
    - Web warm session: `synapse_cu_browser_open`, `synapse_cu_browser_observe`, `synapse_cu_browser_act`, `synapse_cu_browser_export_playwright`, `synapse_cu_browser_close`
    - Shared live/desktop/testcases: `synapse_cu_observe`, `synapse_cu_live_run`, `synapse_cu_run_testcases`, `synapse_cu_comment_bug_draft`, `synapse_cu_policy_check`, `synapse_cu_select_surface`
 3. **Fallback — installed Hub CLI** (works headless from any client directory with Studio closed):
-   - Web warm session: `agent-qa cu session open --url "<url>" --json`, `observe --json`, `act --steps-json '[...]' --mode drive --json`, `close --json`
+   - Web warm session: `agent-qa cu session open --url "<url>" --json` (add `--headless --storage-state "<path>"` to reuse saved auth state; save current auth state with `agent-qa cu session save-state --out "<path>" --json`), `observe --json`, `act --steps-json '[...]' --mode drive --json`, `close --json`
    - Shared live / desktop: `agent-qa cu observe --app "<app>" --json`, `agent-qa cu live --goal "<goal>" --desktop-app "<app>" --mode dry-run --json` (add `--surface freefall` only when a loopback sidecar is explicitly opted in)
    - Never rely on source-relative checkout paths or repo-local imports in client instructions.
 

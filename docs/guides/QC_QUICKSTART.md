@@ -31,7 +31,7 @@
 
 ## 2. Kết nối trợ lý AI
 
-> Cài các kỹ năng QA và 8 quy trình (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live`) ngay trong thư mục gốc dự án Git:
+> Cài các kỹ năng QA và 9 quy trình (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live`, `/release-qa`) ngay trong thư mục gốc dự án Git:
 
 | # | Lệnh | Mục đích |
 | :---: | :--- | :--- |

@@ -31,7 +31,7 @@
 
 ## Track 2: Connect 6 AI Assistants (Codex, Claude, Cursor, Windsurf, Copilot, Antigravity)
 
-> Install QA skills and 8 workflows (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live`) into the root of your Git repository:
+> Install QA skills and 9 workflows (`/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live`, `/release-qa`) into the root of your Git repository:
 
 | # | Setup Command | Purpose |
 | :---: | :--- | :--- |

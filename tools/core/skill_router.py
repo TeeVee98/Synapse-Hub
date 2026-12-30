@@ -864,6 +864,13 @@ META_WORKFLOW_SKILLS: List[Dict[str, Any]] = [
         "stack_triggers": ["cu-live", "computer-use", "cu-session", "synapse_cu_browser"],
         "summary": "Autonomous in-chat Computer Use QA workflow driving a warm visible Chrome session via MCP tools or cu session CLI",
     },
+    {
+        "id": "release-qa",
+        "domain": "01-web-automation",
+        "path": ".agent/skills/release-qa/SKILL.md",
+        "stack_triggers": ["release-qa", "prod-smoke", "release-check", "production-smoke", "post-deploy"],
+        "summary": "Production release QA workflow combining 80% Playwright Python headless regression with 20% /cu-live headless smoke verification and Go/No-Go sign-off",
+    },
 ]
 
 _SUPER_PLAN_INTENT_RE = re.compile(
@@ -905,6 +912,10 @@ _CU_LIVE_INTENT_RE = re.compile(
     r"(?:(?:^|\s)/cu-live\b|\bcu[-_\s]live\b|\bcomputer[-_\s]use\b|\bsynapse_cu_browser\b|\bcu[-_\s]session\b)",
     re.IGNORECASE,
 )
+_RELEASE_QA_INTENT_RE = re.compile(
+    r"(?:(?:^|\s)/release-qa\b|\brelease[-_\s]qa\b|\bprod(?:uction)?[-_\s]smoke\b|\brelease[-_\s]check\b|\bpost[-_\s]deploy\s+(?:qa|smoke|check)\b)",
+    re.IGNORECASE,
+)
 _REVIEW_CONTRACT_RE = re.compile(r"(?:/review\b|--plan\b|--strict-solo\b|\breceipts?\b)", re.IGNORECASE)
 
 
@@ -914,7 +925,7 @@ def _detect_meta_workflow_skill(
     intent: str,
     repo_root: str = _REPO_ROOT,
 ) -> Optional[Dict[str, Any]]:
-    """Detects explicit or scope-triggered /super-plan, /solo, /review, and /cu-live meta-skills."""
+    """Detects explicit or scope-triggered /super-plan, /solo, /review, /cu-live, and /release-qa meta-skills."""
     p = prompt or ""
     by_id = {s["id"]: s for s in META_WORKFLOW_SKILLS}
     if _TEAMWORK_BEFORE_REVIEW_RE.search(p):
@@ -922,6 +933,8 @@ def _detect_meta_workflow_skill(
     if _POST_SOLO_REVIEW_RE.search(p):
         return by_id["review"]
     # Explicit slash commands take highest precedence over incidental file names (e.g. implementation_plan.md)
+    if re.search(r"(?:^|\s)/release-qa\b", p, re.IGNORECASE):
+        return by_id["release-qa"]
     if re.search(r"(?:^|\s)/solo\b", p, re.IGNORECASE):
         return by_id["solo"]
     if re.search(r"(?:^|\s)/super-plan\b", p, re.IGNORECASE):
@@ -930,6 +943,8 @@ def _detect_meta_workflow_skill(
         return by_id["review"]
     if _CU_LIVE_INTENT_RE.search(p):
         return by_id["cu-live"]
+    if _RELEASE_QA_INTENT_RE.search(p):
+        return by_id["release-qa"]
     if _REVIEW_INTENT_RE.search(p) and not _REVIEW_SPEC_GUARD_RE.search(p) and not _SENIOR_REVIEW_GUARD_RE.search(p):
         return by_id["review"]
     if _SOLO_INTENT_RE.search(p):

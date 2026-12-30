@@ -24,9 +24,9 @@ Catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 
 <br>
 
-| 52 QA Skills | 15 Agent Roles | 11 Quality Gates | 8 End-to-End Workflows |
+| 52 QA Skills | 15 Agent Roles | 11 Quality Gates | 9 End-to-End Workflows |
 | :--- | :--- | :--- | :--- |
-| Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists for cross-review | Fake-pass, Clean POM, secrets, perf & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live` |
+| Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists for cross-review | Fake-pass, Clean POM, secrets, perf & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`, `/cu-live`, `/release-qa` |
 
 <div align="center">
 
@@ -393,7 +393,7 @@ Remove `--dry-run` only after reviewing the target list (may include `synapse.co
 <details>
 <summary><b>Release inventory & log distillation for bug reports</b></summary>
 
-> **Version:** `v10.5.1` | **Scale:** 52 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 181 CLI Commands (258 names including aliases), 166 Catalog Tools, 8 Agent Workflows.
+> **Version:** `v10.5.1` | **Scale:** 52 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 181 CLI Commands (258 names including aliases), 166 Catalog Tools, 9 Agent Workflows.
 
 Include the version, command, exit code, and a minimal reproducer when filing an issue. For long CI logs, distill them first and redact sensitive data:
 

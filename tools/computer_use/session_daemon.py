@@ -121,27 +121,64 @@ def _read_state_file(state_file: Path) -> Optional[Dict[str, object]]:
         return None
 
 
+def _restrict_file_owner_only(path: Path, fd: Optional[int] = None) -> None:
+    """Restrict a credential or session file to owner-only access without flashing a console."""
+    if os.name == "nt":
+        acl = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+        cflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        # Strip pre-existing explicit ACEs before applying owner-only DACL (prior to writing credentials).
+        subprocess.run([str(acl), str(path), "/reset"], check=True, capture_output=True, timeout=10, creationflags=cflags)
+        subprocess.run(
+            [str(acl), str(path), "/inheritance:r", "/grant:r", "*S-1-3-4:F"],
+            check=True,
+            capture_output=True,
+            timeout=10,
+            creationflags=cflags,
+        )
+        return
+    fchmod = getattr(os, "fchmod", None)
+    if fd is not None and callable(fchmod):
+        fchmod(fd, 0o600)
+    else:
+        os.chmod(path, 0o600)
+
+
 def _write_state_file(state_file: Path, payload: Dict[str, object]) -> None:
     state_file.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=state_file.parent, prefix=".session-")
     tmp = Path(name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            if os.name == "nt":
-                # Strip pre-existing explicit ACEs before applying owner-only DACL (prior to writing credentials).
-                acl = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
-                subprocess.run([str(acl), str(tmp), "/reset"],
-                               check=True, capture_output=True, timeout=10)
-                subprocess.run([str(acl), str(tmp), "/inheritance:r", "/grant:r", "*S-1-3-4:F"],
-                               check=True, capture_output=True, timeout=10)
-            else:
-                fchmod = getattr(os, "fchmod", None)
-                if callable(fchmod):
-                    fchmod(stream.fileno(), 0o600)
+            _restrict_file_owner_only(tmp, fd=stream.fileno())
             json.dump(payload, stream, indent=2)
         tmp.replace(state_file)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def _validate_storage_state_path(raw: object) -> Tuple[Optional[Path], Optional[str]]:
+    """Validate an optional Playwright storage_state JSON path without logging its contents."""
+    if raw is None:
+        return None, None
+    if not isinstance(raw, str):
+        return None, "Invalid storage_state path"
+    cleaned = raw.strip()
+    if not cleaned or "\x00" in raw:
+        return None, "Invalid storage_state path"
+    path = Path(cleaned).expanduser().resolve()
+    if not path.is_file():
+        return None, "storage_state file not found"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, "Invalid storage_state JSON"
+    if not isinstance(data, dict):
+        return None, "storage_state JSON must be an object"
+    if "cookies" in data and not isinstance(data["cookies"], list):
+        return None, "storage_state cookies must be a list"
+    if "origins" in data and not isinstance(data["origins"], list):
+        return None, "storage_state origins must be a list"
+    return path, None
 
 
 def _remove_state_file(state_file: Path) -> None:
@@ -190,6 +227,7 @@ class WarmBrowserSessionState:
         self.collector: Optional[CuEvidenceCollector] = None
         self.evidence_dir: Optional[Path] = None
         self.current_url: str = ""
+        self.storage_state: Optional[Path] = None
         self.step_seq: int = 0
         self.closing = False
         self.closed = threading.Event()
@@ -337,6 +375,7 @@ class WarmBrowserSessionState:
                 "running": self.driver is not None,
                 "pid": os.getpid(),
                 "url": self.current_url,
+                "storage_state_loaded": self.storage_state is not None,
                 "evidence_dir": str(self.evidence_dir) if self.evidence_dir else None,
                 "uptime_s": round(time.monotonic() - self.started_at, 3),
                 "step_seq": self.step_seq,
@@ -358,6 +397,11 @@ class WarmBrowserSessionState:
             if isinstance(raw_profile, str) and raw_profile.strip()
             else None
         )
+        storage_state_path, ss_err = _validate_storage_state_path(body.get("storage_state"))
+        if ss_err is not None:
+            return {"ok": False, "error": ss_err}
+        if profile_path is not None and storage_state_path is not None:
+            return {"ok": False, "error": "Cannot combine profile_dir and storage_state"}
         ev_dir = Path(str(body.get("evidence_dir", DEFAULT_EVIDENCE_DIR))).resolve()
         shots_dir = ev_dir / "shots"
 
@@ -372,12 +416,16 @@ class WarmBrowserSessionState:
             if self.driver is None:
                 drv = self._driver_factory(profile_path, headless, shots_dir)
                 start_url = "" if url == "about:blank" else url
-                launch_res = asyncio.run(drv.launch(start_url=start_url, record_trace=record))
+                launch_kwargs: Dict[str, Any] = {"start_url": start_url, "record_trace": record}
+                if storage_state_path is not None:
+                    launch_kwargs["storage_state"] = storage_state_path
+                launch_res = asyncio.run(drv.launch(**launch_kwargs))
                 if not launch_res.get("ok"):
                     asyncio.run(drv.close())
                     return {"ok": False, "error": launch_res}
                 self.record_trace = record
                 self.driver = drv
+                self.storage_state = storage_state_path
                 self.evidence_dir = ev_dir
                 self.collector = CuEvidenceCollector(output_dir=ev_dir, session_id="cu-session")
                 self.current_url = str(launch_res.get("url", url))
@@ -391,6 +439,8 @@ class WarmBrowserSessionState:
                     "launch": launch_res,
                     "evidence_dir": str(ev_dir),
                 }
+            if storage_state_path is not None and storage_state_path != self.storage_state:
+                return {"ok": False, "error": "Close the active session before switching storage_state"}
             goto_res = asyncio.run(
                 self.driver.dispatch("goto", url, mode="drive", capture_screenshot=False)
             )
@@ -566,6 +616,42 @@ class WarmBrowserSessionState:
                 return {"ok": False, "error": "Trace finalized. Start a new browser session."}
             return self._execute_act_batch(self.driver, self.collector, raw_steps, mode, confirm_external, shot_every)
 
+    def save_storage_state(self, body: Dict[str, object]) -> Dict[str, object]:
+        """Atomically persist browser auth state with owner-only permissions without echoing secrets."""
+        raw_out = body.get("out")
+        if not isinstance(raw_out, str) or not raw_out.strip() or "\x00" in raw_out:
+            return {"ok": False, "error": "Invalid storage_state output path"}
+        raw_dest = Path(raw_out.strip()).expanduser()
+        if raw_dest.is_symlink() or raw_dest.is_dir():
+            return {"ok": False, "error": "storage_state output path must be a regular file"}
+        dest = raw_dest.resolve()
+        if dest.is_dir():
+            return {"ok": False, "error": "storage_state output path must be a regular file"}
+        with self._lock:
+            self.touch()
+            if self.driver is None:
+                return {"ok": False, "error": "No warm browser open. Call open first."}
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            fd, name = tempfile.mkstemp(dir=dest.parent, prefix=".storage-state-")
+            tmp = Path(name)
+            try:
+                os.close(fd)
+                _restrict_file_owner_only(tmp)
+                res = asyncio.run(self.driver.save_storage_state(tmp))
+                if not res.get("ok"):
+                    return {"ok": False, "error": res.get("error", "Failed to save storage_state")}
+                tmp.replace(dest)
+                cookies_count = res.get("cookies_count", 0)
+                origins_count = res.get("origins_count", 0)
+                return {
+                    "ok": True,
+                    "path": str(dest),
+                    "cookies_count": cookies_count if isinstance(cookies_count, int) else 0,
+                    "origins_count": origins_count if isinstance(origins_count, int) else 0,
+                }
+            finally:
+                tmp.unlink(missing_ok=True)
+
     def close_browser(self) -> Dict[str, object]:
         with self._lock:
             self.closing = True
@@ -574,6 +660,7 @@ class WarmBrowserSessionState:
             self.driver = None
             self.collector = None
             self.current_url = ""
+            self.storage_state = None
             response: Dict[str, object] = {"ok": True, "closed": True}
             if drv is not None:
                 try:
@@ -664,6 +751,10 @@ class _SessionRequestHandler(BaseHTTPRequestHandler):
         if self.path == "/export":
             self._send_json(200, srv.state.export_playwright(body))
             return
+        if self.path == "/save_storage_state":
+            res = srv.state.save_storage_state(body)
+            self._send_json(200 if res.get("ok") else 400, res)
+            return
         if self.path == "/close":
             res = srv.state.close_browser()
             self._send_json(200, res)
@@ -749,6 +840,50 @@ def session_request(
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
+def _windows_daemon_creationflags(*, allow_breakaway: bool = True) -> int:
+    """Return Windows creation flags detaching the daemon from the parent shell and Job Object."""
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    if allow_breakaway:
+        flags |= getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+    return flags
+
+
+def _daemon_popen_kwargs(*, platform: Optional[str] = None, allow_breakaway: bool = True) -> Dict[str, Any]:
+    """Build cross-platform subprocess.Popen kwargs for a detached background daemon."""
+    plat = sys.platform if platform is None else platform
+    kwargs: Dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+        "shell": False,
+    }
+    if plat == "win32":
+        kwargs["creationflags"] = _windows_daemon_creationflags(allow_breakaway=allow_breakaway)
+    else:
+        kwargs["start_new_session"] = True
+    return kwargs
+
+
+def _spawn_daemon_process(
+    cmd: List[str],
+    *,
+    cwd: str,
+    platform: Optional[str] = None,
+    popen_fn: Callable[..., Any] = subprocess.Popen,
+) -> Any:
+    """Spawn the daemon detached; retry without CREATE_BREAKAWAY_FROM_JOB if the Job denies it."""
+    plat = sys.platform if platform is None else platform
+    if plat == "win32":
+        try:
+            return popen_fn(cmd, cwd=cwd, **_daemon_popen_kwargs(platform=plat, allow_breakaway=True))  # nosec B603
+        except OSError as exc:
+            if isinstance(exc, PermissionError) or getattr(exc, "winerror", None) == 5:
+                return popen_fn(cmd, cwd=cwd, **_daemon_popen_kwargs(platform=plat, allow_breakaway=False))  # nosec B603
+            raise
+    return popen_fn(cmd, cwd=cwd, **_daemon_popen_kwargs(platform=plat, allow_breakaway=False))  # nosec B603
+
+
 def start_daemon_background(
     *,
     state_file: Path = DEFAULT_STATE_FILE,
@@ -767,7 +902,7 @@ def start_daemon_background(
         _remove_state_file(resolved)
 
     repo_root = str(Path(__file__).resolve().parents[2])
-    child = subprocess.Popen(  # nosec B603
+    child = _spawn_daemon_process(
         [
             sys.executable,
             "-m",
@@ -778,11 +913,6 @@ def start_daemon_background(
             str(idle_timeout_s),
         ],
         cwd=repo_root,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-        shell=False,
     )
     deadline = time.monotonic() + max(0.5, ready_timeout_s)
     while time.monotonic() < deadline:
@@ -803,10 +933,11 @@ def session_open(
     headless: bool = False,
     record_trace: bool = False,
     profile_dir: Optional[str] = None,
+    storage_state: Optional[str] = None,
     evidence_dir: str = str(DEFAULT_EVIDENCE_DIR),
     state_file: Path = DEFAULT_STATE_FILE,
 ) -> Dict[str, object]:
-    """Start daemon if needed and open/reuse a warm visible Chrome window."""
+    """Start daemon if needed and open/reuse a warm browser session."""
     started = start_daemon_background(state_file=state_file)
     if not started.get("ok"):
         return started
@@ -818,7 +949,18 @@ def session_open(
     }
     if profile_dir:
         body["profile_dir"] = profile_dir
+    if storage_state:
+        body["storage_state"] = storage_state
     return session_request("POST", "/open", body, state_file=state_file, timeout_s=30.0)
+
+
+def session_save_storage_state(
+    out: str,
+    *,
+    state_file: Path = DEFAULT_STATE_FILE,
+) -> Dict[str, object]:
+    """Save the active warm browser session storage_state atomically with owner-only access."""
+    return session_request("POST", "/save_storage_state", {"out": out}, state_file=state_file, timeout_s=15.0)
 
 
 def session_observe(

@@ -5,11 +5,11 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 
 """
-tools/core/skill_utterances_registry.py — 60-Route Bilingual Utterance Registry
+tools/core/skill_utterances_registry.py — 61-Route Bilingual Utterance Registry
 -------------------------------------------------------------------------------
 Immutable semantic-router style Route specifications covering all 52 indexed skills
-in skills_index.json plus 8 local .agent/skills workflows (super-plan, solo, review,
-debug, manual, ship, teamwork, cu-live) with curated English and natural Vietnamese
+in skills_index.json plus 9 local .agent/skills workflows (super-plan, solo, review,
+debug, manual, ship, teamwork, cu-live, release-qa) with curated English and natural Vietnamese
 utterances and calibrated confidence thresholds.
 """
 
@@ -1085,6 +1085,24 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "điều khiển trình duyệt Chrome trực tiếp bằng synapse_cu_browser",
             "thao tác trực tiếp trên giao diện máy tính và xác minh kết quả",
             "mở phiên computer use kiểm thử luồng người dùng trên desktop",
+        ),
+        confidence_threshold=0.40,
+    ),
+    SkillRouteSpec(
+        skill_id="release-qa",
+        domain="01-web-automation",
+        utterances_en=(
+            "run /release-qa production release check combining Playwright Python and cu-live smoke",
+            "execute post-deploy production smoke verification with Go/No-Go sign-off",
+            "bootstrap pytest Playwright Python regression from manual test cases for release QA",
+            "verify production release read-only using storageState headless regression and visual check",
+        ),
+        utterances_vi=(
+            "chạy /release-qa kiểm thử đợt phát hành production",
+            "chạy release check sau khi deploy production",
+            "kiểm tra bản release lên production theo quy trình 80/20 Playwright Python và cu-live",
+            "test smoke production ở chế độ chỉ đọc rồi báo cáo Go No-Go",
+            "dựng bộ regression Playwright Python từ file test case cho các đợt lên production",
         ),
         confidence_threshold=0.40,
     ),

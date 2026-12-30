@@ -406,3 +406,104 @@ def test_template_excel_exporter_runs_humanize_auto_audit(tmp_path, monkeypatch,
     payload = _json.loads(capsys.readouterr().out)
     assert payload["humanize_audit"]["clean"] is False
     assert payload["humanize_audit"]["issue_count"] >= 2
+
+
+def test_html_break_normalization_legacy_and_dynamic(tmp_path):
+    """Ensures <br> variants become newlines across text columns in both legacy and dynamic templates."""
+    import re
+
+    br_pat = re.compile(r"<br\s*/?>", re.IGNORECASE)
+
+    # 1. Legacy corporate layout
+    legacy_tpl = tmp_path / "legacy_tpl.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sample"
+    ws["A9"], ws["B9"], ws["I9"], ws["T9"] = "Testcase_ID", "Tên testcase", "Độ ưu tiên", "Kết quả hiện tại"
+    wb.save(legacy_tpl)
+
+    rows = [
+        {"type": "precondition", "text": "Line A<br>Line B"},
+        {
+            "type": "case",
+            "testcase_id": "TC_01",
+            "tên testcase": "Check line breaks<br/>in title",
+            "tiền điều kiện": "Pre 1<BR />Pre 2",
+            "các bước thực hiện": "1. Open",
+            "data test": "k1: v1<br>k2: v2<br/>k3: v3<BR />k4: v4<br>k5: v5",
+            "kết quả mong đợi": "OK<br>Done",
+            "notes": "Note 1<br/>Note 2",
+            "ghi chú": "Env 1<BR />Env 2",
+        },
+        {
+            "type": "case",
+            "testcase_id": "TC_02",
+            "tên testcase": "Plain row",
+            "tiền điều kiện": "",
+            "các bước thực hiện": "1. Submit",
+            "data test": "single=1",
+            "kết quả mong đợi": "",
+            "notes": "",
+            "ghi chú": "",
+        },
+    ]
+    legacy_out = tmp_path / "legacy_out.xlsx"
+    tee.clone_and_export_template(
+        rows=rows,
+        output_path=str(legacy_out),
+        template_path=str(legacy_tpl),
+        sample_sheet_name="Sample",
+        target_sheet_name="Out",
+        keep_other_sheets=False,
+    )
+    wb_leg = openpyxl.load_workbook(legacy_out, data_only=False)
+    try:
+        ws_leg = wb_leg["Out"]
+        assert ws_leg.cell(11, 3).value == "Line A\nLine B"
+        assert ws_leg.cell(12, 2).value == "Check line breaks\nin title"
+        assert ws_leg.cell(12, 3).value == "Pre 1\nPre 2"
+        assert ws_leg.cell(12, 5).value == "k1: v1\nk2: v2\nk3: v3\nk4: v4\nk5: v5"
+        assert ws_leg.cell(12, 6).value == "OK\nDone"
+        assert ws_leg.cell(12, 14).value == "Note 1\nNote 2"
+        assert ws_leg.cell(12, 21).value == "Env 1\nEnv 2"
+        assert ws_leg.row_dimensions[12].height >= 5 * 18
+        assert ws_leg.cell(13, 5).value == "single=1"
+        assert ws_leg.cell(13, 6).value in ("", None)
+        for row in ws_leg.iter_rows(values_only=True):
+            for val in row:
+                if isinstance(val, str):
+                    assert not br_pat.search(val), f"Found literal <br> in legacy cell: {val!r}"
+    finally:
+        wb_leg.close()
+
+    # 2. Dynamic custom template layout
+    dyn_tpl = tmp_path / "dyn_tpl.xlsx"
+    wb2 = openpyxl.Workbook()
+    ws2 = wb2.active
+    ws2.title = "Custom"
+    ws2.append(["TC ID", "Title", "Precondition", "Steps", "Test Data", "Expected Result", "Notes"])
+    wb2.save(dyn_tpl)
+
+    dyn_out = tmp_path / "dyn_out.xlsx"
+    tee.clone_and_export_template(
+        rows=[rows[1]],
+        output_path=str(dyn_out),
+        template_path=str(dyn_tpl),
+        sample_sheet_name="Custom",
+        target_sheet_name="CustomOut",
+        keep_other_sheets=False,
+    )
+    wb_dyn = openpyxl.load_workbook(dyn_out, data_only=False)
+    try:
+        ws_dyn = wb_dyn["CustomOut"]
+        assert ws_dyn.cell(2, 2).value == "Check line breaks\nin title"
+        assert ws_dyn.cell(2, 3).value == "Pre 1\nPre 2"
+        assert ws_dyn.cell(2, 5).value == "k1: v1\nk2: v2\nk3: v3\nk4: v4\nk5: v5"
+        assert ws_dyn.cell(2, 6).value == "OK\nDone"
+        assert ws_dyn.cell(2, 7).value == "Env 1\nEnv 2"
+        for row in ws_dyn.iter_rows(values_only=True):
+            for val in row:
+                if isinstance(val, str):
+                    assert not br_pat.search(val), f"Found literal <br> in dynamic cell: {val!r}"
+    finally:
+        wb_dyn.close()
