@@ -25,6 +25,7 @@ _LEGACY_CODEX_TEMPLATES = (
     (95, "b43102769f3d80f4ab3ecc2cbb2cc47a47b4ba14ad7dc433ef1bc041d0905243"),  # 6379090c
     (94, "6e6d688525e37cac9b8e20978fb4561ec55f9ab3eba21b7407c66a2bbd7a7118"),  # 7eb72082
     (104, "7163c3b2c445a83f89d5e45c42be069e9034de246deb35a6ad777328eaab1384"),  # Universal Humanize Gate
+    (104, "65af5a9b494cae8ea127402e516d6cb95db0acc7582188ec22972fbcbdb12bb7"),  # Silent Chat Humanize Gate
 )
 
 
