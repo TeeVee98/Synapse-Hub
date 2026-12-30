@@ -591,6 +591,8 @@ def strip_comments_and_strings(source_code: Any, preserve_newlines: bool=True, f
     def replacer(match: Any) -> Any:
         text = match.group(0)
         if preserve_newlines:
+            if "\n" not in text and "\r" not in text:
+                return " " * len(text)
             return re.sub(r'[^\r\n]', ' ', text)
         return ' '
 
@@ -1053,10 +1055,10 @@ def _scan_common_rules(clean_code: str, raw_lines: List[str], role: str, defects
     simulated = mock_latency_lines(clean_code) if role == "HELPER" else set()
     # Rule 3: Flaky Static Delays (Playwright, Cypress, Pytest, Katalon, Java/Groovy)
     for idx, line in enumerate(clean_code.splitlines(), 1):
-        raw_line = raw_lines[idx - 1].strip() if idx <= len(raw_lines) else line.strip()
-
-        if idx in simulated:
+        # Both delay patterns require a call with a nonempty argument.
+        if idx in simulated or "(" not in line or ")" not in line:
             continue
+        raw_line = raw_lines[idx - 1].strip() if idx <= len(raw_lines) else line.strip()
         # Millisecond delays
         m_ms = MS_DELAY_PATTERN.search(line)
         if m_ms:
@@ -1111,6 +1113,23 @@ def _scan_common_rules(clean_code: str, raw_lines: List[str], role: str, defects
                     })
 
 
+def _scan_tautologies(clean_code: str, raw_lines: List[str], defects: List[dict[str, Any]]) -> None:
+    # Rule 4 (L3): Tautological Assertions
+    for idx, line in enumerate(clean_code.splitlines(), 1):
+        # All alternatives start with assert or expect. Preserve Unicode IGNORECASE semantics.
+        folded = line.lower()
+        if "assert" not in folded and "expect" not in folded and line.isascii():
+            continue
+        if TAUTOLOGY_PATTERN.search(line):
+            raw_line = raw_lines[idx - 1].strip() if idx <= len(raw_lines) else line.strip()
+            defects.append({
+                "type": "TAUTOLOGICAL_ASSERTION",
+                "severity": "CRITICAL",
+                "line": idx,
+                "message": f"Tautological assertion detected ('{raw_line}'). This check cannot distinguish the expected behavior from an incorrect result. Compare the actual result with an independent expected value."
+            })
+
+
 def _scan_test_rules(
     file_path: str, content: str, clean_code: str, clean_lines: List[str], raw_lines: List[str],
     file_ext: str, role: str, managed: bool, methods: Any, ts_tree: Any, policy: FilePolicy,
@@ -1133,16 +1152,7 @@ def _scan_test_rules(
                 "message": "Test script is empty or contains only comments/imports."
             })
 
-        # Rule 4 (L3): Tautological Assertions
-        for idx, line in enumerate(clean_code.splitlines(), 1):
-            if TAUTOLOGY_PATTERN.search(line):
-                raw_line = raw_lines[idx - 1].strip() if idx <= len(raw_lines) else line.strip()
-                defects.append({
-                    "type": "TAUTOLOGICAL_ASSERTION",
-                    "severity": "CRITICAL",
-                    "line": idx,
-                    "message": f"Tautological assertion detected ('{raw_line}'). This check cannot distinguish the expected behavior from an incorrect result. Compare the actual result with an independent expected value."
-                })
+        _scan_tautologies(clean_code, raw_lines, defects)
 
         # Rule 4.1: Dangling expect(...) calls without chained matcher
         for d_line, d_raw in find_dangling_expects(clean_code, raw_lines):

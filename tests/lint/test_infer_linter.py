@@ -25,6 +25,18 @@ if TOOLS_DIR not in sys.path:
 import infer_linter
 
 
+def test_lexer_masks_single_line_tokens_without_nested_substitution(monkeypatch):
+    def unexpected_sub(*args, **kwargs):
+        pytest.fail("Single-line masks must not rescan every character with re.sub")
+
+    source = "x = 'abc' // note\r\ny = 2"
+    with monkeypatch.context() as patch:
+        patch.setattr(infer_linter.re, "sub", unexpected_sub)
+        clean = infer_linter.strip_comments_and_strings(source, file_ext=".ts")
+    assert clean == "x = " + " " * 13 + "\r\ny = 2"
+    assert infer_linter.strip_comments_and_strings("/*a\r\nb*/", file_ext=".ts") == "   \r\n   "
+
+
 class TestInferLinter8Cases(unittest.TestCase):
     """Verifies all 8 Test Cases from sheet 'Ca kiểm thử linter'."""
 
