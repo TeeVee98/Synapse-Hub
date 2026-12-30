@@ -43,12 +43,14 @@ from tools.lint.humanize_lexicon import (
     CLICHE_PHRASES,
     EM_DASH_DOC_WARN_LIMIT,
     EM_DASH_LINE_WARN_LIMIT,
+    HEDGING_CLUSTER_LIMIT,
     INFO_BUZZWORDS,
     PILEUP_LIMIT,
     PILEUP_WORDS,
     PUNCTUATION_MARKS,
     QA_SLOP_PATTERNS,
     READER_DOCS_EN_HYPE,
+    REPETITIVE_OPENER_RUN_LIMIT,
     RULE_OF_THREE_EN_RE,
     RULE_OF_THREE_LIMIT,
     RULE_OF_THREE_VI_RE,
@@ -62,6 +64,8 @@ from tools.lint.humanize_lexicon import (
     _HEADING_EMOJI_RE,
     _PROFILE_ENTERPRISE_FLAG_RE,
     _VI_DIACRITIC_RE,
+    _VI_HEDGING_RE,
+    _VI_UNACCENTED_HINT_RE,
     _find_exact_backtick_close,
     _load_locale_bundle,
     _load_locale_patterns,
@@ -132,6 +136,90 @@ def auto_audit_deliverable(
         "grade": grade,
         "issues": [asdict(i) for i in issues],
     }
+
+
+_CONCRETE_METRIC_RE = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s*(?:%|ms|s|gb|mb|kb|req/s|gi\u00e2y|ph\u00fat|gi\u1edd|l\u1ea7n|d\u00f2ng)\b",
+    re.IGNORECASE,
+)
+_CONCRETE_CONFIG_RE = re.compile(
+    r"(?:bi\u1ebfn m\u00f4i tr\u01b0\u1eddng|[A-Z][A-Z0-9_]{2,}|`[^`]+`)",
+)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def _should_skip_vi_precision_match(rule_id: str, line_orig: str, abs_end: int) -> bool:
+    """Suppress high-precision technical exceptions for specific Vietnamese rules."""
+    if rule_id == "vi.structural.khong_chi_ma_con" and _CONCRETE_METRIC_RE.search(line_orig):
+        return True
+    if rule_id == "vi.qa.tuy_backend" and _CONCRETE_CONFIG_RE.search(line_orig[abs_end : abs_end + 60]):
+        return True
+    return False
+
+
+def _detect_repetitive_openers(
+    unsuppressed_masked: str, use_vi_msg: bool, vi_messages: Dict[str, str], mapped_line_fn,
+) -> List[LintIssue]:
+    """Flag 4+ consecutive text sentences repeating the same 1-2 word opener."""
+    prev_key, run_len, run_start_idx = "", 0, 1
+    found: List[LintIssue] = []
+    for raw_ln, raw_line in enumerate(unsuppressed_masked.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith(("#", "-", "*", "|", ">")) or re.match(r"^\d+[.)]\s", stripped):
+            prev_key, run_len = "", 0
+            continue
+        for sent in _SENTENCE_SPLIT_RE.split(stripped):
+            s_clean = sent.strip()
+            words = re.findall(r"[^\W\d_]+", s_clean.lower(), re.UNICODE)
+            if len(words) < 3:
+                prev_key, run_len = "", 0
+                continue
+            key = " ".join(words[:2]) if len(words[0]) <= 3 and len(words) >= 4 else words[0]
+            if key == prev_key:
+                run_len += 1
+                if run_len == REPETITIVE_OPENER_RUN_LIMIT:
+                    match_txt = (
+                        vi_messages.get("repetitive_opener_match", "{count}+ consecutive sentences starting with '{opener}'").format(count=run_len, opener=key)
+                        if use_vi_msg else f"{run_len}+ consecutive sentences starting with '{key}'"
+                    )
+                    sugg_txt = (
+                        vi_messages.get("repetitive_opener_suggestion", "vary sentence openers instead of repeating the same lead phrase")
+                        if use_vi_msg else "vary sentence openers instead of repeating the same lead phrase"
+                    )
+                    found.append(LintIssue(
+                        mapped_line_fn(run_start_idx), match_txt, "structural", sugg_txt, s_clean[:80], "warning",
+                        "vi.structural.repetitive_openers" if use_vi_msg else "structural.repetitive_openers",
+                    ))
+            else:
+                prev_key, run_len, run_start_idx = key, 1, raw_ln
+    return found
+
+
+def _detect_vi_hedging_clusters(
+    unsuppressed_masked: str, vi_messages: Dict[str, str], mapped_line_fn,
+) -> List[LintIssue]:
+    """Flag single Vietnamese sentences stacking 3+ hedging qualifiers."""
+    found: List[LintIssue] = []
+    for raw_ln, raw_line in enumerate(unsuppressed_masked.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if not stripped or _is_markdown_table_row(raw_line):
+            continue
+        for sent in _SENTENCE_SPLIT_RE.split(stripped):
+            canon = canonicalize_tone_placement(sent.strip())
+            hits = _VI_HEDGING_RE.findall(canon)
+            if len(hits) >= HEDGING_CLUSTER_LIMIT:
+                match_txt = vi_messages.get(
+                    "hedging_cluster_match", "{count} hedging qualifiers in one sentence"
+                ).format(count=len(hits))
+                sugg_txt = vi_messages.get(
+                    "hedging_cluster_suggestion",
+                    "replace stacked hedging qualifiers with verifiable facts or concrete conditions",
+                )
+                found.append(LintIssue(
+                    mapped_line_fn(raw_ln), match_txt, "structural", sugg_txt,
+                    sent.strip()[:80], "warning", "vi.structural.hedging_cluster",
+                ))
+    return found
 
 
 class HumanizeLinter:
@@ -283,6 +371,8 @@ class HumanizeLinter:
             for pattern, issue_type, suggestion, severity, rule_id in self.vi_patterns:
                 for match in pattern.finditer(vi_scan_masked):
                     abs_start, abs_end = self._map_scan_span(offset, pos_map, match.start(), match.end())
+                    if _should_skip_vi_precision_match(rule_id, line_orig, abs_end):
+                        continue
                     candidates.append((
                         abs_start, abs_end,
                         LintIssue(line_no, line_orig[abs_start:abs_end].strip(), issue_type, suggestion, context, severity, rule_id),
@@ -294,7 +384,18 @@ class HumanizeLinter:
             return ("en",)
         if self.lang == "vi":
             return ("vi",)
-        return ("en", "vi") if _VI_DIACRITIC_RE.search(masked_content) else ("en",)
+        if _VI_DIACRITIC_RE.search(masked_content) or _VI_UNACCENTED_HINT_RE.search(masked_content):
+            return ("en", "vi")
+        return ("en",)
+
+    def _is_vi_dominant(self, masked_content: str, active_langs: Tuple[str, ...]) -> bool:
+        if active_langs == ("vi",):
+            return True
+        if "vi" not in active_langs:
+            return False
+        vi_chars = len(_VI_DIACRITIC_RE.findall(masked_content))
+        alpha_chars = sum(1 for ch in masked_content if ch.isalpha())
+        return alpha_chars > 0 and (vi_chars >= 3 and (vi_chars / alpha_chars) >= 0.06)
 
     def _collect_doc_wide_issues(
         self, unsuppressed_masked: str, active_langs: Tuple[str, ...], line_no_map: Optional[List[int]] = None,
@@ -336,13 +437,77 @@ class HumanizeLinter:
         if len(triad_matches) >= RULE_OF_THREE_LIMIT:
             triad_matches.sort(key=lambda m: m.start())
             raw_ln = non_table_masked[: triad_matches[0].start()].count("\n") + 1
-            is_vi_only = active_langs == ("vi",)
+            use_vi_msg = self._is_vi_dominant(unsuppressed_masked, active_langs) and bool(self.vi_messages)
+            t_match = (
+                self.vi_messages.get("rule_of_three_match", "{count} rule-of-three triads").format(count=len(triad_matches))
+                if use_vi_msg else f"{len(triad_matches)} rule-of-three triads"
+            )
+            t_sugg = (
+                self.vi_messages.get("rule_of_three_suggestion", "vary sentence cadence instead of repeating A, B, and C triads")
+                if use_vi_msg else "vary sentence cadence instead of repeating A, B, and C triads"
+            )
             found.append(LintIssue(
-                _mapped_line(raw_ln), f"{len(triad_matches)} rule-of-three triads", "structural",
-                "vary sentence cadence instead of repeating A, B, and C triads" if not is_vi_only else "thay doi cau truc cau thay vi lap lai mau liet ke 3 y lien tiep",
+                _mapped_line(raw_ln), t_match, "structural", t_sugg,
                 f"Detected {len(triad_matches)} triad lists (>= {RULE_OF_THREE_LIMIT})", "warning",
-                "vi.structural.rule_of_three" if is_vi_only else "structural.rule_of_three",
+                "vi.structural.rule_of_three" if use_vi_msg else "structural.rule_of_three",
             ))
+        use_vi_openers = self._is_vi_dominant(unsuppressed_masked, active_langs) and bool(self.vi_messages)
+        found.extend(_detect_repetitive_openers(unsuppressed_masked, use_vi_openers, self.vi_messages, _mapped_line))
+        if "vi" in active_langs:
+            found.extend(_detect_vi_hedging_clusters(unsuppressed_masked, self.vi_messages, _mapped_line))
+        return found
+
+    def _collect_wrapped_paragraph_issues(
+        self, lines_masked: List[str], lines_orig: List[str], suppressed: set[int], active_langs: Tuple[str, ...],
+    ) -> List[LintIssue]:
+        """Detect phrases split across hard line wraps inside the same paragraph without duplicating line hits."""
+        found: List[LintIssue] = []
+        para: List[Tuple[int, str, str]] = []
+
+        def _flush(block: List[Tuple[int, str, str]]) -> None:
+            if len(block) < 2:
+                return
+            joined_masked, joined_orig = [], []
+            breaks: List[int] = []
+            line_bounds: List[Tuple[int, int, int]] = []
+            cursor = 0
+            for ln, lm, lo in block:
+                seg_m, seg_o = lm.strip(), lo.strip()
+                if cursor > 0:
+                    breaks.append(cursor)
+                    cursor += 1
+                start_c = cursor
+                joined_masked.append(seg_m)
+                joined_orig.append(seg_o)
+                cursor += len(seg_m)
+                line_bounds.append((start_c, cursor, ln))
+            full_m, full_o = " ".join(joined_masked), " ".join(joined_orig)
+            cands: List[Tuple[int, int, LintIssue]] = []
+            if "en" in active_langs:
+                cands.extend(self._collect_line_phrase_candidates(full_m, full_o, 0, block[0][0]))
+            cands.extend(self._collect_line_pattern_candidates(full_m, full_o, 0, block[0][0], active_langs))
+            if self.profile == "reader-docs":
+                cands.extend(self._collect_reader_docs_candidates(full_m, full_o, 0, block[0][0], active_langs, False))
+            crossing: List[Tuple[int, int, LintIssue]] = []
+            for start_i, end_i, iss in cands:
+                if not any(start_i < b < end_i for b in breaks):
+                    continue
+                for lb_s, lb_e, ln in line_bounds:
+                    if lb_s <= start_i <= lb_e:
+                        iss.line_number = ln
+                        break
+                crossing.append((start_i, end_i, iss))
+            found.extend(_dedupe_span_issues(crossing))
+
+        for idx, lm in enumerate(lines_masked, start=1):
+            lo = lines_orig[idx - 1] if idx - 1 < len(lines_orig) else ""
+            st = lm.strip()
+            if idx in suppressed or not st or st.startswith(("#", "-", "*", "|", ">")) or re.match(r"^\d+[.)]\s", st):
+                _flush(para)
+                para = []
+            else:
+                para.append((idx, lm, lo))
+        _flush(para)
         return found
 
     def _emit_bold_bullet_issue(self, line_orig: str, start_line: int, run_len: int, use_vi_msg: bool) -> LintIssue:
@@ -401,8 +566,8 @@ class HumanizeLinter:
         lines_masked = masked_content.splitlines()
         unsuppressed_masked = "\n".join("" if idx in suppressed else lm for idx, lm in enumerate(lines_masked, start=1))
         em_dash_total, first_em_dash_line = 0, 0
-        bold_run, bold_start, bold_reported = 0, 0, False
-        use_vi_bullet_msg = active_langs == ("vi",) and bool(self.vi_messages)
+        bold_run, bold_start, bold_start_line, bold_reported = 0, 0, "", False
+        use_vi_bullet_msg = self._is_vi_dominant(masked_content, active_langs) and bool(self.vi_messages)
 
         for idx, line_masked in enumerate(lines_masked, start=1):
             line_orig = lines_orig[idx - 1] if idx - 1 < len(lines_orig) else ""
@@ -412,11 +577,11 @@ class HumanizeLinter:
                 continue
             if BOLD_LEAD_BULLET_RE.match(line_orig):
                 if bold_run == 0:
-                    bold_start = idx
+                    bold_start, bold_start_line = idx, line_orig
                 bold_run += 1
                 if bold_run >= BOLD_BULLET_RUN_LIMIT and not bold_reported:
                     bold_reported = True
-                    issues.append(self._emit_bold_bullet_issue(line_orig, bold_start, bold_run, use_vi_bullet_msg))
+                    issues.append(self._emit_bold_bullet_issue(bold_start_line, bold_start, bold_run, use_vi_bullet_msg))
             else:
                 bold_run, bold_reported = 0, False
 
@@ -441,6 +606,7 @@ class HumanizeLinter:
                 f"em-dash used {em_dash_total} times (>= {self.max_em_dashes_per_doc}). Replace most with commas, colons, or separate sentences.",
                 f"Repeated {em_dash_total} times across non-table text", "warning", "punctuation.em_dash_overuse",
             ))
+        issues.extend(self._collect_wrapped_paragraph_issues(lines_masked, lines_orig, suppressed, active_langs))
         issues.extend(self._collect_doc_wide_issues(unsuppressed_masked, active_langs))
         return self._filter_by_severity(self._apply_allowlist(issues), min_severity)
 

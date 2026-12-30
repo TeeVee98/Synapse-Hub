@@ -343,8 +343,15 @@ SAFE_EN_SWAPS: Dict[str, str] = {
     "remarkably": "notably",
 }
 
-BOLD_LEAD_BULLET_RE = re.compile(r"^\s*[-*]\s+\*\*[^*\n]{1,60}:\*\*")
+BOLD_LEAD_BULLET_RE = re.compile(r"^\s*[-*]\s+\*\*[^*\n]{1,60}(?::\*\*|\*\*\s*(?::|\u2014|-))")
 BOLD_BULLET_RUN_LIMIT = 5
+REPETITIVE_OPENER_RUN_LIMIT = 4
+HEDGING_CLUSTER_LIMIT = 3
+_VI_HEDGING_RE = re.compile(
+    r"(?<!\w)(?:c\u00f3 v\u1ebb nh\u01b0|c\u00f3 th\u1ec3|c\u00f3 kh\u1ea3 n\u0103ng|"
+    r"d\u01b0\u1eddng nh\u01b0|g\u1ea7n nh\u01b0|t\u01b0\u01a1ng \u0111\u1ed1i|ph\u1ea7n n\u00e0o)(?!\w)",
+    re.IGNORECASE,
+)
 
 PILEUP_LIMIT = 3
 PILEUP_WORDS = [
@@ -377,7 +384,22 @@ _HEADING_EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 _PROFILE_ENTERPRISE_FLAG_RE = re.compile(r"--profile\s+enterprise\b", re.IGNORECASE)
 
 _VI_DIACRITIC_RE = re.compile(r"[\u00c0-\u00ff\u0102\u0103\u0110\u0111\u0128\u0129\u0168\u0169\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9]")
+_VI_UNACCENTED_HINT_RE = re.compile(
+    r"(?<!\w)(?:chac chan roi|ban hoan toan dung|he thong hoat dong binh thuong|"
+    r"khong xay ra loi|cam on ban da chia se|chuc ban thanh cong)(?!\w)",
+    re.IGNORECASE,
+)
 _VI_LOCALE_PATH = Path(__file__).resolve().parent / "humanize_locale_vi.json"
+
+
+def _wrap_vi_word_boundaries(pattern: str) -> str:
+    """Enforce word boundaries on locale regexes whose edges are plain word characters."""
+    out = pattern
+    if out and out[0].isalnum():
+        out = rf"(?<!\w){out}"
+    if out and out[-1].isalnum():
+        out = rf"{out}(?!\w)"
+    return out
 
 _DEFAULT_SKIP_DIRS = frozenset({".git", "node_modules", ".venv", "__pycache__", ".synapse", ".pytest_cache"})
 _IGNORE_LINE_RE = re.compile(r"<!--\s*humanize-ignore\s*-->", re.IGNORECASE)
@@ -402,7 +424,7 @@ def _load_locale_bundle(
         if not isinstance(entry, dict) or not isinstance(entry.get("pattern"), str) or not entry.get("pattern"):
             continue
         compiled.append((
-            re.compile(canonicalize_tone_placement(entry["pattern"]), re.IGNORECASE),
+            re.compile(_wrap_vi_word_boundaries(canonicalize_tone_placement(entry["pattern"])), re.IGNORECASE),
             str(entry.get("issue_type", "cliche")),
             str(entry.get("suggestion", "simplify phrasing")),
             str(entry.get("severity", "warning")),
@@ -443,7 +465,7 @@ def _load_reader_docs_vi_patterns() -> List[Tuple[re.Pattern[str], str, str, str
         if not isinstance(entry, dict) or not isinstance(entry.get("pattern"), str) or not entry.get("pattern"):
             continue
         compiled.append((
-            re.compile(canonicalize_tone_placement(entry["pattern"]), re.IGNORECASE),
+            re.compile(_wrap_vi_word_boundaries(canonicalize_tone_placement(entry["pattern"])), re.IGNORECASE),
             str(entry.get("issue_type", "calque")),
             str(entry.get("suggestion", "use plain Vietnamese phrasing")),
             str(entry.get("severity", "warning")),

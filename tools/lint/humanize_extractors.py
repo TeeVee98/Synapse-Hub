@@ -410,5 +410,20 @@ def apply_safe_fixes(text: str, lang: str = "auto") -> Tuple[str, int]:
         return text, 0
     out = normalized
     for start, end, new_val in sorted(replacements, key=lambda item: item[0], reverse=True):
-        out = out[:start] + new_val + out[end:]
+        if new_val == "":
+            adj_start, adj_end = start, end
+            trailing = out[adj_end:]
+            m_trail = re.match(r"[,!?;:]?[ \t]*", trailing)
+            if m_trail:
+                adj_end += m_trail.end()
+            prefix = out[:adj_start]
+            at_sentence_start = not prefix.strip() or bool(re.search(r"(?:^|\n|[.!?][ \t]+)$", prefix))
+            suffix = out[adj_end:]
+            if at_sentence_start and suffix:
+                suffix = suffix[0].upper() + suffix[1:]
+            elif not suffix:
+                prefix = prefix.rstrip(" \t")
+            out = prefix + suffix
+        else:
+            out = out[:start] + new_val + out[end:]
     return out, len(replacements)

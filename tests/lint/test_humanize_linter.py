@@ -863,6 +863,159 @@ class TestHumanizeLinter(unittest.TestCase):
             self.assertEqual(cli_clean.returncode, 0)
             self.assertTrue(json.loads(cli_clean.stdout)["clean"])
 
+    def test_vietnamese_v21_modern_slop_span_fix_precision_and_cli_four_scenarios(self):
+        """4-scenario battery for VI v2.1: modern AI slop, adjacent spans, safe --fix punctuation, precision, CLI."""
+        from tools.lint.humanize_linter import apply_safe_fixes, format_cli_report
+
+        # 1. Positive: modern 2025-2026 VI chatbot, translationese calques, subtle QA slop, nominalization, repetitive openers
+        modern_chat = (
+            "R\u1ea5t hay! M\u00ecnh hi\u1ec3u \u00fd b\u1ea1n r\u1ed3i. "
+            "Nh\u1eadn x\u00e9t c\u1ee7a b\u1ea1n r\u1ea5t s\u1eafc s\u1ea3o v\u00e0 \u0111\u00fang tr\u1ecdng t\u00e2m. "
+            "D\u01b0\u1edbi \u0111\u00e2y l\u00e0 b\u1ea3n t\u1ed5ng h\u1ee3p chi ti\u1ebft \u0111\u1ec3 b\u1ea1n d\u1ec5 theo d\u00f5i. "
+            "N\u1ebfu b\u1ea1n mu\u1ed1n m\u00ecnh ch\u1ec9nh th\u00eam ph\u1ea7n n\u00e0o th\u00ec c\u1ee9 b\u00e1o nh\u00e9!"
+        )
+        chat_issues = self.linter.lint_text(modern_chat, min_severity="error")
+        self.assertGreaterEqual(len(chat_issues), 4)
+
+        translationese = (
+            "Gi\u1ea3i ph\u00e1p n\u00e0y trao quy\u1ec1n cho \u0111\u1ed9i ng\u0169 QA \u0111i\u1ec1u h\u01b0\u1edbng s\u1ef1 ph\u1ee9c t\u1ea1p, "
+            "m\u1edf kh\u00f3a ti\u1ec1m n\u0103ng t\u1ef1 \u0111\u1ed9ng h\u00f3a, v\u00e0 c\u1ee7ng c\u1ed1 n\u1ec1n t\u1ea3ng m\u1ed9t c\u00e1ch b\u1ec1n v\u1eefng. "
+            "Kh\u00f4ng ch\u1ec9 gi\u00fap ti\u1ebft ki\u1ec7m th\u1eddi gian, n\u00f3 c\u00f2n n\u00e2ng cao ch\u1ea5t l\u01b0\u1ee3ng."
+        )
+        tr_issues = self.linter.lint_text(translationese, min_severity="warning")
+        self.assertGreaterEqual(len(tr_issues), 5)
+
+        subtle_qa = (
+            "M\u00e0n h\u00ecnh hi\u1ec3n th\u1ecb \u0111\u1ea7y \u0111\u1ee7 th\u00f4ng tin ch\u00ednh x\u00e1c, "
+            "c\u00e1c n\u00fat b\u1ea5m ho\u1ea1t \u0111\u1ed9ng t\u1ed1t v\u00e0 d\u1eef li\u1ec7u \u0111\u01b0\u1ee3c l\u01b0u \u0111\u00fang v\u00e0o database. "
+            "Th\u1ef1c hi\u1ec7n vi\u1ec7c ti\u1ebfn h\u00e0nh ki\u1ec3m tra lu\u1ed3ng."
+        )
+        qa_issues = self.linter.lint_text(subtle_qa, min_severity="warning")
+        self.assertGreaterEqual(len(qa_issues), 4)
+
+        repetitive_vi = (
+            "H\u1ec7 th\u1ed1ng ki\u1ec3m tra m\u00e3 token.\n"
+            "H\u1ec7 th\u1ed1ng ghi log s\u1ef1 ki\u1ec7n.\n"
+            "H\u1ec7 th\u1ed1ng g\u1eedi c\u1ea3nh b\u00e1o qua webhook.\n"
+            "H\u1ec7 th\u1ed1ng tr\u1ea3 m\u00e3 HTTP 200.\n"
+        )
+        rep_rules = {i.rule_id for i in self.linter.lint_text(repetitive_vi, min_severity="warning")}
+        self.assertIn("vi.structural.repetitive_openers", rep_rules)
+
+        unaccented = "Chac chan roi! Ban hoan toan dung. He thong hoat dong binh thuong va khong xay ra loi nao."
+        self.assertGreaterEqual(len(self.linter.lint_text(unaccented, min_severity="warning")), 3)
+
+        # 2. Boundary: adjacent sentence-boundary errors must NOT swallow each other or include leading '! '
+        adjacent = "Ch\u1eafc ch\u1eafn r\u1ed3i! \u0110\u00e2y l\u00e0 m\u1ed9t c\u00e2u h\u1ecfi r\u1ea5t hay."
+        adj_issues = self.linter.lint_text(adjacent, min_severity="error")
+        adj_rules = [i.rule_id for i in adj_issues]
+        self.assertIn("vi.chatbot.chac_chan_roi", adj_rules)
+        self.assertIn("vi.chatbot.cau_hoi_hay", adj_rules)
+        for iss in adj_issues:
+            self.assertFalse(iss.matched_text.startswith("!"), f"Leading punctuation leaked: {iss.matched_text!r}")
+
+        # 3. Boundary: safe --fix with empty deletion must remove orphan punctuation and re-capitalize
+        fixed_comma, c1 = apply_safe_fixes("Kh\u00f4ng \u0111\u1ec3 b\u1ea1n ch\u1edd l\u00e2u, ch\u00fang ta b\u1eaft \u0111\u1ea7u ngay.", lang="auto")
+        self.assertEqual(c1, 1)
+        self.assertEqual(fixed_comma, "Ch\u00fang ta b\u1eaft \u0111\u1ea7u ngay.")
+
+        fixed_bang, c2 = apply_safe_fixes("Kh\u00f4ng \u0111\u1ec3 b\u1ea1n ch\u1edd l\u00e2u! H\u00e3y xem b\u1ea3ng b\u00ean d\u01b0\u1edbi.", lang="auto")
+        self.assertEqual(c2, 1)
+        self.assertEqual(fixed_bang, "H\u00e3y xem b\u1ea3ng b\u00ean d\u01b0\u1edbi.")
+
+        fixed_second, c3 = apply_safe_fixes("Xong r\u1ed3i. Kh\u00f4ng \u0111\u1ec3 b\u1ea1n ch\u1edd l\u00e2u, ch\u00fang ta ch\u1ea1y.", lang="auto")
+        self.assertEqual(c3, 1)
+        self.assertEqual(fixed_second, "Xong r\u1ed3i. Ch\u00fang ta ch\u1ea1y.")
+
+        fixed_mid, c4 = apply_safe_fixes("N\u00e0o kh\u00f4ng \u0111\u1ec3 b\u1ea1n ch\u1edd l\u00e2u ch\u00fang ta ch\u1ea1y.", lang="auto")
+        self.assertEqual(c4, 1)
+        self.assertEqual(fixed_mid, "N\u00e0o ch\u00fang ta ch\u1ea1y.")
+
+        fixed_tail, c5 = apply_safe_fixes("Ch\u1ea1y ngay kh\u00f4ng \u0111\u1ec3 b\u1ea1n ch\u1edd l\u00e2u", lang="auto")
+        self.assertEqual(c5, 1)
+        self.assertEqual(fixed_tail, "Ch\u1ea1y ngay")
+
+        # 4. Negative (Precision): natural technical Vietnamese with concrete metrics/env vars stays clean
+        natural_vi = (
+            "B\u1ea3n v\u00e1 n\u00e0y kh\u00f4ng ch\u1ec9 s\u1eeda l\u1ed7i tr\u00e0n b\u1ed9 nh\u1edb \u1edf worker, "
+            "m\u00e0 c\u00f2n r\u00fat ng\u1eafn th\u1eddi gian ch\u1ea1y test t\u1eeb 42 gi\u00e2y xu\u1ed1ng 18 gi\u00e2y.\n"
+            "Timeout m\u1eb7c \u0111\u1ecbnh l\u00e0 30 gi\u00e2y, t\u00f9y thu\u1ed9c v\u00e0o c\u1ea5u h\u00ecnh bi\u1ebfn m\u00f4i tr\u01b0\u1eddng SYNAPSE_TIMEOUT.\n"
+        )
+        self.assertEqual(self.linter.lint_text(natural_vi, min_severity="warning"), [])
+
+        # 5. CLI & Localization contract: pure VI doc under lang='auto' emits accented VI messages & exact L1 excerpt
+        vi_bullets_triads = (
+            "- **B\u01b0\u1edbc 1:** Ki\u1ec3m tra m\u00e3 l\u1ed7i, d\u1eef li\u1ec7u v\u00e0 tr\u1ea1ng th\u00e1i.\n"
+            "- **B\u01b0\u1edbc 2:** X\u00e1c minh nh\u1eadt k\u00fd, c\u1ea3nh b\u00e1o v\u00e0 ph\u1ea3n h\u1ed3i.\n"
+            "- **B\u01b0\u1edbc 3:** \u0110\u1ed1i chi\u1ebfu b\u1ea3ng gi\u00e1, thu\u1ebf ph\u00ed v\u00e0 t\u1ed5ng ti\u1ec1n.\n"
+            "- **B\u01b0\u1edbc 4:** X\u00e1c nh\u1eadn k\u1ebft qu\u1ea3.\n"
+            "- **B\u01b0\u1edbc 5:** L\u01b0u b\u00e1o c\u00e1o.\n"
+        )
+        vi_auto_issues = self.linter.lint_text(vi_bullets_triads, min_severity="warning")
+        bullet_issue = next(i for i in vi_auto_issues if "bold_bullet_run" in i.rule_id)
+        self.assertEqual(bullet_issue.line_number, 1)
+        self.assertIn("B\u01b0\u1edbc 1", bullet_issue.context)
+        triad_issue = next(i for i in vi_auto_issues if "rule_of_three" in i.rule_id)
+        self.assertIn("thay \u0111\u1ed5i", triad_issue.suggestion.lower())
+        report_str = format_cli_report(vi_auto_issues, "sample.vi.md", lang="auto")
+        self.assertIn("Ph\u00e1t hi\u1ec7n", report_str)
+
+    def test_vietnamese_v22_blind_spots_four_scenarios(self):
+        """4-scenario v2.2 battery: colon-outside bold bullets, inline paragraph openers, comma chatbot, hedging, calques, wrapped lines."""
+        # 1. Positive: colon outside bold (**Label**:) and em-dash (**Label** —) bullet runs
+        bullets_colon_outside = "\n".join([
+            "- **T\u1ed1c \u0111\u1ed9**: Ch\u1ea1y 120ms.",
+            "- **B\u1ea3o m\u1eadt**: Kh\u00f3a XSS.",
+            "- **\u1ed4n \u0111\u1ecbnh**: Kh\u00f4ng r\u00f2 r\u1ec9 RAM.",
+            "- **M\u1edf r\u1ed9ng**: H\u1ed7 tr\u1ee3 4 worker.",
+            "- **Chi ph\u00ed**: Gi\u1ea3m 20% CPU.",
+        ])
+        b_rules = {i.rule_id for i in self.linter.lint_text(bullets_colon_outside, min_severity="warning")}
+        self.assertIn("vi.structural.bold_bullet_run", b_rules)
+
+        # 2. Positive: same-paragraph repetitive sentence openers (no newlines)
+        same_para = (
+            "H\u1ec7 th\u1ed1ng ki\u1ec3m tra token. "
+            "H\u1ec7 th\u1ed1ng ghi nh\u1eadt k\u00fd. "
+            "H\u1ec7 th\u1ed1ng g\u1eedi c\u1ea3nh b\u00e1o. "
+            "H\u1ec7 th\u1ed1ng tr\u1ea3 m\u00e3 200."
+        )
+        p_rules = {i.rule_id for i in self.linter.lint_text(same_para, min_severity="warning")}
+        self.assertIn("vi.structural.repetitive_openers", p_rules)
+
+        # 3. Positive: soft comma chatbot, hedging cluster (>=3 in one sentence), promoted calques in balanced, wrapped line phrase
+        soft_chat = (
+            "Tuy\u1ec7t v\u1eddi, m\u00ecnh \u0111\u00e3 c\u1eadp nh\u1eadt xong cho b\u1ea1n. "
+            "Hy v\u1ecdng n\u00f3 \u0111\u00e1p \u1ee9ng \u0111\u00fang \u00fd b\u1ea1n nh\u00e9."
+        )
+        self.assertGreaterEqual(len(self.linter.lint_text(soft_chat, min_severity="error")), 2)
+
+        hedging = (
+            "C\u00f3 v\u1ebb nh\u01b0 l\u1ed7i c\u00f3 th\u1ec3 xu\u1ea5t ph\u00e1t t\u1eeb cache, "
+            "c\u00f3 kh\u1ea3 n\u0103ng li\u00ean quan \u0111\u1ebfn Redis, "
+            "d\u01b0\u1eddng nh\u01b0 x\u1ea3y ra khi t\u1ea3i cao."
+        )
+        h_rules = {i.rule_id for i in self.linter.lint_text(hedging, min_severity="warning")}
+        self.assertIn("vi.structural.hedging_cluster", h_rules)
+
+        balanced_calque = "C\u01a1 ch\u1ebf th\u1ea5t b\u1ea1i \u0111\u00f3ng l\u00e0 ngu\u1ed3n ch\u00e2n l\u00fd duy nh\u1ea5t cho b\u01b0\u1edbc ti\u1ebfn h\u00f3a kh\u00f4."
+        self.assertEqual(len(self.linter.lint_text(balanced_calque, min_severity="warning")), 3)
+
+        wrapped_para = "Gi\u1ea3i ph\u00e1p n\u00e0y trao quy\u1ec1n\ncho \u0111\u1ed9i ng\u0169 QA ki\u1ec3m tra API."
+        w_issues = self.linter.lint_text(wrapped_para, min_severity="warning")
+        self.assertTrue(any(i.rule_id == "vi.calque.trao_quyen" and i.line_number == 1 for i in w_issues))
+
+        # 4. Negative & Boundary: single hedging word, bold without colon/dash, short paragraph stay clean
+        clean_vi = (
+            "L\u1ed7i c\u00f3 th\u1ec3 x\u1ea3y ra khi Redis h\u1ebft b\u1ed9 nh\u1edb.\n"
+            "- **M\u1ee5c 1** kh\u00f4ng c\u00f3 d\u1ea5u hai ch\u1ea5m.\n"
+            "- **M\u1ee5c 2** kh\u00f4ng c\u00f3 d\u1ea5u hai ch\u1ea5m.\n"
+            "- **M\u1ee5c 3** kh\u00f4ng c\u00f3 d\u1ea5u hai ch\u1ea5m.\n"
+            "- **M\u1ee5c 4** kh\u00f4ng c\u00f3 d\u1ea5u hai ch\u1ea5m.\n"
+            "- **M\u1ee5c 5** kh\u00f4ng c\u00f3 d\u1ea5u hai ch\u1ea5m.\n"
+        )
+        self.assertEqual(self.linter.lint_text(clean_vi, min_severity="warning"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

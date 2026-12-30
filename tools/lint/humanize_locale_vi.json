@@ -10,6 +10,12 @@
     "pileup_suggestion": "Cụm từ '{word}' lặp lại {count} lần (>= {limit}). Hãy đa dạng hóa cách diễn đạt hoặc rút gọn câu.",
     "bullet_match": "{count}+ gạch đầu dòng in đậm",
     "bullet_suggestion": "Đa dạng hóa cách trình bày danh sách, hoặc gộp thành đoạn văn ngắn/bảng dữ liệu.",
+    "rule_of_three_match": "{count} cụm liệt kê bộ ba",
+    "rule_of_three_suggestion": "Thay đổi nhịp câu thay vì lặp lại mẫu liệt kê 3 ý liên tiếp (A, B và C).",
+    "repetitive_opener_match": "{count}+ câu liên tiếp mở đầu bằng '{opener}'",
+    "repetitive_opener_suggestion": "Đa dạng hóa cách mở đầu câu thay vì lặp cùng một chủ ngữ hoặc cụm dẫn.",
+    "hedging_cluster_match": "{count} cụm rào đón dồn trong một câu",
+    "hedging_cluster_suggestion": "Bỏ bớt từ rào đón ('có vẻ như', 'có thể', 'dường như') và nêu thẳng bằng chứng hoặc điều kiện cụ thể.",
     "score_label": "Điểm tự nhiên: {score}/100 (Hạng {grade})",
     "fixed_summary": "✨ {source}: Đã tự động thay thế {count} cụm từ sáo rỗng.",
     "dry_run_summary": "🔎 {source}: [DRY-RUN] Sẽ thay thế {count} cụm từ sáo rỗng (chưa ghi đè tệp)."
@@ -31,7 +37,16 @@
     "đáng chú ý",
     "nhìn chung",
     "cần lưu ý",
-    "quan trọng là"
+    "quan trọng là",
+    "đồng thời",
+    "tuy nhiên",
+    "theo đó",
+    "qua đó",
+    "nhờ đó",
+    "nói cách khác",
+    "trên thực tế",
+    "về cơ bản",
+    "điều này có nghĩa là"
   ],
   "patterns": [
     {
@@ -50,7 +65,7 @@
     },
     {
       "id": "vi.chatbot.cau_hoi_hay",
-      "pattern": "(?:^|[.!?]\\s+)(?:đây là một )?câu hỏi rất hay",
+      "pattern": "(?:^|(?<=[.!?] )|(?<=[.!?]\\t))(?:đây là một )?câu hỏi rất hay",
       "issue_type": "cliche",
       "severity": "error",
       "suggestion": "Bỏ lời nịnh bợ, đi thẳng vào câu trả lời."
@@ -85,7 +100,7 @@
     },
     {
       "id": "vi.chatbot.chac_chan_roi",
-      "pattern": "(?:^|[.!?]\\s+)(?:chắc chắn|tất nhiên) rồi!",
+      "pattern": "(?:^|(?<=[.!?] )|(?<=[.!?]\\t))(?:chắc chắn|tất nhiên) rồi[!,.]",
       "issue_type": "structural",
       "severity": "error",
       "suggestion": "Bỏ câu cảm thán mở đầu kiểu chatbot."
@@ -141,10 +156,17 @@
     },
     {
       "id": "vi.chatbot.cam_than_khen",
-      "pattern": "(?:^|[.!?]\\s+)(?:tuyệt vời|hoàn hảo|xuất sắc)!",
+      "pattern": "(?:^|(?<=[.!?] )|(?<=[.!?]\\t))(?:tuyệt vời|hoàn hảo|xuất sắc|rất hay|quá chuẩn|chính xác luôn)(?:!|,\\s*(?:mình|tôi|chúng ta|hãy|bạn))",
       "issue_type": "cliche",
       "severity": "error",
       "suggestion": "Bỏ lời cảm thán kiểu chatbot, đi thẳng vào kết quả kỹ thuật."
+    },
+    {
+      "id": "vi.chatbot.hy_vong_dap_ung",
+      "pattern": "hy vọng (?:nó|bản này|kết quả này) đáp ứng đúng ý bạn(?: nhé)?",
+      "issue_type": "cliche",
+      "severity": "error",
+      "suggestion": "Bỏ câu kết xã giao kiểu chatbot."
     },
     {
       "id": "vi.chatbot.rat_vui_ho_tro",
@@ -190,10 +212,52 @@
     },
     {
       "id": "vi.chatbot.hieu_yeu_cau",
-      "pattern": "tôi hiểu yêu cầu của bạn",
+      "pattern": "(?:tôi|mình) hiểu (?:yêu cầu|ý) (?:của )?bạn(?: rồi)?",
       "issue_type": "cliche",
       "severity": "error",
       "suggestion": "Bỏ câu lặp lại kiểu chatbot, bắt đầu thực thi hoặc phân tích ngay."
+    },
+    {
+      "id": "vi.chatbot.nhan_xet_sac_sao",
+      "pattern": "nhận xét của bạn rất (?:sắc sảo|đúng trọng tâm|chính xác|hợp lý|thú vị)",
+      "issue_type": "cliche",
+      "severity": "error",
+      "suggestion": "Bỏ lời nịnh bợ kiểu chatbot, xác nhận thẳng bằng dữ kiện kỹ thuật."
+    },
+    {
+      "id": "vi.chatbot.cam_on_chi_ra",
+      "pattern": "cảm ơn bạn đã chỉ ra(?: điểm này)?",
+      "issue_type": "cliche",
+      "severity": "error",
+      "suggestion": "Bỏ câu xã giao mở đầu, nêu thẳng phần sửa đổi."
+    },
+    {
+      "id": "vi.chatbot.ban_tong_hop_chi_tiet",
+      "pattern": "dưới đây là (?:bản tổng hợp|phân tích|danh sách|hướng dẫn) chi tiết(?: dành cho bạn| để bạn dễ theo dõi)?",
+      "issue_type": "cliche",
+      "severity": "error",
+      "suggestion": "Bỏ câu dẫn rỗng kiểu chatbot, trình bày thẳng nội dung."
+    },
+    {
+      "id": "vi.chatbot.di_sau_vao",
+      "pattern": "(?:hãy cùng|chúng ta hãy) đi sâu vào(?: từng khía cạnh)?",
+      "issue_type": "structural",
+      "severity": "error",
+      "suggestion": "Bỏ lời dẫn nhập kiểu blog/chatbot, vào thẳng phân tích."
+    },
+    {
+      "id": "vi.chatbot.cu_bao_nhe",
+      "pattern": "nếu bạn muốn (?:mình|tôi) (?:chỉnh|điều chỉnh|bổ sung|mở rộng) thêm(?: phần nào| điều gì)?(?: thì)? cứ (?:nói|báo|nhắn) nhé",
+      "issue_type": "structural",
+      "severity": "error",
+      "suggestion": "Bỏ câu kết xã giao kiểu chatbot."
+    },
+    {
+      "id": "vi.chatbot.can_ho_tro_cu_nhan",
+      "pattern": "nếu cần (?:mình|tôi) hỗ trợ thêm(?: gì)?(?: thì)? cứ (?:nhắn|báo|nói) nhé",
+      "issue_type": "structural",
+      "severity": "error",
+      "suggestion": "Bỏ câu kết xã giao kiểu chatbot."
     },
     {
       "id": "vi.cliche.boi_canh_phat_trien",
@@ -225,7 +289,7 @@
     },
     {
       "id": "vi.cliche.mot_cach_toan_dien",
-      "pattern": "một cách (?:toàn diện|liền mạch|tối ưu|mượt mà)(?:\\s+và\\s+(?:liền mạch|hiệu quả|bền vững|toàn diện))?",
+      "pattern": "một cách (?:toàn diện|liền mạch|tối ưu|mượt mà|hiệu quả|bền vững|trơn tru)(?:\\s+và\\s+(?:liền mạch|hiệu quả|bền vững|toàn diện))?",
       "issue_type": "cliche",
       "severity": "warning",
       "suggestion": "Thay bằng tiêu chí đo được hoặc danh sách phạm vi cụ thể."
@@ -337,7 +401,7 @@
     },
     {
       "id": "vi.cliche.tom_lai_mo_dau",
-      "pattern": "(?:^|[.!?]\\s+)(?:tóm lại|kết luận lại|tổng kết lại),",
+      "pattern": "(?:^|(?<=[.!?] )|(?<=[.!?]\\t))(?:tóm lại|kết luận lại|tổng kết lại),",
       "issue_type": "cliche",
       "severity": "warning",
       "suggestion": "Bỏ từ chuyển sáo rỗng và đi thẳng vào kết luận."
@@ -449,7 +513,7 @@
     },
     {
       "id": "vi.structural.khong_chi_ma_con",
-      "pattern": "không chỉ\\s+[^,.!?\\n]{2,70},?\\s*mà còn\\s+",
+      "pattern": "không chỉ\\s+[^,.!?\\n]{2,70},?\\s*(?:mà còn|nó còn|còn giúp)\\s+",
       "issue_type": "structural",
       "severity": "warning",
       "suggestion": "Tách thành câu khẳng định trực tiếp để tránh khuôn AI."
@@ -484,10 +548,143 @@
     },
     {
       "id": "vi.structural.ve_ban_chat",
-      "pattern": "(?:^|[.!?]\\s+)về bản chất,",
+      "pattern": "(?:^|(?<=[.!?] )|(?<=[.!?]\\t))về bản chất,",
       "issue_type": "structural",
       "severity": "warning",
       "suggestion": "Bỏ cụm đệm, bắt đầu trực tiếp bằng chủ ngữ."
+    },
+    {
+      "id": "vi.structural.danh_hoa_rong",
+      "pattern": "(?:thực hiện|tiến hành) việc (?:tiến hành|kiểm tra|xử lý|đảm bảo|đánh giá|triển khai|vận hành)",
+      "issue_type": "structural",
+      "severity": "warning",
+      "suggestion": "Bỏ cụm danh hóa rườm rà ('thực hiện/tiến hành việc'), dùng động từ trực tiếp."
+    },
+    {
+      "id": "vi.calque.trao_quyen",
+      "pattern": "trao quyền cho",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'giúp' hoặc 'cho phép' thay cho cụm dịch máy 'trao quyền cho' (empower)."
+    },
+    {
+      "id": "vi.calque.dieu_huong_phuc_tap",
+      "pattern": "điều hướng sự phức tạp",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'xử lý' hoặc 'quản lý' thay cho cụm dịch thô 'điều hướng sự phức tạp' (navigate complexity)."
+    },
+    {
+      "id": "vi.calque.mo_khoa_tiem_nang",
+      "pattern": "mở khóa tiềm năng",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Nêu thẳng khả năng đạt được thay vì cụm dịch máy 'mở khóa tiềm năng' (unlock potential)."
+    },
+    {
+      "id": "vi.calque.cung_co_nen_tang",
+      "pattern": "củng cố nền tảng",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Nêu rõ phần kiến trúc nào được gia cố thay vì 'củng cố nền tảng'."
+    },
+    {
+      "id": "vi.calque.tan_dung_suc_manh",
+      "pattern": "tận dụng sức mạnh của",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'dùng' thay cho cụm dịch máy 'tận dụng sức mạnh của' (harness the power of)."
+    },
+    {
+      "id": "vi.calque.tam_tham_giao_huong",
+      "pattern": "(?:tấm thảm đa sắc|bản giao hưởng)",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Bỏ ẩn dụ dịch máy kiểu AI, mô tả thẳng sự kết hợp kỹ thuật."
+    },
+    {
+      "id": "vi.calque.that_bai_dong",
+      "pattern": "thất bại đóng",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'từ chối khi lỗi' hoặc 'chặn an toàn khi thiếu dữ liệu' thay cho 'thất bại đóng'."
+    },
+    {
+      "id": "vi.calque.tien_hoa_kho",
+      "pattern": "tiến hóa khô",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'mô phỏng cải tiến (không ghi file)' thay cho 'tiến hóa khô'."
+    },
+    {
+      "id": "vi.calque.nguon_chan_ly",
+      "pattern": "nguồn chân lý duy nhất",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Dùng 'file gốc duy nhất' hoặc 'nguồn chuẩn' thay cho 'nguồn chân lý duy nhất'."
+    },
+    {
+      "id": "vi.cliche.xu_huong_tat_yeu",
+      "pattern": "xu hướng tất yếu",
+      "issue_type": "cliche",
+      "severity": "warning",
+      "suggestion": "Bỏ nhận định chung chung, nêu thẳng lý do kỹ thuật hoặc số liệu."
+    },
+    {
+      "id": "vi.cliche.loi_ich_co_hoi",
+      "pattern": "(?:mang lại nhiều lợi ích to lớn|mở ra nhiều cơ hội mới)",
+      "issue_type": "cliche",
+      "severity": "warning",
+      "suggestion": "Nêu cụ thể lợi ích đo được thay vì khen chung chung."
+    },
+    {
+      "id": "vi.cliche.khong_chi_dung_lai",
+      "pattern": "không chỉ dừng lại ở",
+      "issue_type": "cliche",
+      "severity": "warning",
+      "suggestion": "Liệt kê thẳng các phạm vi được hỗ trợ."
+    },
+    {
+      "id": "vi.cliche.co_the_noi_la",
+      "pattern": "(?:có thể nói là|nói một cách đơn giản)",
+      "issue_type": "cliche",
+      "severity": "warning",
+      "suggestion": "Bỏ cụm đệm rào đón và nêu thẳng ý chính."
+    },
+    {
+      "id": "vi.qa.hien_thi_day_du_thong_tin",
+      "pattern": "hiển thị đầy đủ thông tin(?: chính xác)?(?=$|[.!?,;\\n])",
+      "issue_type": "qa_slop",
+      "severity": "warning",
+      "suggestion": "Liệt kê rõ từng trường thông tin và giá trị kỳ vọng trên màn hình."
+    },
+    {
+      "id": "vi.qa.hoat_dong_tot",
+      "pattern": "(?:các )?(?:nút bấm|chức năng|tính năng) hoạt động tốt",
+      "issue_type": "qa_slop",
+      "severity": "warning",
+      "suggestion": "Nêu rõ hành vi cụ thể của từng nút hoặc chức năng khi thao tác."
+    },
+    {
+      "id": "vi.qa.luu_dung_database",
+      "pattern": "dữ liệu được lưu đúng(?: vào (?:db|database|cơ sở dữ liệu))?(?=$|[.!?,;\\n])",
+      "issue_type": "qa_slop",
+      "severity": "warning",
+      "suggestion": "Ghi rõ tên bảng, cột và giá trị cần đối chiếu trong cơ sở dữ liệu."
+    },
+    {
+      "id": "vi.qa.thao_tac_thanh_cong",
+      "pattern": "(?:thao tác thành công|đăng nhập thành công với tài khoản đúng)(?=$|[.!?,;\\n])",
+      "issue_type": "qa_slop",
+      "severity": "warning",
+      "suggestion": "Ghi rõ tài khoản/dữ liệu cụ thể và trạng thái phản hồi sau khi thực hiện."
+    },
+    {
+      "id": "vi.unaccented.chatbot_qa",
+      "pattern": "(?:chac chan roi!|ban hoan toan dung|he thong hoat dong binh thuong|khong xay ra loi(?: nao)?|cam on ban da chia se|chuc ban thanh cong)",
+      "issue_type": "cliche",
+      "severity": "warning",
+      "suggestion": "Bỏ câu chatbot hoặc câu QA chung chung (và dùng tiếng Việt có dấu chuẩn)."
     },
     {
       "id": "vi.structural.diem_mau_chot",
@@ -744,32 +941,32 @@
       "suggestion": "Nêu thẳng chuẩn áp dụng hoặc yêu cầu cụ thể thay vì 'chuẩn doanh nghiệp'."
     },
     {
-      "id": "vi.calque.that_bai_dong",
-      "pattern": "thất bại đóng",
-      "issue_type": "calque",
-      "severity": "warning",
-      "suggestion": "Dùng 'từ chối khi lỗi' hoặc 'chặn an toàn khi thiếu dữ liệu' thay cho 'thất bại đóng'."
-    },
-    {
-      "id": "vi.calque.tien_hoa_kho",
-      "pattern": "tiến hóa khô",
-      "issue_type": "calque",
-      "severity": "warning",
-      "suggestion": "Dùng 'mô phỏng cải tiến (không ghi file)' thay cho 'tiến hóa khô'."
-    },
-    {
-      "id": "vi.calque.nguon_chan_ly",
-      "pattern": "nguồn chân lý duy nhất",
-      "issue_type": "calque",
-      "severity": "warning",
-      "suggestion": "Dùng 'file gốc duy nhất' hoặc 'nguồn chuẩn' thay cho 'nguồn chân lý duy nhất'."
-    },
-    {
       "id": "vi.calque.tu_tri",
       "pattern": "(?<!\\w)tự trị(?!\\w)",
       "issue_type": "calque",
       "severity": "warning",
       "suggestion": "Dùng 'tự chạy' hoặc 'tự động' thay cho 'tự trị'."
+    },
+    {
+      "id": "vi.calque.he_sinh_thai_toan_dien",
+      "pattern": "hệ sinh thái toàn diện",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Nêu rõ bộ công cụ hoặc danh sách thành phần thay vì 'hệ sinh thái toàn diện'."
+    },
+    {
+      "id": "vi.calque.trai_nghiem_lien_mach",
+      "pattern": "trải nghiệm liền mạch",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Nêu rõ bước chuyển tiếp hoặc độ trễ cụ thể thay vì 'trải nghiệm liền mạch'."
+    },
+    {
+      "id": "vi.calque.toi_uu_hoa_dau_cuoi",
+      "pattern": "tối ưu hóa đầu cuối",
+      "issue_type": "calque",
+      "severity": "warning",
+      "suggestion": "Ghi rõ bước nào trong quy trình được rút gọn và giảm bao nhiêu thời gian."
     }
   ]
 }
