@@ -35,7 +35,7 @@ from tools.computer_use._session_daemon_helpers import (
     _read_state_file,
     _remove_state_file,
     _restrict_file_owner_only,
-    _safe_input,
+    _safe_input as _safe_input,
     _spawn_daemon_process,
     _validate_storage_state_path,
     _verify_jsonl_chain as _verify_jsonl_chain,
