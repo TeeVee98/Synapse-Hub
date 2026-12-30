@@ -276,6 +276,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | skill_qa_aci_interface | Công cụ thao tác mã nguồn cho AI |
 | skill_token_and_context_optimizer | Tối ưu token và ngữ cảnh |
 | skill_cu_live | Điều khiển trình duyệt |
+| skill_release_qa | Kiểm thử phát hành |
 | skill_debug | Gỡ lỗi |
 | skill_manual | Kiểm thử thủ công |
 | skill_review | Rà soát |
@@ -585,6 +586,7 @@ Các nhãn trong ứng dụng tiếng Việt được đóng gói cùng bản c�
 | skillBenefit_file_and_report_validator | Đối chiếu cấu trúc và nội dung tệp Excel, CSV hoặc PDF. |
 | skillBenefit_verification_before_completion | Đối chiếu bằng chứng mới với từng tiêu chí nghiệm thu. |
 | skillBenefit_cu_live | Điều khiển trình duyệt hoặc ứng dụng theo từng bước. |
+| skillBenefit_release_qa | Chạy regression Playwright Python và smoke cu-live cho mỗi đợt lên production. |
 | skillBenefit_playwright_live_interaction | Kiểm tra thao tác và locator ngay trên trình duyệt. |
 | skillBenefit_web_vitals_and_performance_profiler | Đo tốc độ hiển thị, phản hồi và độ ổn định bố cục. |
 | skillBenefit_backend_load_and_stress_patterns | Đo khả năng chịu tải với k6, Locust hoặc JMeter. |

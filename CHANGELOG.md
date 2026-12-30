@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [10.5.1] - 2026-12-30
 
+### Added
+- Upgraded `/cu-live` headless browser runtime with Python Playwright bundled driver fallback, `--storage-state` reuse and owner-only `save-state` export, and Windows detached daemon breakaway spawning (`CREATE_BREAKAWAY_FROM_JOB` with `PermissionError` fallback and `CREATE_NO_WINDOW`).
+- Added the 9th official workflow skill `/release-qa` pairing 80% deterministic Playwright Python headless regression with 20% `/cu-live` headless smoke verification and default read-only production safety.
+- Normalized HTML `<br>` line breaks across title, precondition, steps, data, expected, and notes columns in `template_excel_exporter.py`.
+
 ### Fixed
 - Annotated the line mapping callbacks used by the humanize linter so strict mypy checks pass.
 - Kept the incident store lock stable while concurrent writers create the storage directory.

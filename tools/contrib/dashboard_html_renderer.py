@@ -1620,6 +1620,7 @@ SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
   "cu-live": "Điều khiển trình duyệt hoặc ứng dụng theo từng bước.",
   "debug": "Tái hiện sự cố, xác định nguyên nhân và kiểm tra bản sửa.",
   "manual": "Viết test case thủ công dựa trên yêu cầu.",
+  "release-qa": "Chạy regression Playwright Python và smoke cu-live cho mỗi đợt lên production.",
   "review": "Rà soát thay đổi và chỉ ra rủi ro trước khi bàn giao.",
   "ship": "Kiểm tra điều kiện và chuẩn bị bản phát hành.",
   "solo": "Kiểm tra tuần tự từ tái hiện lỗi đến xác minh kết quả.",

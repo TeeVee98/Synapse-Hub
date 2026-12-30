@@ -208,3 +208,119 @@ def test_m12_boundary_and_resilience_missing_snapshot_and_empty_hash():
     assert lbd.can_reuse_dom_snapshot(empty_hash, tab_id="t0", frame_id="main", document_epoch=1) is False
     assert lbd.allow_web_pixel_fallback(surface="playwright", policy_denied=True, locator_failed=False, explicit_canvas=True) is False
     assert lbd.allow_web_pixel_fallback(surface="desktop_ax", policy_denied=False, locator_failed=False, explicit_canvas=True) is False
+
+
+def test_playwright_bridge_python_fallback_and_storage_state_validation(tmp_path: Path) -> None:
+    """CLI/Resilience: real node subprocess loads fake Python driver fallback and validates storage_state."""
+    import subprocess
+
+    bridge_path = Path(__file__).resolve().parents[2] / "tools" / "computer_use" / "drivers" / "playwright_bridge.mjs"
+    assert shutil.which("node") is not None, "node is required to validate playwright_bridge.mjs"
+    chk = subprocess.run(["node", "--check", str(bridge_path)], capture_output=True, text=True, check=False)
+    assert chk.returncode == 0, chk.stderr
+
+    # Build a fake Python virtualenv layout with playwright/driver/package/index.js
+    fake_venv = tmp_path / "venv"
+    if os.name == "nt":
+        pw_pkg = fake_venv / "Lib" / "site-packages" / "playwright" / "driver" / "package"
+    else:
+        pw_pkg = fake_venv / "lib" / "python3.12" / "site-packages" / "playwright" / "driver" / "package"
+    pw_pkg.mkdir(parents=True)
+    (pw_pkg / "package.json").write_text(json.dumps({"name": "playwright-fake", "main": "index.js"}), encoding="utf-8")
+    (pw_pkg / "index.js").write_text(
+        """
+module.exports = {
+  chromium: {
+    executablePath() { return ""; },
+    async launch() {
+      return {
+        async newContext(opts) {
+          globalThis.__lastContextOpts = opts;
+          return {
+            on() {},
+            pages() { return []; },
+            async addInitScript() {},
+            async storageState({ path }) {
+              const fs = require("node:fs");
+              const data = { cookies: [{ name: "sid", value: "x", domain: "example.com", path: "/" }], origins: [] };
+              fs.writeFileSync(path, JSON.stringify(data), "utf-8");
+              return data;
+            },
+            async newPage() {
+              return {
+                url() { return "about:blank"; },
+                on() {},
+                frames() { return []; },
+                async goto() {},
+                async close() {},
+              };
+            },
+            async close() {},
+          };
+        },
+        async close() {},
+      };
+    },
+  },
+};
+""",
+        encoding="utf-8",
+    )
+
+    valid_state = tmp_path / "valid_state.json"
+    valid_state.write_text(json.dumps({"cookies": [], "origins": []}), encoding="utf-8")
+    saved_state = tmp_path / "out_state.json"
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not-json", encoding="utf-8")
+
+    def _run_bridge(requests: list[dict[str, object]], extra_env: dict[str, str]) -> list[dict[str, object]]:
+        env = {k: v for k, v in os.environ.items() if k not in ("SYNAPSE_PLAYWRIGHT_PATH", "SYNAPSE_PYTHON_PLAYWRIGHT_PATH")}
+        env.update(extra_env)
+        proc = subprocess.run(
+            ["node", str(bridge_path)],
+            input="\n".join(json.dumps(r) for r in requests) + "\n",
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        return [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+
+    # Positive: loads via VIRTUAL_ENV fallback, validates storage_state, and saves state
+    replies = _run_bridge(
+        [
+            {"jsonrpc": "2.0", "id": 1, "method": "launch", "params": {"headless": True, "storage_state": str(valid_state)}},
+            {"jsonrpc": "2.0", "id": 2, "method": "save_storage_state", "params": {"path": str(saved_state)}},
+            {"jsonrpc": "2.0", "id": 3, "method": "close", "params": {}},
+        ],
+        {"VIRTUAL_ENV": str(fake_venv)},
+    )
+    assert replies[0]["result"]["ok"] is True
+    assert replies[0]["result"]["storage_state_loaded"] is True
+    assert replies[1]["result"] == {"ok": True, "cookies_count": 1, "origins_count": 0}
+    assert saved_state.is_file()
+    assert replies[2]["result"]["ok"] is True
+
+    # Negative: explicit SYNAPSE_PYTHON_PLAYWRIGHT_PATH rejects combining profile_dir + storage_state and bad JSON
+    err_replies = _run_bridge(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "launch",
+                "params": {"headless": True, "profile_dir": str(tmp_path / "prof"), "storage_state": str(valid_state)},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "launch",
+                "params": {"headless": True, "storage_state": str(bad_json)},
+            },
+        ],
+        {"SYNAPSE_PYTHON_PLAYWRIGHT_PATH": str(pw_pkg)},
+    )
+    assert "error" in err_replies[0]
+    assert "profile_dir" in err_replies[0]["error"]["message"]
+    assert "error" in err_replies[1]

@@ -387,6 +387,45 @@ def _export_dynamic_template_sheet(
     return output_path
 
 
+def _extract_normalized_case_row(item: Dict[str, Any]) -> Tuple[Dict[str, str], int]:
+    """Extract normalized test case fields and calculate row height for the 21-column layout."""
+    title = _normalize_html_breaks(item.get("tên testcase") or item.get("test title") or item.get("tiêu đề") or "")
+    precond = _normalize_html_breaks(
+        item.get("tiền điều kiện") or item.get("pre-condition") or item.get("precondition") or ""
+    )
+    steps = _normalize_html_breaks(item.get("các bước thực hiện") or item.get("test steps") or item.get("steps") or "")
+    data_test = _normalize_html_breaks(item.get("data test") or item.get("test data") or "")
+    expected = _normalize_html_breaks(
+        item.get("kết quả mong đợi") or item.get("expected result") or item.get("expected") or ""
+    )
+    notes1 = _normalize_html_breaks(item.get("notes") or "")
+    notes = _normalize_html_breaks(item.get("ghi chú") or "")
+    lines_cnt = max(
+        len(steps.splitlines()),
+        len(expected.splitlines()),
+        len(data_test.splitlines()),
+        len(precond.splitlines()),
+        1,
+    )
+    row = {
+        "tc_id": item.get("testcase_id") or item.get("tc_id") or item.get("tc id") or "",
+        "title": title,
+        "precond": precond,
+        "steps": steps,
+        "data_test": data_test,
+        "expected": expected,
+        "depends": item.get("phụ thuộc testcase_id") or item.get("phụ thuộc") or "",
+        "severity": item.get("mức độ nghiêm trọng lỗi") or item.get("mức độ") or item.get("severity") or "Major",
+        "priority": item.get("độ ưu tiên") or item.get("priority") or "High",
+        "res1": item.get("lần 1") or item.get("result") or "",
+        "res2": item.get("lần 2") or "",
+        "bug1": item.get("bug id") or item.get("bug") or "",
+        "notes1": notes1,
+        "notes": notes,
+    }
+    return row, max(26, lines_cnt * 18)
+
+
 def clone_and_export_template(
     rows: List[Dict[str, Any]],
     output_path: str,
@@ -607,29 +646,13 @@ def clone_and_export_template(
 
         elif itype == "case":
             # Concrete test case row
-            tc_id = item.get("testcase_id") or item.get("tc_id") or item.get("tc id")
-            title = item.get("tên testcase") or item.get("test title") or item.get("tiêu đề") or ""
-            precond = item.get("tiền điều kiện") or item.get("pre-condition") or item.get("precondition") or ""
-            steps = item.get("các bước thực hiện") or item.get("test steps") or item.get("steps") or ""
-            data_test = item.get("data test") or item.get("test data") or ""
-            expected = item.get("kết quả mong đợi") or item.get("expected result") or item.get("expected") or ""
-            depends = item.get("phụ thuộc testcase_id") or item.get("phụ thuộc") or ""
-            severity = item.get("mức độ nghiêm trọng lỗi") or item.get("mức độ") or item.get("severity") or "Major"
-            priority = item.get("độ ưu tiên") or item.get("priority") or "High"
-            res1 = item.get("lần 1") or item.get("result") or ""
-            res2 = item.get("lần 2") or ""
-            bug1 = item.get("bug id") or item.get("bug") or ""
-            notes1 = item.get("notes") or ""
-            notes = item.get("ghi chú") or ""
-
-            # Replace <br> with newlines
-            title = _normalize_html_breaks(title)
-            precond = _normalize_html_breaks(precond)
-            steps = _normalize_html_breaks(steps)
-            data_test = _normalize_html_breaks(data_test)
-            expected = _normalize_html_breaks(expected)
-            notes1 = _normalize_html_breaks(notes1)
-            notes = _normalize_html_breaks(notes)
+            fields, row_height = _extract_normalized_case_row(item)
+            tc_id = fields["tc_id"]
+            title, precond, steps = fields["title"], fields["precond"], fields["steps"]
+            data_test, expected, depends = fields["data_test"], fields["expected"], fields["depends"]
+            severity, priority = fields["severity"], fields["priority"]
+            res1, res2, bug1 = fields["res1"], fields["res2"], fields["bug1"]
+            notes1, notes = fields["notes1"], fields["notes"]
 
             # Col 1: Formula if tc_id is not fixed
             if tc_id and not tc_id.startswith("TC_AUTO"):
@@ -692,15 +715,7 @@ def clone_and_export_template(
                 if cell.fill.fill_type != 'solid':
                     cell.fill = fill_white
 
-            # Height calculation
-            lines_cnt = max(
-                len(steps.splitlines()),
-                len(expected.splitlines()),
-                len(data_test.splitlines()),
-                len(precond.splitlines()),
-                1,
-            )
-            target_ws.row_dimensions[cur_row].height = max(26, lines_cnt * 18)
+            target_ws.row_dimensions[cur_row].height = row_height
 
             cur_row += 1
             case_count += 1

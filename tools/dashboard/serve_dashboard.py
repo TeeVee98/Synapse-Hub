@@ -1366,6 +1366,10 @@ _SKILL_NAMES = {
     "Manual QA",
     "Kiểm thử thủ công"
   ],
+  "release-qa": [
+    "Release QA",
+    "Kiểm thử phát hành"
+  ],
   "review": [
     "Review",
     "Rà soát"

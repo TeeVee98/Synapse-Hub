@@ -237,12 +237,12 @@ if __name__ == "__main__":
 
 def test_explicit_codex_positive_exports(tmp_path):
     from tools.core import setup_project as sp
-    for profile, count in (("core", 20), ("full", 60)):
+    for profile, count in (("core", 21), ("full", 61)):
         result = sp.install_codex_skills(str(tmp_path), profile)
         assert len(set(result.installed_skills)) == len(result.installed_skills) == count
         root = Path(result.target_dir)
         policies = {p.parents[1].name: p for p in root.glob("*/agents/openai.yaml")}
-        assert set(policies) == {"teamwork", "ship"}
+        assert set(policies) == {"teamwork", "ship", "release-qa"}
         for name, path in policies.items():
             assert (root / name / "SKILL.md").is_file()
             assert [line for line in path.read_text().splitlines() if not line.startswith("#")] == [
@@ -275,6 +275,6 @@ def test_explicit_codex_cli_global_sync(tmp_path):
     (tmp_path / ".codex").mkdir()
     report = host_sync.sync_global_hosts(home_dir=tmp_path, hosts=["codex"])
     assert report.hosts[0].status == "synced"
-    for name in ("teamwork", "ship"):
+    for name in ("teamwork", "ship", "release-qa"):
         assert (tmp_path / ".agents/skills" / name / "agents/openai.yaml").exists()
     assert host_sync.sync_global_hosts(home_dir=tmp_path, hosts=["codex"]).hosts[0].status == "up_to_date"
