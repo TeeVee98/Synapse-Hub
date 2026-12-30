@@ -34,7 +34,7 @@ import json
 import re
 from dataclasses import asdict
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from tools.lint.humanize_lexicon import (
     BOLD_BULLET_RUN_LIMIT,
@@ -158,7 +158,7 @@ def _should_skip_vi_precision_match(rule_id: str, line_orig: str, abs_end: int) 
 
 
 def _detect_repetitive_openers(
-    unsuppressed_masked: str, use_vi_msg: bool, vi_messages: Dict[str, str], mapped_line_fn,
+    unsuppressed_masked: str, use_vi_msg: bool, vi_messages: Dict[str, str], mapped_line_fn: Callable[[int], int],
 ) -> List[LintIssue]:
     """Flag 4+ consecutive text sentences repeating the same 1-2 word opener."""
     prev_key, run_len, run_start_idx = "", 0, 1
@@ -196,7 +196,7 @@ def _detect_repetitive_openers(
 
 
 def _detect_vi_hedging_clusters(
-    unsuppressed_masked: str, vi_messages: Dict[str, str], mapped_line_fn,
+    unsuppressed_masked: str, vi_messages: Dict[str, str], mapped_line_fn: Callable[[int], int],
 ) -> List[LintIssue]:
     """Flag single Vietnamese sentences stacking 3+ hedging qualifiers."""
     found: List[LintIssue] = []

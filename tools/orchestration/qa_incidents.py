@@ -147,7 +147,8 @@ _PATH_LOCKS: dict[Path, threading.RLock] = {}
 
 
 def _path_lock(base: Path) -> threading.RLock:
-    key = base.resolve()
+    # IncidentStore already confines the absolute path. Keep the same key during mkdir.
+    key = base
     with _LOCKS_GUARD:
         lock = _PATH_LOCKS.get(key)
         if lock is None:

@@ -277,6 +277,17 @@ def test_w1_02_credentials_pii_revoked_resurrection_and_traversal_blocked(tmp_pa
     assert not (tmp_path / ".synapse/runtime/qa/incidents/escaped_patch.patch").exists()
 
 
+def test_incident_lock_stays_stable_during_directory_creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.orchestration.qa_incidents import _path_lock
+
+    store = IncidentStore(tmp_path)
+    before = _path_lock(store.base)
+    store.base.mkdir(parents=True)
+    # Simulate a different filesystem spelling after first creation on Windows.
+    monkeypatch.setattr(Path, "resolve", lambda path: path.parent / "alternate-name")
+    assert _path_lock(store.base) is before
+
+
 def test_w1_04_concurrent_ingest_16_records_zero_errors(tmp_path: Path) -> None:
     """Resilience & concurrency: 16 concurrent ingests across 8 threads persist all 16 with zero lost updates."""
     from concurrent.futures import ThreadPoolExecutor
