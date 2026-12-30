@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
 > **Phạm vi:** Bộ kỹ năng và cổng kiểm định QA đa tác tử  
-> **Version:** `10.5.0` | **Trạng thái:** Đang hoạt động
+> **Version:** `10.5.1` | **Trạng thái:** Đang hoạt động
 > **Tác giả:** Thế Vị (@TeeVee98) | **Giấy phép:** MIT License
 
 ---

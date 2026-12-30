@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [10.5.1] - 2026-12-30
+
+### Fixed
+- Annotated the line mapping callbacks used by the humanize linter so strict mypy checks pass.
+- Kept the incident store lock stable while concurrent writers create the storage directory.
+
 ## [10.5.0] - 2026-12-29
 
 ### Added
