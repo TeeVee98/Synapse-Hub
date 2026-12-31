@@ -762,15 +762,8 @@ class _TokenReductionChecks:
         except Exception as e:
             self.retrieval_replay_gate = {"passed": False, "error": str(e)}
 
-    def report(self, start_time: float) -> bool:
-        duration = round(time.perf_counter() - start_time, 3)
-        core_production_verified = self.core_production_passed == self.core_production_total
-        production_active_verified = self.production_active_passed == self.production_active_total
-        replay_verified = bool(self.retrieval_replay_gate.get("passed", False))
-        # Gate PASS/FAIL strictly on the 13 Production-Active Tiers + frozen retrieval replay gate
-        passed = production_active_verified and core_production_verified and replay_verified
-
-        metric_payload = {
+    def _build_metric_payload(self, passed: bool, core_production_verified: bool, duration: float) -> Dict[str, Any]:
+        return {
             "passed": passed,
             "gate_count": 11,
             "score": f"{self.checks_passed}/{self.total_checks}",
@@ -811,9 +804,9 @@ class _TokenReductionChecks:
             "status": "PASS" if passed else "FAIL",
             "details": self.details,
         }
-        set_gate_metric("gate_11", metric_payload)
-        set_gate_metric("gate_11_token_reduction", metric_payload)
 
+    def _emit_report_summary(self, passed: bool, replay_verified: bool, duration: float) -> None:
+        rg = self.retrieval_replay_gate
         if passed:
             tier_headline = (
                 "All 15 Tiers operational"
@@ -829,46 +822,48 @@ class _TokenReductionChecks:
             )
             for d in self.details:
                 print(f"       • {d}")
-            if not self.retrieval_replay_gate.get("skipped"):
-                rg = self.retrieval_replay_gate
-                print(
-                    f"       • Retrieval Replay Gate VERIFIED "
-                    f"(nDCG@5={rg.get('ndcg_at_5')}, MRR@5={rg.get('mrr_at_5')}, Recall@5={rg.get('recall_at_5')})"
-                )
-            return True
-        else:
-            record_gate_finding(
-                GateFindingDTO(
-                    gate_key="gate_11_token_reduction",
-                    rule_id="SYNAPSE012",
-                    message=(
-                        f"Token Reduction Architecture gate failed "
-                        f"(production_active={self.production_active_passed}/{self.production_active_total}, "
-                        f"core={self.core_production_passed}/{self.core_production_total})."
-                    ),
-                    file_path="tools/core/gates/gate_11_token_reduction.py",
-                    line=1,
-                    level="error",
-                    remediation="Inspect failing Core/Production token-reduction tiers and restore missing modules or prefix sections.",
-                )
+            if not rg.get("skipped"):
+                print(f"       • Retrieval Replay Gate VERIFIED (nDCG@5={rg.get('ndcg_at_5')}, MRR@5={rg.get('mrr_at_5')}, Recall@5={rg.get('recall_at_5')})")
+            return
+        record_gate_finding(
+            GateFindingDTO(
+                gate_key="gate_11_token_reduction",
+                rule_id="SYNAPSE012",
+                message=(
+                    f"Token Reduction Architecture gate failed "
+                    f"(production_active={self.production_active_passed}/{self.production_active_total}, "
+                    f"core={self.core_production_passed}/{self.core_production_total})."
+                ),
+                file_path="tools/core/gates/gate_11_token_reduction.py",
+                line=1,
+                level="error",
+                remediation="Inspect failing Core/Production token-reduction tiers and restore missing modules or prefix sections.",
             )
-            print(
-                f"[FAIL] Token Reduction Architecture Failed "
-                f"(production_active={self.production_active_passed}/{self.production_active_total}, "
-                f"research_simulation={self.research_tiers_inventoried}/{len(RESEARCH_SIMULATION_TIERS)}, "
-                f"Core-6 {self.core_production_passed}/{self.core_production_total}):",
-                file=sys.stderr,
-            )
-            for d in self.details:
-                print(f"       • {d}", file=sys.stderr)
-            if not self.retrieval_replay_gate.get("skipped") and not replay_verified:
-                rg = self.retrieval_replay_gate
-                print(
-                    f"       • Retrieval Replay Gate FAILED "
-                    f"(nDCG@5={rg.get('ndcg_at_5')}, MRR@5={rg.get('mrr_at_5')}, Recall@5={rg.get('recall_at_5')})",
-                    file=sys.stderr,
-                )
-            return False
+        )
+        print(
+            f"[FAIL] Token Reduction Architecture Failed "
+            f"(production_active={self.production_active_passed}/{self.production_active_total}, "
+            f"research_simulation={self.research_tiers_inventoried}/{len(RESEARCH_SIMULATION_TIERS)}, "
+            f"Core-6 {self.core_production_passed}/{self.core_production_total}):",
+            file=sys.stderr,
+        )
+        for d in self.details:
+            print(f"       • {d}", file=sys.stderr)
+        if not rg.get("skipped") and not replay_verified:
+            print(f"       • Retrieval Replay Gate FAILED (nDCG@5={rg.get('ndcg_at_5')}, MRR@5={rg.get('mrr_at_5')}, Recall@5={rg.get('recall_at_5')})", file=sys.stderr)
+
+    def report(self, start_time: float) -> bool:
+        duration = round(time.perf_counter() - start_time, 3)
+        core_production_verified = self.core_production_passed == self.core_production_total
+        production_active_verified = self.production_active_passed == self.production_active_total
+        replay_verified = bool(self.retrieval_replay_gate.get("passed", False))
+        # Gate PASS/FAIL strictly on the 13 Production-Active Tiers + frozen retrieval replay gate
+        passed = production_active_verified and core_production_verified and replay_verified
+        metric_payload = self._build_metric_payload(passed, core_production_verified, duration)
+        set_gate_metric("gate_11", metric_payload)
+        set_gate_metric("gate_11_token_reduction", metric_payload)
+        self._emit_report_summary(passed, replay_verified, duration)
+        return passed
 
 
 def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = False) -> bool:

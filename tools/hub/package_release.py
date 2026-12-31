@@ -366,7 +366,8 @@ def package_synapse_hub(
             f.write("\n".join(checksum_lines) + "\n")
         from tools.mcp.synapse_meta_mcp import verify_release_sha256sums
 
-        if not verify_release_sha256sums(out_dir, checksum_path):
+        scoped_names = [os.path.basename(arch) for arch in created_archives]
+        if not verify_release_sha256sums(out_dir, checksum_path, scoped_entries=scoped_names):
             raise RuntimeError("Release SHA256SUMS bijection verification failed.")
 
     return created_archives, checksum_path

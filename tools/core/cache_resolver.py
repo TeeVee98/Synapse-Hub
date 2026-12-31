@@ -1150,18 +1150,12 @@ def _run_mine_corrections_cli(args: argparse.Namespace) -> None:
         print(f"Mined {mined.correction_rules_count} CLI correction rule(s) (persisted={persisted}).")
 
 
-def main() -> None:
-    global DB_FILE
-    parser = argparse.ArgumentParser(description="Enterprise Central Agent Memory & Self-Healing Resolver")
-    parser.add_argument("--local", action="store_true", help="Force local project memory_cache.db instead of Global Central Memory")
-    subparsers = parser.add_subparsers(dest="command")
-
-    # Query command
+def _add_memory_subparsers(subparsers: Any) -> None:
     query_parser = subparsers.add_parser("query", help="Query solution & anti-patches for an error (Zero Token)")
     query_parser.add_argument("--error", required=True, help="Error signature or keyword")
     query_parser.add_argument("--module", default="GLOBAL", help="Module or Page Class name")
-
     query_parser.add_argument("--json", action="store_true", help="Print structured advice and evidence")
+
     feedback = subparsers.add_parser("feedback", help="Report a tested repair outcome to project-local memory")
     feedback.add_argument("--error", required=True)
     feedback.add_argument("--module", default="GLOBAL")
@@ -1169,7 +1163,6 @@ def main() -> None:
     feedback.add_argument("--outcome", required=True, choices=["pass", "fail"])
     feedback.add_argument("--run-id", required=True, help="Stable test run identifier for deduplication")
 
-    # Learn command (Positive Memory)
     learn_parser = subparsers.add_parser("learn", help="Save verified solution into positive memory")
     learn_parser.add_argument("--error", required=True, help="Error signature")
     learn_parser.add_argument("--module", default="GLOBAL", help="Module or Page Class name")
@@ -1177,14 +1170,12 @@ def main() -> None:
     learn_parser.add_argument("--cause", required=True, help="Root cause")
     learn_parser.add_argument("--patch", required=True, help="Working patch code")
 
-    # Record-Failed command (Negative Memory)
     failed_parser = subparsers.add_parser("record-failed", help="Record a failed fix attempt into negative memory blacklist")
     failed_parser.add_argument("--error", required=True, help="Error signature being diagnosed")
     failed_parser.add_argument("--patch", required=True, help="The failed patch code or attempted action")
     failed_parser.add_argument("--reason", required=True, help="Why this fix failed or regression caused")
     failed_parser.add_argument("--role", default="pom-crafter", help="Agent role that attempted the fix")
 
-    # Record-Lesson command (Episodic Reflexion Memory)
     lesson_record_parser = subparsers.add_parser("record-lesson", help="Record a 2-line lesson learned into episodic memory")
     lesson_record_parser.add_argument("--context", default="GLOBAL", help="Page name or workflow context (e.g., 'Checkout', 'Login')")
     lesson_record_parser.add_argument("--error", required=True, help="Error signature or breaking symptom")
@@ -1193,12 +1184,12 @@ def main() -> None:
     lesson_record_parser.add_argument("--fix", default="", help="Successful fix pattern")
     lesson_record_parser.add_argument("--lesson", required=True, help="Short lesson summary (maximum 2 lines)")
 
-    # Get-Lessons command (Episodic Reflexion Memory Query)
     lesson_get_parser = subparsers.add_parser("get-lessons", help="Retrieve top 2 historical lessons learned for context")
     lesson_get_parser.add_argument("--context", required=True, help="Page, flow, or error keyword to match")
     lesson_get_parser.add_argument("--limit", type=int, default=2, help="Number of lessons to retrieve (default: 2)")
 
-    # Record-Telemetry command (Historical Telemetry)
+
+def _add_telemetry_subparsers(subparsers: Any) -> None:
     telem_record_parser = subparsers.add_parser("record-telemetry", help="Record individual test run outcome into telemetry")
     telem_record_parser.add_argument("--test-id", required=True, help="Test case identifier or class#method")
     telem_record_parser.add_argument("--status", required=True, choices=["PASS", "FAIL"], help="Execution status")
@@ -1207,77 +1198,68 @@ def main() -> None:
     telem_record_parser.add_argument("--error", default="", help="Error signature if failed")
     telem_record_parser.add_argument("--context", default="", help="Environment or workflow context")
 
-    # Get-Flaky command (Historical Flakiness Query)
     flaky_get_parser = subparsers.add_parser("get-flaky", help="Query historical flaky test candidates from telemetry")
     flaky_get_parser.add_argument("--days", type=int, default=30, help="Lookback window in days (default: 30)")
     flaky_get_parser.add_argument("--min-runs", type=int, default=2, help="Minimum runs required (default: 2)")
     flaky_get_parser.add_argument("--threshold", type=float, default=0.15, help="Flaky ratio threshold for quarantine (default: 0.15)")
 
-    # Stats command
     subparsers.add_parser("stats", help="View memory cache statistics (Positive & Negative)")
 
-    # Fingerprint command (Deterministic Error Signature Hashing)
     fp_parser = subparsers.add_parser("fingerprint", help="Generate deterministic DJB2 error fingerprint")
     fp_parser.add_argument("--type", default="UnknownError", help="Error type/class (e.g. AssertionError)")
     fp_parser.add_argument("--msg", required=True, help="Error message / symptom")
     fp_parser.add_argument("--stack", default="", help="Optional stack anchor or file:function")
 
-    # Detect-Repeated command (Group errors and flag repeated errors)
     rep_parser = subparsers.add_parser("detect-repeated", help="Group errors by fingerprint and flag repeated occurrences")
     rep_parser.add_argument("--file", required=True, help="Path to JSON file containing list of error objects")
     rep_parser.add_argument("--threshold", type=int, default=3, help="Repeat threshold (default: 3)")
 
-    # Sync command
     subparsers.add_parser("sync", help="Synchronize Global Central Memory with Local Project Cache")
 
-    # Purge command
     purge_parser = subparsers.add_parser("purge", help="Clear SQLite memory cache")
     purge_parser.add_argument("--all", action="store_true", help="Clear all entries including default seed solutions")
 
-    # Export command
     export_parser = subparsers.add_parser("export", help="Export memory cache and lessons to JSON")
     export_parser.add_argument("-o", "--output", help="Output file path (default: stdout)")
 
-    # Mine-Corrections command
     mine_parser = subparsers.add_parser("mine-corrections", help="Mine fail->succeed CLI correction pairs from JSONL events")
     mine_parser.add_argument("--events", required=True, help="Path to JSONL command events file")
     mine_parser.add_argument("--persist", action="store_true", help="Persist mined rules into episodic memory lessons")
     mine_parser.add_argument("--json", action="store_true", help="Emit JSON report")
 
-    # Init command
     subparsers.add_parser("init", help="Initialize and seed database")
 
-    args = parser.parse_args()
-    if args.local:
-        DB_FILE = LOCAL_DB if args.command == "query" else resolve_db_path(use_local=True)
-    else:
-        DB_FILE = resolve_db_path(use_local=False)
 
-    if args.command in ("feedback", "query"):
-        _repair_cli(args, parser)
-        return
+def _build_cli_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Enterprise Central Agent Memory & Self-Healing Resolver")
+    parser.add_argument("--local", action="store_true", help="Force local project memory_cache.db instead of Global Central Memory")
+    subparsers = parser.add_subparsers(dest="command")
+    _add_memory_subparsers(subparsers)
+    _add_telemetry_subparsers(subparsers)
+    return parser
+
+
+def _handle_memory_write_cli(args: Any) -> bool:
     if args.command == "learn":
-        ok = learn_solution(args.error, args.module, args.symptom, args.cause, args.patch)
-        if ok:
+        if learn_solution(args.error, args.module, args.symptom, args.cause, args.patch):
             print(f"✅ [POSITIVE MEMORY LEARNED] Solution for '{args.error}' ({args.module}) cached successfully.")
-        return
-
+        return True
     if args.command == "record-failed":
-        ok = record_failed_fix(args.error, args.patch, args.reason, args.role)
-        if ok:
+        if record_failed_fix(args.error, args.patch, args.reason, args.role):
             print(f"🚫 [NEGATIVE MEMORY RECORDED] Failed fix attempt for '{args.error}' added to blacklist.")
             print(f"   Agent Role : {args.role}")
             print(f"   Reason     : {args.reason}")
-        return
-
+        return True
     if args.command == "record-lesson":
-        ok = record_lesson(args.context, args.error, args.cause, args.failed, args.fix, args.lesson)
-        if ok:
+        if record_lesson(args.context, args.error, args.cause, args.failed, args.fix, args.lesson):
             print(f"🧠 [EPISODIC REFLEXION RECORDED] Lesson for context '{args.context}' cached successfully.")
             print(f"   Error Signature : {args.error}")
             print(f"   Lesson (2 lines): {args.lesson.strip()}")
-        return
+        return True
+    return False
 
+
+def _handle_lessons_and_telemetry_cli(args: Any) -> bool:
     if args.command == "get-lessons":
         lessons = query_lessons(args.context, limit=args.limit)
         print("==================================================")
@@ -1293,21 +1275,18 @@ def main() -> None:
                     print(f"   ⚠️ Anti-Pattern: {les.get('failed_attempt') or 'N/A'}")
                     print(f"   ✅ Proven Fix  : {les.get('successful_fix') or 'N/A'}")
         print("==================================================")
-        return
-
+        return True
     if args.command == "record-telemetry":
-        ok = record_test_telemetry(
+        if record_test_telemetry(
             args.test_id,
             args.status,
             is_retry=args.retry,
             duration_ms=args.duration,
             error_signature=args.error,
-            context=args.context
-        )
-        if ok:
+            context=args.context,
+        ):
             print(f"📊 [TELEMETRY RECORDED] {args.test_id} -> {args.status} (Retry={args.retry}, {args.duration}ms)")
-        return
-
+        return True
     if args.command == "get-flaky":
         flaky_list = get_flaky_telemetry(days=args.days, min_runs=args.min_runs, threshold=args.threshold)
         print("==================================================")
@@ -1322,8 +1301,11 @@ def main() -> None:
                 print(f"   Runs: {item['total_runs']} | Passes: {item['pass_count']} | Fails: {item['fail_count']} | Retry Passes: {item['retry_pass_count']}")
                 print(f"   Flaky Ratio: {item['flaky_ratio']*100:.1f}% | Avg Duration: {item['avg_duration_ms']}ms")
         print("==================================================")
-        return
+        return True
+    return False
 
+
+def _handle_stats_and_maintenance_cli(args: Any) -> bool:
     if args.command == "stats":
         stats = get_stats()
         print("==================================================")
@@ -1339,20 +1321,17 @@ def main() -> None:
         for s in stats["solutions"]:
             print(f" - [{s['hit_count']} hits] {s['error_signature']} ({s['module_name']})")
         print("==================================================")
-        return
-
+        return True
     if args.command == "sync":
         count = sync_db()
         print(f"✅ [MEMORY SYNC] Bidirectional sync completed ({count} solutions synchronized between Global & Local).")
-        return
-
+        return True
     if args.command == "purge":
         all_entries = getattr(args, "all", False)
         purge_cache(keep_seeds=not all_entries)
         scope_str = "All memory entries cleared (including default seeds)" if all_entries else "User entries cleared (seed solutions preserved)"
         print(f"✅ [MEMORY PURGE] SQLite cache purged: {scope_str} at {DB_FILE}")
-        return
-
+        return True
     if args.command == "export":
         data = export_cache()
         if getattr(args, "output", None):
@@ -1361,8 +1340,11 @@ def main() -> None:
             print(f"✅ [MEMORY EXPORT] Exported memory cache to: {args.output}")
         else:
             print(json.dumps(data, indent=2))
-        return
+        return True
+    return False
 
+
+def _handle_fingerprint_and_repeat_cli(args: Any) -> bool:
     if args.command == "fingerprint":
         fp = compute_error_fingerprint(args.type, args.msg, args.stack)
         print(f"🔑 Error Fingerprint: {fp}")
@@ -1370,8 +1352,7 @@ def main() -> None:
         print(f"   Raw Message      : {args.msg[:120]}")
         if args.stack:
             print(f"   Stack Anchor     : {args.stack}")
-        return
-
+        return True
     if args.command == "detect-repeated":
         if not os.path.exists(args.file):
             print(f"❌ Error file not found: {args.file}")
@@ -1398,12 +1379,33 @@ def main() -> None:
             print(f"⚠️  Alert: {repeated_count} error fingerprints exceeded repeat threshold ({args.threshold}x).")
             sys.exit(2)
         print("✅ Zero repeated errors exceeded threshold.")
-        return
+        return True
+    return False
 
+
+def main() -> None:
+    global DB_FILE
+    parser = _build_cli_parser()
+    args = parser.parse_args()
+    if args.local:
+        DB_FILE = LOCAL_DB if args.command == "query" else resolve_db_path(use_local=True)
+    else:
+        DB_FILE = resolve_db_path(use_local=False)
+
+    if args.command in ("feedback", "query"):
+        _repair_cli(args, parser)
+        return
+    if _handle_memory_write_cli(args):
+        return
+    if _handle_lessons_and_telemetry_cli(args):
+        return
+    if _handle_stats_and_maintenance_cli(args):
+        return
+    if _handle_fingerprint_and_repeat_cli(args):
+        return
     if args.command == "mine-corrections":
         _run_mine_corrections_cli(args)
         return
-
     if args.command == "init" or args.command is None:
         init_db(seed=True)
         print(f"✅ Central Agent Memory initialized at: {DB_FILE}")

@@ -132,153 +132,156 @@ def _spec_from_mapping(name: str, cfg: Dict[str, object]) -> Optional[Declarativ
     )
 
 
+_BUILTIN_FILTER_SPECS: Tuple[DeclarativeFilterSpecDTO, ...] = (
+    DeclarativeFilterSpecDTO(
+        name="pre-commit",
+        match_command=r"^pre-commit\b",
+        strip_ansi=True,
+        strip_lines_matching=(
+            r"^\[INFO\] Installing environment",
+            r"^\[INFO\] Once installed this environment will be reused",
+            r"^\s*$",
+        ),
+        max_lines=40,
+    ),
+    DeclarativeFilterSpecDTO(
+        name="pytest-summary",
+        match_command=r"^(?:python3?\s+-m\s+)?pytest\b",
+        strip_ansi=True,
+        strip_lines_matching=(
+            r"^platform\s+",
+            r"^rootdir:\s+",
+            r"^plugins:\s+",
+            r"^\s*$",
+        ),
+        max_lines=80,
+    ),
+    DeclarativeFilterSpecDTO(
+        name="playwright-noise",
+        match_command=r"^(?:npx\s+)?playwright\s+test\b",
+        strip_ansi=True,
+        strip_lines_matching=(
+            r"^Running\s+\d+\s+tests?\s+using",
+            r"^\s*\[INFO\]",
+            r"^\s*$",
+        ),
+        max_lines=80,
+    ),
+    DeclarativeFilterSpecDTO(
+        name="vitest-noise",
+        match_command=r"^(?:npx\s+)?vitest\b",
+        strip_ansi=True,
+        strip_lines_matching=(
+            r"^\s*RUN\s+v\d",
+            r"^\s*✓\s+",
+            r"^\s*$",
+        ),
+        max_lines=80,
+    ),
+    DeclarativeFilterSpecDTO(
+        name="git-compact",
+        match_command=r"^git\b",
+        exclude_command=r"(?:^|\s)--json\b",
+        strip_ansi=True,
+        strip_lines_matching=(
+            r"^On branch\s+",
+            r"^Your branch is up to date",
+            r"^\s*\(use \"git ",
+            r"^\s*$",
+        ),
+        max_lines=80,
+    ),
+    DeclarativeFilterSpecDTO(
+        name="npm-noise",
+        match_command=r"^(?:npm|pnpm|yarn)\b",
+        strip_ansi=True,
+        strip_lines_matching=(
+            r"^npm warn\b",
+            r"^npm notice\b",
+            r"^>\s+\S+@\S+\s+",
+            r"^\s*$",
+        ),
+        max_lines=80,
+    ),
+    DeclarativeFilterSpecDTO(
+        name="gradle-katalon",
+        match_command=r"^(?:\./)?(?:gradlew?|katalonc?)\b",
+        strip_ansi=True,
+        strip_lines_matching=(
+            r"^> Task\s+:.*UP-TO-DATE",
+            r"^Downloading\s+https?://",
+            r"^\s*$",
+        ),
+        max_lines=100,
+    ),
+    DeclarativeFilterSpecDTO(
+        name="docker-build",
+        match_command=r"^docker\b",
+        strip_ansi=True,
+        strip_lines_matching=(
+            r"^#\d+\s+\[internal\]",
+            r"^#\d+\s+DONE\s+",
+            r"^\s*$",
+        ),
+        max_lines=100,
+    ),
+)
+
+_BUILTIN_FILTER_TESTS: Tuple[DeclarativeFilterTestDTO, ...] = (
+    DeclarativeFilterTestDTO(
+        filter_name="pre-commit",
+        name="strips install noise",
+        input_text="[INFO] Installing environment for black\ncheck-yaml...Failed\n",
+        expected="check-yaml...Failed",
+    ),
+    DeclarativeFilterTestDTO(
+        filter_name="pytest-summary",
+        name="drops pytest header lines",
+        input_text="platform darwin -- Python 3.12\nrootdir: /tmp\n1 failed, 2 passed in 0.2s\n",
+        expected="1 failed, 2 passed in 0.2s",
+    ),
+    DeclarativeFilterTestDTO(
+        filter_name="playwright-noise",
+        name="drops playwright worker banner",
+        input_text="Running 10 tests using 4 workers\n1 failed auth.spec.ts\n",
+        expected="1 failed auth.spec.ts",
+    ),
+    DeclarativeFilterTestDTO(
+        filter_name="vitest-noise",
+        name="drops passing vitest lines",
+        input_text=" RUN  v2.0.0\n ✓ math.test.ts\n FAIL auth.test.ts\n",
+        expected=" FAIL auth.test.ts",
+    ),
+    DeclarativeFilterTestDTO(
+        filter_name="git-compact",
+        name="drops git status hints",
+        input_text='On branch main\nYour branch is up to date\n  (use "git add" to update)\nmodified: a.py\n',
+        expected="modified: a.py",
+    ),
+    DeclarativeFilterTestDTO(
+        filter_name="npm-noise",
+        name="drops npm warn and notice banners",
+        input_text="npm warn deprecated old@1.0\nnpm notice New version\n> app@1.0.0 test\nFAIL suite.spec.ts\n",
+        expected="FAIL suite.spec.ts",
+    ),
+    DeclarativeFilterTestDTO(
+        filter_name="gradle-katalon",
+        name="drops up-to-date gradle tasks",
+        input_text="> Task :compileJava UP-TO-DATE\nDownloading https://repo.example/a.jar\nBUILD FAILED\n",
+        expected="BUILD FAILED",
+    ),
+    DeclarativeFilterTestDTO(
+        filter_name="docker-build",
+        name="drops docker internal step noise",
+        input_text="#1 [internal] load build definition\n#2 DONE 0.1s\nERROR: build failed\n",
+        expected="ERROR: build failed",
+    ),
+)
+
+
 def load_builtin_filters_with_tests() -> Tuple[Tuple[DeclarativeFilterSpecDTO, ...], Tuple[DeclarativeFilterTestDTO, ...]]:
     """Returns built-in QA declarative filters and their inline self-tests."""
-    specs = (
-        DeclarativeFilterSpecDTO(
-            name="pre-commit",
-            match_command=r"^pre-commit\b",
-            strip_ansi=True,
-            strip_lines_matching=(
-                r"^\[INFO\] Installing environment",
-                r"^\[INFO\] Once installed this environment will be reused",
-                r"^\s*$",
-            ),
-            max_lines=40,
-        ),
-        DeclarativeFilterSpecDTO(
-            name="pytest-summary",
-            match_command=r"^(?:python3?\s+-m\s+)?pytest\b",
-            strip_ansi=True,
-            strip_lines_matching=(
-                r"^platform\s+",
-                r"^rootdir:\s+",
-                r"^plugins:\s+",
-                r"^\s*$",
-            ),
-            max_lines=80,
-        ),
-        DeclarativeFilterSpecDTO(
-            name="playwright-noise",
-            match_command=r"^(?:npx\s+)?playwright\s+test\b",
-            strip_ansi=True,
-            strip_lines_matching=(
-                r"^Running\s+\d+\s+tests?\s+using",
-                r"^\s*\[INFO\]",
-                r"^\s*$",
-            ),
-            max_lines=80,
-        ),
-        DeclarativeFilterSpecDTO(
-            name="vitest-noise",
-            match_command=r"^(?:npx\s+)?vitest\b",
-            strip_ansi=True,
-            strip_lines_matching=(
-                r"^\s*RUN\s+v\d",
-                r"^\s*✓\s+",
-                r"^\s*$",
-            ),
-            max_lines=80,
-        ),
-        DeclarativeFilterSpecDTO(
-            name="git-compact",
-            match_command=r"^git\b",
-            exclude_command=r"(?:^|\s)--json\b",
-            strip_ansi=True,
-            strip_lines_matching=(
-                r"^On branch\s+",
-                r"^Your branch is up to date",
-                r"^\s*\(use \"git ",
-                r"^\s*$",
-            ),
-            max_lines=80,
-        ),
-        DeclarativeFilterSpecDTO(
-            name="npm-noise",
-            match_command=r"^(?:npm|pnpm|yarn)\b",
-            strip_ansi=True,
-            strip_lines_matching=(
-                r"^npm warn\b",
-                r"^npm notice\b",
-                r"^>\s+\S+@\S+\s+",
-                r"^\s*$",
-            ),
-            max_lines=80,
-        ),
-        DeclarativeFilterSpecDTO(
-            name="gradle-katalon",
-            match_command=r"^(?:\./)?(?:gradlew?|katalonc?)\b",
-            strip_ansi=True,
-            strip_lines_matching=(
-                r"^> Task\s+:.*UP-TO-DATE",
-                r"^Downloading\s+https?://",
-                r"^\s*$",
-            ),
-            max_lines=100,
-        ),
-        DeclarativeFilterSpecDTO(
-            name="docker-build",
-            match_command=r"^docker\b",
-            strip_ansi=True,
-            strip_lines_matching=(
-                r"^#\d+\s+\[internal\]",
-                r"^#\d+\s+DONE\s+",
-                r"^\s*$",
-            ),
-            max_lines=100,
-        ),
-    )
-    tests = (
-        DeclarativeFilterTestDTO(
-            filter_name="pre-commit",
-            name="strips install noise",
-            input_text="[INFO] Installing environment for black\ncheck-yaml...Failed\n",
-            expected="check-yaml...Failed",
-        ),
-        DeclarativeFilterTestDTO(
-            filter_name="pytest-summary",
-            name="drops pytest header lines",
-            input_text="platform darwin -- Python 3.12\nrootdir: /tmp\n1 failed, 2 passed in 0.2s\n",
-            expected="1 failed, 2 passed in 0.2s",
-        ),
-        DeclarativeFilterTestDTO(
-            filter_name="playwright-noise",
-            name="drops playwright worker banner",
-            input_text="Running 10 tests using 4 workers\n1 failed auth.spec.ts\n",
-            expected="1 failed auth.spec.ts",
-        ),
-        DeclarativeFilterTestDTO(
-            filter_name="vitest-noise",
-            name="drops passing vitest lines",
-            input_text=" RUN  v2.0.0\n ✓ math.test.ts\n FAIL auth.test.ts\n",
-            expected=" FAIL auth.test.ts",
-        ),
-        DeclarativeFilterTestDTO(
-            filter_name="git-compact",
-            name="drops git status hints",
-            input_text='On branch main\nYour branch is up to date\n  (use "git add" to update)\nmodified: a.py\n',
-            expected="modified: a.py",
-        ),
-        DeclarativeFilterTestDTO(
-            filter_name="npm-noise",
-            name="drops npm warn and notice banners",
-            input_text="npm warn deprecated old@1.0\nnpm notice New version\n> app@1.0.0 test\nFAIL suite.spec.ts\n",
-            expected="FAIL suite.spec.ts",
-        ),
-        DeclarativeFilterTestDTO(
-            filter_name="gradle-katalon",
-            name="drops up-to-date gradle tasks",
-            input_text="> Task :compileJava UP-TO-DATE\nDownloading https://repo.example/a.jar\nBUILD FAILED\n",
-            expected="BUILD FAILED",
-        ),
-        DeclarativeFilterTestDTO(
-            filter_name="docker-build",
-            name="drops docker internal step noise",
-            input_text="#1 [internal] load build definition\n#2 DONE 0.1s\nERROR: build failed\n",
-            expected="ERROR: build failed",
-        ),
-    )
-    return specs, tests
+    return _BUILTIN_FILTER_SPECS, _BUILTIN_FILTER_TESTS
 
 
 def _load_filters_from_file(path: str) -> List[DeclarativeFilterSpecDTO]:

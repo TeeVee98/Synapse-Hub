@@ -1065,27 +1065,35 @@ def _archive_orphan_wal_files(db_path: str) -> Optional[str]:
 
 
 def _check_sqlite_integrity(db_path: str) -> bool:
+    conn: Optional[sqlite3.Connection] = None
     try:
-        with sqlite3.connect(db_path) as conn:
+        conn = sqlite3.connect(db_path)
+        with conn:
             rows = conn.execute("PRAGMA integrity_check").fetchall()
-        conn.close()
         return len(rows) == 1 and str(rows[0][0]).lower() == "ok"
     except sqlite3.DatabaseError as exc:
         _logger.debug("SQLite integrity check failed for %s: %s", db_path, exc)
         return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def _try_in_place_heal(db_path: str) -> bool:
+    conn: Optional[sqlite3.Connection] = None
     try:
-        with sqlite3.connect(db_path) as conn:
+        conn = sqlite3.connect(db_path)
+        with conn:
             conn.execute("REINDEX")
             conn.execute("VACUUM")
             rows = conn.execute("PRAGMA integrity_check").fetchall()
-        conn.close()
         return len(rows) == 1 and str(rows[0][0]).lower() == "ok"
     except sqlite3.DatabaseError as exc:
         _logger.debug("In-place SQLite heal failed for %s: %s", db_path, exc)
         return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def heal_content_store_db(db_path: str, sole_owner: bool = True) -> DbHealReceiptDTO:

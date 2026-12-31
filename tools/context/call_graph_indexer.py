@@ -278,12 +278,37 @@ def _advance_token_state(
     return (False, False, paren_depth, emitted)
 
 
+def _ast_node_identifier(node: ast.AST) -> Optional[str]:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.arg):
+        return node.arg
+    if isinstance(node, ast.keyword):
+        return node.arg
+    return None
+
+
+def _collect_fstring_identifiers(tree: ast.AST) -> Set[str]:
+    """Extracts non-keyword code identifiers inside f-string expressions across Python 3.10+."""
+    found: Set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FormattedValue):
+            continue
+        for inner in ast.walk(node.value):
+            cand = _ast_node_identifier(inner)
+            if cand is not None and not keyword.iskeyword(cand):
+                found.add(cand)
+    return found
+
+
 def extract_python_code_identifiers(source: str) -> Set[str]:
-    """Extracts Python code identifiers via tokenize, skipping comments, strings, docstrings, and imports."""
+    """Extracts Python code identifiers via tokenize + AST f-string scan, skipping comments, docstrings, and imports."""
     if not source:
         return set()
     try:
-        ast.parse(source)
+        tree = ast.parse(source)
     except SyntaxError:
         return set()
 
@@ -300,6 +325,7 @@ def extract_python_code_identifiers(source: str) -> Set[str]:
                 ids.add(emitted)
     except (tokenize.TokenError, IndentationError):
         return set()
+    ids.update(_collect_fstring_identifiers(tree))
     return ids
 
 

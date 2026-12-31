@@ -374,3 +374,55 @@ def test_p3_mcp_cli_options_read_config_with_env_and_flag_overrides(tmp_path: Pa
     with patch.dict(os.environ, {}, clear=False):
         os.environ.pop("SYNAPSE_MCP_READ_ONLY", None)
         assert mcp_mod.parse_server_cli_options([], repo_root=str(tmp_path))["read_only_default"] is False
+
+
+def test_ci_fix_scoped_release_checksums_and_preexisting_bin_dir(tmp_path: Path) -> None:
+    """Regression: package_release succeeds with dist/bin/* present while default verifier stays full-dir strict."""
+    from tools.hub import package_release as pr
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "package.json").write_text('{"name": "synapse-hub", "version": "9.9.9"}\n', encoding="utf-8")
+    for entry in pr.MANDATORY_ARCHIVE_ENTRIES:
+        rel = entry[0] if isinstance(entry, tuple) else entry
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# placeholder\n", encoding="utf-8")
+
+    out_dir = tmp_path / "dist"
+    bin_dir = out_dir / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "synapse-linux-x86_64").write_bytes(b"binary-bytes")
+
+    # Simulates release.yml Step 4 (dist/bin populated) followed by Step 6 (package_release --with-checksum)
+    archives, sums_path = pr.package_synapse_hub(
+        str(repo), str(out_dir), archive_format="both", generate_checksum=True
+    )
+    assert len(archives) == 2
+    assert sums_path is not None and os.path.isfile(sums_path)
+    names = [os.path.basename(a) for a in archives]
+
+    # Scoped verification succeeds when sibling dist/bin/* exists
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path, scoped_entries=names) is True
+    # Default full-dir verification stays strict and rejects the extra dist/bin/synapse-linux-x86_64 file
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path) is False
+
+    # Negative: traversal, absolute path, backslash, empty scope, missing entry, extra entry, symlink, digest drift
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path, scoped_entries=[]) is False
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path, scoped_entries=["../evil"]) is False
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path, scoped_entries=["/abs/pkg.zip"]) is False
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path, scoped_entries=["a\\b.zip"]) is False
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path, scoped_entries=[names[0]]) is False
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path, scoped_entries=[*names, "bin/synapse-linux-x86_64"]) is False
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path, scoped_entries=[os.path.basename(sums_path)]) is False
+
+    link_arch = out_dir / "syn_link.zip"
+    os.symlink(str(bin_dir / "synapse-linux-x86_64"), str(link_arch))
+    sym_sums = out_dir / "sym.sha256"
+    _write_sums(out_dir, ("syn_link.zip",), sym_sums)
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), str(sym_sums), scoped_entries=["syn_link.zip"]) is False
+    link_arch.unlink()
+
+    (out_dir / names[0]).write_bytes(b"corrupted-archive")
+    assert mcp_mod.verify_release_sha256sums(str(out_dir), sums_path, scoped_entries=names) is False
+

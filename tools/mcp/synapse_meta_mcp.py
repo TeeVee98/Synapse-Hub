@@ -499,7 +499,36 @@ def _file_sha256(abs_p: str) -> Optional[str]:
     return hasher.hexdigest()
 
 
-def verify_release_sha256sums(release_dir: str, sums_file: str) -> bool:
+def _collect_scoped_regular_files(root: str, sums_real: str, scoped_entries: Sequence[str]) -> Optional[Set[str]]:
+    if not scoped_entries:
+        return None
+    actual: Set[str] = set()
+    for rel in scoped_entries:
+        if not isinstance(rel, str) or not rel or os.path.isabs(rel) or "\\" in rel:
+            return None
+        norm_rel = os.path.normpath(rel).replace(os.sep, "/")
+        if norm_rel in (".", "") or norm_rel.startswith("../") or "/../" in norm_rel or norm_rel in actual:
+            return None
+        abs_p = os.path.join(root, norm_rel)
+        try:
+            st = os.lstat(abs_p)
+        except OSError:
+            return None
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        real_p = os.path.realpath(abs_p)
+        if os.path.commonpath([real_p, root]) != root or real_p == sums_real:
+            return None
+        actual.add(norm_rel)
+    return actual
+
+
+def verify_release_sha256sums(
+    release_dir: str,
+    sums_file: str,
+    *,
+    scoped_entries: Optional[Sequence[str]] = None,
+) -> bool:
     """Strictly verifies 1-to-1 SHA256SUMS bijection while rejecting symlinks, FIFOs, and path traversal."""
     root = os.path.realpath(release_dir)
     if not os.path.isdir(root) or not os.path.isfile(sums_file):
@@ -507,7 +536,12 @@ def verify_release_sha256sums(release_dir: str, sums_file: str) -> bool:
     expected = _parse_sha256sums(sums_file)
     if expected is None:
         return False
-    actual = _collect_regular_files(root, os.path.realpath(sums_file))
+    sums_real = os.path.realpath(sums_file)
+    actual = (
+        _collect_regular_files(root, sums_real)
+        if scoped_entries is None
+        else _collect_scoped_regular_files(root, sums_real, scoped_entries)
+    )
     if actual is None or actual != set(expected.keys()):
         return False
     return all(_file_sha256(os.path.join(root, rel_p)) == want_hex for rel_p, want_hex in expected.items())

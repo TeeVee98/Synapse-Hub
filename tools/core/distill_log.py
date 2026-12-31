@@ -350,6 +350,135 @@ def parse_qa_json_report(raw_output: str) -> Optional[str]:
     return None
 
 
+def _apply_command_pre_filters(log_text: str, command: Optional[str], project_root: Optional[str]) -> str:
+    if not command:
+        return log_text
+    json_summary = parse_qa_json_report(log_text)
+    if json_summary is not None:
+        return json_summary
+    from tools.core.declarative_filters import apply_declarative_filter, load_declarative_filters
+
+    for spec in load_declarative_filters(project_root or ""):
+        filtered = apply_declarative_filter(command, log_text, spec)
+        if filtered != log_text:
+            return filtered
+    return log_text
+
+
+def _format_no_failure_output(
+    output: List[str],
+    lines: List[str],
+    total_raw_lines: int,
+    perf_summary_lines: List[str],
+    exit_code: Optional[int],
+    raw_log_path: Optional[str],
+    token_budget: Optional[int],
+) -> str:
+    if exit_code is not None and exit_code != 0:
+        output.append(f"❌ RUNNER_NONZERO_EXIT: Process exited with non-zero code {exit_code}.")
+        output.append("   No standard failure keyword matched in log. Attached head and tail of raw log:")
+        output.append("\n--- Raw Log Head & Tail ---")
+        head_lines = [l.strip() for l in lines[:5] if l.strip()]
+        tail_lines = [l.strip() for l in lines[-15:] if l.strip()]
+        output.extend(head_lines)
+        output.append("... [omitted middle passing steps] ...")
+        output.extend(tail_lines)
+    elif exit_code is None:
+        output.append("⚠️ NO_FAILURE_SIGNATURE_DETECTED: No recognized failure patterns found.")
+        output.append("   (Exit code unverified; verify test execution status directly).")
+    else:
+        output.append(f"✅ ALL TESTS PASSED (Exit Code: 0): Zero errors or failed steps detected across {total_raw_lines:,} lines.")
+    if perf_summary_lines:
+        output.append("\n--- Performance Telemetry Summary ---")
+        output.extend(perf_summary_lines[-5:])
+    if raw_log_path:
+        output.append(f"[RAW LOG ARTIFACT] file://{os.path.abspath(raw_log_path)}")
+    clean_text = "\n".join(output)
+    if token_budget is not None and token_budget >= 0 and count_tokens(clean_text) > token_budget:
+        return truncate_to_tokens(clean_text, token_budget)
+    return clean_text
+
+
+def _assemble_failure_blocks(
+    captured_failures: List[List[str]],
+    output: List[str],
+    max_lines: int,
+    token_budget: Optional[int],
+    is_compact_envelope: bool,
+    raw_log_path: Optional[str],
+) -> tuple[List[str], bool, int]:
+    max_payload_lines = max(5, max_lines - len(output))
+    footer_reserve = (20 if is_compact_envelope else 35) + (15 if raw_log_path else 0)
+    header_tokens = count_tokens("\n".join(output) + "\n\n--- Distilled Failure Block(s) ---\n")
+    max_payload_tokens = (
+        max(10, token_budget - header_tokens - footer_reserve)
+        if (token_budget is not None and token_budget > 0)
+        else 999999
+    )
+    assembled_blocks: List[str] = []
+    current_lines = 0
+    current_payload_tokens = 0
+    truncated = False
+    emitted_block_count = 0
+    for block in captured_failures[:5]:
+        block_text = "\n".join(block)
+        block_lines = len(block)
+        block_tokens = count_tokens(block_text)
+        if current_lines + block_lines > max_payload_lines:
+            allowed = max_payload_lines - current_lines
+            if allowed > 2:
+                assembled_blocks.append("\n".join(block[:allowed]))
+                assembled_blocks.append("... [truncated by max_lines budget] ...")
+            truncated = True
+            break
+        if token_budget is not None and token_budget > 0 and (current_payload_tokens + block_tokens > max_payload_tokens):
+            avail = max(0, max_payload_tokens - current_payload_tokens - 18)
+            if avail > 5:
+                assembled_blocks.append(truncate_to_tokens(block_text, avail))
+            assembled_blocks.append(f"... [truncated: constrained by token_budget={token_budget} tokens] ...")
+            truncated = True
+            break
+        assembled_blocks.append(block_text)
+        current_lines += block_lines
+        current_payload_tokens += block_tokens
+        emitted_block_count += 1
+    omitted_failure_blocks = max(0, len(captured_failures) - emitted_block_count)
+    return assembled_blocks, (truncated or omitted_failure_blocks > 0), omitted_failure_blocks
+
+
+def _build_failure_header(
+    output: List[str],
+    failing_tcs: Set[str],
+    failing_locs: List[str],
+    captured_failures: List[List[str]],
+    exit_code: Optional[int],
+    is_compact_envelope: bool,
+) -> List[str]:
+    if exit_code == 0:
+        output.append("⚠️ CONFLICTING_SIGNALS [Exit Code: 0]: Test runner exited with code 0, but failure indicators were detected in log.")
+        output.append("   (Check whether failures were swallowed by an outer test harness, or if informational text matched failure patterns).")
+    elif is_compact_envelope:
+        exit_badge = f" [Exit Code: {exit_code}]" if exit_code is not None else ""
+        tcs_hint = f": {sorted(failing_tcs)[0]}" if failing_tcs else ""
+        output = [f"❌ FAILURES DETECTED{exit_badge}{tcs_hint}"]
+    elif exit_code is not None:
+        exit_badge = f" [Exit Code: {exit_code}]"
+        msg = f": {len(failing_tcs)} Test Case(s) marked FAILED." if failing_tcs else f": {len(captured_failures)} failure block(s) isolated."
+        prefix = "FAILURES DETECTED" if failing_tcs else "FAILURES / ERRORS DETECTED"
+        output.append(f"❌ {prefix}{exit_badge}{msg}")
+    else:
+        msg = f": {len(failing_tcs)} Test Case(s) marked FAILED." if failing_tcs else f": {len(captured_failures)} failure block(s) isolated."
+        prefix = "FAILURES DETECTED" if failing_tcs else "FAILURES / ERRORS DETECTED"
+        output.append(f"❌ {prefix}{msg}")
+    if not is_compact_envelope:
+        if failing_tcs:
+            output.append(f"   Targeted TCs: {', '.join(sorted(failing_tcs))}")
+        if failing_locs:
+            output.append(f"   Failing Script Location(s): {', '.join(sorted(set(failing_locs))[:5])}")
+    output.append("\n--- Distilled Failure Block(s) ---")
+    return output
+
+
 def distill(
     log_text: str,
     max_lines: int = 40,
@@ -363,170 +492,40 @@ def distill(
     Distills raw execution logs down to high-signal failure blocks while guaranteeing
     zero false passes, zero false-positive assertions on info logs, and enforcing token budgets.
     """
-    if token_budget is not None:
-        if isinstance(token_budget, bool) or not isinstance(token_budget, int) or token_budget < 0:
-            raise ValueError(f"token_budget must be a non-negative integer (>= 0), got {token_budget}")
+    if token_budget is not None and (isinstance(token_budget, bool) or not isinstance(token_budget, int) or token_budget < 0):
+        raise ValueError(f"token_budget must be a non-negative integer (>= 0), got {token_budget}")
 
     original_log = log_text
-    if command:
-        json_summary = parse_qa_json_report(log_text)
-        if json_summary is not None:
-            log_text = json_summary
-        else:
-            from tools.core.declarative_filters import apply_declarative_filter, load_declarative_filters
-
-            for spec in load_declarative_filters(project_root or ""):
-                filtered = apply_declarative_filter(command, log_text, spec)
-                if filtered != log_text:
-                    log_text = filtered
-                    break
-
+    log_text = _apply_command_pre_filters(log_text, command, project_root)
     raw_bytes = len(original_log.encode("utf-8"))
     lines = log_text.splitlines()
-    total_raw_lines = len(lines)
-
     captured_failures, failing_tcs, failing_locs, perf_summary_lines = _extract_failure_blocks(lines)
+    output: List[str] = [f"[LOG DISTILLER] Analyzed {len(lines):,} lines ({raw_bytes:,} bytes)."]
 
-    # Telemetry Header
-    output: List[str] = []
-    output.append(f"[LOG DISTILLER] Analyzed {total_raw_lines:,} lines ({raw_bytes:,} bytes).")
+    if not (failing_tcs or captured_failures):
+        return _format_no_failure_output(output, lines, len(lines), perf_summary_lines, exit_code, raw_log_path, token_budget)
 
-    # Invariant: Truth Anchor on Exit Code & Failure Detections
-    has_failures = bool(failing_tcs or captured_failures)
+    if token_budget == 0:
+        return ""
+    if token_budget is not None and token_budget < 35:
+        tc_info = f": {', '.join(sorted(failing_tcs)[:2])}" if failing_tcs else ""
+        summary = f"❌ [BUDGET_BELOW_MINIMUM: budget={token_budget}]{tc_info}"
+        if raw_log_path and count_tokens(summary + f" | log: {raw_log_path}") <= token_budget:
+            summary += f" | log: {raw_log_path}"
+        return truncate_to_tokens(summary, token_budget)
 
-    if not has_failures:
-        if exit_code is not None and exit_code != 0:
-            # Runner exited with error but no standard failure regex matched
-            output.append(f"❌ RUNNER_NONZERO_EXIT: Process exited with non-zero code {exit_code}.")
-            output.append("   No standard failure keyword matched in log. Attached head and tail of raw log:")
-            output.append("\n--- Raw Log Head & Tail ---")
-            head_lines = [l.strip() for l in lines[:5] if l.strip()]
-            tail_lines = [l.strip() for l in lines[-15:] if l.strip()]
-            output.extend(head_lines)
-            output.append("... [omitted middle passing steps] ...")
-            output.extend(tail_lines)
-        elif exit_code is None:
-            # Exit code not supplied: DO NOT claim "ALL TESTS PASSED"
-            output.append("⚠️ NO_FAILURE_SIGNATURE_DETECTED: No recognized failure patterns found.")
-            output.append("   (Exit code unverified; verify test execution status directly).")
-        else:
-            # Explicit exit_code == 0 AND no failure indicators
-            output.append(f"✅ ALL TESTS PASSED (Exit Code: 0): Zero errors or failed steps detected across {total_raw_lines:,} lines.")
-
-        if perf_summary_lines:
-            output.append("\n--- Performance Telemetry Summary ---")
-            output.extend(perf_summary_lines[-5:])
-
-        if raw_log_path:
-            output.append(f"[RAW LOG ARTIFACT] file://{os.path.abspath(raw_log_path)}")
-        clean_text = "\n".join(output)
-        if token_budget is not None and token_budget >= 0 and count_tokens(clean_text) > token_budget:
-            clean_text = truncate_to_tokens(clean_text, token_budget)
-        return clean_text
-
-    # Hard Cap Scope Invariant: Extremely constrained budgets below minimum envelope
-    if token_budget is not None and token_budget >= 0:
-        if token_budget == 0:
-            return ""
-        if token_budget < 35:
-            tc_info = f": {', '.join(sorted(failing_tcs)[:2])}" if failing_tcs else ""
-            summary = f"❌ [BUDGET_BELOW_MINIMUM: budget={token_budget}]{tc_info}"
-            if raw_log_path and count_tokens(summary + f" | log: {raw_log_path}") <= token_budget:
-                summary += f" | log: {raw_log_path}"
-            return truncate_to_tokens(summary, token_budget)
-
-    is_compact_envelope = token_budget is not None and token_budget > 0 and token_budget < 90
-
-    # Invariant: Conflicting Signals Handling when exit_code == 0 but failure keywords present
-    if exit_code == 0:
-        output.append("⚠️ CONFLICTING_SIGNALS [Exit Code: 0]: Test runner exited with code 0, but failure indicators were detected in log.")
-        output.append("   (Check whether failures were swallowed by an outer test harness, or if informational text matched failure patterns).")
-    elif is_compact_envelope:
-        exit_badge = f" [Exit Code: {exit_code}]" if exit_code is not None else ""
-        tcs_hint = f": {sorted(failing_tcs)[0]}" if failing_tcs else ""
-        output = [f"❌ FAILURES DETECTED{exit_badge}{tcs_hint}"]
-    elif exit_code is not None:
-        exit_badge = f" [Exit Code: {exit_code}]"
-        if failing_tcs:
-            output.append(f"❌ FAILURES DETECTED{exit_badge}: {len(failing_tcs)} Test Case(s) marked FAILED.")
-        else:
-            output.append(f"❌ FAILURES / ERRORS DETECTED{exit_badge}: {len(captured_failures)} failure block(s) isolated.")
-    else:
-        if failing_tcs:
-            output.append(f"❌ FAILURES DETECTED: {len(failing_tcs)} Test Case(s) marked FAILED.")
-        else:
-            output.append(f"❌ FAILURES / ERRORS DETECTED: {len(captured_failures)} failure block(s) isolated.")
-
-    if not is_compact_envelope:
-        if failing_tcs:
-            output.append(f"   Targeted TCs: {', '.join(sorted(failing_tcs))}")
-        if failing_locs:
-            unique_locs = sorted(set(failing_locs))
-            output.append(f"   Failing Script Location(s): {', '.join(unique_locs[:5])}")
-
-    output.append("\n--- Distilled Failure Block(s) ---")
-
-    # Assemble failure blocks with line budget and token reservation constraint
-    lines_used = len(output)
-    max_payload_lines = max(5, max_lines - lines_used)
-
-    # Reserve tokens for header and footer metadata so failure blocks don't blowout budget
-    footer_reserve = (20 if is_compact_envelope else 35) + (15 if raw_log_path else 0)
-    header_tokens = count_tokens("\n".join(output) + "\n\n--- Distilled Failure Block(s) ---\n")
-    max_payload_tokens = (
-        max(10, token_budget - header_tokens - footer_reserve)
-        if (token_budget is not None and token_budget > 0)
-        else 999999
+    is_compact_envelope = token_budget is not None and token_budget < 90
+    output = _build_failure_header(output, failing_tcs, failing_locs, captured_failures, exit_code, is_compact_envelope)
+    assembled_blocks, truncated, omitted = _assemble_failure_blocks(
+        captured_failures, output, max_lines, token_budget, is_compact_envelope, raw_log_path
     )
-
-    assembled_blocks: List[str] = []
-    current_lines = 0
-    current_payload_tokens = 0
-    truncated = False
-    emitted_block_count = 0
-
-    for block in captured_failures[:5]:
-        block_text = "\n".join(block)
-        block_lines = len(block)
-        block_tokens = count_tokens(block_text)
-
-        # Check line budget constraint
-        if current_lines + block_lines > max_payload_lines:
-            allowed = max_payload_lines - current_lines
-            if allowed > 2:
-                assembled_blocks.append("\n".join(block[:allowed]))
-                assembled_blocks.append("... [truncated by max_lines budget] ...")
-            truncated = True
-            break
-
-        # Check token budget constraint
-        if token_budget is not None and token_budget > 0 and (current_payload_tokens + block_tokens > max_payload_tokens):
-            avail = max(0, max_payload_tokens - current_payload_tokens - 18)
-            if avail > 5:
-                truncated_block = truncate_to_tokens(block_text, avail)
-                assembled_blocks.append(truncated_block)
-            assembled_blocks.append(f"... [truncated: constrained by token_budget={token_budget} tokens] ...")
-            truncated = True
-            break
-
-        assembled_blocks.append(block_text)
-        current_lines += block_lines
-        current_payload_tokens += block_tokens
-        emitted_block_count += 1
-
-    omitted_failure_blocks = max(0, len(captured_failures) - emitted_block_count)
-    if omitted_failure_blocks > 0:
-        truncated = True
-
     output.append("\n---\n".join(assembled_blocks))
-
-    # Measure distilled body before appending metadata footer
     body_lines = len(output)
     distilled_body_text = "\n".join(output)
     distilled_body_bytes = len(distilled_body_text.encode("utf-8"))
     distilled_tokens = count_tokens(distilled_body_text)
     reduction_pct = round(((raw_bytes - distilled_body_bytes) / max(1, raw_bytes)) * 100, 1)
-    omitted_clause = f" | Omitted Failure Blocks: {omitted_failure_blocks}" if omitted_failure_blocks > 0 else ""
+    omitted_clause = f" | Omitted Failure Blocks: {omitted}" if omitted > 0 else ""
 
     if is_compact_envelope:
         output.append(f"\n[DISTILLER METRICS] Truncated: {truncated}{omitted_clause} | Token Budget: {token_budget}")
@@ -543,11 +542,8 @@ def distill(
             output.append(compute_recall_pointer(original_log))
 
     final_result = "\n".join(output)
-
-    # Hard Invariant Guarantee: Entire output must never exceed token_budget
     if token_budget is not None and token_budget > 0 and count_tokens(final_result) > token_budget:
-        final_result = truncate_to_tokens(final_result, token_budget)
-
+        return truncate_to_tokens(final_result, token_budget)
     return final_result
 
 

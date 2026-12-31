@@ -569,3 +569,26 @@ def test_p2w2_multiprocess_wal_contention_preserves_rows(tmp_path):
     finally:
         conn.close()
     assert count == 1
+
+
+def test_ci_fix_sqlite_helpers_always_close_connection_on_error(tmp_path) -> None:
+    """Regression: _check_sqlite_integrity and _try_in_place_heal close SQLite handles even on DatabaseError (WinError 32)."""
+    import sqlite3
+    from unittest.mock import MagicMock, patch
+    import tools.context.content_store as cs
+
+    db_path = str(tmp_path / "broken.db")
+    fake_conn = MagicMock()
+    fake_conn.__enter__.return_value = fake_conn
+    fake_conn.execute.side_effect = sqlite3.DatabaseError("file is not a database")
+    with patch.object(cs.sqlite3, "connect", return_value=fake_conn):
+        assert cs._check_sqlite_integrity(db_path) is False
+    assert fake_conn.close.call_count == 1
+
+    fake_conn_heal = MagicMock()
+    fake_conn_heal.__enter__.return_value = fake_conn_heal
+    fake_conn_heal.execute.side_effect = sqlite3.DatabaseError("file is not a database")
+    with patch.object(cs.sqlite3, "connect", return_value=fake_conn_heal):
+        assert cs._try_in_place_heal(db_path) is False
+    assert fake_conn_heal.close.call_count == 1
+

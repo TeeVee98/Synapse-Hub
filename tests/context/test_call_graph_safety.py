@@ -98,6 +98,54 @@ def run_check(alpha):
     assert tested_verdict.untested is False
 
 
+def test_ci_fix_py310_py311_single_token_fstring_identifiers() -> None:
+    """Regression: extracts nested f-string exprs, attrs, and kwargs even when tokenize emits a single STRING token."""
+    import tokenize
+    from unittest.mock import patch
+
+    mod = _load_mod()
+    sample_src = '''def run_check(alpha, obj):
+    msg = f"literal_word {alpha(f'{inner_sym}', kw_arg=obj.nested_attr, **{}) if True else None}"
+    return msg
+'''
+    # Simulate Python 3.10/3.11 tokenize behavior where f-strings stay a single tokenize.STRING token
+    real_gen = tokenize.generate_tokens
+    fstr_tok = tokenize.TokenInfo(
+        tokenize.STRING,
+        """f"literal_word {alpha(f'{inner_sym}', kw_arg=obj.nested_attr, **{}) if True else None}" """,
+        (2, 10),
+        (2, 92),
+        "    msg = f\"literal_word {alpha(f'{inner_sym}', kw_arg=obj.nested_attr, **{}) if True else None}\"\n",
+    )
+
+    def fake_gen(readline):
+        for tok in real_gen(readline):
+            if tok.start[0] == 2 and tok.start[1] >= 10:
+                if tok.type == tokenize.NEWLINE:
+                    yield fstr_tok
+                    yield tok
+                continue
+            yield tok
+
+    with patch.object(tokenize, "generate_tokens", side_effect=fake_gen):
+        ids = mod.extract_python_code_identifiers(sample_src)
+
+    assert "run_check" in ids
+    assert "alpha" in ids
+    assert "inner_sym" in ids
+    assert "obj" in ids
+    assert "nested_attr" in ids
+    assert "kw_arg" in ids
+    assert "literal_word" not in ids
+    assert "ghost_inner" not in ids
+    assert "True" not in ids
+    assert "None" not in ids
+    assert "if" not in ids
+    assert "else" not in ids
+    assert None not in ids
+
+
+
 def test_m7_negative_blockers_outrank_dynamic_and_stale_caveats(tmp_path: Path) -> None:
     """Negative: positive callers & entry points outrank absence caveats; dynamic import blocks safe_to_delete."""
     mod = _load_mod()
