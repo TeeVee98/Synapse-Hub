@@ -6496,6 +6496,18 @@
           "required": false,
           "help": "Upgraded transcript JSONL paths for A/B compare"
         },
+        "--discover": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Bucket command output sizes and report missed compressions"
+        },
+        "--threshold-bytes": {
+          "type": "integer",
+          "default": 4096,
+          "required": false,
+          "help": "Minimum byte threshold for --discover (default: 4096)"
+        },
         "--min-prefix-align": {
           "type": "number",
           "required": false,

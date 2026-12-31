@@ -102,6 +102,7 @@ class _TokenReductionChecks:
             "min_bytes": 0,
             "compression_pct": 0.0,
         }
+        self.retrieval_replay_gate: Dict[str, Any] = {"passed": True, "skipped": True}
 
     def _record_telemetry(
         self,
@@ -723,12 +724,56 @@ class _TokenReductionChecks:
                 "output_tokens_avoided", False, notes=str(e),
             )
 
+    def check_retrieval_replay(self, tmpdir: str) -> None:
+        """Runs frozen Markdown/ADR/OpenAPI retrieval replay check enforcing nDCG@5 >= 0.95."""
+        try:
+            from tools.api._openapi_parser import render_openapi_tag_sections
+            import tools.mcp.synapse_meta_mcp as mcp_mod
+
+            openapi_md = render_openapi_tag_sections(
+                {
+                    "openapi": "3.0.0",
+                    "info": {"title": "Settlement Gateway", "version": "1.0.0"},
+                    "paths": {
+                        "/settlements/reconcile": {
+                            "post": {
+                                "tags": ["Settlement"],
+                                "summary": "Reconcile payout batch ledger idempotency key",
+                                "responses": {"202": {"description": "Accepted"}},
+                            }
+                        }
+                    },
+                }
+            )
+            corpus = (
+                ("guide_circuit_breaker.md", "# Circuit Breaker\nLocator retry circuit breaker trips after two failures.\n"),
+                ("adr_epistemic_safety.md", "# Epistemic Safety\nPositive callers outrank corpus staleness and dynamic import_module.\n"),
+                ("openapi_settlement.md", openapi_md),
+            )
+            queries = (
+                (["locator retry circuit breaker"], {"guide_circuit_breaker.md"}),
+                (["epistemic callers dynamic import_module"], {"adr_epistemic_safety.md"}),
+                (["reconcile payout batch ledger idempotency"], {"openapi_settlement.md"}),
+            )
+            receipt = mcp_mod.run_ndcg_replay_gate(
+                os.path.join(tmpdir, "gate11_replay.db"), corpus, queries, min_ndcg=0.95
+            )
+            self.retrieval_replay_gate = asdict(receipt)
+            status = "VERIFIED" if receipt.passed else "FAILED"
+            self.details.append(
+                f"Retrieval Replay Gate {status} (nDCG@5={receipt.ndcg_at_5}, MRR@5={receipt.mrr_at_5}, Recall@5={receipt.recall_at_5})"
+            )
+        except Exception as e:
+            self.retrieval_replay_gate = {"passed": False, "error": str(e)}
+            self.details.append(f"Retrieval Replay Gate FAILED: {e}")
+
     def report(self, start_time: float) -> bool:
         duration = round(time.perf_counter() - start_time, 3)
         core_production_verified = self.core_production_passed == self.core_production_total
         production_active_verified = self.production_active_passed == self.production_active_total
-        # Gate PASS/FAIL strictly on the 13 Production-Active Tiers; 2 Simulation Tiers are informational only
-        passed = production_active_verified and core_production_verified
+        replay_verified = bool(self.retrieval_replay_gate.get("passed", False))
+        # Gate PASS/FAIL strictly on the 13 Production-Active Tiers + frozen retrieval replay gate
+        passed = production_active_verified and core_production_verified and replay_verified
 
         metric_payload = {
             "passed": passed,
@@ -765,6 +810,7 @@ class _TokenReductionChecks:
             "provider_observed": False,
             "schema_compression_pct": self.schema_compression_pct,
             "schema_compression_measured": self.schema_compression_measured,
+            "retrieval_replay_gate": self.retrieval_replay_gate,
             "duration_sec": duration,
             "duration": duration,
             "status": "PASS" if passed else "FAIL",
@@ -851,6 +897,7 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
         checks.check_aliasing()
         checks.check_budget()
         checks.check_macro_cache(tmpdir)
+        checks.check_retrieval_replay(tmpdir)
     checks.check_speculation()
     checks.check_dsl()
     checks.check_branching()

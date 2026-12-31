@@ -403,6 +403,23 @@ npx @teevee98/synapse-hub distill --file path/to/ci.log
 
 </details>
 
+<details>
+<summary><b>Context Compression, TOML Filters & Polyglot Safety CLIs (ADR-0094)</b></summary>
+
+- **Offline missed-compression discovery & CLI correction-pair learning:**
+  ```bash
+  python3 tools/context/transcript_benchmark.py --discover --files events.jsonl --threshold-bytes 4096 --json
+  python3 tools/core/cache_resolver.py mine-corrections --events events.jsonl --persist --json
+  ```
+- **Opt-in read-only Meta-Tool MCP & strict release checksum bijection:**
+  ```bash
+  python3 tools/mcp/synapse_meta_mcp.py --read-only-default   # or SYNAPSE_MCP_READ_ONLY=1
+  python3 tools/hub/package_release.py --output-dir dist --verify-checksums dist/SHA256SUMS
+  ```
+- **TOML filters & automated gates:** 8 built-in QA filters (`pre-commit`, `pytest-summary`, `playwright-noise`, `vitest-noise`, `git-compact`, `npm-noise`, `gradle-katalon`, `docker-build`) plus `.synapse/filters/*.toml` drop-ins; `call_graph_indexer.py` checks untested symbols and delete safety for Python, TypeScript/JavaScript, and Groovy; **Gate 11** runs the frozen `nDCG@5 >= 0.95` retrieval replay gate automatically.
+
+</details>
+
 ---
 
 ## Credits & License

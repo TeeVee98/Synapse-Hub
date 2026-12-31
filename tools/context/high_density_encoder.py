@@ -18,11 +18,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import json
 import os
 import io
+import re
 import sys
-from typing import Any, Dict, List, Tuple, Union
+from collections import Counter
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 # Enforce UTF-8 stdout encoding
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -35,6 +38,131 @@ if isinstance(sys.stderr, io.TextIOWrapper):
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
+
+
+@dataclass(frozen=True)
+class CompactEncodingResultDTO:
+    """Result envelope for legend-interned TOON encoding with size-justified JSON fallback."""
+
+    encoded: str
+    used_compact: bool
+    legend: Tuple[Tuple[str, str], ...]
+    savings_pct: float
+
+
+_LEGEND_PREFIX_RE = re.compile(r"^@([1-9]\d*)(.*)$")
+
+
+def _extract_dir_prefix(value: str) -> Optional[str]:
+    if not value or "/" not in value or value.startswith("@"):
+        return None
+    idx = value.rfind("/")
+    prefix = value[: idx + 1]
+    return prefix if len(prefix) >= 6 else None
+
+
+def encode_toon_with_legend(
+    records: List[Dict[str, object]],
+    min_savings_pct: float = 15.0,
+    delimiter: str = "|",
+) -> CompactEncodingResultDTO:
+    """Encodes tabular records with @N=prefix/ interning, falling back to JSON below threshold."""
+    if not records or not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+        raw_json = json.dumps(records, separators=(",", ":"), ensure_ascii=False)
+        return CompactEncodingResultDTO(encoded=raw_json, used_compact=False, legend=(), savings_pct=0.0)
+
+    baseline_json = json.dumps(records, separators=(",", ":"), ensure_ascii=False)
+    baseline_bytes = len(baseline_json.encode("utf-8"))
+
+    counts: Counter[str] = Counter()
+    for row in records:
+        for val in row.values():
+            if isinstance(val, str):
+                pref = _extract_dir_prefix(val)
+                if pref is not None:
+                    counts[pref] += 1
+
+    legend_pairs: List[Tuple[str, str]] = []
+    prefix_to_handle: Dict[str, str] = {}
+    handle_idx = 1
+    for pref, cnt in counts.most_common():
+        if cnt < 2:
+            continue
+        handle = f"@{handle_idx}"
+        legend_pairs.append((handle, pref))
+        prefix_to_handle[pref] = handle
+        handle_idx += 1
+
+    rewritten: List[Dict[str, Any]] = []
+    for row in records:
+        new_row: Dict[str, Any] = {}
+        for k, v in row.items():
+            if isinstance(v, str):
+                pref = _extract_dir_prefix(v)
+                if pref is not None and pref in prefix_to_handle:
+                    new_row[k] = prefix_to_handle[pref] + v[len(pref) :]
+                    continue
+            new_row[k] = v
+        rewritten.append(new_row)
+
+    body = HighDensityEncoder.encode_records_to_toon(rewritten, delimiter=delimiter)
+    if legend_pairs:
+        legend_block = "\n".join(f"{handle}={pref}" for handle, pref in legend_pairs)
+        candidate = f"{legend_block}\n\n{body}"
+    else:
+        candidate = body
+
+    candidate_bytes = len(candidate.encode("utf-8"))
+    savings_pct = ((baseline_bytes - candidate_bytes) / baseline_bytes) * 100.0 if baseline_bytes > 0 else 0.0
+    if savings_pct < min_savings_pct:
+        return CompactEncodingResultDTO(encoded=baseline_json, used_compact=False, legend=(), savings_pct=0.0)
+    return CompactEncodingResultDTO(
+        encoded=candidate,
+        used_compact=True,
+        legend=tuple(legend_pairs),
+        savings_pct=round(savings_pct, 2),
+    )
+
+
+def decode_toon_with_legend(payload: str, delimiter: str = "|") -> List[Dict[str, Any]]:
+    """Decodes legend-prefixed TOON text back to records, returning [] on invalid payloads."""
+    if not payload or not isinstance(payload, str):
+        return []
+    text = payload.strip()
+    legend_map: Dict[str, str] = {}
+    toon_body = text
+    if not text.startswith("@schema"):
+        parts = text.split("\n\n", 1)
+        if len(parts) != 2 or not parts[1].lstrip().startswith("@schema"):
+            return []
+        for line in parts[0].splitlines():
+            stripped = line.strip()
+            if not stripped.startswith("@") or "=" not in stripped:
+                return []
+            handle, prefix = stripped.split("=", 1)
+            if not re.match(r"^@[1-9]\d*$", handle):
+                return []
+            legend_map[handle] = prefix
+        toon_body = parts[1].strip()
+
+    records = HighDensityEncoder.decode_toon_to_records(toon_body, delimiter=delimiter)
+    if not legend_map:
+        return records
+    for row in records:
+        _expand_legend_row(row, legend_map)
+    return records
+
+
+def _expand_legend_row(row: Dict[str, Any], legend_map: Dict[str, str]) -> None:
+    for k, v in list(row.items()):
+        if not (isinstance(v, str) and v.startswith("@")):
+            continue
+        m = _LEGEND_PREFIX_RE.match(v)
+        if not m:
+            continue
+        handle = f"@{m.group(1)}"
+        if handle in legend_map:
+            row[k] = legend_map[handle] + m.group(2)
 
 
 class HighDensityEncoder:
@@ -127,6 +255,21 @@ class HighDensityEncoder:
         savings = (1 - (toon_len / json_len)) * 100 if json_len > 0 else 0.0
 
         return json_len, toon_len, savings, toon_str
+
+    @classmethod
+    def encode_with_legend(
+        cls,
+        records: List[Dict[str, object]],
+        min_savings_pct: float = 15.0,
+        delimiter: str = "|",
+    ) -> CompactEncodingResultDTO:
+        """Encodes tabular records with prefix interning and size-justified JSON fallback."""
+        return encode_toon_with_legend(records, min_savings_pct=min_savings_pct, delimiter=delimiter)
+
+    @classmethod
+    def decode_with_legend(cls, payload: str, delimiter: str = "|") -> List[Dict[str, Any]]:
+        """Decodes legend-interned TOON payloads back to Python dicts."""
+        return decode_toon_with_legend(payload, delimiter=delimiter)
 
 
 def main() -> int:

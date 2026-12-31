@@ -29,7 +29,7 @@ import os
 import re
 import shlex
 import sys
-from typing import List, Optional, Set, Tuple
+from typing import List, Literal, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -62,6 +62,179 @@ POWERSHELL_WIPE_RE = re.compile(
     re.IGNORECASE,
 )
 SUBSHELL_EXTRACT_RE = re.compile(r"\$\(([^()]+)\)|`([^`]+)`")
+
+
+PermissionOutcome = Literal["allow", "deny", "ask", "defer", "default"]
+_PRECEDENCE_RANK: dict[PermissionOutcome, int] = {
+    "deny": 4,
+    "defer": 3,
+    "ask": 2,
+    "allow": 1,
+    "default": 0,
+}
+_SAFE_LEXER_WRAPPERS = frozenset({"env", "timeout", "nice", "nohup"})
+_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=.*")
+
+
+@dataclass(frozen=True)
+class LexedShellSegmentDTO:
+    """Immutable conservative shell segment parsed for permission enforcement."""
+
+    raw: str
+    env_prefixes: Tuple[str, ...]
+    executable: str
+    args: Tuple[str, ...]
+    verdict: PermissionOutcome = "default"
+    unattestable_reason: Optional[str] = None
+
+
+def evaluate_permission_precedence(verdicts: Sequence[PermissionOutcome]) -> PermissionOutcome:
+    """Resolves combined outcome enforcing deny > defer > ask > allow > default."""
+    best: PermissionOutcome = "default"
+    for v in verdicts:
+        if _PRECEDENCE_RANK[v] > _PRECEDENCE_RANK[best]:
+            best = v
+    return best
+
+
+def _strip_single_quoted_spans(cmd: str) -> str:
+    """Replaces plain single-quoted spans with spaces while preserving ANSI-C $'...' markers."""
+    out: List[str] = []
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "'":
+            out.append("$'")
+            i += 2
+            continue
+        if ch == "'":
+            end = cmd.find("'", i + 1)
+            if end < 0:
+                out.append(cmd[i:])
+                break
+            out.append(" ")
+            i = end + 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def contains_unattestable_construct(
+    cmd: str,
+    dialect: Literal["posix", "fish", "powershell"] = "posix",
+) -> Optional[str]:
+    """Detects shell constructs that a conservative permission lexer cannot statically attest."""
+    scan = _strip_single_quoted_spans(cmd)
+    if "<<<" in scan or "<<" in scan:
+        return "heredoc"
+    if "$'" in scan:
+        return "ansi_c_quote"
+    if "$(" in scan or "`" in scan:
+        return "command_substitution"
+    if "<(" in scan or ">(" in scan:
+        return "process_substitution"
+    if dialect == "fish" and re.search(r"\([^()]*[A-Za-z][^()]*\)", scan):
+        return "fish_substitution"
+    return None
+
+
+def _split_conservative_raw_segments(command: str) -> List[str]:
+    """Splits compound command on unquoted &&, ||, ;, |&, |, &, and newlines."""
+    parts: List[str] = []
+    buf: List[str] = []
+    quote = ""
+    i = 0
+    n = len(command)
+    while i < n:
+        ch = command[i]
+        if ch == "\\" and quote != "'" and i + 1 < n:
+            buf.append(ch)
+            buf.append(command[i + 1])
+            i += 2
+            continue
+        if ch in ("'", '"') and (not quote or quote == ch):
+            quote = "" if quote else ch
+            buf.append(ch)
+            i += 1
+            continue
+        if not quote and command[i : i + 2] in ("&&", "||", "|&"):
+            parts.append("".join(buf).strip())
+            buf = []
+            i += 2
+            continue
+        if not quote and ch in (";", "|", "&", "\n"):
+            parts.append("".join(buf).strip())
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    parts.append("".join(buf).strip())
+    return [p for p in parts if p]
+
+
+def _peel_lexer_prefixes(raw_tokens: List[str], raw_seg: str = "") -> Tuple[Tuple[str, ...], List[str]]:
+    """Peels leading env assignments (preserving raw quoting when present) and safe wrappers."""
+    envs: List[str] = []
+    idx = 0
+    n = len(raw_tokens)
+    while idx < n:
+        tok = raw_tokens[idx]
+        if _ENV_ASSIGN_RE.match(tok):
+            key = tok.split("=", 1)[0]
+            m_raw = re.search(rf"(?:^|\s)({re.escape(key)}\+?=(?:\"[^\"]*\"|'[^']*'|\S+))", raw_seg)
+            envs.append(m_raw.group(1) if m_raw else tok)
+            idx += 1
+            continue
+        base = os.path.basename(tok).lower()
+        if base not in _SAFE_LEXER_WRAPPERS:
+            break
+        idx += 1
+        if base == "timeout" and idx < n:
+            idx += 1
+    return tuple(envs), raw_tokens[idx:]
+
+
+def _unwrap_quoted_shell_script(tokens: List[str]) -> Optional[Tuple[str, Literal["posix", "fish"]]]:
+    if len(tokens) < 3 or tokens[1] != "-c":
+        return None
+    base = os.path.basename(tokens[0]).lower()
+    if base == "fish":
+        return tokens[2], "fish"
+    if base in ("sh", "bash", "zsh", "dash"):
+        return tokens[2], "posix"
+    return None
+
+
+def lex_shell_for_permissions(
+    command: str,
+    dialect: Literal["posix", "fish", "powershell"] = "posix",
+    _depth: int = 0,
+) -> Tuple[LexedShellSegmentDTO, ...]:
+    """Conservative permission-grade shell lexer returning immutable segment descriptors."""
+    if not command or not command.strip():
+        return ()
+    out: List[LexedShellSegmentDTO] = []
+    for seg in _split_conservative_raw_segments(command):
+        try:
+            tokens = shlex.split(seg, posix=True)
+        except ValueError:
+            out.append(LexedShellSegmentDTO(seg, (), "", (), "defer", "malformed_quoting"))
+            continue
+        envs, rest = _peel_lexer_prefixes(tokens, raw_seg=seg)
+        if _depth == 0:
+            wrapped = _unwrap_quoted_shell_script(rest)
+            if wrapped is not None:
+                out.extend(lex_shell_for_permissions(wrapped[0], dialect=wrapped[1], _depth=1))
+                continue
+        reason = contains_unattestable_construct(seg, dialect=dialect)
+        exe = os.path.basename(rest[0]).lower() if rest else ""
+        args = tuple(rest[1:]) if len(rest) > 1 else ()
+        verdict: PermissionOutcome = "defer" if reason is not None else "default"
+        out.append(LexedShellSegmentDTO(seg, envs, exe, args, verdict, reason))
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -122,7 +295,7 @@ def _split_shell_segments(cmd: str) -> List[Tuple[str, str]]:
 
 
 def _unwrap_leading_tokens(tokens: List[str]) -> List[str]:
-    """Strips leading VAR=val assignments and transparent command wrappers (sudo, env, nohup)."""
+    """Strips leading VAR=val assignments and transparent command wrappers (sudo, env, nohup, timeout)."""
     idx = 0
     n = len(tokens)
     while idx < n:
@@ -135,6 +308,9 @@ def _unwrap_leading_tokens(tokens: List[str]) -> List[str]:
             idx += 1
             while idx < n and (tokens[idx].startswith("-") or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[idx])):
                 idx += 1
+            continue
+        if base == "timeout" and idx + 1 < n:
+            idx += 2
             continue
         if base in TRANSPARENT_WRAPPERS:
             idx += 1

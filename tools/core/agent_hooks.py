@@ -26,7 +26,7 @@ import sqlite3
 import io
 import sys
 import time
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 import uuid
 
 _logger = logging.getLogger(__name__)
@@ -68,6 +68,112 @@ IDE_ADAPTER_TABLE: Dict[str, Dict[str, Any]] = {
 _HOST_MANIFEST_MAP: Dict[str, str] = {
     host: str(meta["manifest"]) for host, meta in IDE_ADAPTER_TABLE.items()
 }
+
+
+@dataclass(frozen=True)
+class HookGuardDecisionDTO:
+    """Pure decision record for adaptive read gating, summary tier, and subagent budget advisory."""
+
+    base_threshold: int
+    effective_threshold: int
+    effective_read_span: int
+    summary_tier: Literal["ast", "regex", "head_tail", "pass_through"]
+    over_budget_warning: Optional[str] = None
+
+
+def compute_effective_read_span(
+    total_lines: int,
+    offset: Optional[int],
+    limit: Optional[int],
+    default_page: int = 2000,
+) -> int:
+    """Computes effective lines pulled by a Read call, closing the default-page bypass leak."""
+    start_opt = offset if (offset is not None and offset > 0) else None
+    lim = limit if (limit is not None and limit > 0) else None
+    if start_opt is None and lim is None:
+        return max(0, total_lines)
+    start = start_opt if start_opt is not None else 0
+    page = lim if lim is not None else default_page
+    return max(0, min(page, total_lines - start))
+
+
+def compute_adaptive_threshold(
+    base_threshold: int,
+    saved_tokens: int,
+    budget_tokens: int,
+    enabled: bool,
+    min_floor: int = 50,
+) -> int:
+    """Scales Read deny threshold down piecewise as session burn pressure rises (opt-in)."""
+    if not enabled or budget_tokens <= 0 or saved_tokens <= 0:
+        return base_threshold
+    burn = saved_tokens / budget_tokens
+    if burn < 0.3:
+        return base_threshold
+    if burn < 0.6:
+        factor = 0.75
+    elif burn < 0.8:
+        factor = 0.5
+    else:
+        factor = 0.3
+    return max(min_floor, round(base_threshold * factor))
+
+
+def decide_pre_edit(
+    tool_name: str,
+    file_path: str,
+    *,
+    mode: Literal["advisory", "deny", "strict"],
+    is_code_file: bool,
+    file_exists: bool,
+    is_prepared: bool,
+    bypassed: bool = False,
+    outside_project: bool = False,
+) -> Tuple[Literal["allow", "deny"], str]:
+    """Pure decision gate blocking unprepared partial edits on existing in-project code in strict mode."""
+    if tool_name not in ("Edit", "MultiEdit") or not file_path:
+        return "allow", ""
+    if mode != "strict" or not is_code_file or not file_exists:
+        return "allow", ""
+    if is_prepared or bypassed or outside_project:
+        return "allow", ""
+    return "deny", f"Prepare '{file_path}' with read_for_edit before partial {tool_name} in strict mode."
+
+
+def _try_summary_tier(
+    fn: Optional[Callable[[str, str], str]],
+    content: str,
+    file_path: str,
+) -> str:
+    if fn is None:
+        return ""
+    try:
+        out = fn(content, file_path)
+        return out if isinstance(out, str) and out.strip() else ""
+    except Exception as exc:
+        _logger.debug("Summary tier failed for %s: %s", file_path, exc)
+        return ""
+
+
+def run_three_tier_summary(
+    content: str,
+    file_path: str,
+    *,
+    ast_fn: Optional[Callable[[str, str], str]] = None,
+    regex_fn: Optional[Callable[[str, str], str]] = None,
+    head_tail_fn: Optional[Callable[[str, str], str]] = None,
+) -> Tuple[Literal["ast", "regex", "head_tail", "pass_through"], str]:
+    """Executes AST -> regex -> head/tail summary tiers, failing open to pass_through."""
+    tiers: Tuple[Tuple[Literal["ast", "regex", "head_tail"], Optional[Callable[[str, str], str]]], ...] = (
+        ("ast", ast_fn),
+        ("regex", regex_fn),
+        ("head_tail", head_tail_fn),
+    )
+    for tier_name, fn in tiers:
+        result = _try_summary_tier(fn, content, file_path)
+        if result:
+            return tier_name, result
+    return "pass_through", ""
 
 
 @dataclass(frozen=True)

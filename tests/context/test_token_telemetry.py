@@ -184,6 +184,65 @@ class TestTokenTelemetry(unittest.TestCase):
         data = json.loads(proc.stdout)
         self.assertEqual(data["paired_runs_count"], 1)
 
+    def test_m10_positive_honest_savings_basis_and_offline_zero_network(self):
+        """Positive: HonestSavingsReceiptDTO preserves observed_bpe/modeled_baseline/mixed offline without network."""
+        import dataclasses
+        import socket
+        from unittest.mock import patch
+        import tools.context.token_telemetry as tt
+
+        self.assertTrue(hasattr(tt, "HonestSavingsReceiptDTO"))
+        self.assertTrue(hasattr(tt, "estimate_honest_savings"))
+        self.assertTrue(hasattr(tt, "BYTES_PER_TOKEN_BY_LANGUAGE"))
+        self.assertIn("python", tt.BYTES_PER_TOKEN_BY_LANGUAGE)
+        self.assertIn("json", tt.BYTES_PER_TOKEN_BY_LANGUAGE)
+
+        with patch.object(socket, "create_connection", side_effect=AssertionError("network call forbidden")):
+            obs = tt.estimate_honest_savings(
+                "distill", "hello world " * 20, "hello world",
+                language="python", savings_basis="observed_bpe", provider_observed=True,
+            )
+            mod = tt.estimate_honest_savings(
+                "slice", "hello world " * 20, "hello world",
+                language="markdown", savings_basis="modeled_baseline", provider_observed=False,
+            )
+            mix = tt.estimate_honest_savings(
+                "hybrid", "hello world " * 20, "hello world",
+                language="json", savings_basis="mixed", provider_observed=True,
+            )
+            heur = tt.estimate_honest_savings(
+                "fallback", "a" * 40, "a" * 8,
+                language="generic", savings_basis="heuristic_bytes_per_4", provider_observed=False,
+            )
+        self.assertEqual(obs.savings_basis, "observed_bpe")
+        self.assertTrue(obs.provider_observed)
+        self.assertEqual(mod.savings_basis, "modeled_baseline")
+        self.assertFalse(mod.provider_observed)
+        self.assertEqual(mix.savings_basis, "mixed")
+        self.assertEqual(heur.raw_tokens, 10)
+        self.assertEqual(heur.served_tokens, 2)
+        self.assertEqual(heur.saved_tokens, 8)
+        self.assertGreater(mod.raw_tokens, mod.served_tokens)
+        self.assertEqual(mod.saved_tokens, mod.raw_tokens - mod.served_tokens)
+        self.assertEqual(mod.to_dict()["tool_name"], "slice")
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            mod.saved_tokens = 0  # type: ignore[misc]
+
+    def test_m10_negative_and_boundary_honest_savings_empty_and_expansion(self):
+        """Negative & Boundary: empty raw text yields 0 tokens; expanded output clamps saved_tokens to 0."""
+        import tools.context.token_telemetry as tt
+
+        empty = tt.estimate_honest_savings("noop", "", "", language="python")
+        self.assertEqual(empty.raw_tokens, 0)
+        self.assertEqual(empty.served_tokens, 0)
+        self.assertEqual(empty.saved_tokens, 0)
+        self.assertEqual(empty.savings_basis, "modeled_baseline")
+        self.assertFalse(empty.provider_observed)
+
+        expanded = tt.estimate_honest_savings("expand", "a", "a" * 200, language="unknown_lang")
+        self.assertEqual(expanded.saved_tokens, 0)
+        self.assertGreater(expanded.served_tokens, expanded.raw_tokens)
+
 
 if __name__ == "__main__":
     unittest.main()

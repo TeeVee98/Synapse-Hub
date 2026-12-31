@@ -310,6 +310,80 @@ class TrajectoryChooser:
         )
 
 
+@dataclass(frozen=True)
+class CompactionRecallResultDTO:
+    """Immutable receipt for integer-scored compaction and MMR turn-boundary recall."""
+
+    score_table: tuple[tuple[str, int], ...]
+    selected_unit_keys: tuple[str, ...]
+    bytes_used: int
+    diff_hunks_summary: str = ""
+
+
+_COMPACTION_WEIGHTS: dict[str, int] = {
+    "toolerr": 500,
+    "decision": 400,
+    "prompt": 300,
+    "edit": 220,
+    "index": 140,
+}
+
+
+def score_compaction_candidate(
+    section: Literal["toolerr", "decision", "prompt", "edit", "index"],
+    current_turn: int,
+    item_turn: int,
+    repeat_count: int,
+) -> int:
+    """Pure-integer weighted decay score: round(weight * decay_x1000 * (1 + floor(log2(repeat))) / 1000)."""
+    if section not in _COMPACTION_WEIGHTS:
+        raise ValueError(f"Unsupported compaction section: {section!r}")
+    age = min(max(0, current_turn - item_turn), 127)
+    decay_x1000 = max(100, 1000 - age * 7)
+    bonus = max(1, repeat_count).bit_length()
+    return round((_COMPACTION_WEIGHTS[section] * decay_x1000 * bonus) / 1000)
+
+
+def _jaccard_overlap(a: set[str], b: set[str]) -> float:
+    union = len(a | b)
+    return (len(a & b) / union) if union else 0.0
+
+
+def pick_mmr_recall_units(
+    query: str,
+    units: Sequence[tuple[str, str, float]],
+    budget_bytes: int,
+    lam: float = 0.7,
+    min_score: float = 0.1,
+) -> tuple[str, ...]:
+    """Selects whole recall units via greedy MMR within a strict UTF-8 byte budget."""
+    if budget_bytes <= 0 or not units:
+        return ()
+    pool = [u for u in units if u[2] >= min_score]
+    if not pool:
+        return ()
+    query_words = set(re.findall(r"[a-z0-9_]+", (query or "").lower()))
+    top_score = max(u[2] for u in pool)
+    word_sets = [set(re.findall(r"[a-z0-9_]+", u[1].lower())) for u in pool]
+    remaining = list(range(len(pool)))
+    chosen: list[int] = []
+    used = 0
+    while remaining:
+        best_idx = max(
+            remaining,
+            key=lambda i: lam * (pool[i][2] / top_score)
+            + (0.01 * _jaccard_overlap(query_words, word_sets[i]) if query_words else 0.0)
+            - (1.0 - lam) * max((_jaccard_overlap(word_sets[i], word_sets[j]) for j in chosen), default=0.0),
+        )
+        remaining.remove(best_idx)
+        cost = len(pool[best_idx][1].encode("utf-8"))
+        if used + cost > budget_bytes:
+            continue
+        used += cost
+        chosen.append(best_idx)
+    return tuple(pool[i][0] for i in chosen)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keep-last", type=int, default=3)

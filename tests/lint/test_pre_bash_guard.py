@@ -113,3 +113,96 @@ class TestPreBashGuard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_m3_positive_lexer_env_wrapper_and_precedence():
+    """Positive: conservative lexer splits operators, peels env/timeout wrappers, and enforces 5-state precedence."""
+    from dataclasses import FrozenInstanceError
+    import pytest
+    import tools.lint.pre_bash_guard as pbg
+
+    assert hasattr(pbg, "LexedShellSegmentDTO"), "LexedShellSegmentDTO missing"
+    assert hasattr(pbg, "lex_shell_for_permissions"), "lex_shell_for_permissions missing"
+    assert hasattr(pbg, "contains_unattestable_construct"), "contains_unattestable_construct missing"
+    assert hasattr(pbg, "evaluate_permission_precedence"), "evaluate_permission_precedence missing"
+
+    segs = pbg.lex_shell_for_permissions('FOO="a b" timeout 30 pytest -q && git status |& cat')
+    assert len(segs) == 3
+    assert segs[0].env_prefixes == ('FOO="a b"',)
+    assert segs[0].executable == "pytest"
+    assert segs[0].args == ("-q",)
+    assert segs[0].verdict == "default"
+    assert segs[0].unattestable_reason is None
+    assert segs[1].executable == "git"
+    assert segs[2].executable == "cat"
+    with pytest.raises(FrozenInstanceError):
+        segs[0].executable = "tampered"  # type: ignore[misc]
+
+    # Single-level shell wrapper unwrap (sh -c)
+    wrapped = pbg.lex_shell_for_permissions('bash -c "git status && echo ok"')
+    assert len(wrapped) == 2
+    assert wrapped[0].executable == "git"
+    assert wrapped[1].executable == "echo"
+
+    # Precedence: deny > defer > ask > allow > default
+    assert pbg.evaluate_permission_precedence(["allow", "default"]) == "allow"
+    assert pbg.evaluate_permission_precedence(["allow", "ask", "default"]) == "ask"
+    assert pbg.evaluate_permission_precedence(["allow", "ask", "defer"]) == "defer"
+    assert pbg.evaluate_permission_precedence(["defer", "deny", "allow"]) == "deny"
+    assert pbg.evaluate_permission_precedence([]) == "default"
+
+
+def test_m3_negative_unattestable_heredoc_and_substitutions():
+    """Negative: heredoc, command/process substitutions, ANSI-C quoting, and fish (cmd) are flagged."""
+    import tools.lint.pre_bash_guard as pbg
+
+    assert hasattr(pbg, "contains_unattestable_construct")
+    assert pbg.contains_unattestable_construct("cat <<EOF\nhello\nEOF") == "heredoc"
+    assert pbg.contains_unattestable_construct("cat <<< 'hi'") == "heredoc"
+    assert pbg.contains_unattestable_construct("echo $(whoami)") == "command_substitution"
+    assert pbg.contains_unattestable_construct("echo `date`") == "command_substitution"
+    assert pbg.contains_unattestable_construct("diff <(ls a) <(ls b)") == "process_substitution"
+    assert pbg.contains_unattestable_construct("echo $'hi\\nthere'") == "ansi_c_quote"
+    assert pbg.contains_unattestable_construct("echo (whoami)", dialect="fish") == "fish_substitution"
+    assert pbg.contains_unattestable_construct("echo (whoami)", dialect="posix") is None
+    assert pbg.contains_unattestable_construct("echo '$(literal)'") is None
+
+    segs = pbg.lex_shell_for_permissions("echo $(whoami)")
+    assert segs[0].unattestable_reason == "command_substitution"
+    assert segs[0].verdict == "defer"
+
+
+def test_m3_boundary_empty_stdbuf_sudo_and_nested_cap():
+    """Boundary: empty cmd, stdbuf/sudo not peeled as safe wrappers, and wrapper recursion capped at 1."""
+    import tools.lint.pre_bash_guard as pbg
+
+    assert hasattr(pbg, "lex_shell_for_permissions")
+    assert pbg.lex_shell_for_permissions("") == ()
+    assert pbg.lex_shell_for_permissions("   ") == ()
+    # stdbuf and sudo must NOT be peeled
+    stdbuf_segs = pbg.lex_shell_for_permissions("stdbuf -o0 pytest -q")
+    assert stdbuf_segs[0].executable == "stdbuf"
+    sudo_segs = pbg.lex_shell_for_permissions("sudo ls /tmp")
+    assert sudo_segs[0].executable == "sudo"
+    # Nested bash -c inside sh -c stops unwrapping at depth 1
+    deep = pbg.lex_shell_for_permissions("sh -c 'bash -c \"echo hi\"'")
+    assert deep[0].executable == "bash"
+
+
+def test_m3_resilience_guard_preserves_deny_rules_with_lexer():
+    """CLI/Resilience: normalize_and_inspect_shell handles fish/newline/quoted pipes and blocks rm -rf /."""
+    import tools.lint.pre_bash_guard as pbg
+
+    ok_v = pbg.normalize_and_inspect_shell('echo "a && b"; git status')
+    assert ok_v.allowed is True
+    assert ok_v.inspected_segments == 2
+
+    deny_v = pbg.normalize_and_inspect_shell("FOO=1 timeout 10 rm -rf /")
+    assert deny_v.allowed is False
+    assert deny_v.violation_code == "SECURITY_VIOLATION"
+
+    # Unquoted newline separates segments cleanly
+    nl_segs = pbg.lex_shell_for_permissions("echo one\necho two")
+    assert len(nl_segs) == 2
+    assert nl_segs[0].executable == "echo"
+    assert nl_segs[1].args == ("two",)

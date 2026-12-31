@@ -14,6 +14,8 @@ Features:
 2. Negative Memory Cache (failed_fixes): Blacklist tracking incorrect patches,
    preventing AI Agents from falling into Blind Retry Loops.
 """
+from __future__ import annotations
+
 import os
 import io
 import sys
@@ -40,7 +42,10 @@ import time
 import functools
 from collections import Counter
 from datetime import datetime
-from typing import Any, Callable, Literal, TypeVar, cast, Dict
+from typing import TYPE_CHECKING, Any, Callable, Literal, TypeVar, cast, Dict
+
+if TYPE_CHECKING:
+    from tools.context.transcript_benchmark import DiscoveryLearningDTO
 
 from tools.core import repair_memory
 
@@ -1042,6 +1047,109 @@ def _repair_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
             sys.exit(1)
 
 
+_USER_REJECTION_PATTERNS = (
+    "user doesn't want to proceed",
+    "rejected by user",
+    "operation cancelled by user",
+    "aborted by user",
+    "permission denied by user",
+    "declined by user",
+)
+
+_CLI_ERROR_CATEGORIES = (
+    ("unknown_flag", ("unknown option", "unrecognized arguments", "unknown flag", "invalid option", "no such option")),
+    ("command_not_found", ("command not found", "is not recognized as an internal", "no such command", "executable file not found")),
+    ("missing_arg", ("missing argument", "arguments are required", "expected argument", "requires an argument", "missing required")),
+    ("permission_denied", ("permission denied", "eacces", "eperm", "access is denied")),
+    ("wrong_path", ("no such file or directory", "cannot find the path", "enoent", "file not found")),
+)
+
+
+def is_user_rejection_output(output: str) -> bool:
+    """Returns True when tool output reflects a user cancellation rather than a CLI defect."""
+    low = (output or "").lower()
+    return any(pat in low for pat in _USER_REJECTION_PATTERNS)
+
+
+def classify_cli_error(
+    output: str,
+) -> Literal["unknown_flag", "command_not_found", "missing_arg", "permission_denied", "wrong_path", "other"]:
+    """Classifies CLI stderr/stdout into a normalized error category."""
+    low = (output or "").lower()
+    for category, patterns in _CLI_ERROR_CATEGORIES:
+        if any(pat in low for pat in patterns):
+            return cast(
+                Literal["unknown_flag", "command_not_found", "missing_arg", "permission_denied", "wrong_path", "other"],
+                category,
+            )
+    return "other"
+
+
+def mine_cli_correction_pairs(events: list[dict[str, object]]) -> DiscoveryLearningDTO:
+    """Mines deduplicated chronological fail->succeed CLI correction pairs, skipping user rejections."""
+    from tools.context.transcript_benchmark import DiscoveryLearningDTO
+
+    pending_by_base: dict[str, tuple[str, str]] = {}
+    seen: dict[tuple[str, str], None] = {}
+    for ev in events:
+        cmd = str(ev.get("command") or "").strip()
+        if not cmd:
+            continue
+        base = cmd.split()[0]
+        raw_exit = ev.get("exit_code", 0)
+        exit_code = int(raw_exit) if isinstance(raw_exit, (int, str)) and not isinstance(raw_exit, bool) else 0
+        output = str(ev.get("output") or "")
+        if exit_code != 0:
+            if is_user_rejection_output(output):
+                continue
+            pending_by_base[base] = (cmd, classify_cli_error(output))
+        elif base in pending_by_base:
+            bad_cmd, err_kind = pending_by_base.pop(base)
+            if bad_cmd != cmd:
+                seen[(f"{err_kind}:{bad_cmd}", cmd)] = None
+    rules = tuple(seen.keys())
+    return DiscoveryLearningDTO(
+        missed_command_count=0,
+        recoverable_bytes=0,
+        bucket_counts=(),
+        correction_rules_count=len(rules),
+        rules=rules,
+    )
+
+
+def _run_mine_corrections_cli(args: argparse.Namespace) -> None:
+    if not os.path.isfile(args.events):
+        print(f"❌ Events file not found: {args.events}")
+        sys.exit(1)
+    events: list[dict[str, object]] = []
+    with open(args.events, "r", encoding="utf-8", errors="replace") as fh:
+        for raw_line in fh:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict):
+                events.append(parsed)
+    mined = mine_cli_correction_pairs(events)
+    persisted = 0
+    if args.persist:
+        for bad_key, good_cmd in mined.rules:
+            if record_lesson("CLI", bad_key, "cli_error", bad_key, good_cmd, f"Prefer `{good_cmd}` instead of `{bad_key}`"):
+                persisted += 1
+    payload = {
+        "correction_rules_count": mined.correction_rules_count,
+        "persisted_count": persisted,
+        "rules": [list(pair) for pair in mined.rules],
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"Mined {mined.correction_rules_count} CLI correction rule(s) (persisted={persisted}).")
+
+
 def main() -> None:
     global DB_FILE
     parser = argparse.ArgumentParser(description="Enterprise Central Agent Memory & Self-Healing Resolver")
@@ -1130,6 +1238,12 @@ def main() -> None:
     export_parser = subparsers.add_parser("export", help="Export memory cache and lessons to JSON")
     export_parser.add_argument("-o", "--output", help="Output file path (default: stdout)")
 
+    # Mine-Corrections command
+    mine_parser = subparsers.add_parser("mine-corrections", help="Mine fail->succeed CLI correction pairs from JSONL events")
+    mine_parser.add_argument("--events", required=True, help="Path to JSONL command events file")
+    mine_parser.add_argument("--persist", action="store_true", help="Persist mined rules into episodic memory lessons")
+    mine_parser.add_argument("--json", action="store_true", help="Emit JSON report")
+
     # Init command
     subparsers.add_parser("init", help="Initialize and seed database")
 
@@ -1141,26 +1255,30 @@ def main() -> None:
 
     if args.command in ("feedback", "query"):
         _repair_cli(args, parser)
-    elif args.command == "learn":
+        return
+    if args.command == "learn":
         ok = learn_solution(args.error, args.module, args.symptom, args.cause, args.patch)
         if ok:
             print(f"✅ [POSITIVE MEMORY LEARNED] Solution for '{args.error}' ({args.module}) cached successfully.")
+        return
 
-    elif args.command == "record-failed":
+    if args.command == "record-failed":
         ok = record_failed_fix(args.error, args.patch, args.reason, args.role)
         if ok:
             print(f"🚫 [NEGATIVE MEMORY RECORDED] Failed fix attempt for '{args.error}' added to blacklist.")
             print(f"   Agent Role : {args.role}")
             print(f"   Reason     : {args.reason}")
+        return
 
-    elif args.command == "record-lesson":
+    if args.command == "record-lesson":
         ok = record_lesson(args.context, args.error, args.cause, args.failed, args.fix, args.lesson)
         if ok:
             print(f"🧠 [EPISODIC REFLEXION RECORDED] Lesson for context '{args.context}' cached successfully.")
             print(f"   Error Signature : {args.error}")
             print(f"   Lesson (2 lines): {args.lesson.strip()}")
+        return
 
-    elif args.command == "get-lessons":
+    if args.command == "get-lessons":
         lessons = query_lessons(args.context, limit=args.limit)
         print("==================================================")
         print(f"🧠 [EPISODIC REFLEXION MEMORY] Top {len(lessons)} Lessons for: '{args.context}'")
@@ -1175,8 +1293,9 @@ def main() -> None:
                     print(f"   ⚠️ Anti-Pattern: {les.get('failed_attempt') or 'N/A'}")
                     print(f"   ✅ Proven Fix  : {les.get('successful_fix') or 'N/A'}")
         print("==================================================")
+        return
 
-    elif args.command == "record-telemetry":
+    if args.command == "record-telemetry":
         ok = record_test_telemetry(
             args.test_id,
             args.status,
@@ -1187,8 +1306,9 @@ def main() -> None:
         )
         if ok:
             print(f"📊 [TELEMETRY RECORDED] {args.test_id} -> {args.status} (Retry={args.retry}, {args.duration}ms)")
+        return
 
-    elif args.command == "get-flaky":
+    if args.command == "get-flaky":
         flaky_list = get_flaky_telemetry(days=args.days, min_runs=args.min_runs, threshold=args.threshold)
         print("==================================================")
         print(f"📈 [HISTORICAL FLAKINESS TELEMETRY ({args.days} Days)]")
@@ -1202,8 +1322,9 @@ def main() -> None:
                 print(f"   Runs: {item['total_runs']} | Passes: {item['pass_count']} | Fails: {item['fail_count']} | Retry Passes: {item['retry_pass_count']}")
                 print(f"   Flaky Ratio: {item['flaky_ratio']*100:.1f}% | Avg Duration: {item['avg_duration_ms']}ms")
         print("==================================================")
+        return
 
-    elif args.command == "stats":
+    if args.command == "stats":
         stats = get_stats()
         print("==================================================")
         print(f"📊 AGENT MEMORY CACHE STATISTICS ({'LOCAL' if DB_FILE == LOCAL_DB else 'GLOBAL CENTRAL'})")
@@ -1218,18 +1339,21 @@ def main() -> None:
         for s in stats["solutions"]:
             print(f" - [{s['hit_count']} hits] {s['error_signature']} ({s['module_name']})")
         print("==================================================")
+        return
 
-    elif args.command == "sync":
+    if args.command == "sync":
         count = sync_db()
         print(f"✅ [MEMORY SYNC] Bidirectional sync completed ({count} solutions synchronized between Global & Local).")
+        return
 
-    elif args.command == "purge":
+    if args.command == "purge":
         all_entries = getattr(args, "all", False)
         purge_cache(keep_seeds=not all_entries)
         scope_str = "All memory entries cleared (including default seeds)" if all_entries else "User entries cleared (seed solutions preserved)"
         print(f"✅ [MEMORY PURGE] SQLite cache purged: {scope_str} at {DB_FILE}")
+        return
 
-    elif args.command == "export":
+    if args.command == "export":
         data = export_cache()
         if getattr(args, "output", None):
             with open(args.output, "w", encoding="utf-8") as f:
@@ -1237,16 +1361,18 @@ def main() -> None:
             print(f"✅ [MEMORY EXPORT] Exported memory cache to: {args.output}")
         else:
             print(json.dumps(data, indent=2))
+        return
 
-    elif args.command == "fingerprint":
+    if args.command == "fingerprint":
         fp = compute_error_fingerprint(args.type, args.msg, args.stack)
         print(f"🔑 Error Fingerprint: {fp}")
         print(f"   Normalized Type  : {args.type.strip().lower()}")
         print(f"   Raw Message      : {args.msg[:120]}")
         if args.stack:
             print(f"   Stack Anchor     : {args.stack}")
+        return
 
-    elif args.command == "detect-repeated":
+    if args.command == "detect-repeated":
         if not os.path.exists(args.file):
             print(f"❌ Error file not found: {args.file}")
             sys.exit(1)
@@ -1271,10 +1397,14 @@ def main() -> None:
         if repeated_count > 0:
             print(f"⚠️  Alert: {repeated_count} error fingerprints exceeded repeat threshold ({args.threshold}x).")
             sys.exit(2)
-        else:
-            print("✅ Zero repeated errors exceeded threshold.")
+        print("✅ Zero repeated errors exceeded threshold.")
+        return
 
-    elif args.command == "init" or args.command is None:
+    if args.command == "mine-corrections":
+        _run_mine_corrections_cli(args)
+        return
+
+    if args.command == "init" or args.command is None:
         init_db(seed=True)
         print(f"✅ Central Agent Memory initialized at: {DB_FILE}")
 

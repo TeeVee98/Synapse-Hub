@@ -22,6 +22,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 import tools
 
 import json
+import re
 from typing import Dict, Any, List
 
 tools._configure_utf8()
@@ -161,3 +162,107 @@ def generate_boundary_scenarios(field_name: str, field_schema: Dict[str, Any]) -
         boundaries.append({"scenario": f"{field_name} Invalid String Instead of Boolean", "value": "not_a_bool", "expected": 400})
 
     return boundaries
+
+
+_MDX_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_MDX_IMPORT_EXPORT_RE = re.compile(r"^\s*(?:import|export)\s+")
+_MDX_JSX_TAG_RE = re.compile(r"</?[A-Z][A-Za-z0-9_.]*(?:\s+[^<>]*)?/?>")
+
+
+def _format_schema_type(schema: Any) -> str:
+    if not isinstance(schema, dict):
+        return "any"
+    if isinstance(schema.get("$ref"), str):
+        return str(schema["$ref"]).split("/")[-1]
+    if schema.get("type") == "array":
+        return f"array[{_format_schema_type(schema.get('items'))}]"
+    return str(schema.get("type") or "any")
+
+
+def _raw_request_schema(spec_data: Dict[str, Any], path: str, method: str) -> Dict[str, Any]:
+    op = spec_data.get("paths", {}).get(path, {}).get(method.lower(), {})
+    if not isinstance(op, dict):
+        return {}
+    content = op.get("requestBody", {}).get("content", {})
+    raw = content.get("application/json", {}).get("schema", {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _render_endpoint_block(spec_data: Dict[str, Any], ep: Dict[str, Any]) -> List[str]:
+    lines = [f"### {ep['method']} {ep['path']}"]
+    summary = str(ep.get("summary") or "").strip()
+    if summary:
+        lines.append(summary)
+    for param in ep.get("parameters") or []:
+        if not isinstance(param, dict):
+            continue
+        p_type = _format_schema_type(param.get("schema"))
+        lines.append(f"- {param.get('name', '')} ({param.get('in', 'query')}, {p_type})")
+    req_schema = _raw_request_schema(spec_data, ep["path"], ep["method"])
+    if req_schema:
+        lines.append(f"Body: {_format_schema_type(req_schema)}")
+    responses = ep.get("responses") or {}
+    if isinstance(responses, dict) and responses:
+        parts = [f"{code} {str(info.get('description') or '').strip()}".strip() for code, info in sorted(responses.items()) if isinstance(info, dict)]
+        if parts:
+            lines.append("Responses: " + ", ".join(parts))
+    return lines
+
+
+def render_openapi_tag_sections(spec_data: Dict[str, Any]) -> str:
+    """Renders OpenAPI paths grouped into Markdown `## <Tag>` / `### <METHOD> <path>` sections."""
+    if not isinstance(spec_data, dict):
+        return ""
+    endpoints = extract_endpoints(spec_data)
+    if not endpoints:
+        return ""
+    by_tag: Dict[str, List[Dict[str, Any]]] = {}
+    for ep in endpoints:
+        tags = ep.get("tags") or ["General"]
+        for tag in tags:
+            by_tag.setdefault(str(tag), []).append(ep)
+    sections: List[str] = []
+    for tag in sorted(by_tag.keys()):
+        block = [f"## {tag}"]
+        for ep in sorted(by_tag[tag], key=lambda e: (e["path"], e["method"])):
+            block.extend(_render_endpoint_block(spec_data, ep))
+        sections.append("\n".join(block))
+    return "\n\n".join(sections)
+
+
+def _strip_frontmatter(lines: List[str]) -> List[str]:
+    if not lines or lines[0].strip() != "---":
+        return lines
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            return lines[idx + 1 :]
+    return lines
+
+
+def strip_mdx_fence_safe(content: str) -> str:
+    """Strips YAML frontmatter, JSX tags, and import/export lines strictly outside fenced code blocks."""
+    if not content:
+        return ""
+    lines = _strip_frontmatter(content.splitlines())
+    out: List[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in lines:
+        m = _MDX_FENCE_RE.match(line)
+        if m:
+            tok = m.group(1)
+            if not fence_char:
+                fence_char, fence_len = tok[0], len(tok)
+            elif tok[0] == fence_char and len(tok) >= fence_len and line.strip() == tok:
+                fence_char, fence_len = "", 0
+            out.append(line)
+            continue
+        if fence_char:
+            out.append(line)
+            continue
+        if _MDX_IMPORT_EXPORT_RE.match(line):
+            continue
+        cleaned = _MDX_JSX_TAG_RE.sub("", line).rstrip()
+        if cleaned or line.strip() == "":
+            out.append(cleaned)
+    return "\n".join(out)

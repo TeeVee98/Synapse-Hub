@@ -45,9 +45,9 @@ import sys
 import json
 import sqlite3
 import argparse
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Literal, Optional, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -63,6 +63,72 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_DB_PATH = os.path.join(REPO_ROOT, ".synapse", "telemetry.db")
+
+
+SavingsBasis = Literal["observed_bpe", "modeled_baseline", "mixed", "heuristic_bytes_per_4"]
+
+# Calibrated offline bytes-per-token ratios (zero network download).
+BYTES_PER_TOKEN_BY_LANGUAGE: Dict[str, float] = {
+    "generic": 3.85,
+    "python": 3.55,
+    "typescript": 3.40,
+    "javascript": 3.45,
+    "java": 3.60,
+    "groovy": 3.55,
+    "markdown": 4.00,
+    "json": 2.95,
+}
+
+
+@dataclass(frozen=True)
+class HonestSavingsReceiptDTO:
+    """Explicit savings receipt labeling measurement basis and provider observation status."""
+
+    tool_name: str
+    raw_tokens: int
+    served_tokens: int
+    saved_tokens: int
+    savings_basis: SavingsBasis
+    provider_observed: bool = False
+
+    def to_dict(self) -> Dict[str, object]:
+        return asdict(self)
+
+
+def _offline_token_count(text: str, language: str, savings_basis: SavingsBasis) -> int:
+    if not text:
+        return 0
+    raw_bytes = len(text.encode("utf-8"))
+    if savings_basis == "heuristic_bytes_per_4":
+        return max(1, raw_bytes // 4)
+    ratio = BYTES_PER_TOKEN_BY_LANGUAGE.get(language.lower(), BYTES_PER_TOKEN_BY_LANGUAGE["generic"])
+    try:
+        from tools.core.token_estimator import count_tokens as _est_count
+        return max(0, int(_est_count(text)))
+    except Exception:
+        return max(1, int(round(raw_bytes / ratio)))
+
+
+def estimate_honest_savings(
+    tool_name: str,
+    raw_text: str,
+    served_text: str,
+    language: str = "generic",
+    savings_basis: SavingsBasis = "modeled_baseline",
+    provider_observed: bool = False,
+) -> HonestSavingsReceiptDTO:
+    """Computes non-negative token savings with explicit basis metadata and zero network calls."""
+    raw_tokens = _offline_token_count(raw_text, language, savings_basis)
+    served_tokens = _offline_token_count(served_text, language, savings_basis)
+    saved_tokens = max(0, raw_tokens - served_tokens)
+    return HonestSavingsReceiptDTO(
+        tool_name=tool_name,
+        raw_tokens=raw_tokens,
+        served_tokens=served_tokens,
+        saved_tokens=saved_tokens,
+        savings_basis=savings_basis,
+        provider_observed=provider_observed,
+    )
 
 
 @dataclass(frozen=True)

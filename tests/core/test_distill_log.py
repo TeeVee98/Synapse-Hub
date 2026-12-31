@@ -250,3 +250,278 @@ assert "Log Distiller callable smoke probe verified" in recovered["details"]
 """
     result = run_cli_inprocess([sys.executable, "-c", probe], cwd=REPO_ROOT, text=True, capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr
+
+
+def test_m2_positive_declarative_filter_and_json_parsers(tmp_path):
+    """Positive: declarative TOML filter precedence, 8-stage pipeline, and JSON-first QA parsers."""
+    from dataclasses import FrozenInstanceError
+    import importlib
+    import json
+    import pytest
+    import tools.core.distill_log as dl
+
+    assert importlib.util.find_spec("tools.core.declarative_filters") is not None, "declarative_filters missing"
+    df = importlib.import_module("tools.core.declarative_filters")
+    assert hasattr(dl, "decode_stream_lines_lossy"), "decode_stream_lines_lossy missing"
+    assert hasattr(dl, "parse_qa_json_report"), "parse_qa_json_report missing"
+    assert hasattr(dl, "compute_recall_pointer"), "compute_recall_pointer missing"
+
+    # Project-local TOML filter overrides builtin
+    cfg_dir = tmp_path / ".synapse"
+    cfg_dir.mkdir()
+    (cfg_dir / "filters.toml").write_text(
+        '[filters.custom_tool]\n'
+        'description = "Strip INFO noise"\n'
+        'match_command = "^custom-tool"\n'
+        'strip_ansi = true\n'
+        'strip_lines_matching = ["^\\\\[INFO\\\\]"]\n'
+        'max_lines = 5\n',
+        encoding="utf-8",
+    )
+    specs = df.load_declarative_filters(str(tmp_path))
+    assert any(s.name == "custom_tool" for s in specs)
+    custom = next(s for s in specs if s.name == "custom_tool")
+    with pytest.raises(FrozenInstanceError):
+        custom.strip_ansi = False  # type: ignore[misc]
+    assert custom.strip_ansi is True
+    assert custom.exclude_command == ""
+    raw = "\x1b[32m[INFO] starting\x1b[0m\n[INFO] loading\nERROR: failed check\n"
+    filtered = df.apply_declarative_filter("custom-tool run", raw, custom)
+    assert filtered == "ERROR: failed check"
+
+    # Builtin inline tests pass
+    builtins, builtin_tests = df.load_builtin_filters_with_tests()
+    assert len(builtins) >= 3
+    assert len(builtin_tests) >= 3
+    test_res = df.run_declarative_filter_tests(builtins, builtin_tests)
+    assert test_res["passed"] is True
+    assert test_res["failed_count"] == 0
+
+    # Playwright JSON reporter Tier-1 extraction
+    pw_json = json.dumps({
+        "stats": {"expected": 3, "unexpected": 1, "skipped": 0},
+        "suites": [{
+            "title": "auth.spec.ts",
+            "specs": [{
+                "title": "rejects bad token",
+                "ok": False,
+                "tests": [{
+                    "status": "unexpected",
+                    "results": [{"status": "failed", "errors": [{"message": "Expected 401 got 200"}]}],
+                }],
+            }],
+        }],
+    })
+    pw_summary = dl.parse_qa_json_report(pw_json)
+    assert pw_summary is not None
+    assert "rejects bad token" in pw_summary
+    assert "Expected 401 got 200" in pw_summary
+    assert "passed=3" in pw_summary and "failed=1" in pw_summary
+
+    # Vitest JSON reporter embedded after banner lines
+    vt_raw = "dotenv loading .env\n" + json.dumps({
+        "numTotalTests": 5,
+        "numPassedTests": 4,
+        "numFailedTests": 1,
+        "numPendingTests": 0,
+        "testResults": [{
+            "name": "math.test.ts",
+            "assertionResults": [{
+                "fullName": "adds numbers",
+                "status": "failed",
+                "failureMessages": ["expected 4 to be 5"],
+            }],
+        }],
+    })
+    vt_summary = dl.parse_qa_json_report(vt_raw)
+    assert vt_summary is not None
+    assert "adds numbers" in vt_summary
+    assert "expected 4 to be 5" in vt_summary
+    assert "passed=4" in vt_summary and "failed=1" in vt_summary
+
+    # Optional command argument wires filter + recall pointer into distill()
+    distilled = dl.distill(raw, exit_code=1, command="custom-tool run", project_root=str(tmp_path))
+    assert "ERROR: failed check" in distilled
+    assert "full output ref:" in distilled
+
+    # Verify DTO defaults, immutability, replace/match_output TOML parsing, and 3.10 fallback
+    from unittest.mock import patch
+
+    default_spec = df.DeclarativeFilterSpecDTO(name="def", match_command="^def")
+    assert default_spec.strip_ansi is True
+    assert all(s.strip_ansi is True for s in builtins)
+    d_spec = df._spec_from_mapping("d", {"match_command": "^d", "on_empty": "ok"})
+    assert d_spec is not None and d_spec.strip_ansi is True and d_spec.on_empty == "ok"
+    with pytest.raises(FrozenInstanceError):
+        builtin_tests[0].expected = "tampered"  # type: ignore[misc]
+    toml_with_pairs = (
+        "# comment line\n"
+        "orphan_key = 1\n\n"
+        "[filters.pair_tool]\n"
+        'match_command = "^pair"\n'
+        "strip_ansi = false\n"
+        'replace = [{ pattern = "verbose", replacement = "v" }]\n'
+        'match_output = [{ pattern = "DONE", message = "ok" }]\n'
+    )
+    pair_doc = df._parse_toml_document(toml_with_pairs)
+    pair_spec = df._spec_from_mapping("pair_tool", pair_doc["filters"]["pair_tool"])
+    assert pair_spec is not None and pair_spec.strip_ansi is False
+    assert pair_spec.replace_rules == (("verbose", "v"),)
+    assert pair_spec.match_output == (("DONE", "ok"),)
+    assert df._parse_pairs(["bad", {"pattern": "only_one"}], "pattern", "replacement") == ()
+    with patch.dict(sys.modules, {"tomllib": None}):
+        fb_doc = df._parse_toml_document(
+            "\n# comment\nignored = true\n[filters.fb]\nmatch_command = \"^fb\"\nstrip_ansi = true\nkeep_orig = false\n"
+        )
+    assert fb_doc["filters"]["fb"]["strip_ansi"] is True
+    assert fb_doc["filters"]["fb"]["keep_orig"] is False
+    assert fb_doc["filters"]["fb"]["match_command"] == "^fb"
+
+
+def test_m2_negative_corrupt_regex_and_never_worse_fail_open():
+    """Negative: corrupt regex, non-matching command, and expanding replace rules fail open."""
+    import importlib
+    import tools.core.distill_log as dl
+
+    assert importlib.util.find_spec("tools.core.declarative_filters") is not None
+    df = importlib.import_module("tools.core.declarative_filters")
+    raw = "line one\nline two"
+    bad_spec = df.DeclarativeFilterSpecDTO(
+        name="broken",
+        match_command="[unclosed(",
+        strip_lines_matching=("[also_broken",),
+    )
+    assert df.apply_declarative_filter("broken cmd", raw, bad_spec) == raw
+
+    non_match = df.DeclarativeFilterSpecDTO(
+        name="only_git",
+        match_command=r"^git\b",
+        exclude_command=r"(?:^|\s)--json\b",
+        strip_lines_matching=("line",),
+    )
+    assert df.apply_declarative_filter("pytest -q", raw, non_match) == raw
+    assert df.apply_declarative_filter("git log --json", raw, non_match) == raw
+
+    expander = df.DeclarativeFilterSpecDTO(
+        name="expander",
+        match_command="^exp",
+        replace_rules=(("line", "MUCH LONGER REPLACEMENT TEXT PAYLOAD"),),
+    )
+    assert df.apply_declarative_filter("exp run", raw, expander) == raw
+    assert dl.parse_qa_json_report("plain text without json") is None
+    assert dl.parse_qa_json_report('{"unrelated": 123}') is None
+
+
+def test_m2_boundary_lossy_bytes_tail_and_on_empty():
+    """Boundary: invalid UTF-8 OEM byte never drops trailing lines; on_empty/tail_lines/match_output."""
+    import importlib
+    import tools.core.distill_log as dl
+
+    assert importlib.util.find_spec("tools.core.declarative_filters") is not None
+    df = importlib.import_module("tools.core.declarative_filters")
+    assert hasattr(dl, "decode_stream_lines_lossy")
+
+    raw_bytes = b"first line\r\nbad \xff\xfe byte line\nfinal critical error\r\n"
+    decoded = dl.decode_stream_lines_lossy(raw_bytes)
+    assert len(decoded) == 3
+    assert decoded[0] == "first line"
+    assert "\ufffd" in decoded[1]
+    assert decoded[2] == "final critical error"
+    assert dl.decode_stream_lines_lossy(b"") == []
+
+    # on_empty, tail_lines, keep_lines_matching, match_output short-circuit
+    empty_spec = df.DeclarativeFilterSpecDTO(
+        name="quiet",
+        match_command="^q",
+        strip_lines_matching=("^noise",),
+        on_empty="quiet: ok",
+    )
+    assert df.apply_declarative_filter("q run", "noise one\nnoise two\n", empty_spec) == "quiet: ok"
+
+    tail_spec = df.DeclarativeFilterSpecDTO(
+        name="tailer",
+        match_command="^t",
+        keep_lines_matching=("^KEEP",),
+        tail_lines=2,
+        max_lines=5,
+    )
+    sample = "DROP\nKEEP 1\nKEEP 2\nKEEP 3\n"
+    assert df.apply_declarative_filter("t run", sample, tail_spec) == "KEEP 2\nKEEP 3"
+
+    short_spec = df.DeclarativeFilterSpecDTO(
+        name="short",
+        match_command="^s",
+        match_output=(("ALL GREEN SUMMARY", "ok: all green"),),
+    )
+    assert df.apply_declarative_filter("s run", "line 1\nline 2\nALL GREEN SUMMARY\nline 4", short_spec) == "ok: all green"
+
+
+def test_m2_resilience_recall_pointer_and_distill_truth_anchor():
+    """CLI/Resilience: recall pointer is deterministic 12-hex SHA-256 and exit code truth anchor holds."""
+    import hashlib
+    import tools.core.distill_log as dl
+
+    assert hasattr(dl, "compute_recall_pointer"), "compute_recall_pointer missing"
+    payload = "FAILED test_x.py::test_y\nAssertionError: boom\n"
+    expected_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
+    ptr = dl.compute_recall_pointer(payload)
+    assert ptr == f"[full output ref: {expected_hash}]"
+    assert dl.compute_recall_pointer(payload) == ptr
+
+    # Truth anchor: exit_code=1 with empty output after filtering still reports failure
+    res = dl.distill("all quiet ok\n", exit_code=1, command="nonexistent-cmd")
+    assert "ALL TESTS PASSED" not in res
+    assert "RUNNER_NONZERO_EXIT" in res
+
+
+def test_p2w1_positive_builtin_qa_pack_and_filters_dir(tmp_path):
+    """Positive: 8 built-in QA TOML filters pass inline self-tests and .synapse/filters/*.toml loads cleanly."""
+    import tools.core.declarative_filters as df
+
+    specs, tests = df.load_builtin_filters_with_tests()
+    names = {s.name for s in specs}
+    for required in (
+        "pre-commit",
+        "pytest-summary",
+        "playwright-noise",
+        "vitest-noise",
+        "git-compact",
+        "npm-noise",
+        "gradle-katalon",
+        "docker-build",
+    ):
+        assert required in names, f"built-in filter {required} missing"
+    report = df.run_declarative_filter_tests(specs, tests)
+    assert report["passed"] is True, report["failures"]
+    assert report["passed_count"] >= 8
+    assert report["failed_count"] == 0
+
+    filters_dir = tmp_path / ".synapse" / "filters"
+    filters_dir.mkdir(parents=True)
+    (filters_dir / "10_custom.toml").write_text(
+        '[filters.my-lint]\nmatch_command = "^my-lint"\nstrip_lines_matching = ["^scanning"]\n',
+        encoding="utf-8",
+    )
+    loaded = {s.name: s for s in df.load_declarative_filters(str(tmp_path))}
+    assert "my-lint" in loaded
+    assert df.apply_declarative_filter("my-lint src", "scanning 10 files\nerror L1\n", loaded["my-lint"]) == "error L1"
+    # Project-local .synapse/filters.toml overrides .synapse/filters/*.toml
+    (tmp_path / ".synapse" / "filters.toml").write_text(
+        '[filters.my-lint]\nmatch_command = "^my-lint"\nstrip_lines_matching = ["^OVERRIDE"]\n',
+        encoding="utf-8",
+    )
+    overridden = {s.name: s for s in df.load_declarative_filters(str(tmp_path))}
+    assert df.apply_declarative_filter("my-lint src", "OVERRIDE\nkeep\n", overridden["my-lint"]) == "keep"
+
+
+def test_p2w1_negative_and_boundary_corrupt_dropin_filter(tmp_path):
+    """Negative & Boundary: unreadable/corrupt drop-in TOML in .synapse/filters/ is skipped without breaking built-ins."""
+    import tools.core.declarative_filters as df
+
+    filters_dir = tmp_path / ".synapse" / "filters"
+    filters_dir.mkdir(parents=True)
+    (filters_dir / "99_broken.toml").write_text("[filters.bad\nnot_toml", encoding="utf-8")
+    (filters_dir / "notes.txt").write_text("ignore non-toml", encoding="utf-8")
+    loaded = {s.name for s in df.load_declarative_filters(str(tmp_path))}
+    assert "vitest-noise" in loaded
+    assert "docker-build" in loaded

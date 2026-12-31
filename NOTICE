@@ -378,3 +378,32 @@ Third-Party Borrowings (idea- and text-level)
 74. aievolutionpl/Voice-control-agent (https://github.com/aievolutionpl/Voice-control-agent) -
     MIT License. Referenced via Freefall's MIT attribution for Windows key-map conventions
     in optional cross-platform desktop action documentation; no GPL/AGPL code bundled.
+
+75. rtk-ai/rtk (https://github.com/rtk-ai/rtk) -
+    Apache License 2.0 (src/, hooks/, filters/) and BUSL-1.1 (engine/, proxy/).
+    Idea-level clean-room Python 3.10+ re-implementation only (declarative TOML filter
+    pipeline concepts, lossy UTF-8 stream decoding, conservative shell permission lexing,
+    CLI correction-pair mining, and offline token-savings basis labeling). Zero upstream
+    code, TOML filter definitions, or BUSL-1.1 engine/proxy assets are copied or bundled.
+
+76. mksglu/context-mode (https://github.com/mksglu/context-mode) -
+    Elastic License 2.0 (ELv2). Idea-level clean-room inspiration only (lossless SQLite
+    sole-owner recovery, orphan WAL archival, compact search row projection, and hook
+    read-span enforcement concepts). Zero ELv2 code, schemas, or text are copied or bundled.
+
+77. jgravelle/jcodemunch-mcp (https://github.com/jgravelle/jcodemunch-mcp) -
+    Dual-Use Non-Commercial License v1.3. Idea-level clean-room inspiration only
+    (asymmetric epistemic delete-safety verdicts, tokenize-based untested-symbol checks,
+    and task-aware context capsule concepts). Zero Dual-Use code, prompts, or schemas are
+    copied or bundled.
+
+78. Digital-Threads/token-pilot (https://github.com/Digital-Threads/token-pilot) -
+    MIT License (declared in package.json and README; missing root LICENSE file at commit
+    29ad6ed). Clean-room Python 3.10+ re-implementation only (adaptive hook threshold,
+    SHA-256 baseline read_diff, and pure-integer compaction scoring with MMR recall
+    concepts). Zero upstream code is copied or bundled.
+
+79. jgravelle/jdocmunch-mcp (https://github.com/jgravelle/jdocmunch-mcp) -
+    Dual-Use Non-Commercial License. Idea-level clean-room inspiration only (tag-grouped
+    OpenAPI Markdown section rendering, fence-safe MDX stripping, and YAML frontmatter
+    sources staleness checks). Zero Dual-Use code, prompts, or schemas are copied or bundled.

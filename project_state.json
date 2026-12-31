@@ -105,265 +105,261 @@
       "semantic_accuracy_score": 0.0,
       "semantic_drift_ratio": 1.0,
       "calibrated_at": "2026-12-29T22:12:12.950776"
+    },
+    {
+      "closure_id": "436d8226f36d1d230dcbcd71894b3ed3d640846cd272ab1eb8a72f1b9dadf68a",
+      "accuracy_score": 0.429,
+      "drift_ratio": 0.571,
+      "semantic_accuracy_score": 0.083,
+      "semantic_drift_ratio": 0.917,
+      "calibrated_at": "2026-12-31T20:03:02.316880"
     }
   ],
   "plan_calibration": {
-    "last_accuracy_score": 1.0,
-    "last_drift_ratio": 0.0,
-    "semantic_accuracy_score": 0.0,
-    "semantic_drift_ratio": 1.0,
-    "composite_accuracy_score": 0.5,
-    "composite_drift_ratio": 0.5,
-    "unplanned_files": [],
+    "last_accuracy_score": 0.429,
+    "last_drift_ratio": 0.571,
+    "semantic_accuracy_score": 0.083,
+    "semantic_drift_ratio": 0.917,
+    "composite_accuracy_score": 0.256,
+    "composite_drift_ratio": 0.744,
+    "unplanned_files": [
+      "NOTICE",
+      "tools/api/_openapi_parser.py",
+      "tools/context/call_graph_indexer.py",
+      "tools/context/content_store.py",
+      "tools/context/context_slicer.py",
+      "tools/context/high_density_encoder.py",
+      "tools/context/history_processor_pipeline.py",
+      "tools/context/symbol_code_editor.py",
+      "tools/context/token_telemetry.py",
+      "tools/context/transcript_benchmark.py",
+      "tools/core/agent_hooks.py",
+      "tools/core/cache_resolver.py",
+      "tools/core/circuit_breaker.py",
+      "tools/core/distill_log.py",
+      "tools/lint/pre_bash_guard.py",
+      "tools/mcp/synapse_meta_mcp.py"
+    ],
     "drifted_symbols": [
-      "lint_reader_surface",
-      "sanitize_catalog_description",
-      "AntiSlopLexiconEntryDTO",
-      "ReaderAuditOptionsDTO",
-      "ReaderSurfaceReportDTO"
+      "encode_toon_with_legend",
+      "decode_stream_lines_lossy",
+      "lex_shell_for_permissions",
+      "compute_effective_read_span",
+      "heal_content_store_db",
+      "pick_mmr_recall_units",
+      "assess_symbol_delete_safety",
+      "mine_cli_correction_pairs",
+      "assemble_task_context",
+      "render_openapi_tag_sections",
+      "verify_release_sha256sums",
+      "run_ndcg_replay_gate",
+      "CompactEncodingResultDTO",
+      "HonestSavingsReceiptDTO",
+      "LexedShellSegmentDTO",
+      "HookGuardDecisionDTO",
+      "DbHealReceiptDTO",
+      "CompactionRecallResultDTO",
+      "EpistemicSafetyVerdictDTO",
+      "DiscoveryLearningDTO",
+      "ContextCapsuleDTO",
+      "RetrievalReplayReceiptDTO"
     ],
     "milestone_drift": {
       "M1": {
         "declared_files": [
-          "tools/lint/humanize_linter.py",
-          "tools/lint/humanize_locale_vi.json",
-          "tests/lint/test_humanize_linter.py"
+          "tools/context/high_density_encoder.py",
+          "tools/context/token_telemetry.py",
+          "tests/context/test_high_density_encoder.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tools/context/high_density_encoder.py",
+          "tools/context/token_telemetry.py",
+          "tests/context/test_high_density_encoder.py"
+        ],
+        "touched_ratio": 1.0
       },
       "M2": {
         "declared_files": [
-          "package.json",
-          "pyproject.toml",
-          "bin/agent-qa.js"
+          "tools/core/declarative_filters.py",
+          "tools/core/distill_log.py",
+          "tests/core/test_distill_log.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tools/core/declarative_filters.py",
+          "tools/core/distill_log.py",
+          "tests/core/test_distill_log.py"
+        ],
+        "touched_ratio": 1.0
       },
       "M3": {
         "declared_files": [
-          "README.md",
-          "README.en.md"
+          "tools/lint/pre_bash_guard.py",
+          "tests/lint/test_pre_bash_guard.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tools/lint/pre_bash_guard.py",
+          "tests/lint/test_pre_bash_guard.py"
+        ],
+        "touched_ratio": 1.0
       },
       "M4": {
         "declared_files": [
-          "editors/vscode/package.json",
-          "editors/vscode/README.md",
-          "tests/general/test_vscode_vsix.py"
+          "tools/core/agent_hooks.py",
+          "tools/core/circuit_breaker.py",
+          "tests/core/test_agent_hooks.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tools/core/agent_hooks.py",
+          "tools/core/circuit_breaker.py",
+          "tests/core/test_agent_hooks.py"
+        ],
+        "touched_ratio": 1.0
       },
       "M5": {
         "declared_files": [
-          "website/index.md",
-          "website/vi/index.md",
-          "website/i18n/vi.json"
+          "tools/context/content_store.py",
+          "tests/context/test_content_store_and_shape_digest.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tools/context/content_store.py",
+          "tests/context/test_content_store_and_shape_digest.py"
+        ],
+        "touched_ratio": 1.0
       },
-      "M6a": {
+      "M6": {
         "declared_files": [
-          "docs/diagrams/hero-banner.svg",
-          "docs/diagrams/hero-banner.vi.svg",
-          "website/public/hero-emblem.svg"
+          "tools/context/history_processor_pipeline.py",
+          "tools/context/symbol_code_editor.py",
+          "tests/core/test_history_processor_pipeline.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tools/context/history_processor_pipeline.py",
+          "tools/context/symbol_code_editor.py",
+          "tests/core/test_history_processor_pipeline.py"
+        ],
+        "touched_ratio": 1.0
       },
-      "M6b": {
+      "M7": {
         "declared_files": [
-          "website/public/hero-emblem.vi.svg",
-          "docs/diagrams/fsm_flow.svg",
-          "docs/diagrams/hub_spoke.svg"
+          "tools/context/call_graph_indexer.py",
+          "tests/context/test_call_graph_safety.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tools/context/call_graph_indexer.py",
+          "tests/context/test_call_graph_safety.py"
+        ],
+        "touched_ratio": 1.0
       },
-      "M6c": {
+      "M8": {
         "declared_files": [
-          "docs/diagrams/skill_tiers.svg",
-          "docs/diagrams/clean_pom.svg",
-          "docs/diagrams/self_evolution.svg"
+          "tools/context/transcript_benchmark.py",
+          "tools/core/cache_resolver.py",
+          "tests/context/test_transcript_benchmark.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tools/context/transcript_benchmark.py",
+          "tools/core/cache_resolver.py",
+          "tests/context/test_transcript_benchmark.py"
+        ],
+        "touched_ratio": 1.0
       },
-      "M7a": {
+      "M9": {
         "declared_files": [
-          "docs/ARCHITECTURE.md",
-          "docs/ARCHITECTURE.en.md"
+          "tools/context/context_slicer.py",
+          "tools/api/_openapi_parser.py",
+          "tests/api/test_openapi_parser.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tools/context/context_slicer.py",
+          "tools/api/_openapi_parser.py",
+          "tests/api/test_openapi_parser.py"
+        ],
+        "touched_ratio": 1.0
       },
-      "M7b": {
+      "M10": {
         "declared_files": [
-          "docs/reference/QUALITY_GATES.md",
-          "docs/reference/QUALITY_GATES.en.md"
+          "tools/mcp/synapse_meta_mcp.py",
+          "tests/context/test_retrieval_replay_ndcg.py",
+          "tests/context/test_token_telemetry.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M7c": {
-        "declared_files": [
-          "docs/INVARIANTS.md",
-          "website/i18n/guides-vi/invariants.md",
-          "website/i18n/guides-vi/agent-roles.md"
+        "touched_files": [
+          "tools/mcp/synapse_meta_mcp.py",
+          "tests/context/test_retrieval_replay_ndcg.py",
+          "tests/context/test_token_telemetry.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M8a": {
-        "declared_files": [
-          "docs/guides/HARNESS_EVOLUTION.vi.md",
-          "docs/guides/HARNESS_EVOLUTION.en.md"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M8b": {
-        "declared_files": [
-          "docs/guides/CI_CD_INTEGRATION.md",
-          "docs/guides/CI_CD_INTEGRATION.en.md",
-          "docs/guides/TOKEN_QUOTA_PLAYBOOK.md"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M8c": {
-        "declared_files": [
-          "docs/guides/MCP_SETUP.md",
-          "docs/guides/MCP_SETUP.en.md",
-          "docs/guides/QA_WORKFLOW.vi.md"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M8d": {
-        "declared_files": [
-          "docs/guides/QA_WORKFLOW.en.md",
-          "docs/guides/GLOBAL_KNOWLEDGE_NETWORK.vi.md",
-          "docs/CLIENT_SUPPORT_MATRIX.md"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M9a": {
-        "declared_files": [
-          "tools/core/cli_specs.json",
-          "docs/CLI_REFERENCE.md",
-          "docs/CLI_REFERENCE.en.md"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M9b": {
-        "declared_files": [
-          "tools/report/generate_tool_catalog.py",
-          "docs/TOOL_CATALOG.md",
-          "tools/TOOL_CATALOG.json"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M9c": {
-        "declared_files": [
-          "tools/report/generate_docs_site.py",
-          "website/.vitepress/theme/components/InteractivePlayground.vue",
-          "docs/guides/PLUGIN_DEVELOPMENT_GUIDE.md"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M10a": {
-        "declared_files": [
-          "tools/dashboard/serve_dashboard.py",
-          "tools/contrib/dashboard_html_renderer.py",
-          "tests/contrib/test_roi_dashboard.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M10b": {
-        "declared_files": [
-          "examples/playwright-crm-suite/README.md",
-          "examples/pytest-api-suite/README.md",
-          "examples/cypress-ecommerce-suite/README.md"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M10c": {
-        "declared_files": [
-          "tests/context/test_dashboard_serve.py",
-          "docs/guides/QC_QUICKSTART.md",
-          "docs/guides/QC_QUICKSTART.en.md"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_ratio": 1.0
       }
     },
-    "last_calibrated_at": "2026-12-29T22:12:12.950798"
+    "last_calibrated_at": "2026-12-31T20:03:02.316888"
   },
   "coupling_memory": {
-    "tests/test_docker_integration.py": 0.656,
-    "tests/test_release_engineering_and_packaging.py": 0.656,
-    "examples/playwright-crm-suite/pages/DashboardPortalPage.ts": 0.656,
-    "AGENTS.md": 0.729,
-    "CLAUDE.md": 0.729,
-    "Dockerfile": 0.729,
-    "docs/MCP_SETUP.md": 0.729,
-    "project_state.json": 0.9,
-    "templates/ai_bridges/CLAUDE.md": 0.729,
-    "tests/test_stream_admission_pool.py": 0.729,
-    "tools/alm/alm_bridge.py": 0.729,
-    "tools/context/content_store.py": 0.729,
-    "tools/contrib/dashboard_generator.py": 0.729,
-    "tools/contrib/jira_sync.py": 0.729,
-    "tools/contrib/openxml_guard.py": 0.729,
-    "tools/contrib/vpat_exporter.py": 0.729,
-    "tools/core/db_sandbox.py": 0.729,
-    "tools/core/gates/gate_02_portability.py": 0.729,
-    "tools/core/hub_publisher.py": 0.729,
-    "tools/core/memory_bus.py": 0.729,
-    "tools/core/observability_query.py": 0.729,
-    "tools/core/qa_memory_os.py": 0.729,
-    "tools/core/sync_agent_rules.py": 0.729,
-    "tools/core/task_graph_memory.py": 0.729,
-    "tools/core/telegram_bot.py": 0.729,
-    "tools/lint/flaky_detector.py": 0.729,
-    "tools/lint/git_pre_commit_guard.py": 0.729,
-    "tools/lint/micro_mutator.py": 0.729,
-    "tools/lint/pre_push_guard.py": 0.729,
-    "tools/lint/update_sentinel.py": 0.729,
-    "tools/mcp/mcp_docx_server.py": 0.729,
-    "tools/orchestration/qa_task_scheduler.py": 0.729,
-    "tools/orchestration/solo_adapters.py": 0.729,
-    "tools/orchestration/solo_contracts.py": 0.729,
-    "tools/orchestration/workflow_cli.py": 0.729,
-    "tools/perf/jtl_analyzer.py": 0.729,
-    "tools/perf/slow_test_profiler.py": 0.729,
-    "tools/report/ci_summary_generator.py": 0.729,
-    "tools/report/generate_test_reports.py": 0.729,
-    "tools/report/pinpoint_failure.py": 0.729,
-    "tools/report/telemetry_correlator.py": 0.729,
-    "tools/security/asvs_auditor.py": 0.729,
-    "tools/tools_schema.json": 0.729,
-    "tests/test_safe_xml.py": 0.729,
-    "tools/contrib/dashboard_html_renderer.py": 0.729,
-    "tools/core/cli_help_parser.py": 0.729,
-    "tools/core/safe_xml.py": 0.729,
-    "tools/design/super_plan_scaffold.py": 0.729,
-    "tools/orchestration/plan_review_provenance.py": 0.729,
-    "tools/orchestration/solo_debate_oracle.py": 0.729,
-    "tools/orchestration/solo_purple_engine.py": 0.729,
-    "tools/orchestration/solo_tautology_and_context.py": 0.729,
-    "editors/vscode/.vscodeignore": 0.81
+    "tests/test_docker_integration.py": 0.59,
+    "tests/test_release_engineering_and_packaging.py": 0.59,
+    "examples/playwright-crm-suite/pages/DashboardPortalPage.ts": 0.59,
+    "AGENTS.md": 0.656,
+    "CLAUDE.md": 0.656,
+    "Dockerfile": 0.656,
+    "docs/MCP_SETUP.md": 0.656,
+    "project_state.json": 0.81,
+    "templates/ai_bridges/CLAUDE.md": 0.656,
+    "tests/test_stream_admission_pool.py": 0.656,
+    "tools/alm/alm_bridge.py": 0.656,
+    "tools/context/content_store.py": 1.0,
+    "tools/contrib/dashboard_generator.py": 0.656,
+    "tools/contrib/jira_sync.py": 0.656,
+    "tools/contrib/openxml_guard.py": 0.656,
+    "tools/contrib/vpat_exporter.py": 0.656,
+    "tools/core/db_sandbox.py": 0.656,
+    "tools/core/gates/gate_02_portability.py": 0.656,
+    "tools/core/hub_publisher.py": 0.656,
+    "tools/core/memory_bus.py": 0.656,
+    "tools/core/observability_query.py": 0.656,
+    "tools/core/qa_memory_os.py": 0.656,
+    "tools/core/sync_agent_rules.py": 0.656,
+    "tools/core/task_graph_memory.py": 0.656,
+    "tools/core/telegram_bot.py": 0.656,
+    "tools/lint/flaky_detector.py": 0.656,
+    "tools/lint/git_pre_commit_guard.py": 0.656,
+    "tools/lint/micro_mutator.py": 0.656,
+    "tools/lint/pre_push_guard.py": 0.656,
+    "tools/lint/update_sentinel.py": 0.656,
+    "tools/mcp/mcp_docx_server.py": 0.656,
+    "tools/orchestration/qa_task_scheduler.py": 0.656,
+    "tools/orchestration/solo_adapters.py": 0.656,
+    "tools/orchestration/solo_contracts.py": 0.656,
+    "tools/orchestration/workflow_cli.py": 0.656,
+    "tools/perf/jtl_analyzer.py": 0.656,
+    "tools/perf/slow_test_profiler.py": 0.656,
+    "tools/report/ci_summary_generator.py": 0.656,
+    "tools/report/generate_test_reports.py": 0.656,
+    "tools/report/pinpoint_failure.py": 0.656,
+    "tools/report/telemetry_correlator.py": 0.656,
+    "tools/security/asvs_auditor.py": 0.656,
+    "tools/tools_schema.json": 0.656,
+    "tests/test_safe_xml.py": 0.656,
+    "tools/contrib/dashboard_html_renderer.py": 0.656,
+    "tools/core/cli_help_parser.py": 0.656,
+    "tools/core/safe_xml.py": 0.656,
+    "tools/design/super_plan_scaffold.py": 0.656,
+    "tools/orchestration/plan_review_provenance.py": 0.656,
+    "tools/orchestration/solo_debate_oracle.py": 0.656,
+    "tools/orchestration/solo_purple_engine.py": 0.656,
+    "tools/orchestration/solo_tautology_and_context.py": 0.656,
+    "editors/vscode/.vscodeignore": 0.729,
+    "NOTICE": 1.0,
+    "tools/api/_openapi_parser.py": 1.0,
+    "tools/context/call_graph_indexer.py": 1.0,
+    "tools/context/context_slicer.py": 1.0,
+    "tools/context/high_density_encoder.py": 1.0,
+    "tools/context/history_processor_pipeline.py": 1.0,
+    "tools/context/symbol_code_editor.py": 1.0,
+    "tools/context/token_telemetry.py": 1.0,
+    "tools/context/transcript_benchmark.py": 1.0,
+    "tools/core/agent_hooks.py": 1.0,
+    "tools/core/cache_resolver.py": 1.0,
+    "tools/core/circuit_breaker.py": 1.0,
+    "tools/core/distill_log.py": 1.0,
+    "tools/lint/pre_bash_guard.py": 1.0,
+    "tools/mcp/synapse_meta_mcp.py": 1.0
   }
 }

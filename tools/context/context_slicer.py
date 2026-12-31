@@ -24,12 +24,13 @@ from __future__ import annotations
 
 import argparse
 import ast
+from dataclasses import dataclass
 import os
 import re
 import subprocess
 import io
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 # Enforce UTF-8 stdout encoding
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -453,6 +454,79 @@ class ContextSlicer:
             return {f: cls.slice_context(f, include_skeleton=True) for f in modified_files}
         except Exception:
             return {}
+
+
+@dataclass(frozen=True)
+class ContextCapsuleDTO:
+    """Budget-capped task-aware context capsule composed from attributed AST skeletons."""
+
+    intent: str
+    confidence: float
+    matched_keywords: Tuple[str, ...]
+    entries: Tuple[Dict[str, Any], ...]
+    total_tokens: int
+    budget_tokens: int
+
+
+_INTENT_KEYWORDS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("debug", ("fix", "bug", "error", "fail", "crash", "traceback", "exception", "broken", "debug")),
+    ("review", ("review", "diff", "pr", "patch", "critique", "feedback")),
+    ("refactor", ("refactor", "rename", "extract", "cleanup", "simplify", "dedupe")),
+    ("audit", ("audit", "security", "vuln", "owasp", "compliance", "cve", "license")),
+    ("extend", ("add", "implement", "create", "build", "extend", "feature", "support")),
+    ("explore", ("explore", "explain", "how", "where", "find", "overview", "map", "understand")),
+)
+
+
+def classify_task_intent(task: str) -> Tuple[str, float, Tuple[str, ...]]:
+    """Classifies a natural-language task into one of 6 intents with confidence and matched keywords."""
+    words = set(re.findall(r"[a-z0-9_]+", (task or "").lower()))
+    best_intent = "explore"
+    best_matches: Tuple[str, ...] = ()
+    for intent, kw_list in _INTENT_KEYWORDS:
+        matched = tuple(sorted(kw for kw in kw_list if kw in words))
+        if len(matched) > len(best_matches):
+            best_intent = intent
+            best_matches = matched
+    if not best_matches:
+        return ("explore", 0.2, ())
+    confidence = min(1.0, round(0.4 + 0.2 * len(best_matches), 2))
+    return (best_intent, confidence, best_matches)
+
+
+def assemble_task_context(
+    task: str,
+    files: Sequence[str],
+    token_budget: int = 2000,
+) -> ContextCapsuleDTO:
+    """Greedy-packs AST skeleton entries within token_budget, attributing each entry to its source tool."""
+    intent, confidence, matched = classify_task_intent(task)
+    budget = max(0, int(token_budget))
+    entries: List[Dict[str, Any]] = []
+    total_tokens = 0
+    if budget > 0:
+        for file_path in files:
+            snippet = ASTSkeletonExtractor.extract_skeleton(file_path)
+            est = count_tokens(snippet)
+            if total_tokens + est > budget:
+                continue
+            entries.append(
+                {
+                    "file_path": file_path,
+                    "source_tool": "context_slicer.extract_skeleton",
+                    "tokens": est,
+                    "snippet": snippet,
+                }
+            )
+            total_tokens += est
+    return ContextCapsuleDTO(
+        intent=intent,
+        confidence=confidence,
+        matched_keywords=matched,
+        entries=tuple(entries),
+        total_tokens=total_tokens,
+        budget_tokens=budget,
+    )
 
 
 def extract_spec_micro_context(file_path: str, max_tokens: int = 250) -> Dict[str, Any]:

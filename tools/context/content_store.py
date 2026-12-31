@@ -19,14 +19,17 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
+import hashlib
 import json
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import io
 import sys
 import time
+from datetime import datetime, timezone
 from typing import Dict, Iterator, List, Literal, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1032,6 +1035,155 @@ class ContentStore:
                 conn.execute(f"DELETE FROM chunks WHERE source_id IN ({placeholders})", src_ids)  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
                 deleted = int(conn.execute(f"DELETE FROM sources WHERE id IN ({placeholders})", src_ids).rowcount)  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
                 return deleted
+
+
+@dataclass(frozen=True)
+class DbHealReceiptDTO:
+    """Immutable audit receipt for non-destructive SQLite healing and orphan WAL archival."""
+
+    db_path: str
+    healed: bool
+    mode: Literal["none", "in_place_reindex_vacuum", "quarantined_recreated"]
+    orphan_dir: Optional[str] = None
+    integrity_ok: bool = True
+
+
+_DB_SIBLINGS: Tuple[str, ...] = ("", "-wal", "-shm")
+
+
+def _archive_orphan_wal_files(db_path: str) -> Optional[str]:
+    parent = os.path.dirname(os.path.abspath(db_path))
+    found = [db_path + suf for suf in ("-wal", "-shm") if os.path.isfile(db_path + suf)]
+    if not found:
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    orphan_dir = os.path.join(parent, f"orphan-{stamp}")
+    os.makedirs(orphan_dir, exist_ok=True)
+    for src in found:
+        shutil.move(src, os.path.join(orphan_dir, os.path.basename(src)))
+    return orphan_dir
+
+
+def _check_sqlite_integrity(db_path: str) -> bool:
+    try:
+        with sqlite3.connect(db_path) as conn:
+            rows = conn.execute("PRAGMA integrity_check").fetchall()
+        conn.close()
+        return len(rows) == 1 and str(rows[0][0]).lower() == "ok"
+    except sqlite3.DatabaseError as exc:
+        _logger.debug("SQLite integrity check failed for %s: %s", db_path, exc)
+        return False
+
+
+def _try_in_place_heal(db_path: str) -> bool:
+    try:
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("REINDEX")
+            conn.execute("VACUUM")
+            rows = conn.execute("PRAGMA integrity_check").fetchall()
+        conn.close()
+        return len(rows) == 1 and str(rows[0][0]).lower() == "ok"
+    except sqlite3.DatabaseError as exc:
+        _logger.debug("In-place SQLite heal failed for %s: %s", db_path, exc)
+        return False
+
+
+def heal_content_store_db(db_path: str, sole_owner: bool = True) -> DbHealReceiptDTO:
+    """Heals corrupt SQLite stores non-destructively or archives orphan WAL/SHM siblings."""
+    if not os.path.isfile(db_path):
+        orphan_dir = _archive_orphan_wal_files(db_path)
+        if orphan_dir is not None:
+            return DbHealReceiptDTO(db_path, True, "quarantined_recreated", orphan_dir=orphan_dir)
+        return DbHealReceiptDTO(db_path, False, "none")
+
+    if _check_sqlite_integrity(db_path):
+        return DbHealReceiptDTO(db_path, False, "none")
+
+    if sole_owner and _try_in_place_heal(db_path):
+        return DbHealReceiptDTO(db_path, True, "in_place_reindex_vacuum")
+
+    ts = str(int(time.time() * 1000))
+    for suf in _DB_SIBLINGS:
+        src = db_path + suf
+        if os.path.isfile(src):
+            os.replace(src, f"{src}.{ts}.bak")
+    return DbHealReceiptDTO(db_path, True, "quarantined_recreated")
+
+
+def project_search_hits(
+    hits: Sequence[ContentSearchHitDTO],
+    *,
+    compact: bool = False,
+    snippet_bytes: Optional[int] = None,
+) -> List[Dict[str, object]]:
+    """Projects search hits into full or compact token-saving dicts."""
+    out: List[Dict[str, object]] = []
+    for h in hits:
+        snip = _trim_utf8(h.snippet, snippet_bytes) if snippet_bytes is not None else h.snippet
+        if compact:
+            out.append({"id": f"s{h.source_id}#{h.ord_index}", "source": h.source_label, "snippet": snip})
+        else:
+            out.append({
+                "source_id": h.source_id,
+                "source_label": h.source_label,
+                "ord_index": h.ord_index,
+                "snippet": snip,
+                "score": h.score,
+                "matched_all_terms": h.matched_all_terms,
+                "origin": h.origin,
+            })
+    return out
+
+
+def _parse_frontmatter_sources(text: str) -> List[str]:
+    if not text.startswith("---\n"):
+        return []
+    end = text.find("\n---", 4)
+    if end < 0:
+        return []
+    sources: List[str] = []
+    in_sources = False
+    for line in text[4:end].splitlines():
+        stripped = line.strip()
+        if stripped == "sources:":
+            in_sources = True
+            continue
+        if in_sources and stripped.startswith("- "):
+            sources.append(stripped[2:].strip().strip('"').strip("'"))
+        elif in_sources and stripped and not line.startswith((" ", "\t")):
+            in_sources = False
+    return sources
+
+
+def detect_stale_frontmatter_sources(
+    doc_path: str,
+    recorded_hashes: Dict[str, str],
+    base_dir: Optional[str] = None,
+) -> Dict[str, object]:
+    """Detects modified or missing YAML frontmatter `sources:` entries via SHA-256."""
+    if not os.path.isfile(doc_path):
+        return {"stale": False, "modified": [], "missing": [], "checked_count": 0}
+    with open(doc_path, "r", encoding="utf-8", errors="replace") as fh:
+        content = fh.read()
+    sources = _parse_frontmatter_sources(content)
+    root = base_dir or os.path.dirname(os.path.abspath(doc_path))
+    modified: List[str] = []
+    missing: List[str] = []
+    for rel in sources:
+        src_path = os.path.join(root, rel)
+        if not os.path.isfile(src_path):
+            missing.append(rel)
+            continue
+        with open(src_path, "rb") as sf:
+            cur_hash = hashlib.sha256(sf.read()).hexdigest()
+        if recorded_hashes.get(rel) != cur_hash:
+            modified.append(rel)
+    return {
+        "stale": bool(modified or missing),
+        "modified": modified,
+        "missing": missing,
+        "checked_count": len(sources),
+    }
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

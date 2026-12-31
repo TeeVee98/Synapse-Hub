@@ -798,5 +798,30 @@ def main() -> int:
     return 0
 
 
+_RESPONSE_BUDGET_RE = re.compile(r"Response budget:\s*~?\s*(\d{2,6})\s*tokens?", re.IGNORECASE)
+
+
+def parse_agent_response_budget(agent_markdown: str) -> Optional[int]:
+    """Extracts declared 'Response budget: ~N tokens' from a subagent definition."""
+    match = _RESPONSE_BUDGET_RE.search(agent_markdown or "")
+    return int(match.group(1)) if match else None
+
+
+def evaluate_subagent_budget(
+    agent_name: str,
+    budget_tokens: Optional[int],
+    actual_tokens: int,
+    grace_ratio: float = 0.10,
+) -> Tuple[bool, Optional[str]]:
+    """Emits an advisory wind-down warning when actual tokens exceed budget plus grace margin."""
+    if budget_tokens is None or budget_tokens <= 0:
+        return False, None
+    allowed = budget_tokens * (1.0 + grace_ratio)
+    if actual_tokens <= allowed:
+        return False, None
+    over_pct = round(((actual_tokens / budget_tokens) - 1.0) * 100)
+    return True, f"{agent_name} exceeded budget ({actual_tokens} tokens vs budget {budget_tokens}, +{over_pct}%)."
+
+
 if __name__ == "__main__":
     sys.exit(main())

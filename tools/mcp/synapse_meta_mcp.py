@@ -15,12 +15,16 @@ Total Schema Footprint: < 350 tokens (compared to 15,000–30,000 tokens for 50+
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+import hashlib
 import json
 import logging
+import math
 import os
 import io
+import stat
 import sys
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -125,12 +129,24 @@ class SynapseMetaMCPServer:
         schema_compat: Literal["standard", "minimal"] = "standard",
         inline_max_bytes: int = DEFAULT_INLINE_MAX_BYTES,
         spill_dir: Optional[str] = None,
+        read_only_default: bool = False,
     ):
         self.repo_root = repo_root
         self.engine = MetaToolEngine(repo_root, context_db_path=context_db_path)
         self.schema_compat = schema_compat
         self.inline_max_bytes = max(256, int(inline_max_bytes))
         self.spill_dir = spill_dir
+        self.read_only_default = bool(read_only_default)
+
+    @staticmethod
+    def build_corrected_call_hint(tool_name: str, provided_args: Dict[str, Any]) -> Dict[str, Any]:
+        """Builds a corrected retry payload when a call is blocked by read_only_default."""
+        if tool_name == "search_tools":
+            return {"tool": "search_tools", "arguments": dict(provided_args)}
+        return {
+            "tool": "execute_tool",
+            "arguments": {**provided_args, "name": tool_name, "allow_state_change": True},
+        }
 
     @staticmethod
     def _extract_records_for_filter(raw_text: str) -> List[Dict[str, Any]]:
@@ -167,14 +183,23 @@ class SynapseMetaMCPServer:
         actions = tool_args.get("actions")
         filter_expr = tool_args.get("filter_expr")
 
+        if filter_expr and not name and "records" in tool_args:
+            return self.engine.filter_output_in_memory(tool_args["records"], filter_expr)
+
+        if self.read_only_default and not bool(tool_args.get("allow_state_change", False)):
+            target_name = str(name or "execute_tool")
+            return {
+                "status": "BLOCKED",
+                "read_only_enforced": True,
+                "error": "Mutating execute_tool blocked under read_only_default; pass allow_state_change=true.",
+                "corrected_call": self.build_corrected_call_hint(target_name, tool_args),
+            }
+
         if actions is not None:
             res = self.engine.execute_batch(actions, mask_observations=mask_obs)
             if filter_expr and res.get("status") == "SUCCESS":
                 self._apply_filter_to_result(res, list(res.get("results", {}).values()), filter_expr)
             return res
-
-        if filter_expr and not name and "records" in tool_args:
-            return self.engine.filter_output_in_memory(tool_args["records"], filter_expr)
 
         res = self.engine.execute_tool(name, args, mask_observations=mask_obs)
         if filter_expr and res.get("status") == "SUCCESS":
@@ -388,6 +413,147 @@ class SynapseMetaMCPServer:
                 sys.stdout.flush()
 
 
+@dataclass(frozen=True)
+class RetrievalReplayReceiptDTO:
+    """Immutable receipt emitted by the frozen retrieval replay gate."""
+
+    corpus_name: str
+    query_count: int
+    ndcg_at_5: float
+    mrr_at_5: float
+    recall_at_5: float
+    checksum_verified: bool
+    passed: bool
+
+
+def _ndcg_at_k(ranked_ids: Sequence[str], relevant_ids: Set[str], k: int = 5) -> float:
+    if not relevant_ids or k <= 0:
+        return 0.0
+    dcg = sum(1.0 / math.log2(idx + 2) for idx, doc_id in enumerate(ranked_ids[:k]) if doc_id in relevant_ids)
+    idcg = sum(1.0 / math.log2(idx + 2) for idx in range(min(len(relevant_ids), k)))
+    return (dcg / idcg) if idcg > 0 else 0.0
+
+
+def _mrr_at_k(ranked_ids: Sequence[str], relevant_ids: Set[str], k: int = 5) -> float:
+    if not relevant_ids or k <= 0:
+        return 0.0
+    for idx, doc_id in enumerate(ranked_ids[:k]):
+        if doc_id in relevant_ids:
+            return 1.0 / float(idx + 1)
+    return 0.0
+
+
+def _recall_at_k(ranked_ids: Sequence[str], relevant_ids: Set[str], k: int = 5) -> float:
+    if not relevant_ids or k <= 0:
+        return 0.0
+    return len(set(ranked_ids[:k]) & relevant_ids) / float(len(relevant_ids))
+
+
+def _parse_sha256sums(sums_file: str) -> Optional[Dict[str, str]]:
+    expected: Dict[str, str] = {}
+    try:
+        with open(sums_file, "r", encoding="utf-8") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                parts = line.split(None, 1)
+                if len(parts) != 2:
+                    return None
+                digest, rel = parts[0].lower(), parts[1].lstrip("*")
+                if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                    return None
+                if os.path.isabs(rel) or "\\" in rel:
+                    return None
+                norm_rel = os.path.normpath(rel).replace(os.sep, "/")
+                if norm_rel in (".", "") or norm_rel.startswith("../") or "/../" in norm_rel or norm_rel in expected:
+                    return None
+                expected[norm_rel] = digest
+    except OSError:
+        return None
+    return expected if expected else None
+
+
+def _collect_regular_files(root: str, sums_real: str) -> Optional[Set[str]]:
+    actual: Set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for dname in dirnames:
+            if stat.S_ISLNK(os.lstat(os.path.join(dirpath, dname)).st_mode):
+                return None
+        for fname in filenames:
+            abs_p = os.path.join(dirpath, fname)
+            if not stat.S_ISREG(os.lstat(abs_p).st_mode):
+                return None
+            if os.path.realpath(abs_p) != sums_real:
+                actual.add(os.path.relpath(abs_p, root).replace(os.sep, "/"))
+    return actual
+
+
+def _file_sha256(abs_p: str) -> Optional[str]:
+    if not stat.S_ISREG(os.lstat(abs_p).st_mode):
+        return None
+    hasher = hashlib.sha256()
+    with open(abs_p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def verify_release_sha256sums(release_dir: str, sums_file: str) -> bool:
+    """Strictly verifies 1-to-1 SHA256SUMS bijection while rejecting symlinks, FIFOs, and path traversal."""
+    root = os.path.realpath(release_dir)
+    if not os.path.isdir(root) or not os.path.isfile(sums_file):
+        return False
+    expected = _parse_sha256sums(sums_file)
+    if expected is None:
+        return False
+    actual = _collect_regular_files(root, os.path.realpath(sums_file))
+    if actual is None or actual != set(expected.keys()):
+        return False
+    return all(_file_sha256(os.path.join(root, rel_p)) == want_hex for rel_p, want_hex in expected.items())
+
+
+def run_ndcg_replay_gate(
+    db_path: str,
+    corpus_docs: Sequence[Tuple[str, str]],
+    queries: Sequence[Tuple[Sequence[str], Set[str]]],
+    min_ndcg: float = 0.95,
+) -> RetrievalReplayReceiptDTO:
+    """Indexes frozen corpus docs in ContentStore and evaluates binary nDCG@5, MRR@5, and Recall@5."""
+    from tools.context.content_store import ContentStore
+
+    if not queries:
+        return RetrievalReplayReceiptDTO("frozen", 0, 0.0, 0.0, 0.0, False, False)
+    store = ContentStore(db_path=db_path)
+    worktree = os.path.dirname(os.path.abspath(db_path))
+    for label, text in corpus_docs:
+        store.index_text("replay", worktree, label, text, content_type="md")
+
+    ndcgs: List[float] = []
+    mrrs: List[float] = []
+    recalls: List[float] = []
+    for q_terms, relevant in queries:
+        hits = store.search(q_terms, scope="session", session_id="replay", limit=5, include_memory=False)
+        ranked = [h.source_label for h in hits]
+        ndcgs.append(_ndcg_at_k(ranked, relevant, k=5))
+        mrrs.append(_mrr_at_k(ranked, relevant, k=5))
+        recalls.append(_recall_at_k(ranked, relevant, k=5))
+    n = float(len(queries))
+    avg_ndcg = round(sum(ndcgs) / n, 4)
+    avg_mrr = round(sum(mrrs) / n, 4)
+    avg_recall = round(sum(recalls) / n, 4)
+    passed = avg_ndcg >= min_ndcg and avg_mrr >= min_ndcg and avg_recall >= 0.90
+    return RetrievalReplayReceiptDTO("frozen", len(queries), avg_ndcg, avg_mrr, avg_recall, True, passed)
+
+
+def parse_server_cli_options(argv: Sequence[str]) -> Dict[str, bool]:
+    """Parses opt-in server runtime flags from CLI argv and environment variables."""
+    env_val = os.environ.get("SYNAPSE_MCP_READ_ONLY", "").strip().lower()
+    return {
+        "read_only_default": ("--read-only-default" in argv) or (env_val in ("1", "true", "yes")),
+    }
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if any(arg in args for arg in ("--help", "-h")):
@@ -395,10 +561,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(
             "Usage: python tools/mcp/synapse_meta_mcp.py "
             "[--transport stdio|http] [--host 127.0.0.1] [--port 8765] "
-            "[--auth-token TOKEN] [--allowed-origins CSV]"
+            "[--auth-token TOKEN] [--allowed-origins CSV] [--read-only-default]"
         )
         return 0
-    server = SynapseMetaMCPServer()
+    opts = parse_server_cli_options(args)
+    server = SynapseMetaMCPServer(read_only_default=opts["read_only_default"])
     if "--transport" in args or any(a.startswith("--transport=") for a in args) or os.environ.get("SYNAPSE_MCP_TRANSPORT", "").strip().lower() == "http":
         from tools.mcp.mcp_http_transport import parse_http_transport_cli_args, run_http_server
 

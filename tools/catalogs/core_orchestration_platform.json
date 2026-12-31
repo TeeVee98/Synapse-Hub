@@ -100,7 +100,9 @@
         "--stack",
         "--file",
         "--all",
-        "--output"
+        "--output",
+        "--events",
+        "--persist"
       ],
       "outputs": [
         "Artifacts / Telemetry"

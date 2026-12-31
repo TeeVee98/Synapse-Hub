@@ -16,12 +16,14 @@ from __future__ import annotations
 import argparse
 import ast
 from dataclasses import asdict, dataclass
+import difflib
+import hashlib
 import io
 import json
 import os
 import sys
 import tokenize
-from typing import Any, Dict, List, Literal, Optional, Sequence
+from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -100,6 +102,8 @@ class SymbolCodeEditor:
         if not isinstance(repo_root, str) or not repo_root.strip():
             raise ValueError("repo_root must be a non-empty directory path.")
         self.repo_root = os.path.realpath(repo_root)
+        self._baselines: Dict[str, Tuple[str, List[str]]] = {}
+        self.prepared_files: Set[str] = set()
 
     def _resolve_safe_file(self, file_path: str) -> str:
         if not isinstance(file_path, str) or not file_path.strip():
@@ -404,6 +408,53 @@ class SymbolCodeEditor:
         old_name = matches[0].name_path.split("/")[-1]
         updated = self._replace_identifier_tokens(original, old_name, new_name)
         return self._apply_atomic_edit(resolved, rel_path, name_path, "rename", original, updated)
+
+    def record_read_baseline(self, file_path: str, content: str) -> str:
+        """Records a SHA-256 content baseline for incremental read_diff calls."""
+        resolved = self._resolve_safe_file(file_path)
+        rel_path = self._rel_path(resolved)
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        self._baselines[rel_path] = (digest, content.splitlines())
+        return digest
+
+    def read_diff(self, file_path: str, context_lines: int = 3) -> Dict[str, object]:
+        """Returns unified diff hunks against the last recorded baseline and updates it."""
+        resolved = self._resolve_safe_file(file_path)
+        rel_path = self._rel_path(resolved)
+        baseline = self._baselines.get(rel_path)
+        if baseline is None:
+            return {"changed": False, "diff": f"No previous read baseline for {rel_path}."}
+        old_hash, old_lines = baseline
+        current = self._read_text(resolved)
+        cur_hash = hashlib.sha256(current.encode("utf-8")).hexdigest()
+        if cur_hash == old_hash:
+            return {"changed": False, "diff": f"NO CHANGES: {rel_path} is unchanged."}
+        new_lines = current.splitlines()
+        diff_lines = list(
+            difflib.unified_diff(
+                old_lines,
+                new_lines,
+                fromfile=f"a/{rel_path}",
+                tofile=f"b/{rel_path}",
+                n=context_lines,
+                lineterm="",
+            )
+        )
+        self._baselines[rel_path] = (cur_hash, new_lines)
+        return {"changed": True, "diff": "\n".join(diff_lines)}
+
+    def prepare_for_edit(self, file_path: str, symbol_name: str, context_lines: int = 5) -> Dict[str, object]:
+        """Extracts minimal raw code around symbol and marks file as prepared for strict pre-edit hooks."""
+        resolved = self._resolve_safe_file(file_path)
+        rel_path = self._rel_path(resolved)
+        matches = self.find_symbol(symbol_name, file_path=resolved, include_body=False)
+        if not matches:
+            return {"prepared": False, "file_path": rel_path, "snippet": ""}
+        lines = self._read_text(resolved).splitlines()
+        start = max(0, matches[0].start_line - 1 - context_lines)
+        end = min(len(lines), matches[0].end_line + context_lines)
+        self.prepared_files.add(rel_path)
+        return {"prepared": True, "file_path": rel_path, "snippet": "\n".join(lines[start:end])}
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

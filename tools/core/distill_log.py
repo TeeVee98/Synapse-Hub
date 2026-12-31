@@ -30,6 +30,8 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 import argparse
+import hashlib
+import json
 import re
 from typing import List, Optional, Set
 
@@ -250,12 +252,112 @@ def _extract_failure_blocks(
     return captured_failures, failing_tcs, failing_locs, perf_summary_lines
 
 
+def decode_stream_lines_lossy(raw_bytes: bytes) -> List[str]:
+    """Decodes raw byte stream per line with replacement chars so bad OEM bytes never drop trailing lines."""
+    if not raw_bytes:
+        return []
+    out: List[str] = []
+    parts = raw_bytes.split(b"\n")
+    if parts and parts[-1] == b"":
+        parts.pop()
+    for chunk in parts:
+        if chunk.endswith(b"\r"):
+            chunk = chunk[:-1]
+        out.append(chunk.decode("utf-8", errors="replace"))
+    return out
+
+
+def compute_recall_pointer(raw_output: str) -> str:
+    """Returns a deterministic 12-hex SHA-256 reference pointer for raw log recovery."""
+    digest = hashlib.sha256(raw_output.encode("utf-8", errors="replace")).hexdigest()[:12]
+    return f"[full output ref: {digest}]"
+
+
+def _extract_embedded_json_object(raw_output: str) -> Optional[dict]:
+    stripped = raw_output.strip()
+    if not stripped:
+        return None
+    if stripped.startswith("{"):
+        try:
+            parsed = json.loads(stripped)
+            return parsed if isinstance(parsed, dict) else None
+        except ValueError:
+            return None
+    start = stripped.find("{")
+    end = stripped.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        parsed = json.loads(stripped[start : end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except ValueError:
+        return None
+
+
+def _extract_exec_failures(title: str, test_exec: object, out: List[str]) -> None:
+    if not isinstance(test_exec, dict):
+        return
+    for res in test_exec.get("results") or ():
+        if not (isinstance(res, dict) and res.get("status") in ("failed", "timedOut", "interrupted")):
+            continue
+        errs = [str(e.get("message") or "").strip() for e in (res.get("errors") or ()) if isinstance(e, dict)]
+        msg = " | ".join(e for e in errs if e) or "failed"
+        out.append(f"FAILED {title}: {msg}")
+
+
+def _collect_playwright_failures(suites: list, out: List[str]) -> None:
+    for suite in suites:
+        if not isinstance(suite, dict):
+            continue
+        for spec in suite.get("specs") or ():
+            if not isinstance(spec, dict):
+                continue
+            title = str(spec.get("title") or "unnamed")
+            for test_exec in spec.get("tests") or ():
+                _extract_exec_failures(title, test_exec, out)
+        _collect_playwright_failures(suite.get("suites") or [], out)
+
+
+def parse_qa_json_report(raw_output: str) -> Optional[str]:
+    """Tier-1 structured extractor for Playwright and Vitest JSON reporters (returns None to fall back)."""
+    data = _extract_embedded_json_object(raw_output)
+    if data is None:
+        return None
+    if isinstance(data.get("stats"), dict) and isinstance(data.get("suites"), list):
+        stats = data["stats"]
+        passed = int(stats.get("expected", 0))
+        failed = int(stats.get("unexpected", 0))
+        skipped = int(stats.get("skipped", 0))
+        failures: List[str] = []
+        _collect_playwright_failures(data["suites"], failures)
+        header = f"[PLAYWRIGHT JSON] passed={passed} failed={failed} skipped={skipped}"
+        return "\n".join([header] + failures)
+    if isinstance(data.get("testResults"), list) and "numFailedTests" in data:
+        passed = int(data.get("numPassedTests", 0))
+        failed = int(data.get("numFailedTests", 0))
+        skipped = int(data.get("numPendingTests", 0))
+        failures = []
+        for tr in data["testResults"]:
+            if not isinstance(tr, dict):
+                continue
+            for ar in tr.get("assertionResults") or ():
+                if isinstance(ar, dict) and ar.get("status") == "failed":
+                    name = str(ar.get("fullName") or "unnamed")
+                    msgs = " | ".join(str(m).strip() for m in (ar.get("failureMessages") or ()) if str(m).strip())
+                    failures.append(f"FAILED {name}: {msgs or 'failed'}")
+        header = f"[VITEST JSON] passed={passed} failed={failed} skipped={skipped}"
+        return "\n".join([header] + failures)
+    return None
+
+
 def distill(
     log_text: str,
     max_lines: int = 40,
     exit_code: Optional[int] = None,
     raw_log_path: Optional[str] = None,
     token_budget: Optional[int] = 800,
+    command: Optional[str] = None,
+    project_root: Optional[str] = None,
 ) -> str:
     """
     Distills raw execution logs down to high-signal failure blocks while guaranteeing
@@ -265,7 +367,21 @@ def distill(
         if isinstance(token_budget, bool) or not isinstance(token_budget, int) or token_budget < 0:
             raise ValueError(f"token_budget must be a non-negative integer (>= 0), got {token_budget}")
 
-    raw_bytes = len(log_text.encode("utf-8"))
+    original_log = log_text
+    if command:
+        json_summary = parse_qa_json_report(log_text)
+        if json_summary is not None:
+            log_text = json_summary
+        else:
+            from tools.core.declarative_filters import apply_declarative_filter, load_declarative_filters
+
+            for spec in load_declarative_filters(project_root or ""):
+                filtered = apply_declarative_filter(command, log_text, spec)
+                if filtered != log_text:
+                    log_text = filtered
+                    break
+
+    raw_bytes = len(original_log.encode("utf-8"))
     lines = log_text.splitlines()
     total_raw_lines = len(lines)
 
@@ -423,6 +539,8 @@ def distill(
         )
         if raw_log_path:
             output.append(f"[RAW LOG ARTIFACT] file://{os.path.abspath(raw_log_path)}")
+        elif command:
+            output.append(compute_recall_pointer(original_log))
 
     final_result = "\n".join(output)
 

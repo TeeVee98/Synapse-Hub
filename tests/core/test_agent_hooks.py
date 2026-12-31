@@ -266,3 +266,101 @@ def test_post_edit_implicit_root(tmp_path):
     assert run_post_edit_hook(str(target)).warnings_count == 0
     config.write_text("null")
     assert "INVALID_LINT_CONFIG L1" in run_post_edit_hook(str(target)).remediation_hints[0]
+
+
+def test_m4_positive_read_span_adaptive_pre_edit_summary_and_budget():
+    """Positive: closes limit=2000 leak, scales thresholds piecewise, runs 3-tier summary, and advises budget."""
+    from dataclasses import FrozenInstanceError
+    import tools.core.circuit_breaker as cb
+
+    for sym in ("HookGuardDecisionDTO", "compute_effective_read_span", "compute_adaptive_threshold", "decide_pre_edit", "run_three_tier_summary"):
+        assert hasattr(ah, sym), f"{sym} missing"
+    assert hasattr(cb, "parse_agent_response_budget"), "parse_agent_response_budget missing"
+    assert hasattr(cb, "evaluate_subagent_budget"), "evaluate_subagent_budget missing"
+
+    dto = ah.HookGuardDecisionDTO(base_threshold=400, effective_threshold=300, effective_read_span=200, summary_tier="ast")
+    assert dto.over_budget_warning is None
+    with pytest.raises(FrozenInstanceError):
+        dto.effective_threshold = 100  # type: ignore[misc]
+
+    # Effective read span catches default 2000-line read leak and bounds narrow slices
+    assert ah.compute_effective_read_span(5000, None, None) == 5000
+    assert ah.compute_effective_read_span(5000, None, 2000) == 2000
+    assert ah.compute_effective_read_span(5000, 100, None) == 2000
+    assert ah.compute_effective_read_span(5000, 4900, 2000) == 100
+    assert ah.compute_effective_read_span(5000, 10, 40) == 40
+    assert ah.compute_effective_read_span(5000, 0, -5) == 5000
+
+    # Adaptive piecewise threshold curve
+    assert ah.compute_adaptive_threshold(400, 1000, 10000, False) == 400
+    assert ah.compute_adaptive_threshold(400, 2900, 10000, True) == 400
+    assert ah.compute_adaptive_threshold(400, 3000, 10000, True) == 300
+    assert ah.compute_adaptive_threshold(400, 5999, 10000, True) == 300
+    assert ah.compute_adaptive_threshold(400, 6000, 10000, True) == 200
+    assert ah.compute_adaptive_threshold(400, 8000, 10000, True) == 120
+    assert ah.compute_adaptive_threshold(100, 9000, 10000, True, min_floor=50) == 50
+
+    # 3-tier summary picks first non-empty tier
+    assert ah.run_three_tier_summary("code", "a.py", ast_fn=lambda c, p: "AST_OK", regex_fn=lambda c, p: "RX", head_tail_fn=lambda c, p: "HT") == ("ast", "AST_OK")
+    assert ah.run_three_tier_summary("code", "a.py", ast_fn=lambda c, p: "", regex_fn=lambda c, p: "RX_OK", head_tail_fn=lambda c, p: "HT") == ("regex", "RX_OK")
+    assert ah.run_three_tier_summary("code", "a.py", ast_fn=lambda c, p: (_ for _ in ()).throw(RuntimeError("boom")), regex_fn=lambda c, p: "", head_tail_fn=lambda c, p: "HT_OK") == ("head_tail", "HT_OK")
+
+    # Budget parser & advisory with +10% grace margin
+    assert cb.parse_agent_response_budget("Rules\nResponse budget: ~1500 tokens\n") == 1500
+    assert cb.parse_agent_response_budget("No budget here") is None
+    assert cb.evaluate_subagent_budget("worker", 1000, 1100) == (False, None)
+    assert cb.evaluate_subagent_budget("w", 1, 1) == (False, None)
+    assert cb.evaluate_subagent_budget("w", 1, 2)[0] is True
+    over, msg = cb.evaluate_subagent_budget("worker", 1000, 1200)
+    assert over is True and msg is not None and "worker" in msg and "1200" in msg and "1000" in msg and "+20%" in msg
+
+
+def test_m4_negative_strict_pre_edit_blocks_only_unprepared_partial_edits():
+    """Negative: strict pre-edit blocks unprepared Edit/MultiEdit on existing code files only."""
+    assert hasattr(ah, "decide_pre_edit")
+    verdict, reason = ah.decide_pre_edit(
+        "Edit", "tools/a.py", mode="strict", is_code_file=True, file_exists=True, is_prepared=False
+    )
+    assert verdict == "deny"
+    assert "tools/a.py" in reason
+
+    verdict_m, _ = ah.decide_pre_edit(
+        "MultiEdit", "tools/a.py", mode="strict", is_code_file=True, file_exists=True, is_prepared=False
+    )
+    assert verdict_m == "deny"
+
+    # Advisory/deny non-strict, Write, non-code, non-existent, prepared, bypassed, outside_project all allow
+    assert ah.decide_pre_edit("Edit", "tools/a.py", mode="advisory", is_code_file=True, file_exists=True, is_prepared=False)[0] == "allow"
+    assert ah.decide_pre_edit("Write", "tools/a.py", mode="strict", is_code_file=True, file_exists=True, is_prepared=False)[0] == "allow"
+    assert ah.decide_pre_edit("Edit", "README.md", mode="strict", is_code_file=False, file_exists=True, is_prepared=False)[0] == "allow"
+    assert ah.decide_pre_edit("Edit", "tools/new.py", mode="strict", is_code_file=True, file_exists=False, is_prepared=False)[0] == "allow"
+    assert ah.decide_pre_edit("Edit", "tools/a.py", mode="strict", is_code_file=True, file_exists=True, is_prepared=True)[0] == "allow"
+    assert ah.decide_pre_edit("Edit", "tools/a.py", mode="strict", is_code_file=True, file_exists=True, is_prepared=False, bypassed=True)[0] == "allow"
+    assert ah.decide_pre_edit("Edit", "/ext/a.py", mode="strict", is_code_file=True, file_exists=True, is_prepared=False, outside_project=True)[0] == "allow"
+
+
+def test_m4_boundary_zero_budget_and_all_parsers_fail_open():
+    """Boundary: zero/negative budget inputs and all 3 summary tiers failing return pass_through."""
+    import tools.core.circuit_breaker as cb
+
+    assert ah.compute_adaptive_threshold(400, 500, 0, True) == 400
+    assert ah.compute_adaptive_threshold(400, -10, 1000, True) == 400
+    assert ah.compute_effective_read_span(10, 50, 20) == 0
+    assert cb.evaluate_subagent_budget("worker", None, 9999) == (False, None)
+    assert cb.evaluate_subagent_budget("worker", 0, 9999) == (False, None)
+
+    tier, text = ah.run_three_tier_summary(
+        "raw content",
+        "x.py",
+        ast_fn=lambda c, p: "",
+        regex_fn=lambda c, p: (_ for _ in ()).throw(ValueError("bad")),
+        head_tail_fn=lambda c, p: "",
+    )
+    assert tier == "pass_through"
+    assert text == ""
+
+
+def test_m4_resilience_pre_edit_empty_path_and_default_summary():
+    """CLI/Resilience: empty file_path allows cleanly and None summary fns fail open to pass_through."""
+    assert ah.decide_pre_edit("Edit", "", mode="strict", is_code_file=True, file_exists=True, is_prepared=False) == ("allow", "")
+    assert ah.run_three_tier_summary("abc", "x.py") == ("pass_through", "")

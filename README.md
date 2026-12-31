@@ -403,6 +403,23 @@ npx @teevee98/synapse-hub distill --file path/to/ci.log
 
 </details>
 
+<details>
+<summary><b>Công cụ tối ưu ngữ cảnh, bộ lọc TOML & kiểm tra an toàn đa ngôn ngữ (ADR-0094)</b></summary>
+
+- **Phát hiện lệnh bỏ lỡ nén & học sửa lỗi CLI (offline):**
+  ```bash
+  python3 tools/context/transcript_benchmark.py --discover --files events.jsonl --threshold-bytes 4096 --json
+  python3 tools/core/cache_resolver.py mine-corrections --events events.jsonl --persist --json
+  ```
+- **Chế độ chỉ đọc cho Meta-Tool MCP & kiểm tra bijection checksum phát hành:**
+  ```bash
+  python3 tools/mcp/synapse_meta_mcp.py --read-only-default   # hoặc SYNAPSE_MCP_READ_ONLY=1
+  python3 tools/hub/package_release.py --output-dir dist --verify-checksums dist/SHA256SUMS
+  ```
+- **Bộ lọc TOML & cổng tự động:** 8 bộ lọc QA mặc định (`pre-commit`, `pytest-summary`, `playwright-noise`, `vitest-noise`, `git-compact`, `npm-noise`, `gradle-katalon`, `docker-build`) cùng drop-in `.synapse/filters/*.toml`; `call_graph_indexer.py` hỗ trợ kiểm tra symbol chưa có test và an toàn xóa cho Python, TypeScript/JavaScript và Groovy; **Gate 11** tự động chạy kiểm tra hồi quy `nDCG@5 >= 0.95`.
+
+</details>
+
 ---
 
 ## Bản quyền & Ghi nhận

@@ -364,6 +364,10 @@ def package_synapse_hub(
         checksum_path = os.path.join(out_dir, f"{base_name}-checksums.sha256")
         with open(checksum_path, "w", encoding="utf-8") as f:
             f.write("\n".join(checksum_lines) + "\n")
+        from tools.mcp.synapse_meta_mcp import verify_release_sha256sums
+
+        if not verify_release_sha256sums(out_dir, checksum_path):
+            raise RuntimeError("Release SHA256SUMS bijection verification failed.")
 
     return created_archives, checksum_path
 
@@ -375,11 +379,21 @@ def main() -> int:
     parser.add_argument("--format", choices=["zip", "tar.gz", "both"], default="zip", help="Archive format (default: zip)")
     parser.add_argument("--with-checksum", action="store_true", default=False, help="Generate .sha256 checksum file alongside the archive")
     parser.add_argument("--verify-archive", help="Verify integrity of an existing archive without building")
+    parser.add_argument("--verify-checksums", help="Verify strict 1-to-1 SHA256SUMS bijection inside --output-dir")
     args = parser.parse_args()
 
     print("=" * 68)
     print("    SYNAPSE HUB — ENTERPRISE RELEASE PACKAGING & INTEGRITY SENTINEL    ")
     print("=" * 68)
+
+    if args.verify_checksums:
+        from tools.mcp.synapse_meta_mcp import verify_release_sha256sums
+
+        if verify_release_sha256sums(args.output_dir, args.verify_checksums):
+            print(f"[PASS] SHA256SUMS {args.verify_checksums} verified 1-to-1 intact.")
+            return 0
+        print(f"[FAIL] SHA256SUMS verification failed for {args.verify_checksums}.")
+        return 1
 
     if args.verify_archive:
         valid, missing = verify_archive_integrity(args.verify_archive)

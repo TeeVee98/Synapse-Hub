@@ -357,3 +357,213 @@ class TestContentStoreAndShapeDigest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_m5_positive_db_heal_compact_projection_and_staleness(tmp_path):
+    """Positive: healthy check, compact hit projection, and frontmatter SHA-256 staleness detection."""
+    import hashlib
+    import pytest
+    import tools.context.content_store as cs
+
+    for sym in ("DbHealReceiptDTO", "heal_content_store_db", "project_search_hits", "detect_stale_frontmatter_sources"):
+        assert hasattr(cs, sym), f"{sym} missing"
+
+    db_path = str(tmp_path / "healthy.db")
+    with cs.ContentStore(db_path=db_path) as store:
+        store.index_text(session_id="s1", worktree=str(tmp_path), label="a.md", content="hello world", kind="path")
+    rcpt = cs.heal_content_store_db(db_path)
+    assert isinstance(rcpt, cs.DbHealReceiptDTO)
+    assert rcpt.healed is False
+    assert rcpt.mode == "none"
+    assert rcpt.orphan_dir is None
+    assert rcpt.integrity_ok is True
+    with pytest.raises(FrozenInstanceError):
+        rcpt.healed = True  # type: ignore[misc]
+
+    hits = [
+        cs.ContentSearchHitDTO(
+            source_id=7,
+            source_label="docs/auth.md",
+            ord_index=2,
+            snippet="A" * 120,
+            score=0.9,
+            matched_all_terms=True,
+            origin="content",
+        )
+    ]
+    full_rows = cs.project_search_hits(hits)
+    assert full_rows[0]["source_id"] == 7
+    assert full_rows[0]["matched_all_terms"] is True
+    assert len(str(full_rows[0]["snippet"])) == 120
+    compact_rows = cs.project_search_hits(hits, compact=True, snippet_bytes=20)
+    assert set(compact_rows[0].keys()) == {"id", "source", "snippet"}
+    assert compact_rows[0]["id"] == "s7#2"
+    assert compact_rows[0]["source"] == "docs/auth.md"
+    assert len(str(compact_rows[0]["snippet"]).encode("utf-8")) <= 20
+
+    # Frontmatter SHA-256 staleness detection (fresh, modified, missing)
+    src_fresh = tmp_path / "fresh.md"
+    src_fresh.write_text("unchanged", encoding="utf-8")
+    src_mod = tmp_path / "mod.md"
+    src_mod.write_text("changed now", encoding="utf-8")
+    doc = tmp_path / "page.md"
+    doc.write_text(
+        "---\ntitle: Wiki\nsources:\n  - fresh.md\n  - mod.md\n  - gone.md\n---\nBody\n",
+        encoding="utf-8",
+    )
+    recorded = {
+        "fresh.md": hashlib.sha256(b"unchanged").hexdigest(),
+        "mod.md": hashlib.sha256(b"old version").hexdigest(),
+        "gone.md": hashlib.sha256(b"deleted").hexdigest(),
+    }
+    stale = cs.detect_stale_frontmatter_sources(str(doc), recorded)
+    assert stale["stale"] is True
+    assert stale["modified"] == ["mod.md"]
+    assert stale["missing"] == ["gone.md"]
+    assert stale["checked_count"] == 3
+
+
+def test_m5_negative_orphan_wal_and_corrupt_db_non_destructive_heal(tmp_path):
+    """Negative: orphan WAL moved verbatim to orphan-<UTC>/ and corrupt multi-owner DB backed up to .bak."""
+    import sqlite3
+    import tools.context.content_store as cs
+
+    assert hasattr(cs, "heal_content_store_db")
+    # Case 1: missing DB with orphan -wal/-shm
+    orphan_db = tmp_path / "missing.db"
+    wal = tmp_path / "missing.db-wal"
+    shm = tmp_path / "missing.db-shm"
+    wal.write_bytes(b"WAL_BYTES_INTACT")
+    shm.write_bytes(b"SHM_BYTES_INTACT")
+    o_rcpt = cs.heal_content_store_db(str(orphan_db))
+    assert o_rcpt.healed is True
+    assert o_rcpt.mode == "quarantined_recreated"
+    assert o_rcpt.orphan_dir is not None and os.path.isdir(o_rcpt.orphan_dir)
+    assert "orphan-" in os.path.basename(o_rcpt.orphan_dir)
+    assert not wal.exists() and not shm.exists()
+    assert (os.path.join(o_rcpt.orphan_dir, "missing.db-wal"))
+    assert open(os.path.join(o_rcpt.orphan_dir, "missing.db-wal"), "rb").read() == b"WAL_BYTES_INTACT"
+
+    # Case 2: corrupt DB with sole_owner=False renames aside to .bak
+    bad_db = tmp_path / "corrupt.db"
+    bad_db.write_bytes(b"NOT_A_VALID_SQLITE_FILE_HEADER_12345")
+    b_rcpt = cs.heal_content_store_db(str(bad_db), sole_owner=False)
+    assert b_rcpt.healed is True
+    assert b_rcpt.mode == "quarantined_recreated"
+    baks = [f for f in os.listdir(tmp_path) if f.startswith("corrupt.db.") and f.endswith(".bak")]
+    assert len(baks) == 1
+    assert (tmp_path / baks[0]).read_bytes() == b"NOT_A_VALID_SQLITE_FILE_HEADER_12345"
+
+    # Case 3: sole_owner=True attempts in-place REINDEX+VACUUM on valid-but-tested DB
+    idx_db = str(tmp_path / "reindex.db")
+    conn = sqlite3.connect(idx_db)
+    conn.execute("CREATE TABLE t(x TEXT)")
+    conn.execute("CREATE INDEX idx_t ON t(x)")
+    conn.execute("INSERT INTO t VALUES ('ok')")
+    conn.commit()
+    conn.close()
+    r_ok = cs.heal_content_store_db(idx_db, sole_owner=True)
+    assert r_ok.integrity_ok is True
+    assert r_ok.mode == "none"
+    # Simulate corrupt integrity check on otherwise readable DB -> sole_owner triggers in-place REINDEX+VACUUM
+    from unittest.mock import patch, MagicMock
+    with patch.object(cs, "_check_sqlite_integrity", return_value=False):
+        healed = cs.heal_content_store_db(idx_db, sole_owner=True)
+    assert healed.healed is True
+    assert healed.mode == "in_place_reindex_vacuum"
+    assert healed.integrity_ok is True
+    # Single-row non-'ok' integrity output returns False (must NOT pass len(rows)==1 alone)
+    fake_conn = MagicMock()
+    fake_conn.__enter__.return_value = fake_conn
+    fake_conn.execute.return_value.fetchall.return_value = [("corrupt btree",)]
+    with patch.object(cs.sqlite3, "connect", return_value=fake_conn):
+        assert cs._check_sqlite_integrity(idx_db) is False
+        assert cs._try_in_place_heal(idx_db) is False
+        executed = [c.args[0] for c in fake_conn.execute.call_args_list]
+        assert "REINDEX" in executed and "VACUUM" in executed
+
+
+def test_m5_boundary_empty_inputs_and_no_frontmatter(tmp_path):
+    """Boundary: empty hits list, missing DB with no WAL, and doc without frontmatter."""
+    import tools.context.content_store as cs
+
+    assert cs.project_search_hits([]) == []
+    missing_clean = cs.heal_content_store_db(str(tmp_path / "absent.db"))
+    assert missing_clean.healed is False
+    assert missing_clean.mode == "none"
+    assert missing_clean.integrity_ok is True
+
+    plain = tmp_path / "plain.md"
+    plain.write_text("# No Frontmatter\nJust text\n", encoding="utf-8")
+    res = cs.detect_stale_frontmatter_sources(str(plain), {})
+    assert res["stale"] is False
+    assert res["modified"] == []
+    assert res["missing"] == []
+    assert res["checked_count"] == 0
+
+
+def test_m5_resilience_missing_doc_and_corrupt_sole_owner_fallback(tmp_path):
+    """CLI/Resilience: corrupt DB with sole_owner=True falls back to backup when REINDEX fails."""
+    import tools.context.content_store as cs
+
+    unreadable_db = tmp_path / "unrecoverable.db"
+    unreadable_db.write_bytes(b"GARBAGE_BYTES")
+    rcpt = cs.heal_content_store_db(str(unreadable_db), sole_owner=True)
+    assert rcpt.healed is True
+    assert rcpt.mode == "quarantined_recreated"
+    assert rcpt.integrity_ok is True
+
+    missing_doc = cs.detect_stale_frontmatter_sources(str(tmp_path / "nope.md"), {})
+    assert missing_doc["stale"] is False
+    assert missing_doc["checked_count"] == 0
+
+
+def test_p2w2_multiprocess_wal_contention_preserves_rows(tmp_path):
+    """Real 2-process WAL contention: child holds BEGIN IMMEDIATE while sole_owner=False keeps all rows intact."""
+    import sqlite3
+    import subprocess
+    import tools.context.content_store as cs
+
+    db_path = str(tmp_path / "wal_race.db")
+    store = cs.ContentStore(db_path=db_path)
+    store.index_text("s1", str(tmp_path), "doc.md", "alpha beta gamma unique_wal_row", content_type="md")
+
+    child_code = (
+        "import sqlite3, sys, time\n"
+        "conn = sqlite3.connect(sys.argv[1], timeout=5.0)\n"
+        "conn.execute('PRAGMA journal_mode=WAL')\n"
+        "conn.execute('BEGIN IMMEDIATE')\n"
+        "print('LOCKED', flush=True)\n"
+        "sys.stdin.readline()\n"
+        "conn.rollback()\n"
+        "conn.close()\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", child_code, db_path],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        ready = proc.stdout.readline().strip() if proc.stdout else ""
+        assert ready == "LOCKED", f"child failed: {proc.stderr.read() if proc.stderr else ''}"
+        # While child holds write lock, non-owner heal must never destroy rows or raise
+        rcpt_busy = cs.heal_content_store_db(db_path, sole_owner=False)
+        assert rcpt_busy.healed is False
+        assert rcpt_busy.mode == "none"
+    finally:
+        if proc.stdin:
+            proc.stdin.write("release\n")
+            proc.stdin.flush()
+        proc.wait(timeout=5)
+
+    # After child releases lock, sole-owner heal succeeds cleanly with all rows preserved
+    rcpt_ok = cs.heal_content_store_db(db_path, sole_owner=True)
+    assert rcpt_ok.integrity_ok is True
+    conn = sqlite3.connect(db_path)
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
+    finally:
+        conn.close()
+    assert count == 1

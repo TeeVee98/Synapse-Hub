@@ -22,7 +22,7 @@ import json
 import os
 import io
 import sys
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if _REPO_ROOT not in sys.path:
@@ -233,15 +233,113 @@ def compare_transcripts(
     }
 
 
+@dataclass(frozen=True)
+class DiscoveryLearningDTO:
+    """Offline discovery and CLI correction-pair learning receipt."""
+
+    missed_command_count: int
+    recoverable_bytes: int
+    bucket_counts: Tuple[Tuple[str, int], ...]
+    correction_rules_count: int
+    rules: Tuple[Tuple[str, str], ...]
+
+
+def _size_bucket(nbytes: int) -> str:
+    if nbytes <= 1024:
+        return "<=1K"
+    if nbytes <= 4096:
+        return "1-4K"
+    if nbytes <= 16384:
+        return "4-16K"
+    if nbytes <= 65536:
+        return "16-64K"
+    return ">64K"
+
+
+def discover_missed_compressions(
+    command_events: Sequence[Dict[str, object]],
+    threshold_bytes: int = 4096,
+) -> Dict[str, object]:
+    """Buckets command output sizes and summarizes missed compression opportunities above threshold."""
+    bucket_counts: Dict[str, int] = {"<=1K": 0, "1-4K": 0, "4-16K": 0, "16-64K": 0, ">64K": 0}
+    missed_count = 0
+    recoverable_bytes = 0
+    per_cmd: Dict[str, int] = {}
+
+    for ev in command_events:
+        cmd = str(ev.get("command") or "").strip()
+        raw_bytes = ev.get("output_bytes")
+        if isinstance(raw_bytes, int) and not isinstance(raw_bytes, bool):
+            nbytes = max(0, raw_bytes)
+        else:
+            nbytes = len(str(ev.get("output") or "").encode("utf-8"))
+        bucket_counts[_size_bucket(nbytes)] += 1
+        if nbytes > threshold_bytes:
+            missed_count += 1
+            recoverable_bytes += nbytes
+            key = cmd or "<empty>"
+            per_cmd[key] = per_cmd.get(key, 0) + nbytes
+
+    top_commands = sorted(per_cmd.items(), key=lambda item: (-item[1], item[0]))
+    return {
+        "missed_command_count": missed_count,
+        "recoverable_bytes": recoverable_bytes,
+        "bucket_counts": bucket_counts,
+        "top_commands": top_commands,
+    }
+
+
+def _read_jsonl_dicts(path: str) -> List[Dict[str, object]]:
+    if not os.path.isfile(path):
+        return []
+    found: List[Dict[str, object]] = []
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    found.append(obj)
+    except OSError:
+        return []
+    return found
+
+
+def _load_command_events(paths: Sequence[str]) -> List[Dict[str, object]]:
+    events: List[Dict[str, object]] = []
+    for path in paths:
+        events.extend(_read_jsonl_dicts(path))
+    return events
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Offline Transcript Benchmark & KV-Cache Prefix Alignment Auditor")
     parser.add_argument("--files", nargs="+", default=[], help="Transcript JSONL file paths to analyze")
     parser.add_argument("--before", nargs="+", default=[], help="Baseline transcript JSONL paths for A/B compare")
     parser.add_argument("--after", nargs="+", default=[], help="Upgraded transcript JSONL paths for A/B compare")
+    parser.add_argument("--discover", action="store_true", help="Bucket command output sizes and report missed compressions")
+    parser.add_argument("--threshold-bytes", type=int, default=4096, help="Minimum byte threshold for --discover (default: 4096)")
     parser.add_argument("--min-prefix-align", type=float, default=None, help="Minimum continuous prefix alignment pct")
     parser.add_argument("--gate", action="store_true", help="Exit 1 when prefix alignment falls below threshold")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
     args = parser.parse_args(argv)
+
+    if args.discover:
+        report = discover_missed_compressions(_load_command_events(args.files), threshold_bytes=args.threshold_bytes)
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"Missed={report['missed_command_count']} "
+                f"RecoverableBytes={report['recoverable_bytes']} "
+                f"Buckets={report['bucket_counts']}"
+            )
+        return 0
 
     threshold = args.min_prefix_align if args.min_prefix_align is not None else _load_default_min_kv_hit_pct()
 

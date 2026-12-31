@@ -273,3 +273,114 @@ def test_boundary_partial_provider_token_counters(pipeline, usage, tokens):
     estimate = pipeline.estimate_usage_anchored_tokens(turns)
     assert estimate.anchor_tokens == tokens
     assert estimate.anchor_index == (0 if tokens else None)
+
+
+def test_m6_positive_integer_compaction_score_mmr_and_read_diff(pipeline, tmp_path):
+    """Positive: integer decay score, MMR recall diversity, and SHA-256 read_diff + prepare_for_edit."""
+    from dataclasses import FrozenInstanceError
+    import tools.context.symbol_code_editor as sce
+
+    for sym in ("CompactionRecallResultDTO", "score_compaction_candidate", "pick_mmr_recall_units"):
+        assert hasattr(pipeline, sym), f"{sym} missing"
+    dto = pipeline.CompactionRecallResultDTO((), (), 0)
+    assert dto.diff_hunks_summary == ""
+    with pytest.raises(FrozenInstanceError):
+        dto.bytes_used = 10  # type: ignore[misc]
+
+    # Pure-integer scoring: toolerr > decision > prompt > edit > index at same age & repeat
+    s_err = pipeline.score_compaction_candidate("toolerr", 10, 10, 1)
+    s_dec = pipeline.score_compaction_candidate("decision", 10, 10, 1)
+    s_prm = pipeline.score_compaction_candidate("prompt", 10, 10, 1)
+    s_edt = pipeline.score_compaction_candidate("edit", 10, 10, 1)
+    s_idx = pipeline.score_compaction_candidate("index", 10, 10, 1)
+    assert type(s_err) is int
+    assert s_err == 500
+    assert s_err > s_dec > s_prm > s_edt > s_idx > 0
+    # Older items decay; higher repeat count boosts by 1 + floor(log2(repeat))
+    assert pipeline.score_compaction_candidate("toolerr", 20, 10, 1) == 465
+    assert pipeline.score_compaction_candidate("toolerr", 10, 10, 4) == s_err * 3
+    assert pipeline.score_compaction_candidate("toolerr", 10, 10, 3) == s_err * 2
+    assert pipeline.score_compaction_candidate("toolerr", 10, 10, 2) == s_err * 2
+    assert pipeline.score_compaction_candidate("toolerr", 10, 10, 0) == s_err
+    assert pipeline.score_compaction_candidate("toolerr", 5, 10, 1) == s_err  # negative age clamps to 0
+
+    # MMR picks diverse second unit over near-duplicate
+    units = [
+        ("u1", "auth token refresh flow", 10.0),
+        ("u2", "auth token refresh flow", 9.5),
+        ("u3", "database migration rollback steps", 8.0),
+    ]
+    picked = pipeline.pick_mmr_recall_units("auth database", units, budget_bytes=100, lam=0.7)
+    assert picked[0] == "u1"
+    assert picked[1] == "u3"
+    assert pipeline.pick_mmr_recall_units("", [("a", "x", 5.0)], 1) == ("a",)
+    assert pipeline.pick_mmr_recall_units("q", [("exact", "abcd", 5.0)], 4) == ("exact",)
+    assert pipeline._jaccard_overlap(set(), set()) == 0.0
+
+    # SymbolCodeEditor read_diff & prepare_for_edit
+    target = tmp_path / "svc.py"
+    original = "def alpha():\n    return 1\n\ndef beta():\n    return 2\n"
+    target.write_text(original, encoding="utf-8")
+    editor = sce.SymbolCodeEditor(repo_root=str(tmp_path))
+    assert hasattr(editor, "record_read_baseline"), "record_read_baseline missing"
+    assert hasattr(editor, "read_diff"), "read_diff missing"
+    assert hasattr(editor, "prepare_for_edit"), "prepare_for_edit missing"
+
+    digest = editor.record_read_baseline("svc.py", original)
+    assert len(digest) == 64
+    same = editor.read_diff("svc.py")
+    assert same["changed"] is False
+    assert "NO CHANGES" in same["diff"]
+
+    target.write_text("def alpha():\n    return 99\n\ndef beta():\n    return 2\n", encoding="utf-8")
+    diff_res = editor.read_diff("svc.py", context_lines=1)
+    assert diff_res["changed"] is True
+    assert "-    return 1" in diff_res["diff"]
+    assert "+    return 99" in diff_res["diff"]
+    # Second call sees updated baseline -> NO CHANGES
+    assert editor.read_diff("svc.py")["changed"] is False
+
+    prep = editor.prepare_for_edit("svc.py", "alpha", context_lines=1)
+    assert prep["prepared"] is True
+    assert prep["file_path"] == "svc.py"
+    assert prep["snippet"] == "def alpha():\n    return 99\n"
+    assert editor.prepare_for_edit("svc.py", "beta", context_lines=0)["snippet"] == "def beta():\n    return 2"
+    assert editor.prepare_for_edit("svc.py", "alpha", context_lines=0)["snippet"] == "def alpha():\n    return 99"
+    assert "svc.py" in editor.prepared_files
+
+
+def test_m6_negative_and_boundary_compaction_mmr_and_diff(pipeline, tmp_path):
+    """Negative & Boundary: unknown section raises, tight budget skips oversized unit, missing baseline reported."""
+    import tools.context.symbol_code_editor as sce
+
+    with pytest.raises(ValueError):
+        pipeline.score_compaction_candidate("unknown_section", 5, 5, 1)
+
+    # Empty / below min_score / budget too small
+    assert pipeline.pick_mmr_recall_units("q", [], 100) == ()
+    assert pipeline.pick_mmr_recall_units("q", [("u1", "text", 0.01)], 100, min_score=0.5) == ()
+    assert pipeline.pick_mmr_recall_units("q", [("big", "x" * 200, 5.0), ("sm", "ok", 2.0)], 10) == ("sm",)
+
+    # Missing baseline & missing symbol in SymbolCodeEditor
+    target = tmp_path / "m.py"
+    target.write_text("def only():\n    return 0\n", encoding="utf-8")
+    editor = sce.SymbolCodeEditor(repo_root=str(tmp_path))
+    no_base = editor.read_diff("m.py")
+    assert no_base["changed"] is False
+    assert "No previous read" in no_base["diff"]
+    missing_sym = editor.prepare_for_edit("m.py", "ghost")
+    assert missing_sym["prepared"] is False
+    assert missing_sym["file_path"] == "m.py"
+    assert missing_sym["snippet"] == ""
+
+
+def test_m6_resilience_age_clamp_and_zero_budget(pipeline):
+    """CLI/Resilience: age > 127 clamps cleanly and zero byte budget returns empty tuple."""
+    s_126 = pipeline.score_compaction_candidate("decision", 126, 0, 1)
+    s_127 = pipeline.score_compaction_candidate("decision", 127, 0, 1)
+    s_999 = pipeline.score_compaction_candidate("decision", 999, 0, 1)
+    assert s_127 == 44
+    assert s_127 < s_126
+    assert s_127 == s_999
+    assert pipeline.pick_mmr_recall_units("q", [("u1", "a", 5.0)], 0) == ()
+    assert pipeline.pick_mmr_recall_units("q", [("u1", "a", 5.0)], -1) == ()
