@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [10.6.0] - 2026-12-31
 
 ### Added
 - Shipped clean-room MIT Python 3.10+ context compression, shell permission lexing, TOML filtering, and retrieval replay safeguards (ADR-0094, `NOTICE` items 75–79) with zero new runtime dependencies.

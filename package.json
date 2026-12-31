@@ -1,6 +1,6 @@
 {
   "name": "@teevee98/synapse-hub",
-  "version": "10.5.1",
+  "version": "10.6.0",
   "description": "QA skills, static test checks, and 11 quality gates for AI coding assistants",
   "publishConfig": {
     "access": "public"

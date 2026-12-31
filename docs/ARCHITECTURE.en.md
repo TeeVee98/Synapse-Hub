@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
 > **Scope:** Multi-Agent QA Skills & Quality Gates  
-> **Version:** `10.5.1` | **Status:** Active
+> **Version:** `10.6.0` | **Status:** Active
 
 ---
 
