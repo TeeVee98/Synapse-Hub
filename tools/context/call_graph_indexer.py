@@ -370,8 +370,53 @@ def _consume_quoted_literal(source: str, idx: int, quote: str, interpolate: bool
     return " ".join(exprs), n
 
 
+_REGEX_PREV_KEYWORDS: Set[str] = {"return", "throw", "case", "in", "of", "typeof", "void", "delete", "new", "yield", "await"}
+
+
+def _is_regex_start(out: List[str]) -> bool:
+    """Heuristically distinguishes JS/TS regex literal '/' from arithmetic division '/'."""
+    joined = "".join(out).rstrip()
+    if not joined:
+        return True
+    last = joined[-1]
+    if last in "=(,[{;:!?&|+-*%^~<>":
+        return True
+    m = re.search(r"([A-Za-z_][A-Za-z0-9_]*)$", joined)
+    return bool(m and m.group(1) in _REGEX_PREV_KEYWORDS)
+
+
+def _skip_regex_flags(source: str, idx: int) -> int:
+    n = len(source)
+    i = idx
+    while i < n and source[i].isalpha():
+        i += 1
+    return i
+
+
+def _consume_js_regex_literal(source: str, idx: int) -> int:
+    """Advances past a JS/TS /pattern/flags literal, handling escapes and [...] classes."""
+    n = len(source)
+    i = idx + 1
+    in_class = False
+    while i < n:
+        ch = source[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "\n":
+            return idx + 1
+        if ch == "[":
+            in_class = True
+        elif ch == "]":
+            in_class = False
+        elif ch == "/" and not in_class:
+            return _skip_regex_flags(source, i + 1)
+        i += 1
+    return idx + 1
+
+
 def _strip_c_style_comments_and_strings(source: str, *, is_groovy: bool) -> str:
-    """Strips // and /* */ comments and string literals while preserving interpolated code expressions."""
+    """Strips // and /* */ comments and string/regex literals while preserving interpolated code expressions."""
     out: List[str] = []
     i = 0
     n = len(source)
@@ -385,6 +430,10 @@ def _strip_c_style_comments_and_strings(source: str, *, is_groovy: bool) -> str:
         if ch == "/" and nxt == "*":
             end = source.find("*/", i + 2)
             i = n if end == -1 else end + 2
+            continue
+        if not is_groovy and ch == "/" and _is_regex_start(out):
+            i = _consume_js_regex_literal(source, i)
+            out.append(" ")
             continue
         if ch in ("'", '"', "`"):
             allow_interp = (ch == "`" and not is_groovy) or (ch == '"' and is_groovy)

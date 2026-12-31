@@ -546,12 +546,20 @@ def run_ndcg_replay_gate(
     return RetrievalReplayReceiptDTO("frozen", len(queries), avg_ndcg, avg_mrr, avg_recall, True, passed)
 
 
-def parse_server_cli_options(argv: Sequence[str]) -> Dict[str, bool]:
-    """Parses opt-in server runtime flags from CLI argv and environment variables."""
+def parse_server_cli_options(argv: Sequence[str], repo_root: str = _REPO_ROOT) -> Dict[str, bool]:
+    """Parses opt-in server runtime flags with precedence: CLI flags > env var > synapse.config.json."""
+    if "--allow-mutations" in argv:
+        return {"read_only_default": False}
+    if "--read-only-default" in argv:
+        return {"read_only_default": True}
     env_val = os.environ.get("SYNAPSE_MCP_READ_ONLY", "").strip().lower()
-    return {
-        "read_only_default": ("--read-only-default" in argv) or (env_val in ("1", "true", "yes")),
-    }
+    if env_val in ("1", "true", "yes"):
+        return {"read_only_default": True}
+    if env_val in ("0", "false", "no"):
+        return {"read_only_default": False}
+    from tools.core.agent_hooks import load_context_runtime_config
+
+    return {"read_only_default": bool(load_context_runtime_config(repo_root)["read_only_mcp_default"])}
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

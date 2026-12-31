@@ -393,7 +393,7 @@ Chỉ bỏ `--dry-run` sau khi kiểm tra danh sách tệp sẽ gỡ (có thể 
 <details>
 <summary><b>Thông số phiên bản & Hướng dẫn rút gọn log báo lỗi</b></summary>
 
-> **Phiên bản:** `v10.5.1` | **Quy mô:** 52 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 181 Lệnh CLI (258 tên gồm bí danh), 166 Công cụ trong danh mục, 9 Quy trình agent.
+> **Phiên bản:** `v10.5.1` | **Quy mô:** 52 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 184 Lệnh CLI (261 tên gồm bí danh), 166 Công cụ trong danh mục, 9 Quy trình agent.
 
 Khi gửi báo lỗi, đính kèm phiên bản, lệnh, mã thoát và ví dụ tối thiểu. Với log CI dài, rút gọn trước bằng lệnh sau và xóa thông tin nhạy cảm:
 
@@ -408,13 +408,13 @@ npx @teevee98/synapse-hub distill --file path/to/ci.log
 
 - **Phát hiện lệnh bỏ lỡ nén & học sửa lỗi CLI (offline):**
   ```bash
-  python3 tools/context/transcript_benchmark.py --discover --files events.jsonl --threshold-bytes 4096 --json
-  python3 tools/core/cache_resolver.py mine-corrections --events events.jsonl --persist --json
+  npx @teevee98/synapse-hub discover --discover --files events.jsonl --json
+  npx @teevee98/synapse-hub heal mine-corrections --events events.jsonl --persist --json
   ```
 - **Chế độ chỉ đọc cho Meta-Tool MCP & kiểm tra bijection checksum phát hành:**
   ```bash
-  python3 tools/mcp/synapse_meta_mcp.py --read-only-default   # hoặc SYNAPSE_MCP_READ_ONLY=1
-  python3 tools/hub/package_release.py --output-dir dist --verify-checksums dist/SHA256SUMS
+  npx @teevee98/synapse-hub meta-mcp --read-only-default   # hoặc SYNAPSE_MCP_READ_ONLY=1 / synapse.config.json::context_runtime
+  npx @teevee98/synapse-hub package-release --output-dir dist --verify-checksums dist/SHA256SUMS
   ```
 - **Bộ lọc TOML & cổng tự động:** 8 bộ lọc QA mặc định (`pre-commit`, `pytest-summary`, `playwright-noise`, `vitest-noise`, `git-compact`, `npm-noise`, `gradle-katalon`, `docker-build`) cùng drop-in `.synapse/filters/*.toml`; `call_graph_indexer.py` hỗ trợ kiểm tra symbol chưa có test và an toàn xóa cho Python, TypeScript/JavaScript và Groovy; **Gate 11** tự động chạy kiểm tra hồi quy `nDCG@5 >= 0.95`.
 

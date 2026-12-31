@@ -13,11 +13,24 @@
     "demo_alt": "Phát hiện test báo đạt sai, sửa trong VS Code và chạy lại kiểm tra.",
     "products": "Khám phá Synapse Hub",
     "roles": "Bắt đầu theo vai trò",
-    "role_names": ["Kiểm thử thủ công", "Kiểm thử tự động", "Trợ lý AI", "DevOps"],
+    "role_names": [
+      "Kiểm thử thủ công",
+      "Kiểm thử tự động",
+      "Trợ lý AI",
+      "DevOps"
+    ],
     "release": "Có gì mới",
     "changes": {
-      "10.5.0": ["Cập nhật công cụ ngoại tuyến cho gói npm, hỗ trợ chạy độc lập trong dự án con.", "Bổ sung bộ kiểm tra văn phong AI song ngữ (EN/VI) và chuẩn hóa tiếng Việt v2.0.", "Đồng bộ tài liệu, sơ đồ SVG và danh mục 8 quy trình agent (gồm `/cu-live`)."],
-      "10.3.1": ["Dashboard hiển thị ngay khi lịch sử Git vẫn đang được phân tích.", "Khắc phục lỗi tràn màn hình trên thiết bị dùng WebKit.", "Kiểm tra thời điểm ghi nhận lịch sử và giữ đúng kiểu dữ liệu khi chuyển báo cáo."]
+      "10.5.0": [
+        "Cập nhật công cụ ngoại tuyến cho gói npm, hỗ trợ chạy độc lập trong dự án con.",
+        "Bổ sung bộ kiểm tra văn phong AI song ngữ (EN/VI) và chuẩn hóa tiếng Việt v2.0.",
+        "Đồng bộ tài liệu, sơ đồ SVG và danh mục 8 quy trình agent (gồm `/cu-live`)."
+      ],
+      "10.3.1": [
+        "Dashboard hiển thị ngay khi lịch sử Git vẫn đang được phân tích.",
+        "Khắc phục lỗi tràn màn hình trên thiết bị dùng WebKit.",
+        "Kiểm tra thời điểm ghi nhận lịch sử và giữ đúng kiểu dữ liệu khi chuyển báo cáo."
+      ]
     }
   },
   "site": {
@@ -335,7 +348,8 @@
     "ADR-0090-qa-desktop-workflows": "ADR-0090 | Bàn làm việc Desktop QA/QC của Synapse (Bộ chuyển đổi quy trình gọn nhẹ)",
     "ADR-0091-compatibility-matrix-engine": "ADR-0091 | Động cơ Ma trận Tương thích (Lõi Pairwise chuẩn PICT, Quy trình Tính năng/Sprint & Báo cáo Gọn nhẹ)",
     "ADR-0092-studio-live-parity": "ADR-0092 | Kiến trúc Ngang bằng Trực tiếp cho Synapse Studio trên macOS (Nhánh C)",
-    "ADR-0093-unified-web-portal-consolidation": "ADR-0093 | Hợp nhất các bảng điều khiển web của Synapse Hub"
+    "ADR-0093-unified-web-portal-consolidation": "ADR-0093 | Hợp nhất các bảng điều khiển web của Synapse Hub",
+    "ADR-0094-clean-room-context-shell-lexer-toml-and-replay-gates": "ADR-0094 · Nén ngữ cảnh sạch, bộ phân tách shell, bộ lọc TOML và cổng hồi quy tìm kiếm"
   },
   "playground": {
     "all": "Tất cả",

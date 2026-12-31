@@ -97,6 +97,43 @@ def compute_effective_read_span(
     return max(0, min(page, total_lines - start))
 
 
+_DEFAULT_CONTEXT_RUNTIME: Dict[str, Any] = {
+    "read_only_mcp_default": False,
+    "adaptive_hook_threshold": True,
+    "strict_pre_edit": False,
+    "discover_threshold_bytes": 4096,
+    "retrieval_min_ndcg": 0.95,
+}
+
+
+def load_context_runtime_config(repo_root: str = "") -> Dict[str, Any]:
+    """Reads synapse.config.json::context_runtime with safe defaults on missing or corrupt config."""
+    cfg = dict(_DEFAULT_CONTEXT_RUNTIME)
+    if not repo_root:
+        return cfg
+    cfg_path = os.path.join(repo_root, "synapse.config.json")
+    if not os.path.isfile(cfg_path):
+        return cfg
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return cfg
+    section = raw.get("context_runtime") if isinstance(raw, dict) else None
+    if not isinstance(section, dict):
+        return cfg
+    for key in ("read_only_mcp_default", "adaptive_hook_threshold", "strict_pre_edit"):
+        if isinstance(section.get(key), bool):
+            cfg[key] = section[key]
+    thresh = section.get("discover_threshold_bytes")
+    if isinstance(thresh, int) and not isinstance(thresh, bool) and thresh >= 256:
+        cfg["discover_threshold_bytes"] = thresh
+    min_ndcg = section.get("retrieval_min_ndcg")
+    if isinstance(min_ndcg, (int, float)) and not isinstance(min_ndcg, bool) and 0.5 <= float(min_ndcg) <= 1.0:
+        cfg["retrieval_min_ndcg"] = float(min_ndcg)
+    return cfg
+
+
 def compute_adaptive_threshold(
     base_threshold: int,
     saved_tokens: int,

@@ -298,3 +298,26 @@ def test_p2w2_negative_polyglot_dynamic_boundaries_and_empty(tmp_path: Path) -> 
     v_gv = mod.assess_symbol_delete_safety(str(gv_dir), "dynAction", "action.groovy")
     assert v_gv.verdict == "dynamic_import_boundary"
     assert v_gv.caveats == ("dynamic_import_boundary:runner.groovy",)
+
+
+def test_p3_ts_js_regex_literal_with_quotes_and_division() -> None:
+    """P3: JS/TS regex literals with quotes/escaped slashes never swallow code; division stays intact."""
+    mod = _load_mod()
+    src = (
+        "const re = /foo'bar\\/baz\"qux/gi;\n"
+        "const bracket = /[a'b/c]+/u;\n"
+        "const ratio = total / count;\n"
+        "const afterRegex = runAfter(ratio);\n"
+    )
+    ids = mod.extract_ts_js_code_identifiers(src)
+    for expected in ("re", "bracket", "ratio", "total", "count", "afterRegex", "runAfter"):
+        assert expected in ids, f"{expected} missing from {ids}"
+    for ghost in ("foo", "baz", "qux"):
+        assert ghost not in ids, f"{ghost} leaked out of regex literal into {ids}"
+    assert mod._is_regex_start([]) is True
+    assert mod._is_regex_start(["const", "re", "="]) is True
+    assert mod._is_regex_start(["return"]) is True
+    assert mod._is_regex_start(["total"]) is False
+    assert mod._is_regex_start(["a", ")"]) is False
+    assert mod._consume_js_regex_literal("/unclosed\nnext", 0) == 1
+    assert mod.extract_ts_js_code_identifiers("/abc'def/i.test(okVal)") >= {"test", "okVal"}

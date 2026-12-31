@@ -162,5 +162,12 @@
     ],
     "voice_language": "vi",
     "require_comment_confirmation": true
+  },
+  "context_runtime": {
+    "read_only_mcp_default": false,
+    "adaptive_hook_threshold": true,
+    "strict_pre_edit": false,
+    "discover_threshold_bytes": 4096,
+    "retrieval_min_ndcg": 0.95
   }
 }

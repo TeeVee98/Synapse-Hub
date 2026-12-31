@@ -238,6 +238,18 @@
           "default": true
         }
       }
+    },
+    "context_runtime": {
+      "type": "object",
+      "description": "Clean-room context compression, Meta-MCP read-only default, hook threshold, and retrieval replay controls (ADR-0094)",
+      "additionalProperties": false,
+      "properties": {
+        "read_only_mcp_default": { "type": "boolean", "default": false },
+        "adaptive_hook_threshold": { "type": "boolean", "default": true },
+        "strict_pre_edit": { "type": "boolean", "default": false },
+        "discover_threshold_bytes": { "type": "integer", "minimum": 256, "default": 4096 },
+        "retrieval_min_ndcg": { "type": "number", "minimum": 0.5, "maximum": 1.0, "default": 0.95 }
+      }
     }
   },
   "required": ["version"],

@@ -759,13 +759,8 @@ class _TokenReductionChecks:
                 os.path.join(tmpdir, "gate11_replay.db"), corpus, queries, min_ndcg=0.95
             )
             self.retrieval_replay_gate = asdict(receipt)
-            status = "VERIFIED" if receipt.passed else "FAILED"
-            self.details.append(
-                f"Retrieval Replay Gate {status} (nDCG@5={receipt.ndcg_at_5}, MRR@5={receipt.mrr_at_5}, Recall@5={receipt.recall_at_5})"
-            )
         except Exception as e:
             self.retrieval_replay_gate = {"passed": False, "error": str(e)}
-            self.details.append(f"Retrieval Replay Gate FAILED: {e}")
 
     def report(self, start_time: float) -> bool:
         duration = round(time.perf_counter() - start_time, 3)
@@ -834,6 +829,12 @@ class _TokenReductionChecks:
             )
             for d in self.details:
                 print(f"       • {d}")
+            if not self.retrieval_replay_gate.get("skipped"):
+                rg = self.retrieval_replay_gate
+                print(
+                    f"       • Retrieval Replay Gate VERIFIED "
+                    f"(nDCG@5={rg.get('ndcg_at_5')}, MRR@5={rg.get('mrr_at_5')}, Recall@5={rg.get('recall_at_5')})"
+                )
             return True
         else:
             record_gate_finding(
@@ -860,6 +861,13 @@ class _TokenReductionChecks:
             )
             for d in self.details:
                 print(f"       • {d}", file=sys.stderr)
+            if not self.retrieval_replay_gate.get("skipped") and not replay_verified:
+                rg = self.retrieval_replay_gate
+                print(
+                    f"       • Retrieval Replay Gate FAILED "
+                    f"(nDCG@5={rg.get('ndcg_at_5')}, MRR@5={rg.get('mrr_at_5')}, Recall@5={rg.get('recall_at_5')})",
+                    file=sys.stderr,
+                )
             return False
 
 

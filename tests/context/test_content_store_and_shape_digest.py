@@ -518,45 +518,47 @@ def test_m5_resilience_missing_doc_and_corrupt_sole_owner_fallback(tmp_path):
     assert missing_doc["checked_count"] == 0
 
 
+def _wal_lock_holder(db_path: str, ready_q: object, release_ev: object) -> None:
+    """Child process holding BEGIN IMMEDIATE on a SQLite WAL database until signaled."""
+    import sqlite3
+
+    conn = sqlite3.connect(db_path, timeout=5.0)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("BEGIN IMMEDIATE")
+        ready_q.put("LOCKED")  # type: ignore[attr-defined]
+        release_ev.wait(timeout=10.0)  # type: ignore[attr-defined]
+        conn.rollback()
+    finally:
+        conn.close()
+
+
 def test_p2w2_multiprocess_wal_contention_preserves_rows(tmp_path):
     """Real 2-process WAL contention: child holds BEGIN IMMEDIATE while sole_owner=False keeps all rows intact."""
+    import multiprocessing
     import sqlite3
-    import subprocess
     import tools.context.content_store as cs
 
     db_path = str(tmp_path / "wal_race.db")
     store = cs.ContentStore(db_path=db_path)
     store.index_text("s1", str(tmp_path), "doc.md", "alpha beta gamma unique_wal_row", content_type="md")
 
-    child_code = (
-        "import sqlite3, sys, time\n"
-        "conn = sqlite3.connect(sys.argv[1], timeout=5.0)\n"
-        "conn.execute('PRAGMA journal_mode=WAL')\n"
-        "conn.execute('BEGIN IMMEDIATE')\n"
-        "print('LOCKED', flush=True)\n"
-        "sys.stdin.readline()\n"
-        "conn.rollback()\n"
-        "conn.close()\n"
-    )
-    proc = subprocess.Popen(
-        [sys.executable, "-c", child_code, db_path],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    ctx = multiprocessing.get_context("spawn")
+    ready_q = ctx.Queue()
+    release_ev = ctx.Event()
+    proc = ctx.Process(target=_wal_lock_holder, args=(db_path, ready_q, release_ev))
+    proc.start()
     try:
-        ready = proc.stdout.readline().strip() if proc.stdout else ""
-        assert ready == "LOCKED", f"child failed: {proc.stderr.read() if proc.stderr else ''}"
+        ready = ready_q.get(timeout=10.0)
+        assert ready == "LOCKED"
         # While child holds write lock, non-owner heal must never destroy rows or raise
         rcpt_busy = cs.heal_content_store_db(db_path, sole_owner=False)
         assert rcpt_busy.healed is False
         assert rcpt_busy.mode == "none"
     finally:
-        if proc.stdin:
-            proc.stdin.write("release\n")
-            proc.stdin.flush()
-        proc.wait(timeout=5)
+        release_ev.set()
+        proc.join(timeout=10.0)
+    assert proc.exitcode == 0
 
     # After child releases lock, sole-owner heal succeeds cleanly with all rows preserved
     rcpt_ok = cs.heal_content_store_db(db_path, sole_owner=True)

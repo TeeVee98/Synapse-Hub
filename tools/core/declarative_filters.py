@@ -90,7 +90,8 @@ def _parse_toml_fallback(raw_text: str) -> Dict[str, object]:
 def _parse_toml_document(raw_text: str) -> Dict[str, object]:
     """Parses TOML using stdlib tomllib (Python 3.11+) with minimal 3.10 fallback."""
     try:
-        import tomllib  # type: ignore[import-not-found]
+        import importlib
+        tomllib = importlib.import_module("tomllib")
         return dict(tomllib.loads(raw_text))
     except ImportError:
         return _parse_toml_fallback(raw_text)

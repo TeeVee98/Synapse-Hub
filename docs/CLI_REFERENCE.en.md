@@ -9,10 +9,10 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 
 ## 1. Surface Overview
 
-### Command Inventory (181 Canonical Commands, 258 Names Including Aliases via `synapse-hub --help --all`)
+### Command Inventory (184 Canonical Commands, 261 Names Including Aliases via `synapse-hub --help --all`)
 
 - **Core CLI**: `15` commands (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
-- **Namespaces**: `hub` (`20`), `admin` (`28`), `eval` (`14`), `lab` (`97`)
+- **Namespaces**: `hub` (`21`), `admin` (`28`), `eval` (`15`), `lab` (`98`)
 
 ---
 
@@ -58,6 +58,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `harvest-plan` | `hub` | `python` | Calibrate implementation plans and harvests architectural decisions | `synapse-hub hub harvest-plan --status --json` |
 | `host-interop` | `hub` | `python` | Cross-host IDE interoperability verifier (Antigravity, Cursor, Claude Code) | `synapse-hub hub host-interop --json` |
 | `lint-docs` | `hub` | `python` | Enforce structural conventions, prompt hygiene, and no-BOM across documentation | `synapse-hub hub lint-docs .` |
+| `package-release` | `hub` | `python` | Package release archives and verify strict SHA256SUMS bijection | `synapse-hub hub package-release --output-dir dist --verify-checksums dist/SHA256SUMS` |
 | `project-state` | `hub` | `python` | Evaluate repository maturity and quality health across 5 lifecycle stages | `synapse-hub hub project-state` |
 | `publish` | `hub` | `python` | Run end-to-end publish pipeline (push main, tag, GitHub & NPM release) | `synapse-hub hub publish --dry-run` |
 | `release` | `hub` | `python` | Run atomic release: bump version, verify 11 DoD gates, tag & push for NPM | `synapse-hub hub release patch --no-push` |
@@ -116,6 +117,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `canary` | `eval` | `python` | Run canary resilience benchmark | `synapse-hub eval canary --list` |
 | `cove` | `eval` | `python` | Run Chain-of-Verification factual audit on Markdown (offline heuristic) | `synapse-hub eval cove --draft-file docs/SPEC.md --json` |
 | `coverage` | `eval` | `python` | Aggregate unified test coverage and enforce line/branch floors | `synapse-hub eval coverage --check --json` |
+| `discover` | `eval` | `python` | Analyze transcripts and discover missed compression opportunities offline | `synapse-hub eval discover --discover --files events.jsonl --json` |
 | `fpr-bench` | `eval` | `python` | Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark | `synapse-hub eval fpr-bench --json` |
 | `gym-eval` | `eval` | `python` | Evaluate web-agent DOM interaction success rates against benchmark suites | `synapse-hub eval gym-eval run-suite --headless` |
 | `qa-bench` | `eval` | `python` | Evaluate tool calling accuracy and parameter conformance | `synapse-hub eval qa-bench --json` |
@@ -141,6 +143,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `mcp` | `agent` | `python` | Start the JSON-RPC 2.0 stdio Model Context Protocol (MCP) server | `synapse-hub lab mcp` |
 | `mcp-docx` | `agent` | `python` | Start the JSON-RPC 2.0 stdio MCP Word (.docx) server | `synapse-hub lab mcp-docx --index docs/` |
 | `mcp-excel` | `agent` | `python` | Start the JSON-RPC 2.0 stdio MCP Excel server | `synapse-hub lab mcp-excel` |
+| `meta-mcp` | `agent` | `python` | Start the Tier-2 Meta-Tool MCP server (supports --read-only-default) | `synapse-hub lab meta-mcp --read-only-default` |
 | `observer` | `agent` | `python` | Log cognitive tradeoff insights and engineering learning records | `synapse-hub lab observer --diff --staged` |
 | `plan-mutate` | `agent` | `python` | Run the 12-mutant mechanical plan mutation audit (Stage 4 Red-Teaming Sensor) | `synapse-hub lab plan-mutate --self-test --json` |
 | `probe-flow` | `agent` | `python` | Probe end-to-end user journeys and identify unreachable DOM branches | `synapse-hub lab probe-flow --mode fast` |

@@ -33,7 +33,7 @@ import argparse
 import hashlib
 import json
 import re
-from typing import List, Optional, Set
+from typing import Any, Dict, List, Optional, Set
 
 import tools
 
@@ -273,7 +273,7 @@ def compute_recall_pointer(raw_output: str) -> str:
     return f"[full output ref: {digest}]"
 
 
-def _extract_embedded_json_object(raw_output: str) -> Optional[dict]:
+def _extract_embedded_json_object(raw_output: str) -> Optional[Dict[str, Any]]:
     stripped = raw_output.strip()
     if not stripped:
         return None
@@ -305,7 +305,7 @@ def _extract_exec_failures(title: str, test_exec: object, out: List[str]) -> Non
         out.append(f"FAILED {title}: {msg}")
 
 
-def _collect_playwright_failures(suites: list, out: List[str]) -> None:
+def _collect_playwright_failures(suites: List[Any], out: List[str]) -> None:
     for suite in suites:
         if not isinstance(suite, dict):
             continue

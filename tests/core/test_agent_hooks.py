@@ -364,3 +364,49 @@ def test_m4_resilience_pre_edit_empty_path_and_default_summary():
     """CLI/Resilience: empty file_path allows cleanly and None summary fns fail open to pass_through."""
     assert ah.decide_pre_edit("Edit", "", mode="strict", is_code_file=True, file_exists=True, is_prepared=False) == ("allow", "")
     assert ah.run_three_tier_summary("abc", "x.py") == ("pass_through", "")
+
+
+def test_p3_load_context_runtime_config_defaults_and_overrides(tmp_path):
+    """P3: load_context_runtime_config reads synapse.config.json safely with defaults on missing/corrupt files."""
+    assert hasattr(ah, "load_context_runtime_config"), "load_context_runtime_config missing"
+    defaults = ah.load_context_runtime_config(str(tmp_path))
+    assert defaults == {
+        "read_only_mcp_default": False,
+        "adaptive_hook_threshold": True,
+        "strict_pre_edit": False,
+        "discover_threshold_bytes": 4096,
+        "retrieval_min_ndcg": 0.95,
+    }
+    cfg = tmp_path / "synapse.config.json"
+    cfg.write_text(
+        json.dumps(
+            {
+                "context_runtime": {
+                    "read_only_mcp_default": True,
+                    "adaptive_hook_threshold": False,
+                    "strict_pre_edit": True,
+                    "discover_threshold_bytes": 2048,
+                    "retrieval_min_ndcg": 0.97,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = ah.load_context_runtime_config(str(tmp_path))
+    assert loaded["read_only_mcp_default"] is True
+    assert loaded["adaptive_hook_threshold"] is False
+    assert loaded["strict_pre_edit"] is True
+    assert loaded["discover_threshold_bytes"] == 2048
+    assert loaded["retrieval_min_ndcg"] == 0.97
+    cfg.write_text(
+        json.dumps({"context_runtime": {"discover_threshold_bytes": True, "retrieval_min_ndcg": False}}),
+        encoding="utf-8",
+    )
+    assert ah.load_context_runtime_config(str(tmp_path)) == defaults
+    cfg.write_text(
+        json.dumps({"context_runtime": {"discover_threshold_bytes": 100, "retrieval_min_ndcg": 1.5}}),
+        encoding="utf-8",
+    )
+    assert ah.load_context_runtime_config(str(tmp_path)) == defaults
+    cfg.write_text("{broken json", encoding="utf-8")
+    assert ah.load_context_runtime_config(str(tmp_path)) == defaults

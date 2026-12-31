@@ -9,10 +9,10 @@ Tài liệu được sinh tự động từ file gốc `tools/core/cli_specs.jso
 
 ## 1. Tổng Quan Bề Mặt CLI
 
-### Danh Mục Lệnh (181 Lệnh Chuẩn, 258 Tên Khả Dụng (Gồm Bí Danh) xem qua `synapse-hub --help --all`)
+### Danh Mục Lệnh (184 Lệnh Chuẩn, 261 Tên Khả Dụng (Gồm Bí Danh) xem qua `synapse-hub --help --all`)
 
 - **Core CLI**: `15` lệnh (`lint, fix, verify, qa, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
-- **Nhóm lệnh**: `hub` (`20`), `admin` (`28`), `eval` (`14`), `lab` (`97`)
+- **Nhóm lệnh**: `hub` (`21`), `admin` (`28`), `eval` (`15`), `lab` (`98`)
 
 ---
 
@@ -58,6 +58,7 @@ Tài liệu được sinh tự động từ file gốc `tools/core/cli_specs.jso
 | `harvest-plan` | `hub` | `python` | Hiệu chuẩn kế hoạch triển khai và trích xuất quyết định kiến trúc | `synapse-hub hub harvest-plan --status --json` |
 | `host-interop` | `hub` | `python` | Xác thực tính tương thích chéo giữa các môi trường IDE AI | `synapse-hub hub host-interop --json` |
 | `lint-docs` | `hub` | `python` | Kiểm tra quy ước cấu trúc, vệ sinh prompt và no-BOM trong tài liệu | `synapse-hub hub lint-docs .` |
+| `package-release` | `hub` | `python` | Đóng gói bản phát hành và xác minh SHA256SUMS chống symlink/giả mạo | `synapse-hub hub package-release --output-dir dist --verify-checksums dist/SHA256SUMS` |
 | `project-state` | `hub` | `python` | Đánh giá mức độ hoàn thiện và sức khỏe chất lượng dự án qua 5 giai đoạn | `synapse-hub hub project-state` |
 | `publish` | `hub` | `python` | Quy trình phát hành trọn gói: đẩy nhánh main, tạo tag git, phát hành GitHub Release & NPM | `synapse-hub hub publish --dry-run` |
 | `release` | `hub` | `python` | Phát hành gọn: nâng số phiên bản, kiểm tra 11 Cổng DoD, gắn tag git và xuất bản NPM | `synapse-hub hub release patch --no-push` |
@@ -116,6 +117,7 @@ Tài liệu được sinh tự động từ file gốc `tools/core/cli_specs.jso
 | `canary` | `eval` | `python` | Chạy đánh giá chuẩn độ bền vững canary tự động | `synapse-hub eval canary --list` |
 | `cove` | `eval` | `python` | Chạy kiểm chứng thực tế Chain-of-Verification (CoVe) trên bản nháp Markdown (offline heuristic) | `synapse-hub eval cove --draft-file docs/SPEC.md --json` |
 | `coverage` | `eval` | `python` | Tổng hợp độ phủ kiểm thử và kiểm soát ngưỡng tối thiểu line/branch | `synapse-hub eval coverage --check --json` |
+| `discover` | `eval` | `python` | Phân tích transcript và phát hiện lệnh bỏ lỡ nén ngoại tuyến | `synapse-hub eval discover --discover --files events.jsonl --json` |
 | `fpr-bench` | `eval` | `python` | Chạy benchmark tỷ lệ cảnh báo giả (FPR <= 5.0%) và độ trễ thực tế | `synapse-hub eval fpr-bench --json` |
 | `gym-eval` | `eval` | `python` | Đánh giá tỷ lệ thành công tương tác DOM của web agent | `synapse-hub eval gym-eval run-suite --headless` |
 | `qa-bench` | `eval` | `python` | Đánh giá độ chính xác gọi tool và tuân thủ tham số của agent | `synapse-hub eval qa-bench --json` |
@@ -141,6 +143,7 @@ Tài liệu được sinh tự động từ file gốc `tools/core/cli_specs.jso
 | `mcp` | `agent` | `python` | Khởi chạy máy chủ giao thức Model Context Protocol (MCP) chuẩn JSON-RPC 2.0 | `synapse-hub lab mcp` |
 | `mcp-docx` | `agent` | `python` | Khởi chạy máy chủ MCP Word (.docx) chuyên dụng qua luồng stdio | `synapse-hub lab mcp-docx --index docs/` |
 | `mcp-excel` | `agent` | `python` | Khởi chạy máy chủ MCP Excel chuyên dụng qua luồng stdio | `synapse-hub lab mcp-excel` |
+| `meta-mcp` | `agent` | `python` | Khởi chạy máy chủ Tier-2 Meta-Tool MCP (hỗ trợ --read-only-default) | `synapse-hub lab meta-mcp --read-only-default` |
 | `observer` | `agent` | `python` | Ghi nhận phân tích đánh đổi kỹ thuật và bài học kinh nghiệm | `synapse-hub lab observer --diff --staged` |
 | `plan-mutate` | `agent` | `python` | Chạy kiểm thử đột biến kế hoạch 12-mutant (Cảm biến Red-Teaming Giai đoạn 4) | `synapse-hub lab plan-mutate --self-test --json` |
 | `probe-flow` | `agent` | `python` | Dò quét luồng trải nghiệm người dùng và phát hiện nhánh DOM không tới được | `synapse-hub lab probe-flow --mode fast` |

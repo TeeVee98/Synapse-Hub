@@ -317,27 +317,34 @@ def _load_command_events(paths: Sequence[str]) -> List[Dict[str, object]]:
     return events
 
 
+def _load_default_discover_threshold(repo_root: str = _REPO_ROOT) -> int:
+    from tools.core.agent_hooks import load_context_runtime_config
+
+    return int(load_context_runtime_config(repo_root)["discover_threshold_bytes"])
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Offline Transcript Benchmark & KV-Cache Prefix Alignment Auditor")
     parser.add_argument("--files", nargs="+", default=[], help="Transcript JSONL file paths to analyze")
     parser.add_argument("--before", nargs="+", default=[], help="Baseline transcript JSONL paths for A/B compare")
     parser.add_argument("--after", nargs="+", default=[], help="Upgraded transcript JSONL paths for A/B compare")
     parser.add_argument("--discover", action="store_true", help="Bucket command output sizes and report missed compressions")
-    parser.add_argument("--threshold-bytes", type=int, default=4096, help="Minimum byte threshold for --discover (default: 4096)")
+    parser.add_argument("--threshold-bytes", type=int, default=None, help="Minimum byte threshold for --discover (default from synapse.config.json or 4096)")
     parser.add_argument("--min-prefix-align", type=float, default=None, help="Minimum continuous prefix alignment pct")
     parser.add_argument("--gate", action="store_true", help="Exit 1 when prefix alignment falls below threshold")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
     args = parser.parse_args(argv)
 
     if args.discover:
-        report = discover_missed_compressions(_load_command_events(args.files), threshold_bytes=args.threshold_bytes)
+        threshold_bytes = args.threshold_bytes if args.threshold_bytes is not None else _load_default_discover_threshold()
+        discover_report = discover_missed_compressions(_load_command_events(args.files), threshold_bytes=threshold_bytes)
         if args.json:
-            print(json.dumps(report, indent=2, ensure_ascii=False))
+            print(json.dumps(discover_report, indent=2, ensure_ascii=False))
         else:
             print(
-                f"Missed={report['missed_command_count']} "
-                f"RecoverableBytes={report['recoverable_bytes']} "
-                f"Buckets={report['bucket_counts']}"
+                f"Missed={discover_report['missed_command_count']} "
+                f"RecoverableBytes={discover_report['recoverable_bytes']} "
+                f"Buckets={discover_report['bucket_counts']}"
             )
         return 0
 

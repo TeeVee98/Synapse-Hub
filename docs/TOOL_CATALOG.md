@@ -195,4 +195,4 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 - `network`: Queries external APIs, monitors npm registry, or checks live URLs.
 - `destructive`: High-impact actions guarded by `safety_firewall.py` (e.g. drop database, hard resets).
 
-*Catalog generated: `2026-12-31T13:11:58.363947+00:00` by `tools/report/generate_tool_catalog.py`*
+*Catalog generated: `2026-12-31T13:21:18.648209+00:00` by `tools/report/generate_tool_catalog.py`*

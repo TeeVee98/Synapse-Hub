@@ -460,3 +460,63 @@ def test_p2w1_negative_and_boundary_cli_missing_events_and_empty(tmp_path: Path)
     )
     assert mine_txt.returncode == 0
     assert "0" in mine_txt.stdout
+
+
+def test_p3_discover_default_threshold_and_20_session_ab_benchmark(tmp_path: Path) -> None:
+    """P3: --discover reads context_runtime.discover_threshold_bytes; 20-session offline A/B saves >40% bytes."""
+    import tools.context.high_density_encoder as hde
+    import tools.context.transcript_benchmark as tb
+    import tools.core.declarative_filters as df
+    import tools.core.distill_log as dl
+
+    assert hasattr(tb, "_load_default_discover_threshold"), "_load_default_discover_threshold missing"
+    assert tb._load_default_discover_threshold(str(tmp_path)) == 4096
+    (tmp_path / "synapse.config.json").write_text(
+        json.dumps({"context_runtime": {"discover_threshold_bytes": 512}}),
+        encoding="utf-8",
+    )
+    assert tb._load_default_discover_threshold(str(tmp_path)) == 512
+    (tmp_path / "synapse.config.json").write_text(
+        json.dumps({"context_runtime": {"discover_threshold_bytes": 10}}),
+        encoding="utf-8",
+    )
+    assert tb._load_default_discover_threshold(str(tmp_path)) == 4096
+
+    # 20-session realistic offline A/B benchmark across QA runners + tabular JSON
+    specs = {s.name: s for s in df.load_builtin_filters_with_tests()[0]}
+    sessions_raw = [
+        ("playwright test", "Running 12 tests using 4 workers\n" + "[INFO] progress tick\n" * 40 + "1 failed auth.spec.ts\n"),
+        ("pytest -q", "platform darwin -- Python 3.12\nrootdir: /repo\n" + "plugins: anyio\n" * 30 + "FAILED test_a.py::test_x\n"),
+        ("vitest run", " RUN  v2.0.0\n" + " ✓ spec_ok.test.ts\n" * 40 + " FAIL cart.test.ts\n"),
+        ("git status", "On branch main\nYour branch is up to date\n" + '  (use "git add" to update)\n' * 20 + "modified: app.py\n"),
+        ("docker build .", "#1 [internal] load build\n" + "#2 DONE 0.1s\n" * 35 + "ERROR: build failed\n"),
+    ]
+    raw_bytes = 0
+    compact_bytes = 0
+    before_files, after_files = [], []
+    for idx in range(20):
+        cmd, out = sessions_raw[idx % len(sessions_raw)]
+        tbl = [{"file": f"tests/module_{idx}/suite_{j}.py", "status": "ok"} for j in range(15)]
+        raw_tbl = json.dumps(tbl, separators=(",", ":"))
+        raw_bytes += len(out.encode("utf-8")) + len(raw_tbl.encode("utf-8"))
+        spec_key = ("playwright-noise", "pytest-summary", "vitest-noise", "git-compact", "docker-build")[idx % 5]
+        filtered = df.apply_declarative_filter(cmd, out, specs[spec_key])
+        distilled = dl.distill(filtered, exit_code=1, command=cmd)
+        toon = hde.encode_toon_with_legend(tbl)
+        compact_bytes += len(distilled.encode("utf-8")) + len(toon.encoded.encode("utf-8"))
+        before_files.append(_write_jsonl(tmp_path / f"b_{idx}.jsonl", [
+            {"type": "turn", "timestamp_s": 10.0, "ttft_ms": 6000.0, "input_tokens": 20000, "cache_read_tokens": 0, "logical_actions": 1},
+            {"type": "turn", "timestamp_s": 25.0, "ttft_ms": 6000.0, "input_tokens": 22000, "cache_read_tokens": 17000, "logical_actions": 1},
+        ]))
+        after_files.append(_write_jsonl(tmp_path / f"a_{idx}.jsonl", [
+            {"type": "turn", "timestamp_s": 10.0, "ttft_ms": 4000.0, "input_tokens": 12000, "cache_read_tokens": 0, "logical_actions": 4},
+            {"type": "turn", "timestamp_s": 25.0, "ttft_ms": 4000.0, "input_tokens": 13000, "cache_read_tokens": 11500, "logical_actions": 4},
+        ]))
+
+    reduction = 1.0 - (compact_bytes / raw_bytes)
+    assert reduction > 0.40, f"Expected >40% A/B savings across 20 sessions, got {reduction:.2%}"
+    cmp_res = compare_transcripts(before_files, after_files)
+    assert cmp_res["before"]["sessions_analyzed"] == 20
+    assert cmp_res["after"]["sessions_analyzed"] == 20
+    assert cmp_res["delta"]["turns_per_10_actions_pct"] < 0
+    assert cmp_res["delta"]["prefix_alignment_pp"] > 0

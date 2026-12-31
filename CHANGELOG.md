@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- Shipped clean-room MIT Python 3.10+ context compression, shell permission lexing, TOML filtering, and retrieval replay safeguards (ADR-0094, `NOTICE` items 75–79) with zero new runtime dependencies.
+- Added `@N=prefix/` reversible path interning (`>= 15%` JSON fallback) in `high_density_encoder.py` and offline `savings_basis` telemetry (`BYTES_PER_TOKEN_BY_LANGUAGE`, `HonestSavingsReceiptDTO`) in `token_telemetry.py`.
+- Added 8 built-in QA TOML declarative filters with inline self-tests and `.synapse/filters/*.toml` drop-in loading in `declarative_filters.py`, plus lossy UTF-8 decoding and JSON-first Playwright/Vitest failure extraction in `distill_log.py`.
+- Added conservative multi-dialect shell permission lexing in `pre_bash_guard.py`, `compute_effective_read_span` / adaptive thresholds / 3-tier summary / `load_context_runtime_config` in `agent_hooks.py`, and subagent budget advisories in `circuit_breaker.py`.
+- Added sole-owner SQLite heal and verbatim `orphan-<UTC>/` WAL archival in `content_store.py`, pure-integer `bit_length()` compaction scoring and MMR recall in `history_processor_pipeline.py`, and SHA-256 `read_diff` / `prepare_for_edit` in `symbol_code_editor.py`.
+- Added polyglot (Python, TS/JS with regex literal handling, Groovy) untested-symbol and asymmetric delete-safety checks in `call_graph_indexer.py`, `transcript_benchmark.py --discover`, `cache_resolver.py mine-corrections`, `context_slicer.py` capsules, and fence-safe MDX/OpenAPI tag rendering in `_openapi_parser.py`.
+- Added opt-in `read_only_default` (`--read-only-default` / `--allow-mutations` / `SYNAPSE_MCP_READ_ONLY` / `synapse.config.json::context_runtime`), `verify_release_sha256sums`, and `run_ndcg_replay_gate` in `synapse_meta_mcp.py`, wired automatically into Gate 11 and `package_release.py`.
+- Registered public CLI commands `discover`, `meta-mcp`, and `package-release` in `cli_specs.json` and added `context_runtime` to `synapse.config.schema.json`.
+
 ## [10.5.1] - 2026-12-30
 
 ### Added

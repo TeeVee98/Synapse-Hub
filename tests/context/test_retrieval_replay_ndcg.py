@@ -354,3 +354,23 @@ def test_p2w2_gate_11_runs_automated_retrieval_replay_gate(tmp_path: Path) -> No
     with patch.object(mcp_mod, "run_ndcg_replay_gate", return_value=bad_rcpt):
         checks.check_retrieval_replay(str(tmp_path))
     assert checks.retrieval_replay_gate["passed"] is False
+
+
+def test_p3_mcp_cli_options_read_config_with_env_and_flag_overrides(tmp_path: Path) -> None:
+    """P3: parse_server_cli_options honors synapse.config.json::context_runtime with env/CLI precedence."""
+    from unittest.mock import patch
+
+    cfg = tmp_path / "synapse.config.json"
+    cfg.write_text(json.dumps({"context_runtime": {"read_only_mcp_default": True}}), encoding="utf-8")
+
+    with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("SYNAPSE_MCP_READ_ONLY", None)
+        assert mcp_mod.parse_server_cli_options([], repo_root=str(tmp_path))["read_only_default"] is True
+        assert mcp_mod.parse_server_cli_options(["--allow-mutations"], repo_root=str(tmp_path))["read_only_default"] is False
+    with patch.dict(os.environ, {"SYNAPSE_MCP_READ_ONLY": "0"}, clear=False):
+        assert mcp_mod.parse_server_cli_options([], repo_root=str(tmp_path))["read_only_default"] is False
+        assert mcp_mod.parse_server_cli_options(["--read-only-default"], repo_root=str(tmp_path))["read_only_default"] is True
+    cfg.write_text("{corrupt", encoding="utf-8")
+    with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("SYNAPSE_MCP_READ_ONLY", None)
+        assert mcp_mod.parse_server_cli_options([], repo_root=str(tmp_path))["read_only_default"] is False

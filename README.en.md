@@ -393,7 +393,7 @@ Remove `--dry-run` only after reviewing the target list (may include `synapse.co
 <details>
 <summary><b>Release inventory & log distillation for bug reports</b></summary>
 
-> **Version:** `v10.5.1` | **Scale:** 52 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 181 CLI Commands (258 names including aliases), 166 Catalog Tools, 9 Agent Workflows.
+> **Version:** `v10.5.1` | **Scale:** 52 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 184 CLI Commands (261 names including aliases), 166 Catalog Tools, 9 Agent Workflows.
 
 Include the version, command, exit code, and a minimal reproducer when filing an issue. For long CI logs, distill them first and redact sensitive data:
 
@@ -408,13 +408,13 @@ npx @teevee98/synapse-hub distill --file path/to/ci.log
 
 - **Offline missed-compression discovery & CLI correction-pair learning:**
   ```bash
-  python3 tools/context/transcript_benchmark.py --discover --files events.jsonl --threshold-bytes 4096 --json
-  python3 tools/core/cache_resolver.py mine-corrections --events events.jsonl --persist --json
+  npx @teevee98/synapse-hub discover --discover --files events.jsonl --json
+  npx @teevee98/synapse-hub heal mine-corrections --events events.jsonl --persist --json
   ```
 - **Opt-in read-only Meta-Tool MCP & strict release checksum bijection:**
   ```bash
-  python3 tools/mcp/synapse_meta_mcp.py --read-only-default   # or SYNAPSE_MCP_READ_ONLY=1
-  python3 tools/hub/package_release.py --output-dir dist --verify-checksums dist/SHA256SUMS
+  npx @teevee98/synapse-hub meta-mcp --read-only-default   # or SYNAPSE_MCP_READ_ONLY=1 / synapse.config.json::context_runtime
+  npx @teevee98/synapse-hub package-release --output-dir dist --verify-checksums dist/SHA256SUMS
   ```
 - **TOML filters & automated gates:** 8 built-in QA filters (`pre-commit`, `pytest-summary`, `playwright-noise`, `vitest-noise`, `git-compact`, `npm-noise`, `gradle-katalon`, `docker-build`) plus `.synapse/filters/*.toml` drop-ins; `call_graph_indexer.py` checks untested symbols and delete safety for Python, TypeScript/JavaScript, and Groovy; **Gate 11** runs the frozen `nDCG@5 >= 0.95` retrieval replay gate automatically.
 
