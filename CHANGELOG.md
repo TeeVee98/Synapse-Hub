@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [10.6.1] - 2026-12-31
+
+### Fixed
+- Scoped `package_release.py` SHA256SUMS bijection verification to generated archive entries so `Release / Publish` succeeds alongside pre-downloaded `dist/bin/*` binaries while keeping default `--verify-checksums` full-directory strict.
+- Added AST `ast.FormattedValue` identifier extraction in `call_graph_indexer.py` so nested f-string symbols are detected consistently on Python 3.10 and 3.11 (pre-PEP 701).
+- Ensured `_check_sqlite_integrity` and `_try_in_place_heal` in `content_store.py` always close SQLite handles inside `finally:` blocks to avoid Windows `[WinError 32]` locks during quarantine fallback.
+- Decomposed four oversized functions (`cache_resolver.py:main`, `declarative_filters.py:load_builtin_filters_with_tests`, `distill_log.py:distill`, `gate_11_token_reduction.py:_TokenReductionChecks.report`) to satisfy the CI maintainability ratchet.
+
 ## [10.6.0] - 2026-12-31
 
 ### Added
