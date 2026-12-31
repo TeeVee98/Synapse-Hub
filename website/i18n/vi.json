@@ -154,7 +154,7 @@
     "architecture-decision-records": "Viết và quản lý bản ghi quyết định kiến trúc (ADR) mạch lạc, dễ tra cứu về sau",
     "gherkin-to-suite": "Chuyển file BDD Gherkin (.feature) sang ma trận test case và báo cáo phần còn thiếu phủ mà không tốn token LLM",
     "manual-qa-and-rtm-bridge": "Chuẩn hóa quy trình Manual QA (ISO 29119-2/3), viết bug report, chọn case lên automation và gắn thẻ truy vết RTM",
-    "rbt-manual-testing": "Thiết kế test case thủ công theo rủi ro (RBT), soi điểm mơ hồ trong spec, kiểm tra 25 kiểu input và xuất Excel 12 cột",
+    "rbt-manual-testing": "Đặc tả kỹ thuật cho AI-RBT Manual Testing Engine, cung cấp quy trình thiết kế kịch bản kiểm thử thủ công theo rủi ro (5 bước QUICK / 6 giai đoạn FULL), checklist xác thực 25 loại trường và chuẩn xuất Excel theo ISO 29119-3.",
     "review-spec": "Soi kỹ tài liệu yêu cầu, User Story và file BDD trước khi code để bắt sớm lỗ hổng nghiệp vụ hoặc mâu thuẫn",
     "tot-exploratory-testing": "Chia nhánh exploratory testing theo happy path, case biên, xử lý đồng thời và lỗi trạng thái kèm chấm điểm rủi ro",
     "api-network-mocking-interception": "Chặn request HTTP/GraphQL, trả về mock response và giả lập mạng chập chờn/rớt mạng ngay trong test UI và API",
@@ -349,7 +349,7 @@
     "ADR-0091-compatibility-matrix-engine": "ADR-0091 | Động cơ Ma trận Tương thích (Lõi Pairwise chuẩn PICT, Quy trình Tính năng/Sprint & Báo cáo Gọn nhẹ)",
     "ADR-0092-studio-live-parity": "ADR-0092 | Kiến trúc Ngang bằng Trực tiếp cho Synapse Studio trên macOS (Nhánh C)",
     "ADR-0093-unified-web-portal-consolidation": "ADR-0093 | Hợp nhất các bảng điều khiển web của Synapse Hub",
-    "ADR-0094-clean-room-context-shell-lexer-toml-and-replay-gates": "ADR-0094 · Nén ngữ cảnh sạch, bộ phân tách shell, bộ lọc TOML và cổng hồi quy tìm kiếm"
+    "ADR-0094-clean-room-context-shell-lexer-toml-and-replay-gates": "ADR-0094: Nén ngữ cảnh Clean-Room, Bộ phân tích từ vựng Shell, Bộ lọc TOML và Cổng Replay Truy xuất"
   },
   "playground": {
     "all": "Tất cả",
