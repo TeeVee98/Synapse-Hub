@@ -364,8 +364,10 @@ def test_resilience_corrupt_sqlite_falls_back_to_reports_and_frozen_dtos(tmp_pat
 
 def test_tc18_m23b_rebuild_labels_from_corrected_evidence(tmp_path: Path) -> None:
     """TC-18 (M23B): Product->environment ledger correction overrides stale sidecar across two rebuilds; cluster expands once."""
+    from datetime import datetime, timedelta, timezone
     from tools.orchestration import qa_diagnosis, qa_dataset as ds
 
+    future_cutoff = (datetime.now(timezone.utc) + timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")
     proj = canonical_project_id(tmp_path)
     rid, report = _write_report(
         tmp_path, project=proj, started_ns=1767225600_000_000_000, started_utc="2026-01-01T00:00:00Z",
@@ -379,7 +381,7 @@ def test_tc18_m23b_rebuild_labels_from_corrected_evidence(tmp_path: Path) -> Non
     h_m1 = hashlib.sha256(b"case_m1").hexdigest()[:20]
     (tmp_path / f".synapse/runtime/qa/{rid}-case-{h_m1}.label").write_text("defect", encoding="utf-8")
     qa_history.rebuild_index(tmp_path)
-    snap_before = ds.build_chronological_dataset(tmp_path, cutoff_utc="2027-01-01T00:00:00Z")
+    snap_before = ds.build_chronological_dataset(tmp_path, cutoff_utc=future_cutoff)
     assert snap_before.window.positives == 1
 
     # Append product -> environment correction in triage_ledger.jsonl
@@ -397,7 +399,7 @@ def test_tc18_m23b_rebuild_labels_from_corrected_evidence(tmp_path: Path) -> Non
     for _ in range(2):
         rb = qa_history.rebuild_index(tmp_path)
         assert rb["runs_indexed"] == 1
-        snap_after = ds.build_chronological_dataset(tmp_path, cutoff_utc="2027-01-01T00:00:00Z")
+        snap_after = ds.build_chronological_dataset(tmp_path, cutoff_utc=future_cutoff)
         assert snap_after.window.positives == 0
         assert snap_after.window.digest != snap_before.window.digest
         assert any(s.case_id == "case_m1" and s.label == 0 for s in snap_after.labeled)
@@ -413,7 +415,7 @@ def test_tc18_m23b_rebuild_labels_from_corrected_evidence(tmp_path: Path) -> Non
     })
     reconciled = ds.reconcile_effective_labels(tmp_path)
     assert isinstance(reconciled, ds.ReconciledLabels) and reconciled.accepted is True
-    snap_clu = ds.build_chronological_dataset(tmp_path, cutoff_utc="2027-01-01T00:00:00Z")
+    snap_clu = ds.build_chronological_dataset(tmp_path, cutoff_utc=future_cutoff)
     pos_cases = [s.case_id for s in snap_clu.labeled if s.label == 1]
     assert len(pos_cases) == len(set(pos_cases)) and len(pos_cases) == len(clusters[0]["case_ids"])
 

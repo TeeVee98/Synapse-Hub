@@ -102,20 +102,7 @@ def _parse_toml_inline_table(raw_table: str) -> Optional[Dict[str, object]]:
     return table
 
 
-def _parse_toml_scalar(val_s: str) -> object:
-    import ast
-
-    low = val_s.lower()
-    if low == "true":
-        return True
-    if low == "false":
-        return False
-    if re.match(r"^-?\d+$", val_s):
-        return int(val_s)
-    try:
-        return ast.literal_eval(val_s)
-    except (ValueError, SyntaxError):
-        pass
+def _parse_toml_complex(val_s: str) -> object:
     if val_s.startswith("[") and val_s.endswith("]"):
         items: List[object] = []
         for elem in _split_top_level(val_s[1:-1], ","):
@@ -130,6 +117,22 @@ def _parse_toml_scalar(val_s: str) -> object:
         if parsed_tbl is not None:
             return parsed_tbl
     return val_s.strip('"').strip("'")
+
+
+def _parse_toml_scalar(val_s: str) -> object:
+    import ast
+
+    low = val_s.lower()
+    if low == "true":
+        return True
+    if low == "false":
+        return False
+    if re.match(r"^-?\d+$", val_s):
+        return int(val_s)
+    try:
+        return ast.literal_eval(val_s)
+    except (ValueError, SyntaxError):
+        return _parse_toml_complex(val_s)
 
 
 def _parse_toml_fallback(raw_text: str) -> Dict[str, object]:
