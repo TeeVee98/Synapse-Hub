@@ -373,9 +373,26 @@ def test_m2_positive_declarative_filter_and_json_parsers(tmp_path):
         fb_doc = df._parse_toml_document(
             "\n# comment\nignored = true\n[filters.fb]\nmatch_command = \"^fb\"\nstrip_ansi = true\nkeep_orig = false\n"
         )
+        fb_pair_doc = df._parse_toml_document(toml_with_pairs)
+        fb_multi_doc = df._parse_toml_document(
+            '[filters.multi]\n'
+            'match_command = "^multi"\n'
+            'replace = [{ pattern = "a=b,c", replacement = "x,y" }, { pattern = "foo", replacement = "bar" }]\n'
+            'single_tbl = { pattern = "DONE", message = "ok" }\n'
+            'bad_tbl = { broken }\n'
+        )
     assert fb_doc["filters"]["fb"]["strip_ansi"] is True
     assert fb_doc["filters"]["fb"]["keep_orig"] is False
     assert fb_doc["filters"]["fb"]["match_command"] == "^fb"
+    fb_pair_spec = df._spec_from_mapping("pair_tool", fb_pair_doc["filters"]["pair_tool"])
+    assert fb_pair_spec is not None and fb_pair_spec.strip_ansi is False
+    assert fb_pair_spec.replace_rules == (("verbose", "v"),)
+    assert fb_pair_spec.match_output == (("DONE", "ok"),)
+    fb_multi_spec = df._spec_from_mapping("multi", fb_multi_doc["filters"]["multi"])
+    assert fb_multi_spec is not None
+    assert fb_multi_spec.replace_rules == (("a=b,c", "x,y"), ("foo", "bar"))
+    assert fb_multi_doc["filters"]["multi"]["single_tbl"] == {"pattern": "DONE", "message": "ok"}
+    assert fb_multi_doc["filters"]["multi"]["bad_tbl"] == "{ broken }"
 
 
 def test_m2_negative_corrupt_regex_and_never_worse_fail_open():

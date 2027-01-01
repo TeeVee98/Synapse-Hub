@@ -52,6 +52,56 @@ class DeclarativeFilterTestDTO:
     expected: str
 
 
+def _split_top_level(text: str, sep: str) -> List[str]:
+    """Splits text on sep outside single/double quotes and nested []/{} brackets."""
+    parts: List[str] = []
+    start = 0
+    depth = 0
+    quote: Optional[str] = None
+    escaped = False
+    for idx, ch in enumerate(text):
+        if escaped:
+            escaped = False
+            continue
+        if quote is not None:
+            if ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth = max(0, depth - 1)
+        elif ch == sep and depth == 0:
+            parts.append(text[start:idx])
+            start = idx + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _parse_toml_inline_table(raw_table: str) -> Optional[Dict[str, object]]:
+    """Parses a TOML inline table `{ k = v, ... }` returning None when malformed."""
+    inner = raw_table[1:-1].strip()
+    if not inner:
+        return {}
+    table: Dict[str, object] = {}
+    for entry in _split_top_level(inner, ","):
+        item = entry.strip()
+        if not item:
+            continue
+        if "=" not in item:
+            return None
+        key, val_s = item.split("=", 1)
+        k_clean = key.strip().strip('"').strip("'")
+        if not k_clean:
+            return None
+        table[k_clean] = _parse_toml_scalar(val_s.strip())
+    return table
+
+
 def _parse_toml_scalar(val_s: str) -> object:
     import ast
 
@@ -65,7 +115,21 @@ def _parse_toml_scalar(val_s: str) -> object:
     try:
         return ast.literal_eval(val_s)
     except (ValueError, SyntaxError):
-        return val_s.strip('"').strip("'")
+        pass
+    if val_s.startswith("[") and val_s.endswith("]"):
+        items: List[object] = []
+        for elem in _split_top_level(val_s[1:-1], ","):
+            part = elem.strip()
+            if not part:
+                continue
+            parsed = _parse_toml_inline_table(part) if (part.startswith("{") and part.endswith("}")) else None
+            items.append(parsed if parsed is not None else _parse_toml_scalar(part))
+        return items
+    if val_s.startswith("{") and val_s.endswith("}"):
+        parsed_tbl = _parse_toml_inline_table(val_s)
+        if parsed_tbl is not None:
+            return parsed_tbl
+    return val_s.strip('"').strip("'")
 
 
 def _parse_toml_fallback(raw_text: str) -> Dict[str, object]:
